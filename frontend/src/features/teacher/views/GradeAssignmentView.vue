@@ -63,65 +63,15 @@
             </div>
           </card>
 
-          <!-- 学生提交内容 -->
-          <card padding="lg" tint="accent" v-if="showSubmissionContent">
-            <template #header>
-              <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('teacher.grading.submission.content') }}</h2>
-            </template>
-            
-            <div class="space-y-6">
-              <!-- 文字内容 -->
-              <div v-if="submission.content">
-                <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{{ t('teacher.grading.submission.answer') }}</h3>
-                <div class="rounded-xl glass-ultraThin p-4" v-glass="{ strength: 'ultraThin', interactive: false }">
-                  <div class="prose max-w-none dark:prose-invert">
-                    <p class="whitespace-pre-line">{{ submission.content }}</p>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 附件（单文件） -->
-              <div v-if="submission.fileName">
-                <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3">{{ t('teacher.grading.submission.attachment') }}</h3>
-                <div class="flex items-center justify-between p-3 rounded-xl glass-ultraThin border border-white/20 dark:border-white/10" v-glass="{ strength: 'ultraThin', interactive: true }">
-                  <div class="flex items-center space-x-3">
-                    <div class="flex-shrink-0">
-                      <document-icon class="w-6 h-6 text-gray-400" />
-                    </div>
-                    <div>
-                      <p class="text-sm font-medium text-gray-900 dark:text-white">{{ submission.fileName }}</p>
-                    </div>
-                  </div>
-                  <div class="flex items-center space-x-2">
-                    <Button variant="ghost" size="sm" @click="previewSingleFile" :disabled="!canPreviewSubmission">
-                      <eye-icon class="w-4 h-4" />
-                    </Button>
-                    <Button variant="ghost" size="sm" @click="downloadSingleFile">
-                      <arrow-down-tray-icon class="w-4 h-4" />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 学生自评 -->
-              <div v-if="submission.selfEvaluation">
-                <h3 class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">{{ t('teacher.grading.submission.selfEvaluation') }}</h3>
-                <div class="rounded-xl glass-ultraThin p-4" v-glass="{ strength: 'ultraThin', interactive: false }">
-                  <p class="text-sm text-gray-700 dark:text-gray-300">{{ submission.selfEvaluation }}</p>
-                </div>
-              </div>
-            </div>
-          </card>
-          <card padding="lg" tint="accent" v-else>
-            <template #header>
-              <h2 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('teacher.grading.submission.content') }}</h2>
-            </template>
-            <div class="text-sm text-gray-600 dark:text-gray-300">
-              {{ t('teacher.grading.submission.returnedHint') || '作业已退回，原提交内容不再展示，等待学生重新提交。' }}
-            </div>
-          </card>
-
-          
+          <SubmissionContentCard
+            :show-submission-content="showSubmissionContent"
+            :content="submission.content"
+            :file-name="submission.fileName"
+            :self-evaluation="submission.selfEvaluation"
+            :can-preview-submission="canPreviewSubmission"
+            @preview="previewSingleFile"
+            @download="downloadSingleFile"
+          />
 
           <!-- AI评分建议 -->
           <card padding="lg" tint="warning" v-if="aiSuggestion">
@@ -793,7 +743,6 @@ import Badge from '@/components/ui/Badge.vue'
 import Progress from '@/components/ui/Progress.vue'
 import {
   ChevronRightIcon,
-  DocumentIcon,
   EyeIcon,
   ChartBarIcon,
   ArrowDownTrayIcon,
@@ -818,10 +767,11 @@ import GlassSwitch from '@/components/ui/inputs/GlassSwitch.vue'
 import GlassDateTimePicker from '@/components/ui/inputs/GlassDateTimePicker.vue'
 import SegmentedPills from '@/components/ui/SegmentedPills.vue'
 import AnimatedScoreBar from '@/features/teacher/components/grading/AnimatedScoreBar.vue'
+import SubmissionContentCard from '@/features/teacher/components/grading/SubmissionContentCard.vue'
 import ReturnForResubmitModal from '@/features/teacher/components/grading/ReturnForResubmitModal.vue'
 import { useRafTweenNumber } from '@/shared/composables/useRafTweenNumber'
 import { exportNodeAsPng, exportNodeAsPdf, exportNodeAsPdfBlob, applyExportGradientsInline } from '@/shared/utils/exporters'
-import JSZip from 'jszip'
+import type JSZip from 'jszip'
 import { getMbtiVariant } from '@/shared/utils/badgeColor'
 import { userApi } from '@/api/user.api'
 import { baseURL } from '@/api/config'
@@ -2467,8 +2417,8 @@ const exportSubmission = async () => {
     // 2) 解压：先转 ArrayBuffer（更稳），若失败则尝试把返回体当文本读出来展示
     let zip: JSZip
     try {
-      const buf = await baseZipBlob.arrayBuffer()
-      zip = await JSZip.loadAsync(buf)
+      const [{ default: Zip }, buf] = await Promise.all([import('jszip'), baseZipBlob.arrayBuffer()])
+      zip = await Zip.loadAsync(buf)
     } catch (e: any) {
       try {
         const txt = await baseZipBlob.text()
