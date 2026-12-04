@@ -66,9 +66,9 @@ import { useLocale } from '@/i18n/useLocale'
 
 defineProps<{
   showSubmissionContent: boolean
-  content: string
-  fileName: string
-  selfEvaluation: string
+  content?: string | null
+  fileName?: string | null
+  selfEvaluation?: string | null
   canPreviewSubmission: boolean
 }>()
 
