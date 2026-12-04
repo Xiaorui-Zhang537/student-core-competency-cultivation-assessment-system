@@ -771,7 +771,7 @@ import SubmissionContentCard from '@/features/teacher/components/grading/Submiss
 import ReturnForResubmitModal from '@/features/teacher/components/grading/ReturnForResubmitModal.vue'
 import { useRafTweenNumber } from '@/shared/composables/useRafTweenNumber'
 import { exportNodeAsPng, exportNodeAsPdf, exportNodeAsPdfBlob, applyExportGradientsInline } from '@/shared/utils/exporters'
-import JSZip from 'jszip'
+import type JSZip from 'jszip'
 import { getMbtiVariant } from '@/shared/utils/badgeColor'
 import { userApi } from '@/api/user.api'
 import { baseURL } from '@/api/config'
@@ -2417,8 +2417,8 @@ const exportSubmission = async () => {
     // 2) 解压：先转 ArrayBuffer（更稳），若失败则尝试把返回体当文本读出来展示
     let zip: JSZip
     try {
-      const buf = await baseZipBlob.arrayBuffer()
-      zip = await JSZip.loadAsync(buf)
+      const [{ default: Zip }, buf] = await Promise.all([import('jszip'), baseZipBlob.arrayBuffer()])
+      zip = await Zip.loadAsync(buf)
     } catch (e: any) {
       try {
         const txt = await baseZipBlob.text()
