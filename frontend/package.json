@@ -40,8 +40,7 @@
     "three": "^0.179.1",
     "vue": "^3.5.18",
     "vue-i18n": "^9.10.2",
-    "vue-router": "^4.2.5",
-    "vue-virtual-scroller": "^1.1.2"
+    "vue-router": "^4.2.5"
   },
   "devDependencies": {
     "@rushstack/eslint-patch": "^1.5.1",
