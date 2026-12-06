@@ -14,11 +14,11 @@ import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.session.SqlSessionFactoryBuilder;
-import org.h2.jdbcx.JdbcDataSource;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -36,12 +36,38 @@ class StucoreSubmissionJdbc {
         return request;
     }
 
+    static DriverManagerDataSource createDataSource(boolean mysql) {
+        var source = new DriverManagerDataSource();
+        if (mysql) {
+            int port = Integer.parseInt(System.getenv("STUCORE_MYSQL_PORT"));
+            if (port < 1 || port > 65535) throw new IllegalArgumentException("invalid MySQL port");
+            String password = System.getenv("STUCORE_MYSQL_PASSWORD");
+            if (password == null || password.isBlank()) throw new IllegalArgumentException("missing test database password");
+            source.setUrl("jdbc:mysql://127.0.0.1:" + port
+                    + "/stucore_submission_smoke?sslMode=DISABLED&allowPublicKeyRetrieval=true");
+            source.setUsername("stucore_smoke");
+            source.setPassword(password);
+        } else {
+            source.setUrl("jdbc:h2:mem:stucore_submission;MODE=MySQL;LOCK_TIMEOUT=10000");
+        }
+        return source;
+    }
+
     public static void main(String[] args) throws Exception {
-        var source = new JdbcDataSource();
-        source.setURL("jdbc:h2:mem:stucore_submission;MODE=MySQL;LOCK_TIMEOUT=10000");
+        boolean mysql = args.length > 1 && "--mysql".equals(args[1]);
+        var source = createDataSource(mysql);
         try (Connection keepDatabaseOpen = source.getConnection()) {
-            new ResourceDatabasePopulator(new FileSystemResource(args[0])).execute(source);
             var jdbc = new JdbcTemplate(source);
+            if (mysql) {
+                int tables = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()", Integer.class);
+                if (tables != 0) {
+                    throw new IllegalStateException("refusing to run against a non-empty MySQL schema");
+                }
+            }
+            var db = keepDatabaseOpen.getMetaData();
+            System.out.printf("Database: %s %s%n", db.getDatabaseProductName(), db.getDatabaseProductVersion());
+            new ResourceDatabasePopulator(new FileSystemResource(args[0])).execute(source);
             var config = new Configuration(new Environment("isolated", new SpringManagedTransactionFactory(), source));
             for (String mapper : List.of("SubmissionMapper", "AssignmentMapper", "GradeMapper")) {
                 String resource = "mapper/" + mapper + ".xml";

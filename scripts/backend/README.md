@@ -26,3 +26,13 @@ bash scripts/backend/smoke-submission-jdbc.sh backend/target/student-assessment-
 - 每批 50、100、200 名不同合成学生，最多 16 个工作线程，逐批核对记录数、学生数及作业计数一致。
 
 这是服务和 SQL 集成回归，不是 HTTP 压测；H2 的 MySQL 模式不能替代 MySQL 的锁、事务隔离、执行计划或性能测量。未覆盖同一学生的并行请求、真实附件、登录或生产容量。
+
+### 同一回归在独立 MySQL 中运行
+
+准备临时 MySQL 实例并创建空库 `stucore_submission_smoke`，仅将该测试库授权给 `stucore_smoke`。把测试端口和一次性密码分别放在 `STUCORE_MYSQL_PORT` 和 `STUCORE_MYSQL_PASSWORD` 环境变量，再运行：
+
+```bash
+bash scripts/backend/smoke-submission-jdbc.sh backend/target/student-assessment-system-1.0.5.jar --mysql
+```
+
+MySQL 模式固定连接本机 IPv4 和上面的测试库名，拒绝已有表的库。脚本只建测试表，不删除表；重跑请用全新容器或全新空库。不要指向共享或生产 MySQL，即使它代理在本机。

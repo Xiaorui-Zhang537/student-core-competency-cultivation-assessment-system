@@ -1,4 +1,4 @@
--- Disposable H2 fixture: only columns read/written by the exercised mappers.
+-- Disposable fixture for H2 MySQL mode or isolated MySQL: only columns read/written by the exercised mappers.
 CREATE TABLE users (id BIGINT PRIMARY KEY, nickname VARCHAR(100), username VARCHAR(100), avatar VARCHAR(500));
 CREATE TABLE courses (id BIGINT PRIMARY KEY, title VARCHAR(200));
 CREATE TABLE assignments (
@@ -9,10 +9,10 @@ CREATE TABLE assignments (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN DEFAULT FALSE
 );
 CREATE TABLE submissions (
-  id BIGINT AUTO_INCREMENT PRIMARY KEY, assignment_id BIGINT NOT NULL REFERENCES assignments(id), student_id BIGINT NOT NULL,
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, assignment_id BIGINT NOT NULL, student_id BIGINT NOT NULL,
   content TEXT, file_name VARCHAR(200), file_path VARCHAR(500), submission_count INT, status VARCHAR(20) NOT NULL,
   submitted_at TIMESTAMP, is_late BOOLEAN, created_at TIMESTAMP, updated_at TIMESTAMP,
-  UNIQUE (assignment_id, student_id)
+  UNIQUE (assignment_id, student_id), FOREIGN KEY (assignment_id) REFERENCES assignments(id)
 );
 CREATE TABLE grades (
   id BIGINT PRIMARY KEY, student_id BIGINT, assignment_id BIGINT, submission_id BIGINT, grader_id BIGINT,
