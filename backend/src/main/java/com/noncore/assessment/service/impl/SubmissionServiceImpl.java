@@ -143,16 +143,7 @@ public class SubmissionServiceImpl implements SubmissionService {
         }
 
         // 保存提交记录
-        if (existingSubmission != null) {
-            submissionMapper.updateSubmission(submission);
-        } else {
-            submissionMapper.insertSubmission(submission);
-        }
-        
-        // 如果是全新的提交，更新作业的提交计数
-        if(isNewSubmission) {
-            assignmentMapper.updateSubmissionCount(assignmentId, 1);
-        }
+        persistSubmission(submission, isNewSubmission);
 
         logger.info("作业提交成功，提交ID: {}", submission.getId());
 
@@ -260,15 +251,7 @@ public class SubmissionServiceImpl implements SubmissionService {
             }
         }
 
-        if (existingSubmission != null) {
-            submissionMapper.updateSubmission(submission);
-        } else {
-            submissionMapper.insertSubmission(submission);
-        }
-
-        if (isNewSubmission) {
-            assignmentMapper.updateSubmissionCount(assignmentId, 1);
-        }
+        persistSubmission(submission, isNewSubmission);
 
         // 将预上传的所有文件重绑到具体的 submissionId，目的为 submission
         if (request != null && request.getFileIds() != null && !request.getFileIds().isEmpty()) {
@@ -281,6 +264,16 @@ public class SubmissionServiceImpl implements SubmissionService {
 
         logger.info("作业提交成功(JSON)，提交ID: {}", submission.getId());
         return submission;
+    }
+
+    private void persistSubmission(Submission submission, boolean isNewSubmission) {
+        if (isNewSubmission) {
+            // 先锁定作业并更新计数，再插入带外键的提交；任一步失败由外层事务统一回滚。
+            assignmentMapper.updateSubmissionCount(submission.getAssignmentId(), 1);
+            submissionMapper.insertSubmission(submission);
+        } else {
+            submissionMapper.updateSubmission(submission);
+        }
     }
 
     @Override
