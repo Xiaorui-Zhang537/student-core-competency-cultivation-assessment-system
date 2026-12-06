@@ -10,3 +10,19 @@ bash scripts/backend/smoke-submission-service.sh backend/target/student-assessme
 测试直接调用 JAR 中的 `SubmissionServiceImpl`，以合成 ID 和内存 Mapper 分别覆盖 JSON 和不带附件的 multipart 服务入口。每个入口验证六种情况：首次提交、合法重交、原截止时间已过、非打回成绩不能延长截止时间、打回后在新截止时间前重交、新截止时间已过。通过写入次数和原提交 ID 核对重交更新原记录、拒绝时不写入。不启动应用、不联网、不读写数据库，也不使用任何账户、模型配置或密钥。
 
 测试仅说明**所选 JAR 的提交服务**通过这些断言，不代表整条 HTTP 链路、附件上传、实际数据库写入或并发通过。请记录 JAR 来自哪个提交；若当前源码无法打包，已有 JAR 的通过结果不得算作当前提交构建通过。
+
+## 作业提交 JDBC 回归（隔离 H2）
+
+使用 JDK 17、该版本的 Boot JAR 和单独下载的 H2 JAR（验证版本：`2.4.240`）。H2 只供这项测试，不加入应用依赖：
+
+```bash
+bash scripts/backend/smoke-submission-jdbc.sh backend/target/student-assessment-system-1.0.5.jar /path/to/h2-2.4.240.jar
+```
+
+测试不启动应用。它从 JAR 加载作业、提交和成绩的实际 MyBatis XML，使用 Spring 事务及每次启动新建的 H2 内存库。精简表结构只在测试中创建，不读取应用配置、环境中的数据库地址或真实学生数据。依次验证：
+
+- 首次提交生成 ID；重交更新原记录且不重复增加作业计数。
+- 主动回滚时，数据库中的提交记录和作业计数一起恢复。
+- 每批 50、100、200 名不同合成学生，最多 16 个工作线程，逐批核对记录数、学生数及作业计数一致。
+
+这是服务和 SQL 集成回归，不是 HTTP 压测；H2 的 MySQL 模式不能替代 MySQL 的锁、事务隔离、执行计划或性能测量。未覆盖同一学生的并行请求、真实附件、登录或生产容量。

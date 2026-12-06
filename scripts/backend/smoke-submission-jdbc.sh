@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# 针对本仓库已构建的 Spring Boot JAR，在隔离 H2 数据库验证作业提交 SQL。
+set -euo pipefail
+
+if [[ $# -ne 2 ]]; then
+  printf '用法: bash %s <本仓库的 Spring Boot 后端 JAR> <H2 JAR>\n' "$0" >&2
+  exit 2
+fi
+archive_dir=$(cd -- "$(dirname -- "$1")" && pwd -P)
+archive="$archive_dir/$(basename -- "$1")"
+if [[ ! -r "$archive" ]]; then
+  printf '无法读取后端 JAR: %s\n' "$archive" >&2
+  exit 2
+fi
+h2_dir=$(cd -- "$(dirname -- "$2")" && pwd -P)
+h2="$h2_dir/$(basename -- "$2")"
+if [[ ! -r "$h2" ]]; then
+  printf '无法读取 H2 JAR: %s\n' "$h2" >&2
+  exit 2
+fi
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+if [[ -n ${JAVA_HOME:-} ]]; then
+  java_bin="$JAVA_HOME/bin/java"
+  jar_bin="$JAVA_HOME/bin/jar"
+else
+  java_bin=java
+  jar_bin=jar
+fi
+
+sandbox=$(mktemp -d)
+trap 'rm -rf -- "$sandbox"' EXIT
+(
+  cd -- "$sandbox"
+  "$jar_bin" -xf "$archive" BOOT-INF/classes BOOT-INF/lib
+  if [[ ! -d BOOT-INF/classes || ! -d BOOT-INF/lib ]]; then
+    printf '需要包含 BOOT-INF/classes 和 BOOT-INF/lib 的 Spring Boot JAR。\n' >&2
+    exit 2
+  fi
+  "$java_bin" --class-path "BOOT-INF/classes:BOOT-INF/lib/*:$h2" "$script_dir/StucoreSubmissionJdbc.java" "$script_dir/submission-jdbc-fixture.sql"
+)

@@ -1,0 +1,29 @@
+-- Disposable H2 fixture: only columns read/written by the exercised mappers.
+CREATE TABLE users (id BIGINT PRIMARY KEY, nickname VARCHAR(100), username VARCHAR(100), avatar VARCHAR(500));
+CREATE TABLE courses (id BIGINT PRIMARY KEY, title VARCHAR(200));
+CREATE TABLE assignments (
+  id BIGINT PRIMARY KEY, course_id BIGINT NOT NULL, teacher_id BIGINT NOT NULL, title VARCHAR(200) NOT NULL,
+  description TEXT, requirements TEXT, max_score DECIMAL(5,2), due_date TIMESTAMP, allow_late BOOLEAN,
+  max_attempts INT, file_types VARCHAR(200), status VARCHAR(20) NOT NULL, assignment_type VARCHAR(20), lesson_id BIGINT,
+  submission_count INT DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, deleted BOOLEAN DEFAULT FALSE
+);
+CREATE TABLE submissions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, assignment_id BIGINT NOT NULL REFERENCES assignments(id), student_id BIGINT NOT NULL,
+  content TEXT, file_name VARCHAR(200), file_path VARCHAR(500), submission_count INT, status VARCHAR(20) NOT NULL,
+  submitted_at TIMESTAMP, is_late BOOLEAN, created_at TIMESTAMP, updated_at TIMESTAMP,
+  UNIQUE (assignment_id, student_id)
+);
+CREATE TABLE grades (
+  id BIGINT PRIMARY KEY, student_id BIGINT, assignment_id BIGINT, submission_id BIGINT, grader_id BIGINT,
+  score DECIMAL(5,2), max_score DECIMAL(5,2), percentage DECIMAL(5,2), grade_level VARCHAR(10), feedback TEXT,
+  status VARCHAR(20), strengths TEXT, improvements TEXT, allow_resubmit BOOLEAN, resubmit_until TIMESTAMP,
+  rubric_json TEXT, regrade_reason TEXT, created_at TIMESTAMP, updated_at TIMESTAMP, published_at TIMESTAMP, deleted BOOLEAN
+);
+INSERT INTO users (id, username) VALUES (9, 'synthetic teacher');
+INSERT INTO courses (id, title) VALUES (7, 'synthetic course');
+INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, assignment_type) VALUES
+  (1, 7, 9, 'serial assertions', FALSE, 'published', 'normal'),
+  (50, 7, 9, '50 students', FALSE, 'published', 'normal'),
+  (100, 7, 9, '100 students', FALSE, 'published', 'normal'),
+  (200, 7, 9, '200 students', FALSE, 'published', 'normal');
