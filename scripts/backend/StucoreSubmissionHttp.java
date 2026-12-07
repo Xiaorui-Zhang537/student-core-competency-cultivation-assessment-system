@@ -40,7 +40,7 @@ class StucoreSubmissionHttp {
     @EnableWebMvc
     static class Mvc {}
 
-    static void run(JdbcTemplate jdbc, SubmissionService service) throws Exception {
+    static void run(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings) throws Exception {
         var users = (UserService) Proxy.newProxyInstance(UserService.class.getClassLoader(),
                 new Class<?>[]{UserService.class}, (proxy, method, args) -> {
                     if (!"getUserProfile".equals(method.getName())) throw new AssertionError(method.getName());
@@ -91,7 +91,7 @@ class StucoreSubmissionHttp {
             site.addFilterMap(mapping);
             tomcat.start();
             try {
-                runBatches(jdbc, tomcat.getConnector().getLocalPort());
+                runBatches(jdbc, tomcat.getConnector().getLocalPort(), timings);
             } finally {
                 tomcat.stop();
             }
@@ -100,7 +100,7 @@ class StucoreSubmissionHttp {
         }
     }
 
-    private static void runBatches(JdbcTemplate jdbc, int port) throws Exception {
+    private static void runBatches(JdbcTemplate jdbc, int port, StucoreSubmissionTimings timings) throws Exception {
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
                 .version(HttpClient.Version.HTTP_1_1).build();
         var json = new ObjectMapper();
@@ -127,11 +127,13 @@ class StucoreSubmissionHttp {
                     }));
                 }
                 if (!ready.await(10, TimeUnit.SECONDS)) throw new AssertionError("HTTP workers not ready");
+                if (size != 24) timings.start();
                 long batchStart = System.nanoTime();
                 startGate.countDown();
                 var latency = new long[size];
                 for (int i = 0; i < size; i++) latency[i] = jobs.get(i).get(30, TimeUnit.SECONDS);
                 double elapsed = (System.nanoTime() - batchStart) / 1e9;
+                if (size != 24) timings.finish(size);
                 Arrays.sort(latency);
                 StucoreSubmissionJdbc.checkCounts(jdbc, assignmentId, size);
                 if (size == 24) {

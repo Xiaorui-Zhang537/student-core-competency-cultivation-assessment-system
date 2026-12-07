@@ -63,17 +63,20 @@ class StucoreSubmissionJdbc {
         boolean mysql = java.util.Arrays.asList(args).contains("--mysql");
         boolean http = java.util.Arrays.asList(args).contains("--http");
         var standalone = createDataSource(mysql);
+        var timings = new StucoreSubmissionTimings();
         var poolConfig = new HikariConfig();
         poolConfig.setDataSource(standalone);
         poolConfig.setMaximumPoolSize(50);
         poolConfig.setMinimumIdle(2);
         poolConfig.setConnectionTimeout(10_000);
+        poolConfig.setMetricsTrackerFactory(timings.poolMetrics());
         try (var pool = http ? new HikariDataSource(poolConfig) : null) {
-            run(args, mysql, http, pool == null ? standalone : pool);
+            run(args, mysql, http, pool == null ? standalone : pool, timings);
         }
     }
 
-    private static void run(String[] args, boolean mysql, boolean http, javax.sql.DataSource source) throws Exception {
+    private static void run(String[] args, boolean mysql, boolean http, javax.sql.DataSource source,
+                            StucoreSubmissionTimings timings) throws Exception {
         try (Connection keepDatabaseOpen = source.getConnection()) {
             var jdbc = new JdbcTemplate(source);
             if (mysql) {
@@ -87,6 +90,7 @@ class StucoreSubmissionJdbc {
             System.out.printf("Database: %s %s%n", db.getDatabaseProductName(), db.getDatabaseProductVersion());
             new ResourceDatabasePopulator(new FileSystemResource(args[0])).execute(source);
             var config = new Configuration(new Environment("isolated", new SpringManagedTransactionFactory(), source));
+            if (http) config.addInterceptor(timings);
             for (String mapper : List.of("SubmissionMapper", "AssignmentMapper", "GradeMapper")) {
                 String resource = "mapper/" + mapper + ".xml";
                 try (var xml = StucoreSubmissionJdbc.class.getClassLoader().getResourceAsStream(resource)) {
@@ -149,7 +153,7 @@ class StucoreSubmissionJdbc {
             if (http) {
                 var proxy = new ProxyFactory(service);
                 proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
-                StucoreSubmissionHttp.run(jdbc, (SubmissionService) proxy.getProxy());
+                StucoreSubmissionHttp.run(jdbc, (SubmissionService) proxy.getProxy(), timings);
             }
         }
     }
