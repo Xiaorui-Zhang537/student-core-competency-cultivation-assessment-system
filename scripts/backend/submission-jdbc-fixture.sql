@@ -31,4 +31,14 @@ INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, a
   (1050, 7, 9, '50 HTTP students', FALSE, 'published', 'normal'),
   (1051, 7, 9, 'HTTP retry and readback', FALSE, 'published', 'normal'),
   (1100, 7, 9, '100 HTTP students', FALSE, 'published', 'normal'),
-  (1200, 7, 9, '200 HTTP students', FALSE, 'published', 'normal');
+  (1200, 7, 9, '200 HTTP students', FALSE, 'published', 'normal'),
+  (1300, 7, 9, 'HTTP comparison 1300', FALSE, 'published', 'normal'),
+  (1301, 7, 9, 'HTTP comparison 1301', FALSE, 'published', 'normal'),
+  (1302, 7, 9, 'HTTP comparison 1302', FALSE, 'published', 'normal'),
+  (1303, 7, 9, 'HTTP comparison 1303', FALSE, 'published', 'normal'),
+  (1304, 7, 9, 'HTTP comparison 1304', FALSE, 'published', 'normal'),
+  (1310, 7, 9, 'HTTP comparison 1310', FALSE, 'published', 'normal'),
+  (1311, 7, 9, 'HTTP comparison 1311', FALSE, 'published', 'normal'),
+  (1312, 7, 9, 'HTTP comparison 1312', FALSE, 'published', 'normal'),
+  (1313, 7, 9, 'HTTP comparison 1313', FALSE, 'published', 'normal'),
+  (1314, 7, 9, 'HTTP comparison 1314', FALSE, 'published', 'normal');

@@ -70,7 +70,7 @@ class StucoreSubmissionTimings implements Interceptor {
         active = new Batch();
     }
 
-    void finish(int size) {
+    void finish(int size, String label) {
         Batch b = active;
         active = null;
         if (b == null) throw new IllegalStateException("no active measurement");
@@ -79,9 +79,9 @@ class StucoreSubmissionTimings implements Interceptor {
         StucoreSubmissionJdbc.eq(b.counter.size(), size);
         StucoreSubmissionJdbc.eq(b.insert.size(), size);
         StucoreSubmissionJdbc.eq(b.timeouts.get(), 0);
-        System.out.printf("TIMING HTTP %d: pool acquire p95=%.1f ms, connection held p95=%.1f ms, "
+        System.out.printf("TIMING %s (%d): pool acquire p95=%.1f ms, connection held p95=%.1f ms, "
                         + "counter SQL p95=%.1f ms, insert SQL p95=%.1f ms, pool timeouts=%d%n",
-                size, p95(b.acquire), p95(b.hold), p95(b.counter), p95(b.insert), b.timeouts.get());
+                label, size, p95(b.acquire), p95(b.hold), p95(b.counter), p95(b.insert), b.timeouts.get());
     }
 
     private static double p95(ConcurrentLinkedQueue<Long> values) {

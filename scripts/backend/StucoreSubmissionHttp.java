@@ -110,43 +110,62 @@ class StucoreSubmissionHttp {
         var workers = Executors.newFixedThreadPool(limit);
         try {
             for (int size : new int[]{24, 50, 100, 200}) {
-                long assignmentId = 1000L + size;
-                var destination = target(port, assignmentId, "submit");
-                var jobs = new ArrayList<java.util.concurrent.Future<Long>>();
-                var ready = new CountDownLatch(Math.min(limit, size));
-                var startGate = new CountDownLatch(1);
-                var inFlight = new AtomicInteger();
-                var peak = new AtomicInteger();
-                for (long id = 2001; id <= 2000 + size; id++) {
-                    long studentId = id;
-                    jobs.add(workers.submit(() -> {
-                        ready.countDown();
-                        if (!startGate.await(10, TimeUnit.SECONDS)) throw new AssertionError("HTTP start timed out");
-                        return submit(client, json, destination, studentId, assignmentId, "synthetic " + studentId,
-                                1, inFlight, peak).duration();
-                    }));
-                }
-                if (!ready.await(10, TimeUnit.SECONDS)) throw new AssertionError("HTTP workers not ready");
-                if (size != 24) timings.start();
-                long batchStart = System.nanoTime();
-                startGate.countDown();
-                var latency = new long[size];
-                for (int i = 0; i < size; i++) latency[i] = jobs.get(i).get(30, TimeUnit.SECONDS);
-                double elapsed = (System.nanoTime() - batchStart) / 1e9;
-                if (size != 24) timings.finish(size);
-                Arrays.sort(latency);
-                StucoreSubmissionJdbc.checkCounts(jdbc, assignmentId, size);
-                if (size == 24) {
-                    System.out.println("PASS HTTP warmup 24/24");
-                } else {
-                    long p95 = latency[(int) Math.ceil(size * 0.95) - 1];
-                    System.out.printf("PASS HTTP %d/%d, peak in flight=%d, p95=%.1f ms, %.1f req/s%n",
-                            size, size, peak.get(), p95 / 1e6, size / elapsed);
-                }
+                runBatch(jdbc, port, client, json, workers, limit, size, new long[]{1000L + size},
+                        "HTTP", size != 24, timings);
             }
+            // Alternate order so neither grouping always benefits from being later in the same run.
+            runBatch(jdbc, port, client, json, workers, limit, 200, new long[]{1300},
+                    "COMPARE A same", true, timings);
+            runBatch(jdbc, port, client, json, workers, limit, 200, new long[]{1301, 1302, 1303, 1304},
+                    "COMPARE A spread", true, timings);
+            runBatch(jdbc, port, client, json, workers, limit, 200, new long[]{1311, 1312, 1313, 1314},
+                    "COMPARE B spread", true, timings);
+            runBatch(jdbc, port, client, json, workers, limit, 200, new long[]{1310},
+                    "COMPARE B same", true, timings);
         } finally {
             workers.shutdownNow();
             if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("HTTP workers still active");
+        }
+    }
+
+    private static void runBatch(JdbcTemplate jdbc, int port, HttpClient client, ObjectMapper json,
+                                 java.util.concurrent.ExecutorService workers, int limit, int size, long[] assignments,
+                                 String label, boolean measure, StucoreSubmissionTimings timings) throws Exception {
+        var jobs = new ArrayList<java.util.concurrent.Future<Long>>();
+        var ready = new CountDownLatch(Math.min(limit, size));
+        var startGate = new CountDownLatch(1);
+        var inFlight = new AtomicInteger();
+        var peak = new AtomicInteger();
+        for (int i = 0; i < size; i++) {
+            long studentId = 2001L + i;
+            long assignmentId = assignments[i % assignments.length];
+            var destination = target(port, assignmentId, "submit");
+            jobs.add(workers.submit(() -> {
+                ready.countDown();
+                if (!startGate.await(10, TimeUnit.SECONDS)) throw new AssertionError("HTTP start timed out");
+                return submit(client, json, destination, studentId, assignmentId, "synthetic " + studentId,
+                        1, inFlight, peak).duration();
+            }));
+        }
+        if (!ready.await(10, TimeUnit.SECONDS)) throw new AssertionError("HTTP workers not ready");
+        if (measure) timings.start();
+        long batchStart = System.nanoTime();
+        startGate.countDown();
+        var latency = new long[size];
+        for (int i = 0; i < size; i++) latency[i] = jobs.get(i).get(30, TimeUnit.SECONDS);
+        double elapsed = (System.nanoTime() - batchStart) / 1e9;
+        if (measure) timings.finish(size, label);
+        Arrays.sort(latency);
+        for (int i = 0; i < assignments.length; i++) {
+            StucoreSubmissionJdbc.checkCounts(jdbc, assignments[i],
+                    size / assignments.length + (i < size % assignments.length ? 1 : 0));
+        }
+        if (measure) {
+            long p95 = latency[(int) Math.ceil(size * 0.95) - 1];
+            System.out.printf("PASS %s: %d/%d, peak in flight=%d, p95=%.1f ms, %.1f req/s%n",
+                    label, size, size, peak.get(), p95 / 1e6, size / elapsed);
+        } else {
+            System.out.println("PASS HTTP warmup 24/24");
         }
     }
 
