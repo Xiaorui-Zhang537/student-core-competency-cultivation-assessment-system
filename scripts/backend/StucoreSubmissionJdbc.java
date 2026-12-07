@@ -31,6 +31,7 @@ import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.aop.framework.ProxyFactory;
 import com.noncore.assessment.service.SubmissionService;
 import com.noncore.assessment.service.FileStorageService;
+import com.noncore.assessment.service.GradeService;
 
 class StucoreSubmissionJdbc {
     static void eq(Object got, Object expected) {
@@ -102,7 +103,8 @@ class StucoreSubmissionJdbc {
     }
 
     private record Harness(SubmissionServiceImpl service, DataSourceTransactionManager manager,
-                           SubmissionMapper submissions, GradeMapper grades, FileStorageService files) {
+                           SubmissionMapper submissions, GradeMapper grades, FileStorageService files,
+                           AssignmentMapper assignmentMapper) {
         SubmissionService transactionalService() {
             var proxy = new ProxyFactory(service);
             proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
@@ -144,9 +146,9 @@ class StucoreSubmissionJdbc {
                     if ("selectLatestReportByContext".equals(method.getName())) return null;
                     throw new AssertionError(method.getName());
                 }) : null;
-        var service = new SubmissionServiceImpl(submissions, session.getMapper(AssignmentMapper.class),
-                files, grades, noReports, null, null);
-        return new Harness(service, manager, submissions, grades, files);
+        var assignments = session.getMapper(AssignmentMapper.class);
+        var service = new SubmissionServiceImpl(submissions, assignments, files, grades, noReports, null, null);
+        return new Harness(service, manager, submissions, grades, files, assignments);
     }
 
     private static void comparePools(javax.sql.DataSource source, JdbcTemplate fixtures) throws Exception {
@@ -248,7 +250,12 @@ class StucoreSubmissionJdbc {
             workers.shutdownNow();
             if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("workers still active");
         }
-        if (http) StucoreSubmissionHttp.run(jdbc, harness.transactionalService(), timings, harness.files());
+        if (http) {
+            var submissionService = harness.transactionalService();
+            GradeService gradeService = StucoreManualGrading.service(harness.grades(), harness.assignmentMapper(),
+                    submissionService, harness.manager());
+            StucoreSubmissionHttp.run(jdbc, submissionService, timings, harness.files(), gradeService);
+        }
     }
 
     static void checkCounts(JdbcTemplate jdbc, long assignmentId, int expected) {

@@ -18,6 +18,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.controller.SubmissionController;
 import com.noncore.assessment.controller.FileController;
+import com.noncore.assessment.controller.GradeController;
+import com.noncore.assessment.service.GradeService;
 import com.noncore.assessment.service.FileStorageService;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.service.SubmissionService;
@@ -43,9 +45,10 @@ class StucoreSubmissionHttp {
     static class Mvc {}
 
     static void run(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
-                    FileStorageService files) throws Exception {
-        withServer(service, files, port -> {
+                    FileStorageService files, GradeService grades) throws Exception {
+        withServer(service, files, grades, port -> {
             StucoreSubmissionAttachments.check(jdbc, port);
+            StucoreManualGrading.check(jdbc, port);
             runBatches(jdbc, port, timings);
         });
     }
@@ -57,7 +60,7 @@ class StucoreSubmissionHttp {
 
     static void runPoolCase(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
                             long warmupId, long measuredId, String label) throws Exception {
-        withServer(service, null, port -> {
+        withServer(service, null, null, port -> {
             var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
                     .version(HttpClient.Version.HTTP_1_1).build();
             var workers = Executors.newFixedThreadPool(200);
@@ -74,7 +77,8 @@ class StucoreSubmissionHttp {
         });
     }
 
-    private static void withServer(SubmissionService service, FileStorageService files, ServerCase scenario) throws Exception {
+    private static void withServer(SubmissionService service, FileStorageService files, GradeService grades,
+                                  ServerCase scenario) throws Exception {
         var users = (UserService) Proxy.newProxyInstance(UserService.class.getClassLoader(),
                 new Class<?>[]{UserService.class}, (proxy, method, args) -> {
                     if (!"getUserProfile".equals(method.getName())) throw new AssertionError(method.getName());
@@ -95,6 +99,7 @@ class StucoreSubmissionHttp {
             mvc.register(Mvc.class);
             mvc.addBeanFactoryPostProcessor(factory -> {
                 factory.registerSingleton("submissionController", new SubmissionController(service, null, users));
+                if (grades != null) factory.registerSingleton("gradeController", new GradeController(grades, users));
                 if (files != null) {
                     factory.registerSingleton("fileController", new FileController(files, null, users));
                     factory.registerSingleton("multipartResolver",
@@ -136,6 +141,7 @@ class StucoreSubmissionHttp {
                 mapping.addURLPattern("/submissions/*");
             }
             site.addFilterMap(mapping);
+            if (grades != null) mapping.addURLPattern("/grades/*");
             tomcat.start();
             try {
                 scenario.run(tomcat.getConnector().getLocalPort());
