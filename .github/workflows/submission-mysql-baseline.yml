@@ -46,11 +46,11 @@ jobs:
           source='backend/src/main/java/com/noncore/assessment/service/impl/SubmissionServiceImpl.java'
           cp -- "$source" "recovery/$source"
           mvn -B -f recovery/backend/pom.xml package
-      - name: Verify submission transactions on disposable MySQL
+      - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash
         env:
           STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
           STUCORE_MYSQL_PASSWORD: smoke-db-test-only
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          bash scripts/backend/smoke-submission-jdbc.sh recovery/backend/target/student-assessment-system-1.0.5.jar --mysql
+          bash scripts/backend/smoke-submission-jdbc.sh recovery/backend/target/student-assessment-system-1.0.5.jar --mysql --http

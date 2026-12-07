@@ -2,8 +2,8 @@
 # 针对本仓库已构建的 Spring Boot JAR，在隔离 H2 或 MySQL 验证作业提交 SQL。
 set -euo pipefail
 
-if [[ $# -ne 2 ]]; then
-  printf '用法: bash %s <本仓库的 Spring Boot 后端 JAR> <H2 JAR | --mysql>\n' "$0" >&2
+if [[ $# -lt 2 || $# -gt 3 || ($# -eq 3 && $3 != --http) ]]; then
+  printf '用法: bash %s <本仓库的 Spring Boot 后端 JAR> <H2 JAR | --mysql> [--http]\n' "$0" >&2
   exit 2
 fi
 archive_dir=$(cd -- "$(dirname -- "$1")" && pwd -P)
@@ -29,13 +29,16 @@ else
   fi
   extra_classpath=":$h2"
 fi
+if [[ ${3:-} == --http ]]; then engine_args+=(--http); fi
 script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 if [[ -n ${JAVA_HOME:-} ]]; then
   java_bin="$JAVA_HOME/bin/java"
   jar_bin="$JAVA_HOME/bin/jar"
+  javac_bin="$JAVA_HOME/bin/javac"
 else
   java_bin=java
   jar_bin=jar
+  javac_bin=javac
 fi
 
 sandbox=$(mktemp -d)
@@ -47,5 +50,7 @@ trap 'rm -rf -- "$sandbox"' EXIT
     printf '需要包含 BOOT-INF/classes 和 BOOT-INF/lib 的 Spring Boot JAR。\n' >&2
     exit 2
   fi
-  "$java_bin" --class-path "BOOT-INF/classes:BOOT-INF/lib/*$extra_classpath" "$script_dir/StucoreSubmissionJdbc.java" "$script_dir/submission-jdbc-fixture.sql" "${engine_args[@]}"
+  classpath="BOOT-INF/classes:BOOT-INF/lib/*$extra_classpath"
+  "$javac_bin" -proc:none -classpath "$classpath" -d harness "$script_dir"/StucoreSubmission{Jdbc,Http}.java
+  "$java_bin" -classpath "harness:$classpath" StucoreSubmissionJdbc "$script_dir/submission-jdbc-fixture.sql" "${engine_args[@]}"
 )

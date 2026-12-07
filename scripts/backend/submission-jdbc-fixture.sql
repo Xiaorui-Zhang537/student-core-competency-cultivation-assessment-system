@@ -26,4 +26,8 @@ INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, a
   (1, 7, 9, 'serial assertions', FALSE, 'published', 'normal'),
   (50, 7, 9, '50 students', FALSE, 'published', 'normal'),
   (100, 7, 9, '100 students', FALSE, 'published', 'normal'),
-  (200, 7, 9, '200 students', FALSE, 'published', 'normal');
+  (200, 7, 9, '200 students', FALSE, 'published', 'normal'),
+  (1024, 7, 9, 'HTTP warmup', FALSE, 'published', 'normal'),
+  (1050, 7, 9, '50 HTTP students', FALSE, 'published', 'normal'),
+  (1100, 7, 9, '100 HTTP students', FALSE, 'published', 'normal'),
+  (1200, 7, 9, '200 HTTP students', FALSE, 'published', 'normal');

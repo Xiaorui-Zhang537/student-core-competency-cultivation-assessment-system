@@ -22,6 +22,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.aop.framework.ProxyFactory;
+import com.noncore.assessment.service.SubmissionService;
 
 class StucoreSubmissionJdbc {
     static void eq(Object got, Object expected) {
@@ -54,7 +58,7 @@ class StucoreSubmissionJdbc {
     }
 
     public static void main(String[] args) throws Exception {
-        boolean mysql = args.length > 1 && "--mysql".equals(args[1]);
+        boolean mysql = java.util.Arrays.asList(args).contains("--mysql");
         var source = createDataSource(mysql);
         try (Connection keepDatabaseOpen = source.getConnection()) {
             var jdbc = new JdbcTemplate(source);
@@ -81,7 +85,8 @@ class StucoreSubmissionJdbc {
             var submissions = session.getMapper(SubmissionMapper.class);
             var grades = session.getMapper(GradeMapper.class);
             var service = new SubmissionServiceImpl(submissions, assignments, null, grades, null, null, null);
-            var tx = new TransactionTemplate(new DataSourceTransactionManager(source));
+            var manager = new DataSourceTransactionManager(source);
+            var tx = new TransactionTemplate(manager);
             eq(grades.selectByStudentAndAssignment(101L, 1L), null);
             var first = tx.execute(status -> service.submitAssignment(1L, 101L, request("first")));
             if (first == null || first.getId() == null) throw new AssertionError("no generated submission ID");
@@ -126,6 +131,11 @@ class StucoreSubmissionJdbc {
             } finally {
                 workers.shutdownNow();
                 if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("workers still active");
+            }
+            if (java.util.Arrays.asList(args).contains("--http")) {
+                var proxy = new ProxyFactory(service);
+                proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
+                StucoreSubmissionHttp.run(jdbc, (SubmissionService) proxy.getProxy());
             }
         }
     }
