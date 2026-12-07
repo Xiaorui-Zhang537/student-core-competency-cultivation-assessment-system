@@ -35,6 +35,7 @@
               :accept="'*'"
               :multiple="true"
               :showPreview="true"
+              :disabled="submissionStore.loading"
               :compact="false"
               :dense="false"
               @files-selected="onFilesSelected"
@@ -72,7 +73,7 @@
             </template>
             {{ t('student.assignments.submit.saveDraft') }}
           </Button>
-          <Button variant="primary" @click="handleSubmit" :disabled="disableActions || pastDue || !form.content">
+          <Button variant="primary" @click="handleSubmit" :disabled="disableActions || isUploading || pastDue || !form.content">
             <template #icon>
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7" /></svg>
             </template>
@@ -219,7 +220,8 @@ const form = reactive({
 });
 
 const uploadedFiles = ref<FileInfo[]>([]);
-const isUploading = ref(false);
+const pendingUploadBatches = ref(0);
+const isUploading = computed(() => pendingUploadBatches.value > 0);
 const grade = ref<any | null>(null);
 const teacherAttachments = ref<any[]>([])
 const latestReport = ref<any|null>(null)
@@ -414,7 +416,7 @@ const statusText = (status: string | undefined) => {
 const onFilesSelected = async (files: File[]) => {
   if (!files || files.length === 0) return;
   const assignmentId = route.params.id as string;
-  isUploading.value = true;
+  pendingUploadBatches.value += 1;
   try {
     // 顺序上传，收集返回的 fileId
     for (const f of files) {
@@ -428,7 +430,7 @@ const onFilesSelected = async (files: File[]) => {
   } catch (e) {
     uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.uploadFailedTitle') as string, message: t('student.assignments.submit.errors.uploadFailedMsg') as string });
   } finally {
-    isUploading.value = false;
+    pendingUploadBatches.value -= 1;
   }
 };
 
@@ -461,6 +463,7 @@ const handleSaveDraft = async () => {
 };
 
 const handleSubmit = async () => {
+  if (isUploading.value || submissionStore.loading) return;
   if (!form.content) {
     uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.contentEmptyTitle') as string, message: t('student.assignments.submit.errors.contentEmptyMsg') as string });
     return;
