@@ -20,8 +20,17 @@ COURSE_COUNT = """(
                 FROM enrollments e
                 WHERE e.course_id = a.course_id
             ) AS total_students"""
+RANK_JOIN = re.compile(r"\s+LEFT JOIN \(\s*SELECT gx\.assignment_id, gx\.student_id,"
+                       r"[\s\S]*?\) rnk ON rnk\.assignment_id = a\.id AND rnk\.student_id = s\.student_id")
+RANK_VALUE = """CASE WHEN gx.id IS NOT NULL THEN 1 + (
+                SELECT COUNT(*) FROM grades gy
+                WHERE gy.assignment_id = gx.assignment_id AND gy.score IS NOT NULL AND gy.score > gx.score
+            ) END AS student_rank"""
+RANK_DIRECT_JOIN = """
+                 LEFT JOIN grades gx ON gx.assignment_id = a.id AND gx.student_id = s.student_id"""
+VARIANTS = ("base", "candidate", "ranked")
 MEASURE = re.compile(r"actual time=([\d.]+)\.\.([\d.]+) rows=([\d.e+.-]+) loops=(\d+)")
-CASES = {"small": "200", "unrelated": "200", "dropped_only": "NULL", "empty": "NULL", "no_grade": "NULL"}
+CASES = {"small": "200", "unrelated": "200", "dropped_only": "NULL", "empty": "NULL", "no_grade": "NULL", "duplicate_grade": "200"}
 
 
 def mapper_sql(path):
@@ -40,11 +49,16 @@ def queries(pinned, current):
     if count != 1 or removed.count("ec.total_students") != 1:
         raise ValueError("pinned enrollment expression no longer matches")
     candidate = removed.replace("ec.total_students", COURSE_COUNT)
+    ranked, count = RANK_JOIN.subn(RANK_DIRECT_JOIN, candidate)
+    if count != 1 or ranked.count("rnk.student_rank") != 1:
+        raise ValueError("pinned rank expression no longer matches")
+    ranked = ranked.replace("rnk.student_rank", RANK_VALUE)
     normalize = lambda sql: " ".join(sql.split())
     current_sql = mapper_sql(current)
-    if normalize(current_sql) not in {normalize(base), normalize(candidate)}:
-        raise ValueError("checked-out mapper matches neither tested query; update the experiment explicitly")
-    return tuple(sql.replace("#{submissionId}", str(TARGET)) for sql in (base, candidate))
+    variants = (base, candidate, ranked)
+    if normalize(current_sql) not in {normalize(sql) for sql in variants}:
+        raise ValueError("checked-out mapper matches no tested query; update the experiment explicitly")
+    return dict(zip(VARIANTS, (sql.replace("#{submissionId}", str(TARGET)) for sql in variants)))
 
 
 def insert(table, cols, rows):
@@ -76,25 +90,27 @@ def grade_rows(groups):
     insert("grades", "id,submission_id,student_id,assignment_id,score,max_score,feedback,status,deleted", grades)
 
 
-def emit_compare(label, base, candidate):
-    for variant, sql in (("base", base), ("candidate", candidate)):
+def emit_compare(label, queries):
+    for variant, sql in queries.items():
         print(f"SELECT '@@case {label} {variant}';\n{sql};")
     print("SELECT '@@end';")
 
 
-def emit_plan(label, base, candidate):
-    # Warm both real SELECTs, then alternate plan/run order on the same fixture.
-    print(f"SELECT '@@warm';\n{base};\n{candidate};")
-    variants = (("base", base), ("candidate", candidate))
+def emit_plan(label, queries):
+    # Warm all SELECTs and rotate measurement order on the same fixture.
+    print("SELECT '@@warm';")
+    for sql in queries.values():
+        print(f"{sql};")
+    variants = list(queries.items())
     for repeat in range(1, 8):
-        sequence = variants if repeat % 2 else variants[::-1]
-        for variant, sql in sequence:
+        offset = (repeat - 1) % len(variants)
+        for variant, sql in variants[offset:] + variants[:offset]:
             print(f"SELECT '@@plan {label} {variant} {repeat}';\nEXPLAIN ANALYZE {sql};")
     print("SELECT '@@end';")
 
 
 def generate(pinned, current):
-    base, candidate = queries(pinned, current)
+    variants = queries(pinned, current)
     print(FIXTURE.read_text(encoding="utf-8"))
     # Match relevant index families from the checked-in schema, not the deployed DB.
     print("""
@@ -110,8 +126,8 @@ CREATE INDEX perf_enrollments_status ON enrollments (status);
     insert("enrollments", "course_id,student_id,status", presence_rows(7, 0, 200)[1:] + ["(7,39999,'dropped')"])
     grade_rows([(7, 1071, 0, 200)])
     print("ANALYZE TABLE grades, enrollments;")
-    emit_compare("small", base, candidate)
-    emit_plan("small", base, candidate)
+    emit_compare("small", variants)
+    emit_plan("small", variants)
     groups = [(3000 + i, 3100 + i, i, 200) for i in range(1, 21)]
     insert("courses", "id,title", [f"({course},'Other synthetic course')" for course, _, _, _ in groups])
     insert("assignments", "id,course_id,teacher_id,title,status", [
@@ -121,14 +137,18 @@ CREATE INDEX perf_enrollments_status ON enrollments (status);
         insert("enrollments", "course_id,student_id,status", presence_rows(course, group, size))
     grade_rows(groups)
     print("ANALYZE TABLE grades, enrollments;")
-    emit_compare("unrelated", base, candidate)
-    emit_plan("unrelated", base, candidate)
+    emit_compare("unrelated", variants)
+    emit_plan("unrelated", variants)
+    print("INSERT INTO grades (id,student_id,assignment_id,score,max_score,status,deleted)"
+          " VALUES (990001,2002,1071,70,100,'published',FALSE);")
+    emit_compare("duplicate_grade", variants)
+    print("DELETE FROM grades WHERE id=990001;")
     print("UPDATE enrollments SET status='dropped' WHERE course_id=7;")
-    emit_compare("dropped_only", base, candidate)
+    emit_compare("dropped_only", variants)
     print("DELETE FROM enrollments WHERE course_id=7;")
-    emit_compare("empty", base, candidate)
+    emit_compare("empty", variants)
     print(f"DELETE FROM grades WHERE id={TARGET};")
-    emit_compare("no_grade", base, candidate)
+    emit_compare("no_grade", variants)
 
 
 def report(path):
@@ -145,21 +165,24 @@ def report(path):
             sections[marker].append(line)
     for label, enrollment in CASES.items():
         base = sections[f"@@case {label} base"]
-        candidate = sections[f"@@case {label} candidate"]
-        if len(base) != 1 or base != candidate:
+        duplicates = 2 if label == "duplicate_grade" else 1
+        if len(base) != duplicates or any(
+            sorted(base) != sorted(sections[f"@@case {label} {variant}"]) for variant in VARIANTS[1:]
+        ):
             raise ValueError(f"row mismatch in {label}")
-        row = base[0].split("\t")
-        if len(row) != 23 or int(row[0]) != TARGET or row[20].upper() != enrollment:
-            raise ValueError(f"unexpected detail shape or enrollment for {label}")
-        if label == "no_grade" and row[12].upper() != "NULL":
-            raise ValueError("expected no grade for the no-grade case")
-        if label != "no_grade" and (Decimal(row[12]) != 84 or row[16] != "Published fixture"):
-            raise ValueError(f"score or feedback changed in {label}")
-        if label in ("small", "unrelated") and row != sections["@@case small base"][0].split("\t"):
-            raise ValueError("unrelated data changed the selected grade")
-        print(f"PASS equivalence {label}: all 23 columns, enrollment={enrollment}")
+        for result in base:
+            row = result.split("\t")
+            if len(row) != 23 or int(row[0]) != TARGET or row[20].upper() != enrollment:
+                raise ValueError(f"unexpected detail shape or enrollment for {label}")
+            if label == "no_grade" and row[12].upper() != "NULL":
+                raise ValueError("expected no grade for the no-grade case")
+            if label != "no_grade" and (Decimal(row[12]) != 84 or row[16] != "Published fixture"):
+                raise ValueError(f"score or feedback changed in {label}")
+            if label in ("small", "unrelated") and result != sections["@@case small base"][0]:
+                raise ValueError("unrelated data changed the selected grade")
+        print(f"PASS equivalence {label}: {duplicates} row(s), all 23 columns, enrollment={enrollment}")
     for label in ("small", "unrelated"):
-        for variant in ("base", "candidate"):
+        for variant in VARIANTS:
             plans = [sections[f"@@plan {label} {variant} {i}"] for i in range(1, 8)]
             roots = []
             for plan in plans:
@@ -170,7 +193,7 @@ def report(path):
             print(f"PLAN {label} {variant}: n=7, median root={statistics.median(roots):.4f} ms "
                   f"(range {min(roots):.4f}–{max(roots):.4f})")
             for line in "\n".join(plans[1]).replace(r"\n", "\n").splitlines():
-                if MEASURE.search(line) and ("enrollments" in line or " on e " in line or " on g " in line):
+                if MEASURE.search(line) and any(term in line for term in ("enrollments", " on e ", " on g ", " on gx ", " on gy ", " on rnk")):
                     print(line.strip())
 
 
