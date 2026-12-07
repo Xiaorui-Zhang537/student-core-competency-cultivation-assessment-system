@@ -51,6 +51,7 @@ jobs:
         env:
           STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
           STUCORE_MYSQL_PASSWORD: smoke-db-test-only
+          STUCORE_HTTP_MAX_IN_FLIGHT: "200"
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           bash scripts/backend/smoke-submission-jdbc.sh recovery/backend/target/student-assessment-system-1.0.5.jar --mysql --http

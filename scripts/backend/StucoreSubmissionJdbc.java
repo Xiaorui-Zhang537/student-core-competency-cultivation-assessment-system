@@ -3,6 +3,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 
 import com.noncore.assessment.dto.request.SubmissionRequest;
 import com.noncore.assessment.entity.Submission;
@@ -59,7 +61,19 @@ class StucoreSubmissionJdbc {
 
     public static void main(String[] args) throws Exception {
         boolean mysql = java.util.Arrays.asList(args).contains("--mysql");
-        var source = createDataSource(mysql);
+        boolean http = java.util.Arrays.asList(args).contains("--http");
+        var standalone = createDataSource(mysql);
+        var poolConfig = new HikariConfig();
+        poolConfig.setDataSource(standalone);
+        poolConfig.setMaximumPoolSize(50);
+        poolConfig.setMinimumIdle(2);
+        poolConfig.setConnectionTimeout(10_000);
+        try (var pool = http ? new HikariDataSource(poolConfig) : null) {
+            run(args, mysql, http, pool == null ? standalone : pool);
+        }
+    }
+
+    private static void run(String[] args, boolean mysql, boolean http, javax.sql.DataSource source) throws Exception {
         try (Connection keepDatabaseOpen = source.getConnection()) {
             var jdbc = new JdbcTemplate(source);
             if (mysql) {
@@ -132,7 +146,7 @@ class StucoreSubmissionJdbc {
                 workers.shutdownNow();
                 if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("workers still active");
             }
-            if (java.util.Arrays.asList(args).contains("--http")) {
+            if (http) {
                 var proxy = new ProxyFactory(service);
                 proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
                 StucoreSubmissionHttp.run(jdbc, (SubmissionService) proxy.getProxy());

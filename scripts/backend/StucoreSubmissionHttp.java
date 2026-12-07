@@ -10,9 +10,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.Callable;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.controller.SubmissionController;
@@ -54,6 +55,7 @@ class StucoreSubmissionHttp {
         tomcat.setPort(0);
         ((org.apache.coyote.AbstractProtocol<?>) tomcat.getConnector().getProtocolHandler())
                 .setAddress(InetAddress.getByName("127.0.0.1"));
+        ((org.apache.coyote.AbstractProtocol<?>) tomcat.getConnector().getProtocolHandler()).setMaxThreads(200);
         var site = tomcat.addContext("", root);
         try (var mvc = new AnnotationConfigWebApplicationContext()) {
             mvc.register(Mvc.class);
@@ -102,29 +104,42 @@ class StucoreSubmissionHttp {
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
                 .version(HttpClient.Version.HTTP_1_1).build();
         var json = new ObjectMapper();
-        var workers = Executors.newFixedThreadPool(16);
+        int limit = Integer.parseInt(System.getenv().getOrDefault("STUCORE_HTTP_MAX_IN_FLIGHT", "16"));
+        if (limit < 1 || limit > 200) throw new IllegalArgumentException("HTTP concurrency must be 1–200");
+        checkRetryAndReadback(jdbc, port, client, json);
+        var workers = Executors.newFixedThreadPool(limit);
         try {
             for (int size : new int[]{24, 50, 100, 200}) {
                 long assignmentId = 1000L + size;
-                var destination = URI.create("http://127.0.0.1:" + port + "/assignments/" + assignmentId + "/submit");
-                var jobs = new ArrayList<Callable<Long>>();
+                var destination = target(port, assignmentId, "submit");
+                var jobs = new ArrayList<java.util.concurrent.Future<Long>>();
+                var ready = new CountDownLatch(Math.min(limit, size));
+                var startGate = new CountDownLatch(1);
+                var inFlight = new AtomicInteger();
+                var peak = new AtomicInteger();
                 for (long id = 2001; id <= 2000 + size; id++) {
                     long studentId = id;
-                    jobs.add(() -> submit(client, json, destination, studentId, assignmentId));
+                    jobs.add(workers.submit(() -> {
+                        ready.countDown();
+                        if (!startGate.await(10, TimeUnit.SECONDS)) throw new AssertionError("HTTP start timed out");
+                        return submit(client, json, destination, studentId, assignmentId, "synthetic " + studentId,
+                                1, inFlight, peak).duration();
+                    }));
                 }
+                if (!ready.await(10, TimeUnit.SECONDS)) throw new AssertionError("HTTP workers not ready");
                 long batchStart = System.nanoTime();
-                var results = workers.invokeAll(jobs, 60, TimeUnit.SECONDS);
-                double elapsed = (System.nanoTime() - batchStart) / 1e9;
+                startGate.countDown();
                 var latency = new long[size];
-                for (int i = 0; i < size; i++) latency[i] = results.get(i).get();
+                for (int i = 0; i < size; i++) latency[i] = jobs.get(i).get(30, TimeUnit.SECONDS);
+                double elapsed = (System.nanoTime() - batchStart) / 1e9;
                 Arrays.sort(latency);
                 StucoreSubmissionJdbc.checkCounts(jdbc, assignmentId, size);
                 if (size == 24) {
                     System.out.println("PASS HTTP warmup 24/24");
                 } else {
                     long p95 = latency[(int) Math.ceil(size * 0.95) - 1];
-                    System.out.printf("PASS HTTP %d/%d (up to 16 in flight), p95=%.1f ms, %.1f req/s%n",
-                            size, size, p95 / 1e6, size / elapsed);
+                    System.out.printf("PASS HTTP %d/%d, peak in flight=%d, p95=%.1f ms, %.1f req/s%n",
+                            size, size, peak.get(), p95 / 1e6, size / elapsed);
                 }
             }
         } finally {
@@ -133,25 +148,66 @@ class StucoreSubmissionHttp {
         }
     }
 
-    private static long submit(HttpClient client, ObjectMapper json, URI target, long studentId, long assignmentId)
+    private static void checkRetryAndReadback(JdbcTemplate jdbc, int port, HttpClient client, ObjectMapper json)
+            throws Exception {
+        long assignment = 1051;
+        long student = 2001;
+        var write = target(port, assignment, "submit");
+        var first = submit(client, json, write, student, assignment, "first", 1, null, null);
+        var retry = submit(client, json, write, student, assignment, "first", 2, null, null);
+        var revision = submit(client, json, write, student, assignment, "revised", 3, null, null);
+        StucoreSubmissionJdbc.eq(retry.id(), first.id());
+        StucoreSubmissionJdbc.eq(revision.id(), first.id());
+        var read = request(target(port, assignment, "submission"), student).GET().build();
+        var data = responseData(json, client.send(read, HttpResponse.BodyHandlers.ofString()));
+        StucoreSubmissionJdbc.eq(data.path("id").asLong(), first.id());
+        StucoreSubmissionJdbc.eq(data.path("submissionCount").asInt(), 3);
+        StucoreSubmissionJdbc.eq(data.path("content").asText(), "revised");
+        StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
+        System.out.println("PASS HTTP same-student retry, revision and readback");
+    }
+
+    private static URI target(int port, long assignment, String suffix) {
+        return URI.create("http://127.0.0.1:" + port + "/assignments/" + assignment + "/" + suffix);
+    }
+
+    private static HttpRequest.Builder request(URI target, long student) {
+        return HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(15))
+                .header("X-Synthetic-Student", Long.toString(student));
+    }
+
+    private record Result(long id, long duration) {}
+
+    private static Result submit(HttpClient client, ObjectMapper json, URI target, long studentId, long assignmentId,
+                                 String content, int attempt, AtomicInteger inFlight, AtomicInteger peak)
             throws IOException, InterruptedException {
-        String content = "synthetic " + studentId;
-        var request = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(15))
-                .header("Content-Type", "application/json").header("X-Synthetic-Student", Long.toString(studentId))
+        var request = request(target, studentId).header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(java.util.Map.of("content", content))))
                 .build();
+        if (peak != null) peak.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
         long start = System.nanoTime();
-        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response;
+        try {
+            response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        } finally {
+            if (inFlight != null) inFlight.decrementAndGet();
+        }
         long duration = System.nanoTime() - start;
+        var data = responseData(json, response);
+        StucoreSubmissionJdbc.eq(data.path("assignmentId").asLong(), assignmentId);
+        StucoreSubmissionJdbc.eq(data.path("studentId").asLong(), studentId);
+        StucoreSubmissionJdbc.eq(data.path("submissionCount").asInt(), attempt);
+        StucoreSubmissionJdbc.eq(data.path("content").asText(), content);
+        long id = data.path("id").asLong();
+        if (id <= 0) throw new AssertionError("missing submission ID");
+        return new Result(id, duration);
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode responseData(ObjectMapper json, HttpResponse<String> response)
+            throws IOException {
         StucoreSubmissionJdbc.eq(response.statusCode(), 200);
         var body = json.readTree(response.body());
         StucoreSubmissionJdbc.eq(body.path("code").asInt(), 200);
-        var data = body.path("data");
-        StucoreSubmissionJdbc.eq(data.path("assignmentId").asLong(), assignmentId);
-        StucoreSubmissionJdbc.eq(data.path("studentId").asLong(), studentId);
-        StucoreSubmissionJdbc.eq(data.path("submissionCount").asInt(), 1);
-        StucoreSubmissionJdbc.eq(data.path("content").asText(), content);
-        if (data.path("id").asLong() <= 0) throw new AssertionError("missing submission ID");
-        return duration;
+        return body.path("data");
     }
 }
