@@ -3,6 +3,7 @@ package com.noncore.assessment.mapper;
 import com.noncore.assessment.entity.Assignment;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 import com.noncore.assessment.dto.response.StudentDashboardResponse;
@@ -17,6 +18,9 @@ import com.noncore.assessment.dto.response.StudentDashboardResponse;
  */
 @Mapper
 public interface AssignmentMapper {
+
+    @Select("SELECT id FROM assignments WHERE id = #{assignmentId} AND deleted = false FOR UPDATE")
+    Long lockAssignmentById(@Param("assignmentId") Long assignmentId);
 
     /**
      * 插入新作业

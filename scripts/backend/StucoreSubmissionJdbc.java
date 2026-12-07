@@ -183,6 +183,21 @@ class StucoreSubmissionJdbc {
         eq(submissions.selectByAssignmentAndStudent(1L, 102L), null);
         System.out.println("PASS insert, resubmission and rollback through production SQL");
 
+        var draft = tx.execute(status -> service.saveDraft(2L, 101L, "original draft"));
+        tx.executeWithoutResult(status -> {
+            var promoted = service.submitAssignment(2L, 101L, request("rolled back formal submission"));
+            eq(promoted.getId(), draft.getId());
+            checkCounts(jdbc, 2L, 1);
+            status.setRollbackOnly();
+        });
+        var original = submissions.selectByAssignmentAndStudent(2L, 101L);
+        eq(original.getId(), draft.getId());
+        eq(original.getStatus(), "draft");
+        eq(original.getContent(), "original draft");
+        eq(original.getSubmissionCount(), 0);
+        eq(jdbc.queryForObject("SELECT submission_count FROM assignments WHERE id = 2", Integer.class), 0);
+        System.out.println("PASS draft promotion rollback restores the original draft and counter");
+
         var workers = Executors.newFixedThreadPool(16);
         try {
             for (int size : new int[]{50, 100, 200}) {

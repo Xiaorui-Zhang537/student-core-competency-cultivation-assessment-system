@@ -6,6 +6,8 @@ on:
       - '.github/workflows/submission-mysql-baseline.yml'
       - 'scripts/backend/**'
       - 'backend/src/main/java/com/noncore/assessment/service/impl/SubmissionServiceImpl.java'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/SubmissionMapper.java'
 permissions:
   contents: read
 jobs:
@@ -38,13 +40,14 @@ jobs:
           git init -q recovery
           git -C recovery fetch --no-tags --depth 1 "$remote" d7a675ea0e1e7d943c464de9eb877a72c5511c10
           git -C recovery checkout -q --detach FETCH_HEAD
-      - name: Package the recovery baseline with the candidate submission service
+      - name: Package the recovery baseline with candidate submission code
         shell: bash
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          source='backend/src/main/java/com/noncore/assessment/service/impl/SubmissionServiceImpl.java'
-          cp -- "$source" "recovery/$source"
+          for source in backend/src/main/java/com/noncore/assessment/{service/impl/SubmissionServiceImpl,mapper/AssignmentMapper,mapper/SubmissionMapper}.java; do
+            cp -- "$source" "recovery/$source"
+          done
           mvn -B -f recovery/backend/pom.xml package
       - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash

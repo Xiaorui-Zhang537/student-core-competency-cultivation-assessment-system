@@ -24,12 +24,16 @@ INSERT INTO users (id, username) VALUES (9, 'synthetic teacher');
 INSERT INTO courses (id, title) VALUES (7, 'synthetic course');
 INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, assignment_type) VALUES
   (1, 7, 9, 'serial assertions', FALSE, 'published', 'normal'),
+  (2, 7, 9, 'draft promotion rollback', FALSE, 'published', 'normal'),
   (50, 7, 9, '50 students', FALSE, 'published', 'normal'),
   (100, 7, 9, '100 students', FALSE, 'published', 'normal'),
   (200, 7, 9, '200 students', FALSE, 'published', 'normal'),
   (1024, 7, 9, 'HTTP warmup', FALSE, 'published', 'normal'),
   (1050, 7, 9, '50 HTTP students', FALSE, 'published', 'normal'),
   (1051, 7, 9, 'HTTP retry and readback', FALSE, 'published', 'normal'),
+  (1052, 7, 9, 'HTTP JSON draft promotion', FALSE, 'published', 'normal'),
+  (1053, 7, 9, 'HTTP form draft promotion', FALSE, 'published', 'normal'),
+  (1054, 7, 9, 'HTTP overlapping draft retry', FALSE, 'published', 'normal'),
   (1100, 7, 9, '100 HTTP students', FALSE, 'published', 'normal'),
   (1200, 7, 9, '200 HTTP students', FALSE, 'published', 'normal'),
   (1300, 7, 9, 'HTTP comparison 1300', FALSE, 'published', 'normal'),

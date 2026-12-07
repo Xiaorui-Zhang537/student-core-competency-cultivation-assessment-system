@@ -103,6 +103,7 @@ public class SubmissionServiceImpl implements SubmissionService {
 
         // 检查是否已提交
         Submission existingSubmission = submissionMapper.selectByAssignmentAndStudent(assignmentId, studentId);
+        boolean draftPromotion = existingSubmission != null && isUnsubmittedDraft(existingSubmission);
         
         Submission submission;
         boolean isNewSubmission = false;
@@ -131,19 +132,21 @@ public class SubmissionServiceImpl implements SubmissionService {
             submission.setUpdatedAt(LocalDateTime.now());
         }
 
+        boolean attachmentUpdated = false;
         // 处理文件上传
         if (file != null && !file.isEmpty()) {
             if (fileStorageService != null) {
                 FileRecord fileRecord = fileStorageService.uploadFile(file, studentId, "submission", assignmentId);
                 submission.setFileName(fileRecord.getOriginalName());
                 submission.setFilePath(fileRecord.getFilePath());
+                attachmentUpdated = true;
             } else {
                 logger.warn("文件存储服务不可用，跳过文件上传");
             }
         }
 
         // 保存提交记录
-        persistSubmission(submission, isNewSubmission);
+        persistSubmission(submission, isNewSubmission, draftPromotion, attachmentUpdated);
 
         logger.info("作业提交成功，提交ID: {}", submission.getId());
 
@@ -208,6 +211,7 @@ public class SubmissionServiceImpl implements SubmissionService {
 
         // 查是否已有提交
         Submission existingSubmission = submissionMapper.selectByAssignmentAndStudent(assignmentId, studentId);
+        boolean draftPromotion = existingSubmission != null && isUnsubmittedDraft(existingSubmission);
 
         Submission submission;
         boolean isNewSubmission = false;
@@ -234,6 +238,7 @@ public class SubmissionServiceImpl implements SubmissionService {
             submission.setUpdatedAt(LocalDateTime.now());
         }
 
+        boolean attachmentUpdated = false;
         // 若传入 fileIds，从文件记录表读取首个文件信息回填名称与路径（保持最小改动兼容现有Submission字段）
         if (fileId != null) {
             try {
@@ -245,13 +250,14 @@ public class SubmissionServiceImpl implements SubmissionService {
                 if (fileRecord != null) {
                     submission.setFileName(fileRecord.getOriginalName());
                     submission.setFilePath(fileRecord.getFilePath());
+                    attachmentUpdated = true;
                 }
             } catch (Exception e) {
                 logger.warn("回填文件信息失败，fileId={}", fileId, e);
             }
         }
 
-        persistSubmission(submission, isNewSubmission);
+        persistSubmission(submission, isNewSubmission, draftPromotion, attachmentUpdated);
 
         // 将预上传的所有文件重绑到具体的 submissionId，目的为 submission
         if (request != null && request.getFileIds() != null && !request.getFileIds().isEmpty()) {
@@ -266,10 +272,36 @@ public class SubmissionServiceImpl implements SubmissionService {
         return submission;
     }
 
-    private void persistSubmission(Submission submission, boolean isNewSubmission) {
-        if (isNewSubmission) {
-            // 先锁定作业并更新计数，再插入带外键的提交；任一步失败由外层事务统一回滚。
+    private boolean isUnsubmittedDraft(Submission submission) {
+        return "draft".equalsIgnoreCase(submission.getStatus())
+                && (submission.getSubmissionCount() == null || submission.getSubmissionCount() == 0);
+    }
+
+    private void persistSubmission(Submission submission, boolean isNewSubmission,
+                                   boolean draftPromotion, boolean attachmentUpdated) {
+        boolean firstFormalSubmission = isNewSubmission;
+        if (draftPromotion) {
+            // 先锁作业、再锁提交记录。使用当前读，避免重叠请求重复把同一份草稿算作首次提交。
+            if (assignmentMapper.lockAssignmentById(submission.getAssignmentId()) == null) {
+                throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
+            }
+            Submission current = submissionMapper.selectSubmissionStateForUpdate(submission.getId());
+            if (current == null) {
+                throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
+            }
+            firstFormalSubmission = isUnsubmittedDraft(current);
+            int attempts = current.getSubmissionCount() == null ? 0 : current.getSubmissionCount();
+            submission.setSubmissionCount(attempts + 1);
+            if (!attachmentUpdated) {
+                submission.setFileName(current.getFileName());
+                submission.setFilePath(current.getFilePath());
+            }
+        }
+        if (firstFormalSubmission) {
+            // 首次正式提交计一次，即使此前有草稿；事务失败时记录和计数一并回滚。
             assignmentMapper.updateSubmissionCount(submission.getAssignmentId(), 1);
+        }
+        if (isNewSubmission) {
             submissionMapper.insertSubmission(submission);
         } else {
             submissionMapper.updateSubmission(submission);

@@ -135,6 +135,9 @@ class StucoreSubmissionHttp {
         int limit = Integer.parseInt(System.getenv().getOrDefault("STUCORE_HTTP_MAX_IN_FLIGHT", "16"));
         if (limit < 1 || limit > 200) throw new IllegalArgumentException("HTTP concurrency must be 1–200");
         checkRetryAndReadback(jdbc, port, client, json);
+        checkDraftPromotion(jdbc, port, client, json, 1052, true);
+        checkDraftPromotion(jdbc, port, client, json, 1053, false);
+        checkOverlappingDraftRetry(jdbc, port, client, json);
         var workers = Executors.newFixedThreadPool(limit);
         try {
             for (int size : new int[]{24, 50, 100, 200}) {
@@ -214,6 +217,109 @@ class StucoreSubmissionHttp {
         StucoreSubmissionJdbc.eq(data.path("content").asText(), "revised");
         StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
         System.out.println("PASS HTTP same-student retry, revision and readback");
+    }
+
+    private static void checkDraftPromotion(JdbcTemplate jdbc, int port, HttpClient client, ObjectMapper json,
+                                             long assignment, boolean jsonSubmit) throws Exception {
+        long student = 2001;
+        var draftUrl = target(port, assignment, "draft");
+        var readUrl = target(port, assignment, "submission");
+        var writeUrl = target(port, assignment, "submit");
+        var draft = postText(client, json, draftUrl, student, "initial draft");
+        var edited = postText(client, json, draftUrl, student, "edited draft");
+        long id = draft.path("id").asLong();
+        if (id <= 0) throw new AssertionError("missing draft ID");
+        StucoreSubmissionJdbc.eq(edited.path("id").asLong(), id);
+        checkState(readBack(client, json, readUrl, student), id, "draft", "edited draft", 0);
+        StucoreSubmissionJdbc.eq(assignmentCounter(jdbc, assignment), 0);
+
+        if (jsonSubmit) {
+            StucoreSubmissionJdbc.eq(submit(client, json, writeUrl, student, assignment,
+                    "first formal", 1, null, null).id(), id);
+        } else {
+            checkState(postText(client, json, writeUrl, student, "first formal"), id, "submitted", "first formal", 1);
+        }
+        checkState(readBack(client, json, readUrl, student), id, "submitted", "first formal", 1);
+        StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
+        StucoreSubmissionJdbc.eq(submit(client, json, writeUrl, student, assignment,
+                "first formal", 2, null, null).id(), id);
+        StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
+
+        // The teacher returning already submitted work does not create a second first submission.
+        jdbc.update("INSERT INTO grades (id, student_id, assignment_id, submission_id, status, deleted)"
+                + " VALUES (?, ?, ?, ?, 'returned', FALSE)", assignment, student, assignment, id);
+        checkState(postText(client, json, draftUrl, student, "returned draft"), id, "draft", "returned draft", 2);
+        StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
+        StucoreSubmissionJdbc.eq(submit(client, json, writeUrl, student, assignment,
+                "resubmitted", 3, null, null).id(), id);
+        checkState(readBack(client, json, readUrl, student), id, "submitted", "resubmitted", 3);
+        StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
+        System.out.println("PASS HTTP draft promotion, retry and returned draft ("
+                + (jsonSubmit ? "JSON" : "form") + ")");
+    }
+
+    private static void checkOverlappingDraftRetry(JdbcTemplate jdbc, int port, HttpClient client, ObjectMapper json)
+            throws Exception {
+        long assignment = 1054;
+        long student = 2001;
+        var draft = postText(client, json, target(port, assignment, "draft"), student, "retry draft");
+        long id = draft.path("id").asLong();
+        var write = target(port, assignment, "submit");
+        var ready = new CountDownLatch(2);
+        var send = new CountDownLatch(1);
+        var worker = Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Callable<com.fasterxml.jackson.databind.JsonNode> attempt = () -> {
+                ready.countDown();
+                if (!send.await(5, TimeUnit.SECONDS)) throw new AssertionError("retry start timed out");
+                return postText(client, json, write, student, "retry content");
+            };
+            var first = worker.submit(attempt);
+            var second = worker.submit(attempt);
+            if (!ready.await(5, TimeUnit.SECONDS)) throw new AssertionError("retry workers not ready");
+            send.countDown();
+            var a = first.get(20, TimeUnit.SECONDS);
+            var b = second.get(20, TimeUnit.SECONDS);
+            int left = a.path("submissionCount").asInt();
+            int right = b.path("submissionCount").asInt();
+            StucoreSubmissionJdbc.eq(Math.min(left, right), 1);
+            StucoreSubmissionJdbc.eq(Math.max(left, right), 2);
+            checkState(a, id, "submitted", "retry content", left);
+            checkState(b, id, "submitted", "retry content", right);
+            checkState(readBack(client, json, target(port, assignment, "submission"), student),
+                    id, "submitted", "retry content", 2);
+            StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
+            System.out.println("PASS HTTP overlapping retry of an existing first draft");
+        } finally {
+            worker.shutdownNow();
+            if (!worker.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("retry workers still active");
+        }
+    }
+
+    private static int assignmentCounter(JdbcTemplate jdbc, long assignment) {
+        return jdbc.queryForObject("SELECT submission_count FROM assignments WHERE id = ?", Integer.class, assignment);
+    }
+
+    private static void checkState(com.fasterxml.jackson.databind.JsonNode data, long id, String status,
+                                   String content, int attempts) {
+        StucoreSubmissionJdbc.eq(data.path("id").asLong(), id);
+        StucoreSubmissionJdbc.eq(data.path("status").asText(), status);
+        StucoreSubmissionJdbc.eq(data.path("content").asText(), content);
+        StucoreSubmissionJdbc.eq(data.path("submissionCount").asInt(), attempts);
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode readBack(HttpClient client, ObjectMapper json, URI readUrl,
+                                                                     long student) throws Exception {
+        return responseData(json, client.send(request(readUrl, student).GET().build(),
+                HttpResponse.BodyHandlers.ofString()));
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode postText(HttpClient client, ObjectMapper json, URI url,
+                                                                     long student, String content) throws Exception {
+        var form = "content=" + java.net.URLEncoder.encode(content, java.nio.charset.StandardCharsets.UTF_8);
+        var post = request(url, student).header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(form)).build();
+        return responseData(json, client.send(post, HttpResponse.BodyHandlers.ofString()));
     }
 
     private static URI target(int port, long assignment, String suffix) {
