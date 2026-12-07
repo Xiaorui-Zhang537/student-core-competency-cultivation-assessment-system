@@ -34,7 +34,9 @@
 
 - [事务回归](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/47627665147)：统一首次提交时作业计数与提交记录的写入顺序之后，首次提交、重交、事务回滚及 50／100／200 名学生批次均通过；实际记录与作业计数一致。
 - [HTTP 同机对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/47733207524)：相同配置下各发 200 条请求，单作业的端到端 P95 为 576.8／546.7 ms，四作业分摊后为 242.9／108.8 ms，正反顺序的结果方向一致。单作业的计数更新耗时也更长；实际在途峰值并未固定，不能据此推断生产容量。
-- 尚未覆盖真实 JWT、Redis、附件、同一账号的重叠提交、混合读写及三轮重复采样。后续优先检验重试／重交时是否仍保存正确记录，再根据相同负载下的延迟和写入结果决定是否需要改动；不能因离线压测通过而跳过完整构建。
+- [草稿与重交](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/47755051091)：首次由草稿转正保持原记录，只增加一次作业提交计数；覆盖退回后继续编辑、双请求重试和事务回滚。
+- [附件读回](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/47756187224)：合成文本文件实际写入临时磁盘；JSON 预上传和表单直传都关联正式提交记录，学生／教师列表、教师下载和 ZIP 的内容一致。
+- 尚未覆盖真实 JWT、Redis、课程访问控制、生产对象存储或混合负载，不应视为上线通过。下一批使用同一隔离环境验证教师保存及发布成绩后，学生读回的分数、评语和提交状态是否一致。只核验现有人工流程，不改评分或发布规则。
 
 ## 审批与停止条件
 
