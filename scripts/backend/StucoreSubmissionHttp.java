@@ -41,6 +41,34 @@ class StucoreSubmissionHttp {
     static class Mvc {}
 
     static void run(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings) throws Exception {
+        withServer(service, port -> runBatches(jdbc, port, timings));
+    }
+
+    @FunctionalInterface
+    private interface ServerCase {
+        void run(int port) throws Exception;
+    }
+
+    static void runPoolCase(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
+                            long warmupId, long measuredId, String label) throws Exception {
+        withServer(service, port -> {
+            var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
+                    .version(HttpClient.Version.HTTP_1_1).build();
+            var workers = Executors.newFixedThreadPool(200);
+            try {
+                var json = new ObjectMapper();
+                runBatch(jdbc, port, client, json, workers, 200, 24, new long[]{warmupId},
+                        label + " warmup", false, timings);
+                runBatch(jdbc, port, client, json, workers, 200, 200, new long[]{measuredId},
+                        label, true, timings);
+            } finally {
+                workers.shutdownNow();
+                if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("HTTP workers still active");
+            }
+        });
+    }
+
+    private static void withServer(SubmissionService service, ServerCase scenario) throws Exception {
         var users = (UserService) Proxy.newProxyInstance(UserService.class.getClassLoader(),
                 new Class<?>[]{UserService.class}, (proxy, method, args) -> {
                     if (!"getUserProfile".equals(method.getName())) throw new AssertionError(method.getName());
@@ -91,7 +119,7 @@ class StucoreSubmissionHttp {
             site.addFilterMap(mapping);
             tomcat.start();
             try {
-                runBatches(jdbc, tomcat.getConnector().getLocalPort(), timings);
+                scenario.run(tomcat.getConnector().getLocalPort());
             } finally {
                 tomcat.stop();
             }
@@ -165,7 +193,7 @@ class StucoreSubmissionHttp {
             System.out.printf("PASS %s: %d/%d, peak in flight=%d, p95=%.1f ms, %.1f req/s%n",
                     label, size, size, peak.get(), p95 / 1e6, size / elapsed);
         } else {
-            System.out.println("PASS HTTP warmup 24/24");
+            System.out.printf("PASS %s: %d/%d warmup%n", label, size, size);
         }
     }
 

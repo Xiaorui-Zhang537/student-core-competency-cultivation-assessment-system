@@ -63,22 +63,10 @@ class StucoreSubmissionJdbc {
         boolean mysql = java.util.Arrays.asList(args).contains("--mysql");
         boolean http = java.util.Arrays.asList(args).contains("--http");
         var standalone = createDataSource(mysql);
-        var timings = new StucoreSubmissionTimings();
-        var poolConfig = new HikariConfig();
-        poolConfig.setDataSource(standalone);
-        poolConfig.setMaximumPoolSize(50);
-        poolConfig.setMinimumIdle(2);
-        poolConfig.setConnectionTimeout(10_000);
-        poolConfig.setMetricsTrackerFactory(timings.poolMetrics());
-        try (var pool = http ? new HikariDataSource(poolConfig) : null) {
-            run(args, mysql, http, pool == null ? standalone : pool, timings);
-        }
-    }
-
-    private static void run(String[] args, boolean mysql, boolean http, javax.sql.DataSource source,
-                            StucoreSubmissionTimings timings) throws Exception {
-        try (Connection keepDatabaseOpen = source.getConnection()) {
-            var jdbc = new JdbcTemplate(source);
+        boolean comparePools = "true".equals(System.getenv("STUCORE_HTTP_COMPARE_POOLS"));
+        if (comparePools && !http) throw new IllegalArgumentException("pool comparison requires --http");
+        try (Connection keepDatabaseOpen = standalone.getConnection()) {
+            var jdbc = new JdbcTemplate(standalone);
             if (mysql) {
                 int tables = jdbc.queryForObject(
                         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()", Integer.class);
@@ -88,74 +76,141 @@ class StucoreSubmissionJdbc {
             }
             var db = keepDatabaseOpen.getMetaData();
             System.out.printf("Database: %s %s%n", db.getDatabaseProductName(), db.getDatabaseProductVersion());
-            new ResourceDatabasePopulator(new FileSystemResource(args[0])).execute(source);
-            var config = new Configuration(new Environment("isolated", new SpringManagedTransactionFactory(), source));
-            if (http) config.addInterceptor(timings);
-            for (String mapper : List.of("SubmissionMapper", "AssignmentMapper", "GradeMapper")) {
-                String resource = "mapper/" + mapper + ".xml";
-                try (var xml = StucoreSubmissionJdbc.class.getClassLoader().getResourceAsStream(resource)) {
-                    if (xml == null) throw new IllegalStateException("missing production mapper " + resource);
-                    new XMLMapperBuilder(xml, config, resource, config.getSqlFragments()).parse();
-                }
-            }
-            var session = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(config));
-            var assignments = session.getMapper(AssignmentMapper.class);
-            var submissions = session.getMapper(SubmissionMapper.class);
-            var grades = session.getMapper(GradeMapper.class);
-            var service = new SubmissionServiceImpl(submissions, assignments, null, grades, null, null, null);
-            var manager = new DataSourceTransactionManager(source);
-            var tx = new TransactionTemplate(manager);
-            eq(grades.selectByStudentAndAssignment(101L, 1L), null);
-            var first = tx.execute(status -> service.submitAssignment(1L, 101L, request("first")));
-            if (first == null || first.getId() == null) throw new AssertionError("no generated submission ID");
-            var next = tx.execute(status -> service.submitAssignment(1L, 101L, request("revised")));
-            eq(next.getId(), first.getId());
-            var saved = submissions.selectByAssignmentAndStudent(1L, 101L);
-            eq(saved.getSubmissionCount(), 2);
-            eq(saved.getContent(), "revised");
-            checkCounts(jdbc, 1L, 1);
-            tx.executeWithoutResult(status -> {
-                service.submitAssignment(1L, 102L, request("rolled back"));
-                checkCounts(jdbc, 1L, 2);
-                status.setRollbackOnly();
-            });
-            checkCounts(jdbc, 1L, 1);
-            eq(submissions.selectByAssignmentAndStudent(1L, 102L), null);
-            System.out.println("PASS insert, resubmission and rollback through production SQL");
+            new ResourceDatabasePopulator(new FileSystemResource(args[0])).execute(standalone);
 
-            var workers = Executors.newFixedThreadPool(16);
-            try {
-                for (int size : new int[]{50, 100, 200}) {
-                    long assignmentId = size;
-                    var jobs = new ArrayList<java.util.concurrent.Callable<Submission>>();
-                    for (long id = 1; id <= size; id++) {
-                        long studentId = 1000 + id;
-                        jobs.add(() -> tx.execute(status ->
-                                service.submitAssignment(assignmentId, studentId, request("batch " + studentId))));
-                    }
-                    var results = workers.invokeAll(jobs, 45, TimeUnit.SECONDS);
-                    for (int i = 0; i < results.size(); i++) {
-                        var result = results.get(i).get();
-                        eq(result.getStudentId(), 1001L + i);
-                        eq(result.getSubmissionCount(), 1);
-                    }
-                    checkCounts(jdbc, assignmentId, size);
-                    eq(jdbc.queryForObject(
-                            "SELECT COUNT(*) FROM submissions WHERE assignment_id = ? AND submission_count = 1",
-                            Integer.class, assignmentId), size);
-                    System.out.printf("PASS %d distinct students, up to 16 workers: stored rows and counters match%n", size);
-                }
-                checkCounts(jdbc, 1L, 1);
-            } finally {
-                workers.shutdownNow();
-                if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("workers still active");
+            var timings = new StucoreSubmissionTimings();
+            try (var pool = http ? newPool(standalone, 50, 2, timings) : null) {
+                runRegression(pool == null ? standalone : pool, http, timings);
             }
-            if (http) {
-                var proxy = new ProxyFactory(service);
-                proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
-                StucoreSubmissionHttp.run(jdbc, (SubmissionService) proxy.getProxy(), timings);
+
+            if (comparePools) comparePools(standalone, jdbc);
+        }
+    }
+
+    private static HikariDataSource newPool(javax.sql.DataSource source, int cap, int minIdle,
+                                             StucoreSubmissionTimings timings) {
+        var config = new HikariConfig();
+        config.setDataSource(source);
+        config.setMaximumPoolSize(cap);
+        config.setMinimumIdle(minIdle);
+        config.setConnectionTimeout(10_000);
+        config.setMetricsTrackerFactory(timings.poolMetrics());
+        return new HikariDataSource(config);
+    }
+
+    private record Harness(SubmissionServiceImpl service, DataSourceTransactionManager manager,
+                           SubmissionMapper submissions, GradeMapper grades) {
+        SubmissionService transactionalService() {
+            var proxy = new ProxyFactory(service);
+            proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
+            return (SubmissionService) proxy.getProxy();
+        }
+    }
+
+    private static Harness createHarness(javax.sql.DataSource source, StucoreSubmissionTimings timings)
+            throws Exception {
+        var config = new Configuration(new Environment("isolated", new SpringManagedTransactionFactory(), source));
+        if (timings != null) config.addInterceptor(timings);
+        for (String mapper : List.of("SubmissionMapper", "AssignmentMapper", "GradeMapper")) {
+            String resource = "mapper/" + mapper + ".xml";
+            try (var xml = StucoreSubmissionJdbc.class.getClassLoader().getResourceAsStream(resource)) {
+                if (xml == null) throw new IllegalStateException("missing production mapper " + resource);
+                new XMLMapperBuilder(xml, config, resource, config.getSqlFragments()).parse();
             }
         }
+        var session = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(config));
+        var submissions = session.getMapper(SubmissionMapper.class);
+        var grades = session.getMapper(GradeMapper.class);
+        var service = new SubmissionServiceImpl(submissions, session.getMapper(AssignmentMapper.class),
+                null, grades, null, null, null);
+        return new Harness(service, new DataSourceTransactionManager(source), submissions, grades);
+    }
+
+    private static void comparePools(javax.sql.DataSource source, JdbcTemplate fixtures) throws Exception {
+        int[] order = {16, 32, 50, 50, 32, 16};
+        for (int index = 0; index < order.length; index++) {
+            int cap = order[index];
+            long warmupId = 1400L + 2L * index;
+            long measuredId = warmupId + 1;
+            for (long id : new long[]{warmupId, measuredId}) {
+                fixtures.update("""
+                        INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, assignment_type)
+                        VALUES (?, 7, 9, 'HTTP pool comparison', FALSE, 'published', 'normal')
+                        """, id);
+            }
+
+            var timings = new StucoreSubmissionTimings();
+            try (var pool = newPool(source, cap, 2, timings)) {
+                // Pre-open all connections so creating them doesn't skew the measured burst.
+                var opened = new ArrayList<Connection>();
+                try {
+                    for (int i = 0; i < cap; i++) opened.add(pool.getConnection());
+                    eq(pool.getHikariPoolMXBean().getActiveConnections(), cap);
+                } finally {
+                    for (var connection : opened) connection.close();
+                }
+                var harness = createHarness(pool, timings);
+                String label = "POOL " + (index < 3 ? "A" : "B") + " cap=" + cap;
+                StucoreSubmissionHttp.runPoolCase(new JdbcTemplate(pool), harness.transactionalService(), timings,
+                        warmupId, measuredId, label);
+            }
+        }
+    }
+
+    private static void runRegression(javax.sql.DataSource source, boolean http, StucoreSubmissionTimings timings)
+            throws Exception {
+        var jdbc = new JdbcTemplate(source);
+        var harness = createHarness(source, http ? timings : null);
+        var service = harness.service();
+        var grades = harness.grades();
+        var submissions = harness.submissions();
+        var tx = new TransactionTemplate(harness.manager());
+        eq(grades.selectByStudentAndAssignment(101L, 1L), null);
+        var first = tx.execute(status -> service.submitAssignment(1L, 101L, request("first")));
+        if (first == null || first.getId() == null) throw new AssertionError("no generated submission ID");
+        var next = tx.execute(status -> service.submitAssignment(1L, 101L, request("revised")));
+        eq(next.getId(), first.getId());
+        var saved = submissions.selectByAssignmentAndStudent(1L, 101L);
+        eq(saved.getSubmissionCount(), 2);
+        eq(saved.getContent(), "revised");
+        checkCounts(jdbc, 1L, 1);
+        tx.executeWithoutResult(status -> {
+            service.submitAssignment(1L, 102L, request("rolled back"));
+            checkCounts(jdbc, 1L, 2);
+            status.setRollbackOnly();
+        });
+        checkCounts(jdbc, 1L, 1);
+        eq(submissions.selectByAssignmentAndStudent(1L, 102L), null);
+        System.out.println("PASS insert, resubmission and rollback through production SQL");
+
+        var workers = Executors.newFixedThreadPool(16);
+        try {
+            for (int size : new int[]{50, 100, 200}) {
+                long assignmentId = size;
+                var jobs = new ArrayList<java.util.concurrent.Callable<Submission>>();
+                for (long id = 1; id <= size; id++) {
+                    long studentId = 1000 + id;
+                    jobs.add(() -> tx.execute(status ->
+                            service.submitAssignment(assignmentId, studentId, request("batch " + studentId))));
+                }
+                var results = workers.invokeAll(jobs, 45, TimeUnit.SECONDS);
+                for (int i = 0; i < results.size(); i++) {
+                    var result = results.get(i).get();
+                    eq(result.getStudentId(), 1001L + i);
+                    eq(result.getSubmissionCount(), 1);
+                }
+                checkCounts(jdbc, assignmentId, size);
+                eq(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM submissions WHERE assignment_id = ? AND submission_count = 1",
+                        Integer.class, assignmentId), size);
+                System.out.printf("PASS %d distinct students, up to 16 workers: stored rows and counters match%n", size);
+            }
+            checkCounts(jdbc, 1L, 1);
+        } finally {
+            workers.shutdownNow();
+            if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("workers still active");
+        }
+        if (http) StucoreSubmissionHttp.run(jdbc, harness.transactionalService(), timings);
     }
 
     static void checkCounts(JdbcTemplate jdbc, long assignmentId, int expected) {
