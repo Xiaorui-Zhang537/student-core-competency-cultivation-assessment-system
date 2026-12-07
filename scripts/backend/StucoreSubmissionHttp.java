@@ -46,11 +46,16 @@ class StucoreSubmissionHttp {
 
     static void run(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
                     FileStorageService files, GradeService grades) throws Exception {
-        withServer(service, files, grades, port -> {
+        withServer(service, files, grades, timings, port -> {
             StucoreSubmissionAttachments.check(jdbc, port);
             StucoreManualGrading.check(jdbc, port);
             runBatches(jdbc, port, timings);
         });
+    }
+
+    static void runMixed(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings)
+            throws Exception {
+        withServer(service, null, null, timings, port -> StucoreSubmissionMixed.run(jdbc, port, timings));
     }
 
     @FunctionalInterface
@@ -60,7 +65,7 @@ class StucoreSubmissionHttp {
 
     static void runPoolCase(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
                             long warmupId, long measuredId, String label) throws Exception {
-        withServer(service, null, null, port -> {
+        withServer(service, null, null, timings, port -> {
             var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
                     .version(HttpClient.Version.HTTP_1_1).build();
             var workers = Executors.newFixedThreadPool(200);
@@ -78,7 +83,7 @@ class StucoreSubmissionHttp {
     }
 
     private static void withServer(SubmissionService service, FileStorageService files, GradeService grades,
-                                  ServerCase scenario) throws Exception {
+                                  StucoreSubmissionTimings timings, ServerCase scenario) throws Exception {
         var users = (UserService) Proxy.newProxyInstance(UserService.class.getClassLoader(),
                 new Class<?>[]{UserService.class}, (proxy, method, args) -> {
                     if (!"getUserProfile".equals(method.getName())) throw new AssertionError(method.getName());
@@ -127,8 +132,10 @@ class StucoreSubmissionHttp {
                         id, null, List.of(new SimpleGrantedAuthority(teacher ? "ROLE_TEACHER" : "ROLE_STUDENT"))));
                 SecurityContextHolder.setContext(context);
                 try {
+                    timings.enterHttp(((HttpServletRequest) request).getMethod());
                     chain.doFilter(request, response);
                 } finally {
+                    timings.leaveHttp();
                     SecurityContextHolder.clearContext();
                 }
             });
@@ -136,10 +143,8 @@ class StucoreSubmissionHttp {
             var mapping = new FilterMap();
             mapping.setFilterName(filter.getFilterName());
             mapping.addURLPattern("/assignments/*");
-            if (files != null) {
-                mapping.addURLPattern("/files/*");
-                mapping.addURLPattern("/submissions/*");
-            }
+            mapping.addURLPattern("/submissions/*");
+            if (files != null) mapping.addURLPattern("/files/*");
             site.addFilterMap(mapping);
             if (grades != null) mapping.addURLPattern("/grades/*");
             tomcat.start();
@@ -380,11 +385,11 @@ class StucoreSubmissionHttp {
         return responseData(json, client.send(post, HttpResponse.BodyHandlers.ofString()));
     }
 
-    private static URI target(int port, long assignment, String suffix) {
+    static URI target(int port, long assignment, String suffix) {
         return URI.create("http://127.0.0.1:" + port + "/assignments/" + assignment + "/" + suffix);
     }
 
-    private static HttpRequest.Builder request(URI target, long student) {
+    static HttpRequest.Builder request(URI target, long student) {
         return HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(15))
                 .header("X-Synthetic-Student", Long.toString(student));
     }
@@ -416,7 +421,7 @@ class StucoreSubmissionHttp {
         return new Result(id, duration);
     }
 
-    private static com.fasterxml.jackson.databind.JsonNode responseData(ObjectMapper json, HttpResponse<String> response)
+    static com.fasterxml.jackson.databind.JsonNode responseData(ObjectMapper json, HttpResponse<String> response)
             throws IOException {
         StucoreSubmissionJdbc.eq(response.statusCode(), 200);
         var body = json.readTree(response.body());

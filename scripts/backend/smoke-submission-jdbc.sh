@@ -51,6 +51,6 @@ trap 'rm -rf -- "$sandbox"' EXIT
     exit 2
   fi
   classpath="BOOT-INF/classes:BOOT-INF/lib/*$extra_classpath"
-  "$javac_bin" -proc:none -classpath "$classpath" -d harness "$script_dir"/StucoreSubmission{Jdbc,Http,Timings,Attachments}.java "$script_dir/StucoreManualGrading.java"
+  "$javac_bin" -proc:none -classpath "$classpath" -d harness "$script_dir"/StucoreSubmission{Jdbc,Http,Timings,Attachments,Mixed}.java "$script_dir/StucoreManualGrading.java"
   "$java_bin" -classpath "harness:$classpath" StucoreSubmissionJdbc "$script_dir/submission-jdbc-fixture.sql" "${engine_args[@]}"
 )

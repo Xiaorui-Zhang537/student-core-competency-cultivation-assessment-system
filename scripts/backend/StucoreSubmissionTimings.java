@@ -15,8 +15,24 @@ import org.apache.ibatis.plugin.Signature;
 class StucoreSubmissionTimings implements Interceptor {
     private static final String MAPPERS = "com.noncore.assessment.mapper.";
     private volatile Batch active;
+    private final ThreadLocal<Boolean> mixedWrite = new ThreadLocal<>();
+
+    void enterHttp(String method) {
+        Batch b = active;
+        if (b != null && b.mixed) mixedWrite.set("POST".equals(method));
+    }
+
+    void leaveHttp() {
+        mixedWrite.remove();
+    }
 
     private static final class Batch {
+        final boolean mixed;
+        final ConcurrentLinkedQueue<Long> reads = new ConcurrentLinkedQueue<>();
+        final ConcurrentLinkedQueue<Long> writes = new ConcurrentLinkedQueue<>();
+
+        Batch(boolean mixed) { this.mixed = mixed; }
+
         final ConcurrentLinkedQueue<Long> acquire = new ConcurrentLinkedQueue<>();
         final ConcurrentLinkedQueue<Long> hold = new ConcurrentLinkedQueue<>();
         final ConcurrentLinkedQueue<Long> counter = new ConcurrentLinkedQueue<>();
@@ -29,7 +45,12 @@ class StucoreSubmissionTimings implements Interceptor {
             @Override
             public void recordConnectionAcquiredNanos(long nanos) {
                 Batch b = active;
-                if (b != null) b.acquire.add(nanos);
+                if (b == null) return;
+                b.acquire.add(nanos);
+                if (b.mixed) {
+                    Boolean write = mixedWrite.get();
+                    if (write != null) (write ? b.writes : b.reads).add(nanos);
+                }
             }
 
             @Override
@@ -67,7 +88,30 @@ class StucoreSubmissionTimings implements Interceptor {
 
     void start() {
         if (active != null) throw new IllegalStateException("a batch is already being measured");
-        active = new Batch();
+        active = new Batch(false);
+    }
+
+    void startMixed() {
+        if (active != null) throw new IllegalStateException("a batch is already being measured");
+        active = new Batch(true);
+    }
+
+    void finishMixed(int reads, int writes, String label) {
+        Batch b = active;
+        active = null;
+        if (b == null || !b.mixed) throw new IllegalStateException("no active mixed measurement");
+        StucoreSubmissionJdbc.eq(b.acquire.size(), b.reads.size() + b.writes.size());
+        StucoreSubmissionJdbc.eq(b.reads.size(), reads);
+        StucoreSubmissionJdbc.eq(b.writes.size(), writes);
+        StucoreSubmissionJdbc.eq(b.counter.size(), writes);
+        StucoreSubmissionJdbc.eq(b.insert.size(), writes);
+        StucoreSubmissionJdbc.eq(b.timeouts.get(), 0);
+        System.out.printf("POOL %s: read acquire p95=%s, write acquire p95=%s, timeouts=%d%n",
+                label, formatP95(b.reads), formatP95(b.writes), b.timeouts.get());
+    }
+
+    private static String formatP95(ConcurrentLinkedQueue<Long> values) {
+        return values.isEmpty() ? "n/a" : String.format(java.util.Locale.ROOT, "%.1f ms", p95(values));
     }
 
     void finish(int size, String label) {

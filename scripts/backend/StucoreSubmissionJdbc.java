@@ -68,7 +68,8 @@ class StucoreSubmissionJdbc {
         boolean http = java.util.Arrays.asList(args).contains("--http");
         var standalone = createDataSource(mysql);
         boolean comparePools = "true".equals(System.getenv("STUCORE_HTTP_COMPARE_POOLS"));
-        if (comparePools && !http) throw new IllegalArgumentException("pool comparison requires --http");
+        boolean mixed = "true".equals(System.getenv("STUCORE_HTTP_MIXED"));
+        if ((comparePools || mixed) && !http) throw new IllegalArgumentException("HTTP benchmarks require --http");
         try (Connection keepDatabaseOpen = standalone.getConnection()) {
             var jdbc = new JdbcTemplate(standalone);
             if (mysql) {
@@ -88,6 +89,13 @@ class StucoreSubmissionJdbc {
             }
 
             if (comparePools) comparePools(standalone, jdbc);
+            if (mixed) {
+                var mixedTimings = new StucoreSubmissionTimings();
+                try (var pool = newPool(standalone, 50, 2, mixedTimings)) {
+                    var harness = createHarness(pool, mixedTimings, false);
+                    StucoreSubmissionHttp.runMixed(jdbc, harness.transactionalService(), mixedTimings);
+                }
+            }
         }
     }
 
