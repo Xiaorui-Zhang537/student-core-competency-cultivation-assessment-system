@@ -14,13 +14,19 @@ CREATE TABLE submissions (
   submitted_at TIMESTAMP, is_late BOOLEAN, created_at TIMESTAMP, updated_at TIMESTAMP,
   UNIQUE (assignment_id, student_id), FOREIGN KEY (assignment_id) REFERENCES assignments(id)
 );
+CREATE TABLE file_records (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY, original_name VARCHAR(255) NOT NULL, saved_name VARCHAR(255) NOT NULL,
+  file_path VARCHAR(500) NOT NULL, file_size BIGINT NOT NULL, file_type VARCHAR(100), mime_type VARCHAR(100),
+  uploader_id BIGINT NOT NULL, related_type VARCHAR(50), related_id BIGINT, download_count INT DEFAULT 0,
+  created_at TIMESTAMP, FOREIGN KEY (uploader_id) REFERENCES users(id)
+);
 CREATE TABLE grades (
   id BIGINT PRIMARY KEY, student_id BIGINT, assignment_id BIGINT, submission_id BIGINT, grader_id BIGINT,
   score DECIMAL(5,2), max_score DECIMAL(5,2), percentage DECIMAL(5,2), grade_level VARCHAR(10), feedback TEXT,
   status VARCHAR(20), strengths TEXT, improvements TEXT, allow_resubmit BOOLEAN, resubmit_until TIMESTAMP,
   rubric_json TEXT, regrade_reason TEXT, created_at TIMESTAMP, updated_at TIMESTAMP, published_at TIMESTAMP, deleted BOOLEAN
 );
-INSERT INTO users (id, username) VALUES (9, 'synthetic teacher');
+INSERT INTO users (id, username) VALUES (9, 'synthetic teacher'), (2001, 'synthetic student');
 INSERT INTO courses (id, title) VALUES (7, 'synthetic course');
 INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, assignment_type) VALUES
   (1, 7, 9, 'serial assertions', FALSE, 'published', 'normal'),
@@ -34,6 +40,8 @@ INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, a
   (1052, 7, 9, 'HTTP JSON draft promotion', FALSE, 'published', 'normal'),
   (1053, 7, 9, 'HTTP form draft promotion', FALSE, 'published', 'normal'),
   (1054, 7, 9, 'HTTP overlapping draft retry', FALSE, 'published', 'normal'),
+  (1055, 7, 9, 'HTTP attachment upload and readback', FALSE, 'published', 'normal'),
+  (1056, 7, 9, 'HTTP multipart attachment', FALSE, 'published', 'normal'),
   (1100, 7, 9, '100 HTTP students', FALSE, 'published', 'normal'),
   (1200, 7, 9, '200 HTTP students', FALSE, 'published', 'normal'),
   (1300, 7, 9, 'HTTP comparison 1300', FALSE, 'published', 'normal'),

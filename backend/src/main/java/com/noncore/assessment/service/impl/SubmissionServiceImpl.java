@@ -132,21 +132,25 @@ public class SubmissionServiceImpl implements SubmissionService {
             submission.setUpdatedAt(LocalDateTime.now());
         }
 
-        boolean attachmentUpdated = false;
+        Long uploadedFileId = null;
         // 处理文件上传
         if (file != null && !file.isEmpty()) {
             if (fileStorageService != null) {
                 FileRecord fileRecord = fileStorageService.uploadFile(file, studentId, "submission", assignmentId);
                 submission.setFileName(fileRecord.getOriginalName());
                 submission.setFilePath(fileRecord.getFilePath());
-                attachmentUpdated = true;
+                uploadedFileId = fileRecord.getId();
             } else {
                 logger.warn("文件存储服务不可用，跳过文件上传");
             }
         }
 
         // 保存提交记录
-        persistSubmission(submission, isNewSubmission, draftPromotion, attachmentUpdated);
+        persistSubmission(submission, isNewSubmission, draftPromotion, uploadedFileId != null);
+        if (uploadedFileId != null) {
+            // 教师端通过提交 ID 查询附件；表单直传与 JSON 预上传采用同一个关联规则。
+            fileStorageService.relinkFilesTo(List.of(uploadedFileId), "submission", submission.getId(), studentId);
+        }
 
         logger.info("作业提交成功，提交ID: {}", submission.getId());
 

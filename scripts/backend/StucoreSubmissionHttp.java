@@ -17,6 +17,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.controller.SubmissionController;
+import com.noncore.assessment.controller.FileController;
+import com.noncore.assessment.service.FileStorageService;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.service.SubmissionService;
 import com.noncore.assessment.service.UserService;
@@ -40,8 +42,12 @@ class StucoreSubmissionHttp {
     @EnableWebMvc
     static class Mvc {}
 
-    static void run(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings) throws Exception {
-        withServer(service, port -> runBatches(jdbc, port, timings));
+    static void run(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
+                    FileStorageService files) throws Exception {
+        withServer(service, files, port -> {
+            StucoreSubmissionAttachments.check(jdbc, port);
+            runBatches(jdbc, port, timings);
+        });
     }
 
     @FunctionalInterface
@@ -51,7 +57,7 @@ class StucoreSubmissionHttp {
 
     static void runPoolCase(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
                             long warmupId, long measuredId, String label) throws Exception {
-        withServer(service, port -> {
+        withServer(service, null, port -> {
             var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
                     .version(HttpClient.Version.HTTP_1_1).build();
             var workers = Executors.newFixedThreadPool(200);
@@ -68,7 +74,7 @@ class StucoreSubmissionHttp {
         });
     }
 
-    private static void withServer(SubmissionService service, ServerCase scenario) throws Exception {
+    private static void withServer(SubmissionService service, FileStorageService files, ServerCase scenario) throws Exception {
         var users = (UserService) Proxy.newProxyInstance(UserService.class.getClassLoader(),
                 new Class<?>[]{UserService.class}, (proxy, method, args) -> {
                     if (!"getUserProfile".equals(method.getName())) throw new AssertionError(method.getName());
@@ -87,10 +93,18 @@ class StucoreSubmissionHttp {
         var site = tomcat.addContext("", root);
         try (var mvc = new AnnotationConfigWebApplicationContext()) {
             mvc.register(Mvc.class);
-            mvc.addBeanFactoryPostProcessor(factory -> factory.registerSingleton("submissionController",
-                    new SubmissionController(service, null, users)));
+            mvc.addBeanFactoryPostProcessor(factory -> {
+                factory.registerSingleton("submissionController", new SubmissionController(service, null, users));
+                if (files != null) {
+                    factory.registerSingleton("fileController", new FileController(files, null, users));
+                    factory.registerSingleton("multipartResolver",
+                            new org.springframework.web.multipart.support.StandardServletMultipartResolver());
+                }
+            });
             var servlet = Tomcat.addServlet(site, "submission", new DispatcherServlet(mvc));
             servlet.setLoadOnStartup(1);
+            if (files != null) servlet.setMultipartConfigElement(new jakarta.servlet.MultipartConfigElement(
+                    root, 65_536, 131_072, 0));
             site.addServletMappingDecoded("/", "submission");
 
             // Fixed test identities, confined to this loopback-only synthetic harness.
@@ -98,13 +112,14 @@ class StucoreSubmissionHttp {
             filter.setFilterName("syntheticIdentity");
             filter.setFilter((Filter) (request, response, chain) -> {
                 String id = ((HttpServletRequest) request).getHeader("X-Synthetic-Student");
-                if (id == null || !id.matches("20[0-9]{2}|21[0-9]{2}|2200")) {
+                boolean teacher = files != null && "9".equals(id);
+                if (!teacher && (id == null || !id.matches("20[0-9]{2}|21[0-9]{2}|2200"))) {
                     ((HttpServletResponse) response).sendError(400, "missing synthetic student");
                     return;
                 }
                 var context = SecurityContextHolder.createEmptyContext();
                 context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                        id, null, List.of(new SimpleGrantedAuthority("ROLE_STUDENT"))));
+                        id, null, List.of(new SimpleGrantedAuthority(teacher ? "ROLE_TEACHER" : "ROLE_STUDENT"))));
                 SecurityContextHolder.setContext(context);
                 try {
                     chain.doFilter(request, response);
@@ -116,6 +131,10 @@ class StucoreSubmissionHttp {
             var mapping = new FilterMap();
             mapping.setFilterName(filter.getFilterName());
             mapping.addURLPattern("/assignments/*");
+            if (files != null) {
+                mapping.addURLPattern("/files/*");
+                mapping.addURLPattern("/submissions/*");
+            }
             site.addFilterMap(mapping);
             tomcat.start();
             try {

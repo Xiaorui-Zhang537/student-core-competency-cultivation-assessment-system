@@ -10,6 +10,8 @@ import com.noncore.assessment.dto.request.SubmissionRequest;
 import com.noncore.assessment.entity.Submission;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.mapper.FileRecordMapper;
+import com.noncore.assessment.mapper.AbilityReportMapper;
 import com.noncore.assessment.mapper.SubmissionMapper;
 import com.noncore.assessment.service.impl.SubmissionServiceImpl;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -28,6 +30,7 @@ import org.springframework.transaction.annotation.AnnotationTransactionAttribute
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.aop.framework.ProxyFactory;
 import com.noncore.assessment.service.SubmissionService;
+import com.noncore.assessment.service.FileStorageService;
 
 class StucoreSubmissionJdbc {
     static void eq(Object got, Object expected) {
@@ -99,7 +102,7 @@ class StucoreSubmissionJdbc {
     }
 
     private record Harness(SubmissionServiceImpl service, DataSourceTransactionManager manager,
-                           SubmissionMapper submissions, GradeMapper grades) {
+                           SubmissionMapper submissions, GradeMapper grades, FileStorageService files) {
         SubmissionService transactionalService() {
             var proxy = new ProxyFactory(service);
             proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
@@ -107,11 +110,13 @@ class StucoreSubmissionJdbc {
         }
     }
 
-    private static Harness createHarness(javax.sql.DataSource source, StucoreSubmissionTimings timings)
+    private static Harness createHarness(javax.sql.DataSource source, StucoreSubmissionTimings timings, boolean withFiles)
             throws Exception {
         var config = new Configuration(new Environment("isolated", new SpringManagedTransactionFactory(), source));
         if (timings != null) config.addInterceptor(timings);
-        for (String mapper : List.of("SubmissionMapper", "AssignmentMapper", "GradeMapper")) {
+        var mappers = new ArrayList<>(List.of("SubmissionMapper", "AssignmentMapper", "GradeMapper"));
+        if (withFiles) mappers.add("FileRecordMapper");
+        for (String mapper : mappers) {
             String resource = "mapper/" + mapper + ".xml";
             try (var xml = StucoreSubmissionJdbc.class.getClassLoader().getResourceAsStream(resource)) {
                 if (xml == null) throw new IllegalStateException("missing production mapper " + resource);
@@ -121,9 +126,17 @@ class StucoreSubmissionJdbc {
         var session = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(config));
         var submissions = session.getMapper(SubmissionMapper.class);
         var grades = session.getMapper(GradeMapper.class);
+        var manager = new DataSourceTransactionManager(source);
+        var files = withFiles ? StucoreSubmissionAttachments.storage(session.getMapper(FileRecordMapper.class), manager)
+                : null;
+        AbilityReportMapper noReports = withFiles ? (AbilityReportMapper) java.lang.reflect.Proxy.newProxyInstance(
+                AbilityReportMapper.class.getClassLoader(), new Class<?>[]{AbilityReportMapper.class}, (p, method, args) -> {
+                    if ("selectLatestReportByContext".equals(method.getName())) return null;
+                    throw new AssertionError(method.getName());
+                }) : null;
         var service = new SubmissionServiceImpl(submissions, session.getMapper(AssignmentMapper.class),
-                null, grades, null, null, null);
-        return new Harness(service, new DataSourceTransactionManager(source), submissions, grades);
+                files, grades, noReports, null, null);
+        return new Harness(service, manager, submissions, grades, files);
     }
 
     private static void comparePools(javax.sql.DataSource source, JdbcTemplate fixtures) throws Exception {
@@ -149,7 +162,7 @@ class StucoreSubmissionJdbc {
                 } finally {
                     for (var connection : opened) connection.close();
                 }
-                var harness = createHarness(pool, timings);
+                var harness = createHarness(pool, timings, false);
                 String label = "POOL " + (index < 3 ? "A" : "B") + " cap=" + cap;
                 StucoreSubmissionHttp.runPoolCase(new JdbcTemplate(pool), harness.transactionalService(), timings,
                         warmupId, measuredId, label);
@@ -160,7 +173,7 @@ class StucoreSubmissionJdbc {
     private static void runRegression(javax.sql.DataSource source, boolean http, StucoreSubmissionTimings timings)
             throws Exception {
         var jdbc = new JdbcTemplate(source);
-        var harness = createHarness(source, http ? timings : null);
+        var harness = createHarness(source, http ? timings : null, http);
         var service = harness.service();
         var grades = harness.grades();
         var submissions = harness.submissions();
@@ -225,7 +238,7 @@ class StucoreSubmissionJdbc {
             workers.shutdownNow();
             if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("workers still active");
         }
-        if (http) StucoreSubmissionHttp.run(jdbc, harness.transactionalService(), timings);
+        if (http) StucoreSubmissionHttp.run(jdbc, harness.transactionalService(), timings, harness.files());
     }
 
     static void checkCounts(JdbcTemplate jdbc, long assignmentId, int expected) {
