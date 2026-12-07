@@ -192,7 +192,7 @@
         SELECT COUNT(*) FROM submissions WHERE assignment_id = #{assignmentId}
     </select>
 
-    <!-- 获取提交的成绩详情 -->
+    <!-- 获取提交的成绩详情：只为当前学生匹配到的成绩计算排名。 -->
     <select id="selectSubmissionGrade" resultType="java.util.Map">
         SELECT
             s.id AS submission_id,
@@ -215,8 +215,15 @@
             g.updated_at AS graded_at,
             COALESCE(t.nickname, t.username) AS teacher_name,
             agg.avg_score,
-            ec.total_students,
-            rnk.student_rank,
+            (
+                SELECT NULLIF(COUNT(CASE WHEN e.status IN ('active','completed') THEN e.student_id END), 0)
+                FROM enrollments e
+                WHERE e.course_id = a.course_id
+            ) AS total_students,
+            CASE WHEN gx.id IS NOT NULL THEN 1 + (
+                SELECT COUNT(*) FROM grades gy
+                WHERE gy.assignment_id = gx.assignment_id AND gy.score IS NOT NULL AND gy.score > gx.score
+            ) END AS student_rank,
             u.avatar AS avatar
         FROM submissions s
                  LEFT JOIN assignments a ON s.assignment_id = a.id
@@ -230,17 +237,7 @@
                     WHERE score IS NOT NULL AND status = 'published'
                     GROUP BY assignment_id
                  ) agg ON agg.assignment_id = a.id
-                 LEFT JOIN (
-                    SELECT e.course_id, COUNT(e.student_id) AS total_students
-                    FROM enrollments e
-                    WHERE e.status IN ('active','completed')
-                    GROUP BY e.course_id
-                 ) ec ON ec.course_id = a.course_id
-                 LEFT JOIN (
-                    SELECT gx.assignment_id, gx.student_id,
-                           1 + (SELECT COUNT(*) FROM grades gy WHERE gy.assignment_id = gx.assignment_id AND gy.score IS NOT NULL AND gy.score > gx.score) AS student_rank
-                    FROM grades gx
-                 ) rnk ON rnk.assignment_id = a.id AND rnk.student_id = s.student_id
+                 LEFT JOIN grades gx ON gx.assignment_id = a.id AND gx.student_id = s.student_id
         WHERE s.id = #{submissionId}
     </select>
 
