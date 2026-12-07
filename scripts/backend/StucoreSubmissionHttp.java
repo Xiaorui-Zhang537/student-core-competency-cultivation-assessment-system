@@ -153,6 +153,7 @@ class StucoreSubmissionHttp {
         var json = new ObjectMapper();
         int limit = Integer.parseInt(System.getenv().getOrDefault("STUCORE_HTTP_MAX_IN_FLIGHT", "16"));
         if (limit < 1 || limit > 200) throw new IllegalArgumentException("HTTP concurrency must be 1–200");
+        checkStudentGradePages(jdbc, port, client, json);
         checkRetryAndReadback(jdbc, port, client, json);
         checkDraftPromotion(jdbc, port, client, json, 1052, true);
         checkDraftPromotion(jdbc, port, client, json, 1053, false);
@@ -217,6 +218,38 @@ class StucoreSubmissionHttp {
         } else {
             System.out.printf("PASS %s: %d/%d warmup%n", label, size, size);
         }
+    }
+
+    private static void checkStudentGradePages(JdbcTemplate jdbc, int port, HttpClient client, ObjectMapper json)
+            throws Exception {
+        long student = 2200;
+        for (long assignment = 1061; assignment <= 1065; assignment++) {
+            jdbc.update("""
+                    INSERT INTO assignments (id, course_id, teacher_id, title, status, assignment_type)
+                    VALUES (?, 7, 9, 'Grade page sample', 'published', 'normal')
+                    """, assignment);
+            jdbc.update("""
+                    INSERT INTO submissions (assignment_id, student_id, content, status, submission_count, created_at)
+                    VALUES (?, ?, 'Grade page sample', 'submitted', 1, '2026-01-01 00:00:00')
+                    """, assignment, student);
+        }
+        var expected = List.of(List.of(1065L, 1064L), List.of(1063L, 1062L), List.of(1061L));
+        for (int page = 1; page <= expected.size(); page++) {
+            var uri = URI.create("http://127.0.0.1:" + port + "/submissions/my/grades?page=" + page + "&size=2");
+            var data = responseData(json, client.send(request(uri, student).GET().build(),
+                    HttpResponse.BodyHandlers.ofString()));
+            StucoreSubmissionJdbc.eq(data.path("total").asLong(), 5L);
+            StucoreSubmissionJdbc.eq(data.path("totalPages").asInt(), 3);
+            StucoreSubmissionJdbc.eq(data.path("page").asInt(), page);
+            StucoreSubmissionJdbc.eq(data.path("hasNext").asBoolean(), page < 3);
+            var assignments = new ArrayList<Long>();
+            for (var row : data.path("items")) {
+                assignments.add(row.has("assignment_id") ? row.path("assignment_id").asLong()
+                        : row.path("ASSIGNMENT_ID").asLong());
+            }
+            StucoreSubmissionJdbc.eq(assignments, expected.get(page - 1));
+        }
+        System.out.println("PASS HTTP student grade pages: exact order, five distinct rows across three pages");
     }
 
     private static void checkRetryAndReadback(JdbcTemplate jdbc, int port, HttpClient client, ObjectMapper json)

@@ -401,7 +401,7 @@ public class SubmissionServiceImpl implements SubmissionService {
     public PageResult<Map<String, Object>> getStudentGrades(Long studentId, Integer page, Integer size) {
         logger.info("分页获取学生成绩列表，学生ID: {}, 页码: {}, 每页大小: {}", studentId, page, size);
         PageHelper.startPage(page, size);
-        List<Map<String, Object>> grades = submissionMapper.selectStudentGradesWithPagination(studentId, 0, size); // Offset is managed by PageHelper
+        List<Map<String, Object>> grades = submissionMapper.selectStudentGrades(studentId);
         PageInfo<Map<String, Object>> pageInfo = new PageInfo<>(grades);
         return PageResult.of(pageInfo.getList(), page, size, pageInfo.getTotal(), pageInfo.getPages());
     }

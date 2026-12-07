@@ -8,6 +8,7 @@ on:
       - 'backend/src/main/java/com/noncore/assessment/service/impl/SubmissionServiceImpl.java'
       - 'backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java'
       - 'backend/src/main/java/com/noncore/assessment/mapper/SubmissionMapper.java'
+      - 'backend/src/main/resources/mapper/SubmissionMapper.xml'
 permissions:
   contents: read
 jobs:
@@ -48,6 +49,8 @@ jobs:
           for source in backend/src/main/java/com/noncore/assessment/{service/impl/SubmissionServiceImpl,mapper/AssignmentMapper,mapper/SubmissionMapper}.java; do
             cp -- "$source" "recovery/$source"
           done
+          mapper='backend/src/main/resources/mapper/SubmissionMapper.xml'
+          cp -- "$mapper" "recovery/$mapper"
           mvn -B -f recovery/backend/pom.xml package
       - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash

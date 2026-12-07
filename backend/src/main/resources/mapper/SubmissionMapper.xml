@@ -160,7 +160,7 @@
     </select>
 
     <!-- 获取学生成绩列表（关联查询，分页） -->
-    <select id="selectStudentGradesWithPagination" resultType="java.util.Map">
+    <select id="selectStudentGrades" resultType="java.util.Map">
         SELECT
             s.id AS submission_id,
             a.id AS assignment_id,
@@ -179,8 +179,7 @@
                  LEFT JOIN courses c ON a.course_id = c.id
                  LEFT JOIN grades g ON g.submission_id = s.id
         WHERE s.student_id = #{studentId}
-        ORDER BY s.created_at DESC
-        LIMIT #{offset}, #{size}
+        ORDER BY s.created_at DESC, s.id DESC
     </select>
 
     <!-- 统计学生成绩数量 -->

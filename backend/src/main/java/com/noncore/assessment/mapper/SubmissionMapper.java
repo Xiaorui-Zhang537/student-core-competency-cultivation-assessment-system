@@ -89,9 +89,7 @@ public interface SubmissionMapper {
     /**
      * 获取学生成绩列表（关联查询）
      */
-    List<Map<String, Object>> selectStudentGradesWithPagination(@Param("studentId") Long studentId,
-                                                                @Param("offset") int offset,
-                                                                @Param("size") Integer size);
+    List<Map<String, Object>> selectStudentGrades(@Param("studentId") Long studentId);
 
     /**
      * 统计学生成绩数量

@@ -115,7 +115,17 @@ class StucoreSubmissionJdbc {
         var config = new Configuration(new Environment("isolated", new SpringManagedTransactionFactory(), source));
         if (timings != null) config.addInterceptor(timings);
         var mappers = new ArrayList<>(List.of("SubmissionMapper", "AssignmentMapper", "GradeMapper"));
-        if (withFiles) mappers.add("FileRecordMapper");
+        if (withFiles) {
+            mappers.add("FileRecordMapper");
+            var pager = new com.github.pagehelper.PageInterceptor();
+            var paging = new java.util.Properties();
+            paging.setProperty("helperDialect", "mysql");
+            paging.setProperty("reasonable", "true");
+            paging.setProperty("supportMethodsArguments", "true");
+            paging.setProperty("params", "count=countSql");
+            pager.setProperties(paging);
+            config.addInterceptor(pager);
+        }
         for (String mapper : mappers) {
             String resource = "mapper/" + mapper + ".xml";
             try (var xml = StucoreSubmissionJdbc.class.getClassLoader().getResourceAsStream(resource)) {
