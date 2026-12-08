@@ -148,6 +148,14 @@
         ORDER BY e.enrolled_at DESC
     </select>
 
+    <select id="selectCourseIdsForProgressSync" resultType="long">
+        SELECT c.id
+        FROM courses c
+        INNER JOIN enrollments e ON c.id = e.course_id
+        WHERE e.student_id = #{studentId} AND c.deleted = false AND e.status IN ('active','completed')
+        ORDER BY e.enrolled_at DESC
+    </select>
+
     <!-- 更新课程报名人数 -->
     <update id="updateEnrollmentCount">
         UPDATE courses SET

@@ -91,3 +91,9 @@ REPEATABLE READ 和 READ COMMITTED。测试版不等于上线方案；
 混合状态、重复行、同一报名时间、分页和搜索。长正文档每课程填充 48 KiB
 合成文本。JDBC 同一会话的 `Bytes_sent` 单独采样，仅覆盖同步的初始查询，
 含固定状态查询开销，不是 HTTP 字节；采样不开启于交错计时。
+
+`--candidate` 使用独立空库 `stucore_course_list_candidate` 和实际候选
+`CourseMapper` / `EnrollmentServiceImpl`；不使用实验继承类执行候选。
+旧版 A/B 仍从不含任何叠加改动的固定恢复 JAR 运行。候选确认同步 SELECT
+只取 ID，而原本科目列表仍返回完整课程内容；保持原更新、单门失败续跑、
+两个事务级别的并发进度及分页。两份 JAR 仅用于隔离回归，不是主干全量构建。

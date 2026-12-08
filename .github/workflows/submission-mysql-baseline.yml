@@ -9,6 +9,9 @@ on:
       - 'backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java'
       - 'backend/src/main/java/com/noncore/assessment/mapper/SubmissionMapper.java'
       - 'backend/src/main/resources/mapper/SubmissionMapper.xml'
+      - 'backend/src/main/resources/mapper/CourseMapper.xml'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/CourseMapper.java'
+      - 'backend/src/main/java/com/noncore/assessment/service/impl/EnrollmentServiceImpl.java'
 permissions:
   contents: read
 jobs:
@@ -48,11 +51,12 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           mvn -B -f recovery/backend/pom.xml package
           cp -- recovery/backend/target/student-assessment-system-1.0.5.jar "$RUNNER_TEMP/stucore-legacy.jar"
-          for source in backend/src/main/java/com/noncore/assessment/{service/impl/SubmissionServiceImpl,mapper/AssignmentMapper,mapper/SubmissionMapper}.java; do
+          for source in backend/src/main/java/com/noncore/assessment/{service/impl/{SubmissionServiceImpl,EnrollmentServiceImpl},mapper/{AssignmentMapper,SubmissionMapper,CourseMapper}}.java; do
             cp -- "$source" "recovery/$source"
           done
-          mapper='backend/src/main/resources/mapper/SubmissionMapper.xml'
-          cp -- "$mapper" "recovery/$mapper"
+          for mapper in backend/src/main/resources/mapper/{SubmissionMapper,CourseMapper}.xml; do
+            cp -- "$mapper" "recovery/$mapper"
+          done
           mvn -B -f recovery/backend/pom.xml clean package
       - name: Prepare an empty recovery schema in the disposable service
         env:
@@ -63,7 +67,7 @@ jobs:
           CREATE DATABASE stucore_submission_restore;
           GRANT ALL PRIVILEGES ON stucore_submission_restore.* TO 'stucore_smoke'@'%';
           SQL
-      - name: Measure student course pagination on a separate disposable schema
+      - name: Compare fixed course list baseline and verify candidate on separate schemas
         shell: bash
         env:
           STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
@@ -72,8 +76,8 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           [[ "$STUCORE_MYSQL_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
-          # This course-list slice uses the pinned recovery package. Fail rather
-          # than silently validating an older course-list implementation.
+          # Untouched parts of this candidate slice must still match what was packaged.
+          # The legacy JAR was saved before the explicit candidate overlay.
           for source in \
             backend/src/main/java/com/noncore/assessment/{controller/{BaseController,StudentController},service/{EnrollmentService,impl/EnrollmentServiceImpl},mapper/{CourseMapper,EnrollmentMapper,LessonProgressMapper},dto/response/StudentCourseResponse,util/PageResult}.java \
             backend/src/main/resources/mapper/{CourseMapper,EnrollmentMapper,LessonProgressMapper}.xml; do
@@ -82,8 +86,11 @@ jobs:
           docker exec -i "$STUCORE_MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' <<'SQL'
           CREATE DATABASE stucore_course_list_smoke;
           GRANT ALL PRIVILEGES ON stucore_course_list_smoke.* TO 'stucore_smoke'@'%';
+          CREATE DATABASE stucore_course_list_candidate;
+          GRANT ALL PRIVILEGES ON stucore_course_list_candidate.* TO 'stucore_smoke'@'%';
           SQL
-          bash scripts/backend/smoke-course-list-mysql.sh recovery/backend/target/student-assessment-system-1.0.5.jar
+          bash scripts/backend/smoke-course-list-mysql.sh "$RUNNER_TEMP/stucore-legacy.jar"
+          bash scripts/backend/smoke-course-list-mysql.sh recovery/backend/target/student-assessment-system-1.0.5.jar --candidate
       - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash
         env:

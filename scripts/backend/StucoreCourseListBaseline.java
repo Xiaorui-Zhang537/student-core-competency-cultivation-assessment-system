@@ -67,6 +67,7 @@ public class StucoreCourseListBaseline {
         Runnable beforeFirstUpdate;
         boolean measureMembershipBytes;
         long membershipBytes;
+        int projectedMembershipReads;
         final List<Long> updateOrder = new ArrayList<>();
         @Override public Object intercept(Invocation invocation) throws Throwable {
             var statement = (StatementHandler) invocation.getTarget();
@@ -81,6 +82,10 @@ public class StucoreCourseListBaseline {
             }
             if (text.startsWith("SELECT")) {
                 reads++;
+                if (text.startsWith("SELECT C.ID") && text.contains("INNER JOIN ENROLLMENTS E")
+                        && text.substring(0, text.indexOf("FROM")).trim().equals("SELECT C.ID")) {
+                    projectedMembershipReads++;
+                }
                 if (text.contains("GROUP BY L.COURSE_ID")) {
                     groupedReads++;
                     if ("syntax".equals(groupFault)) {
@@ -121,6 +126,7 @@ public class StucoreCourseListBaseline {
         void reset() {
             reads = updates = groupedReads = singleReads = 0;
             membershipBytes = 0;
+            projectedMembershipReads = 0;
             updateOrder.clear();
         }
     }
@@ -374,7 +380,7 @@ public class StucoreCourseListBaseline {
 
         List<?> firstRows = List.of();
         List<?> firstPage = List.of();
-        for (var svc : List.of(baseline, grouped)) {
+        for (var svc : grouped == null ? List.of(baseline) : List.of(baseline, grouped)) {
             var counter = svc == grouped ? b : a;
             jdbc.update("""
                     UPDATE enrollments SET progress=37,last_access_time=?,updated_at=? WHERE student_id=?
@@ -415,7 +421,7 @@ public class StucoreCourseListBaseline {
                 eq(firstPage, result.getItems());
             }
         }
-        System.out.println("PASS grouped comparator: fraction, duplicates, dropped/deleted rows, missing progress, other-student submission and timestamps");
+        System.out.println("PASS course fixtures: fraction, duplicates, dropped/deleted rows, missing progress, other-student submission and timestamps");
     }
 
     private static void resetCourseState(JdbcTemplate jdbc, long id) {
@@ -469,14 +475,14 @@ public class StucoreCourseListBaseline {
         System.out.println("PASS grouped fault probe: statement-only error falls back, one legacy failure stays local, transaction error stops sync");
     }
 
-    private static void snapshotProbe(DataSource db, boolean repeatable) throws Exception {
+    private static void snapshotProbe(DataSource db, boolean repeatable, boolean candidate) throws Exception {
         var jdbc = new JdbcTemplate(db);
         String iso = jdbc.queryForObject("SELECT @@session.transaction_isolation", String.class);
         eq(repeatable ? "REPEATABLE-READ" : "READ-COMMITTED", iso);
         long id = student(88);
         var independent = new TransactionTemplate(new DataSourceTransactionManager(db));
         independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        for (String variant : List.of("original", "grouped", "projected")) {
+        for (String variant : candidate ? List.of("candidate") : List.of("original", "grouped", "projected")) {
             boolean grouped = variant.equals("grouped");
             resetCourseState(jdbc, id);
             jdbc.update("UPDATE lesson_progress SET completed=FALSE WHERE student_id=? AND lesson_id=11", id);
@@ -488,6 +494,7 @@ public class StucoreCourseListBaseline {
             var page = invoke(runner, 88, 1, null);
             eq(null, counter.beforeFirstUpdate);
             eq(2, counter.updates);
+            if (candidate) eq(1, counter.projectedMembershipReads);
             eq(2, touched(jdbc, id));
             var result = page.getItems().stream().filter(c -> c.getId() == 1L).findFirst().orElseThrow().getProgress();
             eq(!repeatable && !grouped ? 100.0 : 0.0, result);
@@ -602,10 +609,69 @@ public class StucoreCourseListBaseline {
         System.out.println("PASS course ID projection: same course page and sync side effects; serialized read bytes measured separately");
     }
 
-    private static HikariConfig pool(int port, String password) {
+    private static void candidateCourseList(JdbcTemplate jdbc, EnrollmentService service,
+                                            Counter counter) {
+        for (int n : COURSE_COUNTS) {
+            for (boolean stale : List.of(false, true)) {
+                run(jdbc, service, counter, n, 1, null, stale, false);
+                eq(1, counter.projectedMembershipReads);
+            }
+        }
+        run(jdbc, service, counter, 24, 2, null, true, false);
+        run(jdbc, service, counter, 24, 1, "  Fixture-2  ", false, false);
+        run(jdbc, service, counter, 24, 1, "No matching fixture", true, false);
+        edgeCases(jdbc, service, null, counter, null);
+
+        resetCourseState(jdbc, student(12));
+        counter.reset();
+        counter.skipCourse = 2L;
+        var partial = invoke(service, 12, 1, null);
+        eq(1, counter.projectedMembershipReads);
+        eq(12, counter.singleReads);
+        eq(11, counter.updates);
+        eq(11, touched(jdbc, student(12)));
+        for (var row : partial.getItems()) {
+            eq(row.getId() == 2L ? 37.0 : progress(row.getId().intValue()), row.getProgress());
+        }
+        counter.skipCourse = null;
+
+        long tied = student(89);
+        var tiedIds = List.of(8L, 6L, 14L, 13L, 7L, 12L);
+        for (var course : tiedIds) jdbc.update("""
+                INSERT INTO enrollments (student_id,course_id,status,enrolled_at,progress)
+                VALUES (?,?,'active',?,37)
+                """, tied, course, OLD);
+        jdbc.update("UPDATE courses SET teacher_id=999999 WHERE id=14");
+        var tiedResult = projectionTrial(jdbc, service, counter, 89, 1, null, false);
+        eq(tiedIds.stream().sorted().toList(), tiedResult.order().stream().sorted().toList());
+        eq(6, touched(jdbc, tied));
+        jdbc.update("UPDATE courses SET teacher_id=2 WHERE id=14");
+
+        jdbc.update("""
+                UPDATE courses SET content=REPEAT('c',16384),objectives=REPEAT('o',16384),
+                    requirements=REPEAT('r',16384) WHERE id<=24
+                """);
+        var sample = projectionTrial(jdbc, service, counter, 24, 1, null, true);
+        eq(1, counter.projectedMembershipReads);
+        eq(27, sample.reads());
+        eq(24, sample.writes());
+        eq(true, sample.bytes() > 0 && sample.bytes() < 1024);
+        eq(java.util.stream.LongStream.rangeClosed(1, 24).map(n -> 25 - n).boxed().toList(), sample.order());
+
+        // The existing enrolled-course endpoint must still read actual course details.
+        var full = service.getEnrolledCourses(student(24));
+        eq(24, full.size());
+        eq(16384, full.get(0).getContent().length());
+        System.out.printf("CANDIDATE_PROJECTION courses=24 bytes=%d SELECT=%d UPDATE=%d%n",
+                sample.bytes(), sample.reads(), sample.writes());
+        System.out.println("PASS packaged candidate: actual CourseMapper and EnrollmentService preserve page and per-course side effects");
+    }
+
+    private static HikariConfig pool(int port, String password, boolean candidate) {
         var pool = new HikariConfig();
         pool.setJdbcUrl("jdbc:mysql://127.0.0.1:" + port
-                + "/stucore_course_list_smoke?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC");
+                + (candidate ? "/stucore_course_list_candidate" : "/stucore_course_list_smoke")
+                + "?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC");
         pool.setUsername("stucore_smoke");
         pool.setPassword(password);
         pool.setMaximumPoolSize(2);
@@ -616,10 +682,11 @@ public class StucoreCourseListBaseline {
     public static void main(String[] args) throws Exception {
         int port = Integer.parseInt(System.getenv("STUCORE_MYSQL_PORT"));
         String password = System.getenv("STUCORE_MYSQL_PASSWORD");
-        if (args.length != 1 || port < 1 || port > 65535 || password == null || password.isBlank()) {
+        boolean candidate = args.length == 2 && "--candidate".equals(args[1]);
+        if ((args.length != 1 && !candidate) || port < 1 || port > 65535 || password == null || password.isBlank()) {
             throw new IllegalArgumentException("provide the fixture schema file and the disposable MySQL port/password");
         }
-        var repeatable = pool(port, password);
+        var repeatable = pool(port, password, candidate);
         repeatable.setTransactionIsolation("TRANSACTION_REPEATABLE_READ");
         try (var db = new HikariDataSource(repeatable)) {
             var jdbc = new JdbcTemplate(db);
@@ -630,24 +697,29 @@ public class StucoreCourseListBaseline {
             var a = new Counter();
             var b = new Counter();
             var baseline = service(db, a, false);
-            var grouped = service(db, b, true);
-            compare(jdbc, baseline, grouped, a, b);
-            edgeCases(jdbc, baseline, grouped, a, b);
-            faultPaths(jdbc, grouped, b);
+            if (candidate) {
+                candidateCourseList(jdbc, baseline, a);
+            } else {
+                var grouped = service(db, b, true);
+                compare(jdbc, baseline, grouped, a, b);
+                edgeCases(jdbc, baseline, grouped, a, b);
+                faultPaths(jdbc, grouped, b);
+            }
             long id = student(88);
             jdbc.update("""
                     INSERT INTO enrollments (student_id,course_id,status,enrolled_at,progress)
                     VALUES (?,1,'active',?,37),(?,2,'active',?,37)
                     """, id, enrolled(1), id, enrolled(2));
             jdbc.update("INSERT INTO lesson_progress (student_id,lesson_id,course_id,progress,completed) VALUES (?,11,1,0,FALSE)", id);
-            snapshotProbe(db, true);
-            projection(db);
+            snapshotProbe(db, true, candidate);
+            if (!candidate) projection(db);
         }
-        var readCommitted = pool(port, password);
+        var readCommitted = pool(port, password, candidate);
         readCommitted.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
         try (var db = new HikariDataSource(readCommitted)) {
-            snapshotProbe(db, false);
+            snapshotProbe(db, false, candidate);
         }
-        System.out.println("PASS course list A/B, fault fallback, and isolation boundary (fixture only)");
+        System.out.println(candidate ? "PASS candidate course list under both transaction modes"
+                : "PASS course list A/B, fault fallback, and isolation boundary (fixture only)");
     }
 }

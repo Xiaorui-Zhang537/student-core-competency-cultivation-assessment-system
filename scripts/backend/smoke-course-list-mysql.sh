@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run against an empty, disposable MySQL schema named stucore_course_list_smoke.
 set -euo pipefail
-if [[ $# != 1 || ! -r $1 || ! ${STUCORE_MYSQL_PORT:-} =~ ^[1-9][0-9]{0,4}$ || -z ${STUCORE_MYSQL_PASSWORD:-} ]]; then
-  echo 'Usage: STUCORE_MYSQL_PORT=... STUCORE_MYSQL_PASSWORD=... bash smoke-course-list-mysql.sh <recovery JAR>' >&2
+if [[ $# -lt 1 || $# -gt 2 || ($# -eq 2 && $2 != --candidate) || ! -r $1 || ! ${STUCORE_MYSQL_PORT:-} =~ ^[1-9][0-9]{0,4}$ || -z ${STUCORE_MYSQL_PASSWORD:-} ]]; then
+  echo 'Usage: STUCORE_MYSQL_PORT=... STUCORE_MYSQL_PASSWORD=... bash smoke-course-list-mysql.sh <recovery JAR> [--candidate]' >&2
   exit 2
 fi
 archive=$(realpath -- "$1")
@@ -32,6 +32,6 @@ PY
   classpath="BOOT-INF/classes:BOOT-INF/lib/*"
   "${bin}javac" --release 17 -proc:none -cp "$classpath" -d harness "$script_dir"/StucoreCourseList{Baseline,Grouped,Projected}.java
   if [[ ${STUCORE_COURSE_LIST_COMPILE_ONLY:-false} != true ]]; then
-    "${bin}java" -cp "harness:$classpath" StucoreCourseListBaseline "$sandbox/schema.sql"
+    "${bin}java" -cp "harness:$classpath" StucoreCourseListBaseline "$sandbox/schema.sql" "${@:2}"
   fi
 )
