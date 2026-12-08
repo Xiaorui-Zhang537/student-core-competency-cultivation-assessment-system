@@ -91,7 +91,7 @@ jobs:
           SQL
           bash scripts/backend/smoke-course-list-mysql.sh "$RUNNER_TEMP/stucore-legacy.jar"
           bash scripts/backend/smoke-course-list-mysql.sh recovery/backend/target/student-assessment-system-1.0.5.jar --candidate
-      - name: Measure student grade pagination on the fixed recovery build
+      - name: Compare grade pagination with a narrow metadata projection
         shell: bash
         env:
           STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}

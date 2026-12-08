@@ -1,5 +1,8 @@
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -17,6 +20,7 @@ import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.mapper.UserMapper;
 import com.noncore.assessment.service.GradeService;
 import com.noncore.assessment.service.impl.GradeServiceImpl;
+import com.noncore.assessment.util.PageResult;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -38,7 +42,9 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 public class StucoreGradePageBaseline {
     private static final LocalDateTime DAY = LocalDateTime.of(2026, 1, 1, 0, 0);
@@ -47,6 +53,7 @@ public class StucoreGradePageBaseline {
     @Intercepts(@Signature(type = StatementHandler.class, method = "query", args = {Statement.class, ResultHandler.class}))
     public static class Reads implements Interceptor {
         int counts, pages, assignments, users;
+        AfterPage afterPage;
         @Override public Object intercept(Invocation call) throws Throwable {
             if (!TransactionSynchronizationManager.isActualTransactionActive()) {
                 throw new AssertionError("GradeService read did not enter a Spring-managed transaction");
@@ -56,7 +63,14 @@ public class StucoreGradePageBaseline {
             if (!sql.startsWith("SELECT ")) throw new AssertionError("Unexpected non-read statement");
             if (sql.contains("FROM GRADES ")) {
                 if (sql.matches("SELECT COUNT\\s*\\(.*")) counts++;
-                else pages++;
+                else {
+                    pages++;
+                    var result = call.proceed();
+                    var callback = afterPage;
+                    afterPage = null;
+                    if (callback != null) callback.run();
+                    return result;
+                }
             } else if (sql.contains("FROM ASSIGNMENTS A ")) assignments++;
             else if (sql.contains("FROM USERS ")) users++;
             else throw new AssertionError("Unexpected statement family: " + sql);
@@ -66,7 +80,40 @@ public class StucoreGradePageBaseline {
         void reset() { counts = pages = assignments = users = 0; }
     }
 
-    private static GradeService build(HikariDataSource db, Reads reads) throws Exception {
+    @FunctionalInterface private interface AfterPage { void run() throws Exception; }
+
+    // Trial-only: replace precisely two SELECT bodies from the packaged mapper, not application source.
+    private static String rewrite(String xml, String id, String oldSql, String newSql) {
+        String tag = "<select id=\"" + id + "\"";
+        int from = xml.indexOf(tag);
+        int to = from < 0 ? -1 : xml.indexOf("</select>", from);
+        if (to < 0 || xml.indexOf(tag, from + tag.length()) >= 0) throw new AssertionError("Expected one " + id);
+        String section = xml.substring(from, to);
+        if (section.indexOf(oldSql) < 0 || section.indexOf(oldSql) != section.lastIndexOf(oldSql)) {
+            throw new AssertionError("Unexpected packaged SELECT for " + id);
+        }
+        return xml.substring(0, from) + section.replace(oldSql, newSql) + xml.substring(to);
+    }
+
+    private static String project(String name, String xml) {
+        return switch (name) {
+            case "AssignmentMapper" -> rewrite(xml, "selectAssignmentById", """
+                    SELECT <include refid="assignmentWithDetailsColumns"/>
+                            FROM assignments a
+                            LEFT JOIN courses c ON a.course_id = c.id
+                            LEFT JOIN users u ON a.teacher_id = u.id
+                            WHERE a.id = #{id} AND a.deleted = false""", """
+                    SELECT a.id, a.course_id, a.teacher_id, a.title, c.title AS course_name
+                            FROM assignments a
+                            LEFT JOIN courses c ON a.course_id = c.id
+                            WHERE a.id = #{id} AND a.deleted = false""");
+            case "UserMapper" -> rewrite(xml, "selectUserById",
+                    "SELECT <include refid=\"userColumns\"/>", "SELECT id, nickname, username");
+            default -> xml;
+        };
+    }
+
+    private static GradeService build(HikariDataSource db, Reads reads, boolean projected) throws Exception {
         var cfg = new Configuration(new Environment("grade-page-fixture", new SpringManagedTransactionFactory(), db));
         cfg.addInterceptor(reads);
         var pager = new PageInterceptor();
@@ -81,7 +128,9 @@ public class StucoreGradePageBaseline {
             String path = "mapper/" + name + ".xml";
             try (var xml = StucoreGradePageBaseline.class.getClassLoader().getResourceAsStream(path)) {
                 if (xml == null) throw new IllegalStateException("Missing packaged mapper: " + path);
-                new XMLMapperBuilder(xml, cfg, path, cfg.getSqlFragments()).parse();
+                var content = xml.readAllBytes();
+                if (projected) content = project(name, new String(content, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+                new XMLMapperBuilder(new ByteArrayInputStream(content), cfg, path, cfg.getSqlFragments()).parse();
             }
         }
         var sql = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(cfg));
@@ -159,7 +208,7 @@ public class StucoreGradePageBaseline {
                 IntToLongFunction id, int assignmentReads, int teacherReads) {
         List<Integer> sql() { return List.of(1, count == 0 ? 0 : 1, assignmentReads, teacherReads); }
     }
-    private static void verify(GradeService service, Reads reads, Form f) {
+    private static PageResult<GradeListItem> verify(GradeService service, Reads reads, Form f) {
         reads.reset();
         var result = service.getStudentGradesWithPagination(f.student, f.page, f.size, f.course);
         eq(f.sql(), reads.snapshot());
@@ -182,6 +231,7 @@ public class StucoreGradePageBaseline {
                 verifyEdges(grade);
             }
         }
+        return result;
     }
 
     private static void verifyEdges(GradeListItem grade) {
@@ -208,6 +258,49 @@ public class StucoreGradePageBaseline {
         }, grade.getAssignmentTitle());
     }
 
+    private static void match(PageResult<GradeListItem> a, PageResult<GradeListItem> b) {
+        eq(a.getItems(), b.getItems()); // Lombok DTO equality covers every result field and row order
+        eq(a.getTotal(), b.getTotal());
+        eq(a.getPage(), b.getPage());
+        eq(a.getSize(), b.getSize());
+        eq(a.getTotalPages(), b.getTotalPages());
+        eq(a.isHasNext(), b.isHasNext());
+        eq(a.isHasPrevious(), b.isHasPrevious());
+    }
+
+    private static void concurrentMetadata(HikariDataSource db, GradeService service, Reads reads, int isolation)
+            throws Exception {
+        var jdbc = new JdbcTemplate(db);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(db));
+        tx.setIsolationLevel(isolation);
+        try {
+            reads.reset();
+            reads.afterPage = () -> {
+                // Independent connection commits normal metadata edits after the page SQL and before lookup.
+                try (var writer = DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+                     var st = writer.createStatement()) {
+                    writer.setAutoCommit(false);
+                    eq(1, st.executeUpdate("UPDATE assignments SET title='Updated fixture assignment' WHERE id=10001"));
+                    eq(1, st.executeUpdate("UPDATE courses SET title='Updated fixture course' WHERE id=7"));
+                    eq(1, st.executeUpdate("UPDATE users SET nickname='Updated fixture teacher' WHERE id=101"));
+                    writer.commit();
+                }
+            };
+            var row = tx.execute(status -> service.getStudentGradesWithPagination(4001L, 1, 500, COURSE).getItems().get(0));
+            eq(null, reads.afterPage);
+            eq(List.of(1, 1, 1, 1), reads.snapshot());
+            boolean latest = isolation == TransactionDefinition.ISOLATION_READ_COMMITTED;
+            eq(latest ? "Updated fixture assignment" : "Fixture assignment 1", row.getAssignmentTitle());
+            eq(latest ? "Updated fixture course" : "synthetic course", row.getCourseTitle());
+            eq(latest ? "Updated fixture teacher" : "Named 1", row.getTeacherName());
+        } finally {
+            reads.afterPage = null;
+            jdbc.update("UPDATE assignments SET title='Fixture assignment 1' WHERE id=10001");
+            jdbc.update("UPDATE courses SET title='synthetic course' WHERE id=7");
+            jdbc.update("UPDATE users SET nickname='Named 1' WHERE id=101");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         boolean mysql = args.length == 2 && args[1].equals("--mysql");
         ((ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger("ROOT")).setLevel(ch.qos.logback.classic.Level.WARN);
@@ -232,7 +325,9 @@ public class StucoreGradePageBaseline {
             seed(jdbc);
             try (var cn = db.getConnection()) { System.out.println("Fixture engine: " + cn.getMetaData().getDatabaseProductVersion()); }
             var reads = new Reads();
-            var service = build(db, reads);
+            var trialReads = new Reads();
+            var service = build(db, reads, false);
+            var trial = build(db, trialReads, true);
             var forms = List.of(
                 new Form("empty", 4000, COURSE, 1, 500, 0, 0, i -> 0, 0, 0),
                 new Form("one", 4001, COURSE, 1, 500, 1, 1, i -> 10001, 1, 1),
@@ -247,24 +342,44 @@ public class StucoreGradePageBaseline {
                 new Form("edge-all", 4007, null, 1, 500, 6, 6, i -> new long[]{70007,70005,70004,70003,70002,70001}[i], 6, 3)
             );
             for (Form f : forms) {
-                verify(service, reads, f); // warm mapper, database and driver on same fixture
-                long[] time = new long[5];
-                for (int i = 0; i < time.length; i++) {
-                    var start = System.nanoTime();
-                    verify(service, reads, f);
-                    time[i] = System.nanoTime() - start;
+                match(verify(service, reads, f), verify(trial, trialReads, f));
+                long[] baseline = new long[5], projected = new long[5];
+                for (int i = 0; i < baseline.length; i++) {
+                    if ((i & 1) == 1) projected[i] = timed(trial, trialReads, f);
+                    baseline[i] = timed(service, reads, f);
+                    if ((i & 1) == 0) projected[i] = timed(trial, trialReads, f);
                 }
-                Arrays.sort(time);
-                long byteDelta = 0;
+                Arrays.sort(baseline);
+                Arrays.sort(projected);
+                String traffic = "";
                 if (mysql) {
                     long before = bytes(db);
                     verify(service, reads, f);
-                    byteDelta = bytes(db) - before;
+                    long middle = bytes(db);
+                    verify(trial, trialReads, f);
+                    long after = bytes(db);
+                    traffic = " sessionBytesSentDelta=" + (middle - before) + "/" + (after - middle);
+                    if (f.name.equals("24-long-assignments") && middle - before - (after - middle) < 24L * 48000) {
+                        throw new AssertionError("Long assignment fixture did not show expected traffic reduction: " + traffic);
+                    }
                 }
-                System.out.printf(Locale.ROOT, "PASS %s rows=%d total=%d count/page/assignment/user=%s medianLocalMs=%.3f%s%n",
-                        f.name, f.count, f.total, f.sql(), time[time.length / 2] / 1_000_000.0,
-                        mysql ? " sessionBytesSentDelta=" + byteDelta : "");
+                System.out.printf(Locale.ROOT, "PASS %s rows=%d total=%d count/page/assignment/user=%s old/projected medianLocalMs=%.3f/%.3f%s%n",
+                        f.name, f.count, f.total, f.sql(), baseline[2] / 1_000_000.0, projected[2] / 1_000_000.0, traffic);
+            }
+            if (mysql) {
+                for (int isolation : List.of(TransactionDefinition.ISOLATION_REPEATABLE_READ,
+                        TransactionDefinition.ISOLATION_READ_COMMITTED)) {
+                    concurrentMetadata(db, service, reads, isolation);
+                    concurrentMetadata(db, trial, trialReads, isolation);
+                    System.out.println("PASS concurrent metadata old/projected isolation=" + isolation);
+                }
             }
         }
+    }
+
+    private static long timed(GradeService service, Reads reads, Form form) {
+        long start = System.nanoTime();
+        verify(service, reads, form);
+        return System.nanoTime() - start;
     }
 }
