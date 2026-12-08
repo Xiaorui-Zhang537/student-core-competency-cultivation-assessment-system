@@ -142,6 +142,7 @@ class StucoreSubmissionHttp {
             });
             var servlet = Tomcat.addServlet(site, "submission", new DispatcherServlet(mvc));
             servlet.setLoadOnStartup(1);
+            if (login != null) servlet.setAsyncSupported(true);
             if (files != null) servlet.setMultipartConfigElement(new jakarta.servlet.MultipartConfigElement(
                     root, largeFixture ? 2_097_152 : 65_536,
                     largeFixture ? 2_228_224 : 131_072, 0));
@@ -150,6 +151,7 @@ class StucoreSubmissionHttp {
             if (login != null) {
                 var realSecurity = new FilterDef();
                 realSecurity.setFilterName("applicationSecurity");
+                realSecurity.setAsyncSupported("true");
                 realSecurity.setFilter((Filter) (request, response, chain) ->
                         mvc.getBean("springSecurityFilterChain", Filter.class).doFilter(request, response, chain));
                 site.addFilterDef(realSecurity);

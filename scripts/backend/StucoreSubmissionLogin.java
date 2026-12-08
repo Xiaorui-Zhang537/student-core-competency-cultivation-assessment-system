@@ -19,6 +19,7 @@ import com.noncore.assessment.config.SecurityProperties;
 import com.noncore.assessment.controller.AuthController;
 import com.noncore.assessment.controller.FileController;
 import com.noncore.assessment.controller.GradeController;
+import com.noncore.assessment.controller.NotificationStreamController;
 import com.noncore.assessment.controller.SubmissionController;
 import com.noncore.assessment.mapper.UserMapper;
 import com.noncore.assessment.service.AuthService;
@@ -53,6 +54,8 @@ final class StucoreSubmissionLogin {
 
     private final JdbcTemplate jdbc;
     private final UserMapper users;
+    private final StucoreNotificationSmoke notifications = "true".equals(System.getenv("STUCORE_HTTP_NOTIFICATION_SMOKE"))
+            ? new StucoreNotificationSmoke() : null;
     private final String studentPassword = random();
     private final String teacherPassword = random();
 
@@ -107,12 +110,20 @@ final class StucoreSubmissionLogin {
                     () -> new FileController(files, null, profiles)));
             registry.registerBeanDefinition("gradeController", new RootBeanDefinition(GradeController.class,
                     () -> new GradeController(grades, profiles)));
+            if (notifications != null) {
+                registry.registerBeanDefinition("notificationStreamController", new RootBeanDefinition(
+                        NotificationStreamController.class, () -> new NotificationStreamController(
+                                notifications, factory.getBean(JwtUtil.class))));
+            }
         });
     }
 
     void check(AnnotationConfigWebApplicationContext mvc, int port) throws Exception {
         for (Class<?> type : List.of(SubmissionController.class, FileController.class, GradeController.class)) {
             if (!AopUtils.isAopProxy(mvc.getBean(type))) throw new AssertionError("missing method-security proxy: " + type);
+        }
+        if (notifications != null && !AopUtils.isAopProxy(mvc.getBean(NotificationStreamController.class))) {
+            throw new AssertionError("missing notification method-security proxy");
         }
         new AccountSessions(port).check();
     }
@@ -186,6 +197,7 @@ final class StucoreSubmissionLogin {
             eq(jdbc.queryForObject("SELECT COUNT(*) FROM grades WHERE assignment_id = ? AND student_id = ?",
                     Integer.class, ASSIGNMENT, STUDENT), 1);
             System.out.println("PASS normal sign-in: Student submit/read, course Teacher download/grade/publish, Student published readback");
+            if (notifications != null) notifications.check(http, port, STUDENT, student);
         }
 
         private HttpRequest.Builder request(String route, String token) {

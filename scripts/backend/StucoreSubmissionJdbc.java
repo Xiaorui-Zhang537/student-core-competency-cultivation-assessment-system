@@ -78,6 +78,9 @@ class StucoreSubmissionJdbc {
         boolean attachmentLoad = StucoreSubmissionAttachments.loadEnabled();
         boolean restore = "true".equals(System.getenv("STUCORE_HTTP_RESTORE"));
         boolean login = "true".equals(System.getenv("STUCORE_HTTP_LOGIN_SMOKE"));
+        if ("true".equals(System.getenv("STUCORE_HTTP_NOTIFICATION_SMOKE")) && !login) {
+            throw new IllegalArgumentException("notification smoke requires STUCORE_HTTP_LOGIN_SMOKE=true");
+        }
         if ((comparePools || mixed || attachmentLoad || restore || login) && !http) throw new IllegalArgumentException("HTTP benchmarks require --http");
         try (Connection keepDatabaseOpen = standalone.getConnection()) {
             var jdbc = new JdbcTemplate(standalone);
