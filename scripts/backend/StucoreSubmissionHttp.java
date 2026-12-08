@@ -46,7 +46,7 @@ class StucoreSubmissionHttp {
 
     static void run(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
                     FileStorageService files, GradeService grades) throws Exception {
-        withServer(service, files, grades, timings, port -> {
+        withServer(service, files, grades, timings, false, port -> {
             StucoreSubmissionAttachments.check(jdbc, port);
             StucoreManualGrading.check(jdbc, port);
             runBatches(jdbc, port, timings);
@@ -55,7 +55,12 @@ class StucoreSubmissionHttp {
 
     static void runMixed(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
                          javax.sql.DataSource pool) throws Exception {
-        withServer(service, null, null, timings, port -> StucoreSubmissionMixed.run(jdbc, port, timings, pool));
+        withServer(service, null, null, timings, false, port -> StucoreSubmissionMixed.run(jdbc, port, timings, pool));
+    }
+
+    static void runAttachmentLoad(JdbcTemplate jdbc, SubmissionService service, FileStorageService files,
+                                  StucoreSubmissionTimings timings) throws Exception {
+        withServer(service, files, null, timings, true, port -> StucoreSubmissionAttachmentLoad.run(jdbc, port));
     }
 
     @FunctionalInterface
@@ -65,7 +70,7 @@ class StucoreSubmissionHttp {
 
     static void runPoolCase(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
                             long warmupId, long measuredId, String label) throws Exception {
-        withServer(service, null, null, timings, port -> {
+        withServer(service, null, null, timings, false, port -> {
             var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
                     .version(HttpClient.Version.HTTP_1_1).build();
             var workers = Executors.newFixedThreadPool(200);
@@ -83,7 +88,7 @@ class StucoreSubmissionHttp {
     }
 
     private static void withServer(SubmissionService service, FileStorageService files, GradeService grades,
-                                  StucoreSubmissionTimings timings, ServerCase scenario) throws Exception {
+                                  StucoreSubmissionTimings timings, boolean largeFixture, ServerCase scenario) throws Exception {
         var users = (UserService) Proxy.newProxyInstance(UserService.class.getClassLoader(),
                 new Class<?>[]{UserService.class}, (proxy, method, args) -> {
                     if (!"getUserProfile".equals(method.getName())) throw new AssertionError(method.getName());
@@ -114,7 +119,8 @@ class StucoreSubmissionHttp {
             var servlet = Tomcat.addServlet(site, "submission", new DispatcherServlet(mvc));
             servlet.setLoadOnStartup(1);
             if (files != null) servlet.setMultipartConfigElement(new jakarta.servlet.MultipartConfigElement(
-                    root, 65_536, 131_072, 0));
+                    root, largeFixture ? 2_097_152 : 65_536,
+                    largeFixture ? 2_228_224 : 131_072, 0));
             site.addServletMappingDecoded("/", "submission");
 
             // Fixed test identities, confined to this loopback-only synthetic harness.

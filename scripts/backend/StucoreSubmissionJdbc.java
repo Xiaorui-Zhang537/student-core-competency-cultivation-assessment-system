@@ -71,7 +71,8 @@ class StucoreSubmissionJdbc {
         boolean mixed = "true".equals(System.getenv("STUCORE_HTTP_MIXED"));
         boolean paced = "true".equals(System.getenv("STUCORE_HTTP_MIXED_PACED"));
         if (paced && !mixed) throw new IllegalArgumentException("pacing comparison requires STUCORE_HTTP_MIXED=true");
-        if ((comparePools || mixed) && !http) throw new IllegalArgumentException("HTTP benchmarks require --http");
+        boolean attachmentLoad = StucoreSubmissionAttachments.loadEnabled();
+        if ((comparePools || mixed || attachmentLoad) && !http) throw new IllegalArgumentException("HTTP benchmarks require --http");
         try (Connection keepDatabaseOpen = standalone.getConnection()) {
             var jdbc = new JdbcTemplate(standalone);
             if (mysql) {
@@ -96,6 +97,13 @@ class StucoreSubmissionJdbc {
                 try (var pool = newPool(standalone, 50, 2, mixedTimings)) {
                     var harness = createHarness(pool, mixedTimings, false);
                     StucoreSubmissionHttp.runMixed(jdbc, harness.transactionalService(), mixedTimings, pool);
+                }
+            }
+            if (attachmentLoad) {
+                var attachmentTimings = new StucoreSubmissionTimings();
+                try (var pool = newPool(standalone, 50, 2, attachmentTimings)) {
+                    var harness = createHarness(pool, attachmentTimings, true, true);
+                    StucoreSubmissionHttp.runAttachmentLoad(jdbc, harness.transactionalService(), harness.files(), attachmentTimings);
                 }
             }
         }
@@ -124,6 +132,11 @@ class StucoreSubmissionJdbc {
 
     private static Harness createHarness(javax.sql.DataSource source, StucoreSubmissionTimings timings, boolean withFiles)
             throws Exception {
+        return createHarness(source, timings, withFiles, false);
+    }
+
+    private static Harness createHarness(javax.sql.DataSource source, StucoreSubmissionTimings timings, boolean withFiles,
+                                         boolean largeFixture) throws Exception {
         var config = new Configuration(new Environment("isolated", new SpringManagedTransactionFactory(), source));
         if (timings != null) config.addInterceptor(timings);
         var mappers = new ArrayList<>(List.of("SubmissionMapper", "AssignmentMapper", "GradeMapper"));
@@ -149,7 +162,7 @@ class StucoreSubmissionJdbc {
         var submissions = session.getMapper(SubmissionMapper.class);
         var grades = session.getMapper(GradeMapper.class);
         var manager = new DataSourceTransactionManager(source);
-        var files = withFiles ? StucoreSubmissionAttachments.storage(session.getMapper(FileRecordMapper.class), manager)
+        var files = withFiles ? StucoreSubmissionAttachments.storage(session.getMapper(FileRecordMapper.class), manager, largeFixture)
                 : null;
         AbilityReportMapper noReports = withFiles ? (AbilityReportMapper) java.lang.reflect.Proxy.newProxyInstance(
                 AbilityReportMapper.class.getClassLoader(), new Class<?>[]{AbilityReportMapper.class}, (p, method, args) -> {

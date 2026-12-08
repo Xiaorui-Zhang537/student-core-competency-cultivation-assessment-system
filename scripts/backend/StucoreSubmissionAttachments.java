@@ -28,11 +28,15 @@ class StucoreSubmissionAttachments {
     private static final long STUDENT = 2001;
     private static final long TEACHER = 9;
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Path UPLOAD_ROOT = Path.of("fixture-uploads").toAbsolutePath();
+    static final Path UPLOAD_ROOT = Path.of("fixture-uploads").toAbsolutePath();
 
-    static FileStorageService storage(FileRecordMapper records, DataSourceTransactionManager tx) {
+    static boolean loadEnabled() {
+        return "true".equals(System.getenv("STUCORE_HTTP_ATTACHMENT_LOAD"));
+    }
+
+    static FileStorageService storage(FileRecordMapper records, DataSourceTransactionManager tx, boolean largeFixture) {
         var service = new FileStorageServiceImpl(records, null);
-        Map.of("uploadPath", UPLOAD_ROOT.toString(), "maxFileSizeStr", "64KB",
+        Map.of("uploadPath", UPLOAD_ROOT.toString(), "maxFileSizeStr", largeFixture ? "2MB" : "64KB",
                 "allowedExtensionsCsv", "txt", "purposeMaxSizesCsv", "").forEach((name, value) -> {
             var field = java.util.Objects.requireNonNull(ReflectionUtils.findField(FileStorageServiceImpl.class, name));
             ReflectionUtils.makeAccessible(field);
@@ -132,6 +136,11 @@ class StucoreSubmissionAttachments {
 
     private static JsonNode multipart(HttpClient http, String path, int port, Map<String, String> fields,
                                       String filename, String content) throws Exception {
+        return multipart(http, path, port, fields, filename, content, STUDENT);
+    }
+
+    static JsonNode multipart(HttpClient http, String path, int port, Map<String, String> fields,
+                              String filename, String content, long student) throws Exception {
         String boundary = "stucore-boundary";
         var body = new StringBuilder();
         fields.forEach((name, value) -> body.append("--").append(boundary)
@@ -140,17 +149,17 @@ class StucoreSubmissionAttachments {
         body.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"file\"; filename=\"")
                 .append(filename).append("\"\r\nContent-Type: text/plain\r\n\r\n").append(content)
                 .append("\r\n--").append(boundary).append("--\r\n");
-        return data(http.send(request(port, path, STUDENT)
+        return data(http.send(request(port, path, student)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(), HttpResponse.BodyHandlers.ofString()));
     }
 
-    private static HttpRequest.Builder request(int port, String path, long user) {
+    static HttpRequest.Builder request(int port, String path, long user) {
         return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .timeout(Duration.ofSeconds(15)).header("X-Synthetic-Student", Long.toString(user));
     }
 
-    private static JsonNode data(HttpResponse<String> response) throws Exception {
+    static JsonNode data(HttpResponse<String> response) throws Exception {
         eq(response.statusCode(), 200);
         var body = JSON.readTree(response.body());
         eq(body.path("code").asInt(), 200);
