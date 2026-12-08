@@ -54,6 +54,13 @@ class StucoreSubmissionHttp {
         });
     }
 
+    static void runRecoveredReadback(SubmissionService service, FileStorageService files,
+                                     long submission, String filename, String content) throws Exception {
+        withServer(service, files, null, new StucoreSubmissionTimings(), false, port ->
+                StucoreSubmissionAttachments.checkTeacherReadback(HttpClient.newHttpClient(), port,
+                        submission, java.util.Map.of(filename, content)));
+    }
+
     static void runMixed(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
                          javax.sql.DataSource pool) throws Exception {
         withServer(service, null, null, timings, false, port -> StucoreSubmissionMixed.run(jdbc, port, timings, pool));

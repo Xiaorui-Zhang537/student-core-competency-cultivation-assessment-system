@@ -72,7 +72,8 @@ class StucoreSubmissionJdbc {
         boolean paced = "true".equals(System.getenv("STUCORE_HTTP_MIXED_PACED"));
         if (paced && !mixed) throw new IllegalArgumentException("pacing comparison requires STUCORE_HTTP_MIXED=true");
         boolean attachmentLoad = StucoreSubmissionAttachments.loadEnabled();
-        if ((comparePools || mixed || attachmentLoad) && !http) throw new IllegalArgumentException("HTTP benchmarks require --http");
+        boolean restore = "true".equals(System.getenv("STUCORE_HTTP_RESTORE"));
+        if ((comparePools || mixed || attachmentLoad || restore) && !http) throw new IllegalArgumentException("HTTP benchmarks require --http");
         try (Connection keepDatabaseOpen = standalone.getConnection()) {
             var jdbc = new JdbcTemplate(standalone);
             if (mysql) {
@@ -89,6 +90,15 @@ class StucoreSubmissionJdbc {
             var timings = new StucoreSubmissionTimings();
             try (var pool = http ? newPool(standalone, 50, 2, timings) : null) {
                 runRegression(pool == null ? standalone : pool, http, timings);
+            }
+
+            if (restore) {
+                StucoreSubmissionRecovery.run(jdbc, mysql, java.nio.file.Path.of(args[0]).getParent(),
+                        (target, submission, filename, content) -> {
+                            var restored = createHarness(target, null, true);
+                            StucoreSubmissionHttp.runRecoveredReadback(restored.transactionalService(),
+                                    restored.files(), submission, filename, content);
+                        });
             }
 
             if (comparePools) comparePools(standalone, jdbc);

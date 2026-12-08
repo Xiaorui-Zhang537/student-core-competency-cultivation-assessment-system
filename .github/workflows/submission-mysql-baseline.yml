@@ -52,9 +52,20 @@ jobs:
           mapper='backend/src/main/resources/mapper/SubmissionMapper.xml'
           cp -- "$mapper" "recovery/$mapper"
           mvn -B -f recovery/backend/pom.xml package
+      - name: Prepare an empty recovery schema in the disposable service
+        env:
+          STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          [[ "$STUCORE_MYSQL_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          docker exec -i "$STUCORE_MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' <<'SQL'
+          CREATE DATABASE stucore_submission_restore;
+          GRANT ALL PRIVILEGES ON stucore_submission_restore.* TO 'stucore_smoke'@'%';
+          SQL
       - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash
         env:
+          STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          STUCORE_HTTP_RESTORE: "true"
           STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
           STUCORE_MYSQL_PASSWORD: smoke-db-test-only
           STUCORE_HTTP_MAX_IN_FLIGHT: "200"

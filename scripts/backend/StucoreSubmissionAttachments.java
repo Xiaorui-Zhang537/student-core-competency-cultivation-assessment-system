@@ -93,8 +93,8 @@ class StucoreSubmissionAttachments {
     }
 
     private static void checkRejectedThenRetried(JdbcTemplate jdbc, HttpClient http, int port) throws Exception {
-        long assignment = 1057;
-        String filename = "retry.txt";
+        long assignment = StucoreSubmissionRecovery.ASSIGNMENT;
+        String filename = StucoreSubmissionRecovery.FILENAME;
         var fields = Map.of("purpose", "submission", "relatedId", Long.toString(assignment));
         var rejected = sendMultipart(http, "/files/upload", port, fields, filename, "", STUDENT);
         eq(rejected.statusCode(), 400);
@@ -128,7 +128,7 @@ class StucoreSubmissionAttachments {
         eq(Files.readString(path), expected);
     }
 
-    private static void checkTeacherReadback(HttpClient http, int port, long submission, Map<String, String> text)
+    static void checkTeacherReadback(HttpClient http, int port, long submission, Map<String, String> text)
             throws Exception {
         var files = related(http, port, submission, TEACHER);
         eq(files.keySet(), text.keySet());
