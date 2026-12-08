@@ -97,3 +97,9 @@ REPEATABLE READ 和 READ COMMITTED。测试版不等于上线方案；
 旧版 A/B 仍从不含任何叠加改动的固定恢复 JAR 运行。候选确认同步 SELECT
 只取 ID，而原本科目列表仍返回完整课程内容；保持原更新、单门失败续跑、
 两个事务级别的并发进度及分页。两份 JAR 仅用于隔离回归，不是主干全量构建。
+
+### 学生成绩分页读基线
+
+`smoke-grade-page.sh` 用固定恢复 JAR 中的实际 GradeService、MyBatis Mapper、PageHelper 和 Spring 事务验证学生成绩分页。第 2 个参数可用 H2 JAR（MySQL 模式），或 `--mysql`（回环临时实例，专用空库 `stucore_grade_page_smoke`，临时账号 `stucore_smoke`，设置 `STUCORE_MYSQL_PORT` 与 `STUCORE_MYSQL_PASSWORD`）。它拒绝非空库，并只写合成夹具；CI 先确认页服务及相关 Mapper XML 与固定 JAR 源码一致。
+
+输出依次列出实际执行的分页计数、成绩页、作业和教师 SELECT 次数，包含同教师、不同教师、重复作业记录、500／1000 条分页及已有缺报/删除语义。五次本地服务调用的中位耗时（含结果断言）和 MySQL 单连接会话 Bytes_sent 差分只用于隔离观察，后者含一次状态读取等固定开销，不是 HTTP 或线上数据。

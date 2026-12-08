@@ -91,6 +91,30 @@ jobs:
           SQL
           bash scripts/backend/smoke-course-list-mysql.sh "$RUNNER_TEMP/stucore-legacy.jar"
           bash scripts/backend/smoke-course-list-mysql.sh recovery/backend/target/student-assessment-system-1.0.5.jar --candidate
+      - name: Measure student grade pagination on the fixed recovery build
+        shell: bash
+        env:
+          STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          STUCORE_MYSQL_PASSWORD: smoke-db-test-only
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          [[ "$STUCORE_MYSQL_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          # Only the isolated grade read below is measured, not the submission grade list.
+          for source in \
+            backend/src/main/java/com/noncore/assessment/{service/impl/GradeServiceImpl,mapper/{GradeMapper,UserMapper},dto/response/GradeListItem,util/PageResult}.java \
+            backend/src/main/resources/mapper/{GradeMapper,AssignmentMapper,UserMapper}.xml; do
+            cmp -- "$source" "recovery/$source"
+          done
+          # AssignmentMapper's unrelated candidate locking method is not used by this read.
+          pattern='^[[:space:]]*Assignment selectAssignmentById\('
+          cmp <(grep -E "$pattern" backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java) \
+              <(grep -E "$pattern" recovery/backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java)
+          docker exec -i "$STUCORE_MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' <<'SQL'
+          CREATE DATABASE stucore_grade_page_smoke;
+          GRANT ALL PRIVILEGES ON stucore_grade_page_smoke.* TO 'stucore_smoke'@'%';
+          SQL
+          bash scripts/backend/smoke-grade-page.sh "$RUNNER_TEMP/stucore-legacy.jar" --mysql
       - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash
         env:
