@@ -1,3 +1,5 @@
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -56,8 +58,8 @@ public class StucoreGradePageBaseline {
     @Intercepts(@Signature(type = StatementHandler.class, method = "query", args = {Statement.class, ResultHandler.class}))
     public static class Reads implements Interceptor {
         int counts, pages, assignments, users;
-        private final boolean candidate;
-        Reads(boolean candidate) { this.candidate = candidate; }
+        private final boolean candidate, trial;
+        Reads(boolean candidate, boolean trial) { this.candidate = candidate; this.trial = trial; }
         AfterPage afterPage;
         @Override public Object intercept(Invocation call) throws Throwable {
             if (!TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -70,6 +72,7 @@ public class StucoreGradePageBaseline {
                 if (sql.matches("SELECT COUNT\\s*\\(.*")) counts++;
                 else {
                     pages++;
+                    eq(!trial, sql.contains("G.FEEDBACK") && sql.contains("G.RUBRIC_JSON"));
                     var result = call.proceed();
                     var callback = afterPage;
                     afterPage = null;
@@ -93,6 +96,28 @@ public class StucoreGradePageBaseline {
 
     @FunctionalInterface private interface AfterPage { void run() throws Exception; }
 
+    private static byte[] trialGradeMapper(byte[] packaged) {
+        String xml = new String(packaged, StandardCharsets.UTF_8);
+        String tag = "<select id=\"selectByStudentIdFiltered\"";
+        int start = xml.indexOf(tag);
+        if (start < 0 || xml.indexOf(tag, start + tag.length()) >= 0) throw new AssertionError("Missing or ambiguous grade page query");
+        int end = xml.indexOf("</select>", start);
+        int select = xml.indexOf("SELECT", start);
+        int from = xml.indexOf("FROM grades g", start);
+        if (select < start || from < select || end < from) throw new AssertionError("Unexpected grade page shape");
+        var original = xml.substring(select, from);
+        if (!original.contains("g.feedback,") || !original.contains("g.rubric_json,")) {
+            throw new AssertionError("Expected the packaged grade query to be broad before the trial");
+        }
+        // Test-only: the SELECT list changes, but all filter/order SQL after FROM is still packaged.
+        String columns = """
+                SELECT g.id, g.student_id, g.assignment_id, g.submission_id,
+                       g.score, g.max_score, g.percentage, g.grade_level, g.status,
+                       g.updated_at, g.published_at
+                """;
+        return (xml.substring(0, select) + columns + xml.substring(from)).getBytes(StandardCharsets.UTF_8);
+    }
+
     private static GradeService build(HikariDataSource db, Reads reads) throws Exception {
         var cfg = new Configuration(new Environment("grade-page-fixture", new SpringManagedTransactionFactory(), db));
         cfg.addInterceptor(reads);
@@ -108,7 +133,9 @@ public class StucoreGradePageBaseline {
             String path = "mapper/" + name + ".xml";
             try (var xml = StucoreGradePageBaseline.class.getClassLoader().getResourceAsStream(path)) {
                 if (xml == null) throw new IllegalStateException("Missing packaged mapper: " + path);
-                new XMLMapperBuilder(xml, cfg, path, cfg.getSqlFragments()).parse();
+                byte[] content = xml.readAllBytes();
+                if (reads.trial && name.equals("GradeMapper")) content = trialGradeMapper(content);
+                new XMLMapperBuilder(new ByteArrayInputStream(content), cfg, path, cfg.getSqlFragments()).parse();
             }
         }
         var sql = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(cfg));
@@ -150,6 +177,9 @@ public class StucoreGradePageBaseline {
         cohort(db, 4004, 40000, 24, 3, i -> 101, 0);
         cohort(db, 4005, 50000, 1001, 1001, i -> 101, 0);
         cohort(db, 4006, 60000, 24, 24, i -> 101, 48 * 1024);
+        cohort(db, 4008, 80000, 24, 24, i -> 101, 0);
+        eq(24, db.update("UPDATE grades SET feedback=?,rubric_json=? WHERE student_id=4008",
+                "f".repeat(32 * 1024), "{\"evidence\":\"" + "r".repeat(16 * 1024) + "\"}"));
         db.update("INSERT INTO courses(id,title) VALUES (8,'Other fixture course')");
         db.update("INSERT INTO users(id,username,nickname,deleted) VALUES (201,'Fallback account',NULL,false),(202,'Removed account','Hidden name',true),(203,'Blank nickname account','',false)");
         db.update("""
@@ -168,6 +198,7 @@ public class StucoreGradePageBaseline {
                     """, 70000 + i, 70000 + i, 150000 + i, i == 2 ? "draft" : "returned", DAY.plusSeconds(i),
                     DAY.plusHours(i), i == 6);
         }
+        db.update("INSERT INTO grades(id,student_id,created_at,deleted) VALUES (70008,4007,?,false)", DAY.plusSeconds(8));
     }
 
     private static void eq(Object expected, Object actual) {
@@ -214,6 +245,24 @@ public class StucoreGradePageBaseline {
 
     private static void verifyEdges(GradeListItem grade) {
         int id = (int) (grade.getId() - 70000);
+        if (id == 8) {
+            eq(null, grade.getAssignmentId());
+            eq(null, grade.getSubmissionId());
+            eq(null, grade.getScore());
+            // Null DB columns leave the entity defaults in place. Compare the time invariant
+            // first, then normalize only this generated value for cross-JVM fingerprints.
+            var gradedAt = grade.getGradedAt();
+            if (gradedAt == null || gradedAt.isBefore(LocalDateTime.now().minusSeconds(30))
+                    || gradedAt.isAfter(LocalDateTime.now().plusSeconds(1))) {
+                throw new AssertionError("Null timestamp did not retain the legacy now default");
+            }
+            grade.setGradedAt(DAY);
+            eq("draft", grade.getStatus());
+            eq(false, grade.getIsPublished());
+            eq(null, grade.getCourseId());
+            eq(null, grade.getTeacherName());
+            return;
+        }
         eq(70000L + id, grade.getAssignmentId());
         eq(150000L + id, grade.getSubmissionId());
         eq(new BigDecimal("68.00"), grade.getScore());
@@ -271,10 +320,12 @@ public class StucoreGradePageBaseline {
 
     public static void main(String[] args) throws Exception {
         var flags = Arrays.asList(args).subList(1, args.length);
-        if (flags.stream().anyMatch(f -> !f.equals("--mysql") && !f.equals("--candidate"))) {
+        if (flags.stream().anyMatch(f -> !f.equals("--mysql") && !f.equals("--candidate") && !f.equals("--thin-grade-trial"))) {
             throw new IllegalArgumentException("Unexpected grade pagination fixture flag");
         }
         boolean mysql = flags.contains("--mysql"), candidate = flags.contains("--candidate");
+        boolean trial = flags.contains("--thin-grade-trial");
+        if (trial && !candidate) throw new IllegalArgumentException("Trial requires the real metadata candidate");
         ((ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger("ROOT")).setLevel(ch.qos.logback.classic.Level.WARN);
         var cfg = new HikariConfig();
         cfg.setMaximumPoolSize(1);
@@ -282,7 +333,8 @@ public class StucoreGradePageBaseline {
         if (mysql) {
             String port = System.getenv("STUCORE_MYSQL_PORT");
             if (port == null || !port.matches("[1-9][0-9]{0,4}")) throw new IllegalArgumentException("Invalid disposable MySQL port");
-            String schema = candidate ? "stucore_grade_page_candidate" : "stucore_grade_page_smoke";
+            String schema = trial ? "stucore_grade_page_trial"
+                    : candidate ? "stucore_grade_page_candidate" : "stucore_grade_page_smoke";
             cfg.setJdbcUrl("jdbc:mysql://127.0.0.1:" + port + "/" + schema + "?allowPublicKeyRetrieval=true&sslMode=DISABLED&connectionTimeZone=UTC");
             cfg.setUsername("stucore_smoke");
             cfg.setPassword(System.getenv("STUCORE_MYSQL_PASSWORD"));
@@ -297,7 +349,7 @@ public class StucoreGradePageBaseline {
             new ResourceDatabasePopulator(new FileSystemResource(Path.of(args[0]))).execute(db);
             seed(jdbc);
             try (var cn = db.getConnection()) { System.out.println("Fixture engine: " + cn.getMetaData().getDatabaseProductVersion()); }
-            var reads = new Reads(candidate);
+            var reads = new Reads(candidate, trial);
             var service = build(db, reads);
             var json = JsonMapper.builder().addModule(new JavaTimeModule())
                     .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY).build();
@@ -309,10 +361,12 @@ public class StucoreGradePageBaseline {
                 new Form("24-grades-3-assignments", 4004, COURSE, 1, 500, 24, 24, i -> 40024 - i, 3, 1),
                 new Form("500-of-1001", 4005, COURSE, 1, 500, 1001, 500, i -> 51001 - i, 500, 1),
                 new Form("1000-of-1001", 4005, COURSE, 1, 1000, 1001, 1000, i -> 51001 - i, 1000, 1),
+                new Form("1001-at-teacher-limit", 4005, COURSE, 1, 10000, 1001, 1001, i -> 51001 - i, 1001, 1),
                 new Form("page-2-at-1000", 4005, COURSE, 2, 1000, 1001, 1, i -> 50001, 1, 1),
                 new Form("24-long-assignments", 4006, COURSE, 1, 500, 24, 24, i -> 60024 - i, 24, 1),
+                new Form("24-long-grade-texts", 4008, COURSE, 1, 500, 24, 24, i -> 80024 - i, 24, 1),
                 new Form("edge-filtered", 4007, COURSE, 1, 500, 4, 4, i -> 70004 - i, 4, 3),
-                new Form("edge-all", 4007, null, 1, 500, 6, 6, i -> new long[]{70007,70005,70004,70003,70002,70001}[i], 6, 3)
+                new Form("edge-all", 4007, null, 1, 500, 7, 7, i -> new long[]{70008,70007,70005,70004,70003,70002,70001}[i], 6, 3)
             );
             for (Form f : forms) {
                 var result = verify(service, reads, f);

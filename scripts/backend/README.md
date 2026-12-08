@@ -103,3 +103,5 @@ REPEATABLE READ 和 READ COMMITTED。测试版不等于上线方案；
 `smoke-grade-page.sh` 使用 JAR 中的实际 GradeService、MyBatis Mapper、PageHelper 和 Spring 事务。第 2 个参数为 H2 JAR 或 `--mysql`（隔离回环实例、临时账号 `stucore_smoke`，设置 `STUCORE_MYSQL_PORT` 与 `STUCORE_MYSQL_PASSWORD`）；第 3 个参数 `--candidate` 用来核对候选只读字段。只写专用空库 `stucore_grade_page_smoke` 或 `stucore_grade_page_candidate`，不连接其他库。
 
 CI 保存未修改的恢复版，再独立构建已叠加真实源文件的候选版，用相同夹具比较全部 DTO 字段、顺序和分页指纹，并核对实际 SELECT 次数和投影。MySQL 两种事务隔离下也会比较取页后第二连接的正常元数据修改。输出的本地耗时含断言，不适合跨 JVM 对照；会话 Bytes_sent 差分含一次状态读取等固定开销，不是 HTTP 或线上数据。
+
+可另加 `--candidate --thin-grade-trial`：只在测试内更换已打包 GradeMapper 的成绩分页 SELECT 列表，使用单独的临时空库 `stucore_grade_page_trial`。这不会修改应用源码。试验保留查询条件与顺序，用现有候选包比较完整 DTO 和分页，并独立测合成长反馈/量表数据的会话字节差。

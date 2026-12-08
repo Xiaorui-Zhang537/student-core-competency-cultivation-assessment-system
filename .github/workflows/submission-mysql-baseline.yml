@@ -116,6 +116,8 @@ jobs:
           GRANT ALL PRIVILEGES ON stucore_grade_page_smoke.* TO 'stucore_smoke'@'%';
           CREATE DATABASE stucore_grade_page_candidate;
           GRANT ALL PRIVILEGES ON stucore_grade_page_candidate.* TO 'stucore_smoke'@'%';
+          CREATE DATABASE stucore_grade_page_trial;
+          GRANT ALL PRIVILEGES ON stucore_grade_page_trial.* TO 'stucore_smoke'@'%';
           SQL
           old_log="$RUNNER_TEMP/grade-page-legacy.log"
           new_log="$RUNNER_TEMP/grade-page-candidate.log"
@@ -126,13 +128,22 @@ jobs:
           fi
           bash scripts/backend/smoke-grade-page.sh "$RUNNER_TEMP/stucore-legacy.jar" --mysql | tee "$old_log"
           bash scripts/backend/smoke-grade-page.sh "$candidate" --mysql --candidate | tee "$new_log"
-          test "$(grep -c '^DTO ' "$old_log")" -eq 11
+          test "$(grep -c '^DTO ' "$old_log")" -eq 13
           diff -u <(grep '^DTO ' "$old_log") <(grep '^DTO ' "$new_log")
           old_bytes=$(sed -n 's/^PASS 24-long-assignments .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$old_log")
           new_bytes=$(sed -n 's/^PASS 24-long-assignments .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$new_log")
           [[ "$old_bytes" =~ ^[0-9]+$ && "$new_bytes" =~ ^[0-9]+$ ]]
           test "$((old_bytes - new_bytes))" -ge "$((24 * 48000))"
-          echo "PASS candidate same 11 DTOs and pagination; long assignment session bytes $old_bytes -> $new_bytes"
+          echo "PASS actual candidate matches all 13 responses; long assignment session bytes $old_bytes -> $new_bytes"
+          trial_log="$RUNNER_TEMP/grade-page-read-trial.log"
+          bash scripts/backend/smoke-grade-page.sh "$candidate" --mysql --candidate --thin-grade-trial | tee "$trial_log"
+          diff -u <(grep '^DTO ' "$new_log") <(grep '^DTO ' "$trial_log")
+          grade_bytes() { sed -n 's/^PASS 24-long-grade-texts .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$1"; }
+          wide=$(grade_bytes "$new_log")
+          thin=$(grade_bytes "$trial_log")
+          [[ "$wide" =~ ^[0-9]+$ && "$thin" =~ ^[0-9]+$ ]]
+          test "$((wide - thin))" -ge "$((24 * 48000))"
+          echo "PASS grade row trial matches all 13 responses; long grade text session bytes $wide -> $thin"
       - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash
         env:
