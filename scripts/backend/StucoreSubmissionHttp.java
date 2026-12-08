@@ -98,8 +98,20 @@ class StucoreSubmissionHttp {
         });
     }
 
+    static void runNormalLogin(JdbcTemplate jdbc, SubmissionService service, FileStorageService files,
+                               GradeService grades) throws Exception {
+        withServer(service, files, grades, new StucoreSubmissionTimings(), false,
+                new StucoreSubmissionLogin(jdbc), null);
+    }
+
     private static void withServer(SubmissionService service, FileStorageService files, GradeService grades,
                                   StucoreSubmissionTimings timings, boolean largeFixture, ServerCase scenario) throws Exception {
+        withServer(service, files, grades, timings, largeFixture, null, scenario);
+    }
+
+    private static void withServer(SubmissionService service, FileStorageService files, GradeService grades,
+                                  StucoreSubmissionTimings timings, boolean largeFixture,
+                                  StucoreSubmissionLogin login, ServerCase scenario) throws Exception {
         var users = (UserService) Proxy.newProxyInstance(UserService.class.getClassLoader(),
                 new Class<?>[]{UserService.class}, (proxy, method, args) -> {
                     if (!"getUserProfile".equals(method.getName())) throw new AssertionError(method.getName());
@@ -118,14 +130,15 @@ class StucoreSubmissionHttp {
         var site = tomcat.addContext("", root);
         try (var mvc = new AnnotationConfigWebApplicationContext()) {
             mvc.register(Mvc.class, GlobalExceptionHandler.class);
+            if (login != null) login.register(mvc, service, files, grades);
             mvc.addBeanFactoryPostProcessor(factory -> {
-                factory.registerSingleton("submissionController", new SubmissionController(service, null, users));
-                if (grades != null) factory.registerSingleton("gradeController", new GradeController(grades, users));
-                if (files != null) {
-                    factory.registerSingleton("fileController", new FileController(files, null, users));
-                    factory.registerSingleton("multipartResolver",
-                            new org.springframework.web.multipart.support.StandardServletMultipartResolver());
+                if (login == null) {
+                    factory.registerSingleton("submissionController", new SubmissionController(service, null, users));
+                    if (grades != null) factory.registerSingleton("gradeController", new GradeController(grades, users));
+                    if (files != null) factory.registerSingleton("fileController", new FileController(files, null, users));
                 }
+                if (files != null) factory.registerSingleton("multipartResolver",
+                        new org.springframework.web.multipart.support.StandardServletMultipartResolver());
             });
             var servlet = Tomcat.addServlet(site, "submission", new DispatcherServlet(mvc));
             servlet.setLoadOnStartup(1);
@@ -134,39 +147,53 @@ class StucoreSubmissionHttp {
                     largeFixture ? 2_228_224 : 131_072, 0));
             site.addServletMappingDecoded("/", "submission");
 
-            // Fixed test identities, confined to this loopback-only synthetic harness.
-            var filter = new FilterDef();
-            filter.setFilterName("syntheticIdentity");
-            filter.setFilter((Filter) (request, response, chain) -> {
-                String id = ((HttpServletRequest) request).getHeader("X-Synthetic-Student");
-                boolean teacher = files != null && "9".equals(id);
-                if (!teacher && (id == null || !id.matches("20[0-9]{2}|21[0-9]{2}|2200"))) {
-                    ((HttpServletResponse) response).sendError(400, "missing synthetic student");
-                    return;
-                }
-                var context = SecurityContextHolder.createEmptyContext();
-                context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                        id, null, List.of(new SimpleGrantedAuthority(teacher ? "ROLE_TEACHER" : "ROLE_STUDENT"))));
-                SecurityContextHolder.setContext(context);
-                try {
-                    timings.enterHttp(((HttpServletRequest) request).getMethod());
-                    chain.doFilter(request, response);
-                } finally {
-                    timings.leaveHttp();
-                    SecurityContextHolder.clearContext();
-                }
-            });
-            site.addFilterDef(filter);
-            var mapping = new FilterMap();
-            mapping.setFilterName(filter.getFilterName());
-            mapping.addURLPattern("/assignments/*");
-            mapping.addURLPattern("/submissions/*");
-            if (files != null) mapping.addURLPattern("/files/*");
-            site.addFilterMap(mapping);
-            if (grades != null) mapping.addURLPattern("/grades/*");
+            if (login != null) {
+                var realSecurity = new FilterDef();
+                realSecurity.setFilterName("applicationSecurity");
+                realSecurity.setFilter((Filter) (request, response, chain) ->
+                        mvc.getBean("springSecurityFilterChain", Filter.class).doFilter(request, response, chain));
+                site.addFilterDef(realSecurity);
+                var mapping = new FilterMap();
+                mapping.setFilterName(realSecurity.getFilterName());
+                mapping.addURLPattern("/*");
+                site.addFilterMap(mapping);
+            } else {
+                // Fixed test identities, confined to this loopback-only synthetic harness.
+                var filter = new FilterDef();
+                filter.setFilterName("syntheticIdentity");
+                filter.setFilter((Filter) (request, response, chain) -> {
+                    String id = ((HttpServletRequest) request).getHeader("X-Synthetic-Student");
+                    boolean teacher = files != null && "9".equals(id);
+                    if (!teacher && (id == null || !id.matches("20[0-9]{2}|21[0-9]{2}|2200"))) {
+                        ((HttpServletResponse) response).sendError(400, "missing synthetic student");
+                        return;
+                    }
+                    var context = SecurityContextHolder.createEmptyContext();
+                    context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
+                            id, null, List.of(new SimpleGrantedAuthority(teacher ? "ROLE_TEACHER" : "ROLE_STUDENT"))));
+                    SecurityContextHolder.setContext(context);
+                    try {
+                        timings.enterHttp(((HttpServletRequest) request).getMethod());
+                        chain.doFilter(request, response);
+                    } finally {
+                        timings.leaveHttp();
+                        SecurityContextHolder.clearContext();
+                    }
+                });
+                site.addFilterDef(filter);
+                var mapping = new FilterMap();
+                mapping.setFilterName(filter.getFilterName());
+                mapping.addURLPattern("/assignments/*");
+                mapping.addURLPattern("/submissions/*");
+                if (files != null) mapping.addURLPattern("/files/*");
+                site.addFilterMap(mapping);
+                if (grades != null) mapping.addURLPattern("/grades/*");
+            }
             tomcat.start();
             try {
-                scenario.run(tomcat.getConnector().getLocalPort());
+                int port = tomcat.getConnector().getLocalPort();
+                if (login == null) scenario.run(port);
+                else login.check(mvc, port);
             } finally {
                 tomcat.stop();
             }

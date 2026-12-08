@@ -66,7 +66,7 @@ trap 'rm -rf -- "$sandbox"' EXIT
     exit 2
   fi
   classpath="BOOT-INF/classes:BOOT-INF/lib/*$extra_classpath"
-  "$javac_bin" -proc:none -classpath "$classpath" -d harness "$script_dir"/StucoreSubmission{Jdbc,Http,Timings,Attachments,Mixed,AttachmentLoad,Recovery}.java "$script_dir/StucoreManualGrading.java"
+  "$javac_bin" -proc:none -classpath "$classpath" -d harness "$script_dir"/StucoreSubmission{Jdbc,Http,Timings,Attachments,Mixed,AttachmentLoad,Recovery,Login}.java "$script_dir/StucoreManualGrading.java"
   unset STUCORE_LEGACY_CLASSPATH
   if [[ -n "$legacy_archive" ]]; then
     mkdir legacy

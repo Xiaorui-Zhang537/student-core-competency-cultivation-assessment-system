@@ -68,6 +68,7 @@ jobs:
         env:
           STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
           STUCORE_HTTP_RESTORE: "true"
+          STUCORE_HTTP_LOGIN_SMOKE: "true"
           STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
           STUCORE_MYSQL_PASSWORD: smoke-db-test-only
           STUCORE_HTTP_MAX_IN_FLIGHT: "200"

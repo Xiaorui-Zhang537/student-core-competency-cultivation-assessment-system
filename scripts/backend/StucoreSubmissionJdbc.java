@@ -77,7 +77,8 @@ class StucoreSubmissionJdbc {
         if (paced && !mixed) throw new IllegalArgumentException("pacing comparison requires STUCORE_HTTP_MIXED=true");
         boolean attachmentLoad = StucoreSubmissionAttachments.loadEnabled();
         boolean restore = "true".equals(System.getenv("STUCORE_HTTP_RESTORE"));
-        if ((comparePools || mixed || attachmentLoad || restore) && !http) throw new IllegalArgumentException("HTTP benchmarks require --http");
+        boolean login = "true".equals(System.getenv("STUCORE_HTTP_LOGIN_SMOKE"));
+        if ((comparePools || mixed || attachmentLoad || restore || login) && !http) throw new IllegalArgumentException("HTTP benchmarks require --http");
         try (Connection keepDatabaseOpen = standalone.getConnection()) {
             var jdbc = new JdbcTemplate(standalone);
             if (mysql) {
@@ -99,6 +100,14 @@ class StucoreSubmissionJdbc {
             if (restore) {
                 StucoreSubmissionRecovery.run(jdbc, mysql, java.nio.file.Path.of(args[0]).getParent(),
                         StucoreSubmissionJdbc::recoveredReadback);
+            }
+
+            if (login) {
+                var harness = createHarness(standalone, null, true);
+                var service = harness.transactionalService();
+                var grades = StucoreManualGrading.service(harness.grades(), harness.assignmentMapper(),
+                        service, harness.manager());
+                StucoreSubmissionHttp.runNormalLogin(jdbc, service, harness.files(), grades);
             }
 
             if (comparePools) comparePools(standalone, jdbc);

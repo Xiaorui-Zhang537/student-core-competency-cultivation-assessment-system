@@ -1,5 +1,13 @@
 -- Disposable fixture for H2 MySQL mode or isolated MySQL: only columns read/written by the exercised mappers.
-CREATE TABLE users (id BIGINT PRIMARY KEY, nickname VARCHAR(100), username VARCHAR(100), avatar VARCHAR(500));
+CREATE TABLE users (
+  id BIGINT PRIMARY KEY, nickname VARCHAR(100), username VARCHAR(100), avatar VARCHAR(500),
+  email VARCHAR(255), password VARCHAR(255), role VARCHAR(30), status VARCHAR(30),
+  first_name VARCHAR(100), last_name VARCHAR(100), student_no VARCHAR(50), teacher_no VARCHAR(50),
+  gender VARCHAR(30), mbti VARCHAR(10), bio TEXT, birthday DATE, country VARCHAR(100),
+  province VARCHAR(100), city VARCHAR(100), phone VARCHAR(50), school VARCHAR(255), subject VARCHAR(100),
+  grade VARCHAR(50), email_verified BOOLEAN DEFAULT FALSE, deleted BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMP, updated_at TIMESTAMP
+);
 CREATE TABLE courses (id BIGINT PRIMARY KEY, title VARCHAR(200));
 CREATE TABLE assignments (
   id BIGINT PRIMARY KEY, course_id BIGINT NOT NULL, teacher_id BIGINT NOT NULL, title VARCHAR(200) NOT NULL,
@@ -45,6 +53,7 @@ INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, a
   (1055, 7, 9, 'HTTP attachment upload and readback', FALSE, 'published', 'normal'),
   (1056, 7, 9, 'HTTP multipart attachment', FALSE, 'published', 'normal'),
   (1057, 7, 9, 'HTTP attachment rejection and retry', FALSE, 'published', 'normal'),
+  (1058, 7, 9, 'HTTP normal role login and submission', FALSE, 'published', 'normal'),
   (1071, 7, 9, 'HTTP manual grade draft and publish', FALSE, 'published', 'normal'),
   (1072, 7, 9, 'HTTP manual grade immediate publish', FALSE, 'published', 'normal'),
   (1100, 7, 9, '100 HTTP students', FALSE, 'published', 'normal'),
