@@ -140,30 +140,21 @@
         LIMIT #{size} OFFSET #{offset}
     </select>
 
-    <!-- 根据学生ID查询成绩，支持可选课程过滤（配合 PageHelper 使用）
-         使用 EXISTS 避免列名歧义与不必要的联表开销 -->
+    <!-- 仅供 GradeListItem 分页：保留返回字段，不读取长反馈和量表。
+         可选课程过滤及原有排序由 PageHelper 分页前使用。 -->
     <select id="selectByStudentIdFiltered" resultMap="GradeResultMap">
         SELECT
             g.id,
             g.student_id,
             g.assignment_id,
             g.submission_id,
-            g.grader_id,
             g.score,
             g.max_score,
             g.percentage,
             g.grade_level,
-            g.feedback,
             g.status,
-            g.strengths,
-            g.improvements,
-            g.allow_resubmit,
-            g.rubric_json,
-            g.regrade_reason,
-            g.created_at,
             g.updated_at,
-            g.published_at,
-            g.deleted
+            g.published_at
         FROM grades g
         WHERE g.student_id = #{studentId}
           AND g.deleted = false

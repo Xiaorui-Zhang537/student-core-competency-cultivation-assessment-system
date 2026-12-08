@@ -64,6 +64,9 @@ jobs:
             cp -- "$mapper" "recovery/$mapper"
           done
           mvn -B -f recovery/backend/pom.xml clean package
+          cp -- recovery/backend/target/student-assessment-system-1.0.5.jar "$RUNNER_TEMP/stucore-grade-metadata.jar"
+          cp -- backend/src/main/resources/mapper/GradeMapper.xml recovery/backend/src/main/resources/mapper/GradeMapper.xml
+          mvn -B -f recovery/backend/pom.xml clean package
       - name: Prepare an empty recovery schema in the disposable service
         env:
           STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
@@ -116,8 +119,8 @@ jobs:
           GRANT ALL PRIVILEGES ON stucore_grade_page_smoke.* TO 'stucore_smoke'@'%';
           CREATE DATABASE stucore_grade_page_candidate;
           GRANT ALL PRIVILEGES ON stucore_grade_page_candidate.* TO 'stucore_smoke'@'%';
-          CREATE DATABASE stucore_grade_page_trial;
-          GRANT ALL PRIVILEGES ON stucore_grade_page_trial.* TO 'stucore_smoke'@'%';
+          CREATE DATABASE stucore_grade_page_narrow;
+          GRANT ALL PRIVILEGES ON stucore_grade_page_narrow.* TO 'stucore_smoke'@'%';
           SQL
           old_log="$RUNNER_TEMP/grade-page-legacy.log"
           new_log="$RUNNER_TEMP/grade-page-candidate.log"
@@ -127,23 +130,23 @@ jobs:
             exit 1
           fi
           bash scripts/backend/smoke-grade-page.sh "$RUNNER_TEMP/stucore-legacy.jar" --mysql | tee "$old_log"
-          bash scripts/backend/smoke-grade-page.sh "$candidate" --mysql --candidate | tee "$new_log"
+          bash scripts/backend/smoke-grade-page.sh "$RUNNER_TEMP/stucore-grade-metadata.jar" --mysql --candidate | tee "$new_log"
           test "$(grep -c '^DTO ' "$old_log")" -eq 13
           diff -u <(grep '^DTO ' "$old_log") <(grep '^DTO ' "$new_log")
           old_bytes=$(sed -n 's/^PASS 24-long-assignments .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$old_log")
           new_bytes=$(sed -n 's/^PASS 24-long-assignments .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$new_log")
           [[ "$old_bytes" =~ ^[0-9]+$ && "$new_bytes" =~ ^[0-9]+$ ]]
           test "$((old_bytes - new_bytes))" -ge "$((24 * 48000))"
-          echo "PASS actual candidate matches all 13 responses; long assignment session bytes $old_bytes -> $new_bytes"
-          trial_log="$RUNNER_TEMP/grade-page-read-trial.log"
-          bash scripts/backend/smoke-grade-page.sh "$candidate" --mysql --candidate --thin-grade-trial | tee "$trial_log"
-          diff -u <(grep '^DTO ' "$new_log") <(grep '^DTO ' "$trial_log")
+          echo "PASS actual metadata candidate matches all 13 responses; long assignment session bytes $old_bytes -> $new_bytes"
+          final_log="$RUNNER_TEMP/grade-page-narrow-candidate.log"
+          bash scripts/backend/smoke-grade-page.sh "$candidate" --mysql --candidate --narrow-grade | tee "$final_log"
+          diff -u <(grep '^DTO ' "$new_log") <(grep '^DTO ' "$final_log")
           grade_bytes() { sed -n 's/^PASS 24-long-grade-texts .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$1"; }
           wide=$(grade_bytes "$new_log")
-          thin=$(grade_bytes "$trial_log")
+          thin=$(grade_bytes "$final_log")
           [[ "$wide" =~ ^[0-9]+$ && "$thin" =~ ^[0-9]+$ ]]
           test "$((wide - thin))" -ge "$((24 * 48000))"
-          echo "PASS grade row trial matches all 13 responses; long grade text session bytes $wide -> $thin"
+          echo "PASS actual narrow grade candidate matches all 13 responses; long grade text session bytes $wide -> $thin"
       - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash
         env:

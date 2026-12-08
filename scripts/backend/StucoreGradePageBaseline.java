@@ -1,5 +1,3 @@
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.math.BigDecimal;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -58,8 +56,8 @@ public class StucoreGradePageBaseline {
     @Intercepts(@Signature(type = StatementHandler.class, method = "query", args = {Statement.class, ResultHandler.class}))
     public static class Reads implements Interceptor {
         int counts, pages, assignments, users;
-        private final boolean candidate, trial;
-        Reads(boolean candidate, boolean trial) { this.candidate = candidate; this.trial = trial; }
+        private final boolean candidate, narrowGrade;
+        Reads(boolean candidate, boolean narrowGrade) { this.candidate = candidate; this.narrowGrade = narrowGrade; }
         AfterPage afterPage;
         @Override public Object intercept(Invocation call) throws Throwable {
             if (!TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -72,7 +70,8 @@ public class StucoreGradePageBaseline {
                 if (sql.matches("SELECT COUNT\\s*\\(.*")) counts++;
                 else {
                     pages++;
-                    eq(!trial, sql.contains("G.FEEDBACK") && sql.contains("G.RUBRIC_JSON"));
+                    boolean hasWideColumns = sql.contains("G.FEEDBACK") || sql.contains("G.RUBRIC_JSON");
+                    eq(!narrowGrade, hasWideColumns);
                     var result = call.proceed();
                     var callback = afterPage;
                     afterPage = null;
@@ -96,28 +95,6 @@ public class StucoreGradePageBaseline {
 
     @FunctionalInterface private interface AfterPage { void run() throws Exception; }
 
-    private static byte[] trialGradeMapper(byte[] packaged) {
-        String xml = new String(packaged, StandardCharsets.UTF_8);
-        String tag = "<select id=\"selectByStudentIdFiltered\"";
-        int start = xml.indexOf(tag);
-        if (start < 0 || xml.indexOf(tag, start + tag.length()) >= 0) throw new AssertionError("Missing or ambiguous grade page query");
-        int end = xml.indexOf("</select>", start);
-        int select = xml.indexOf("SELECT", start);
-        int from = xml.indexOf("FROM grades g", start);
-        if (select < start || from < select || end < from) throw new AssertionError("Unexpected grade page shape");
-        var original = xml.substring(select, from);
-        if (!original.contains("g.feedback,") || !original.contains("g.rubric_json,")) {
-            throw new AssertionError("Expected the packaged grade query to be broad before the trial");
-        }
-        // Test-only: the SELECT list changes, but all filter/order SQL after FROM is still packaged.
-        String columns = """
-                SELECT g.id, g.student_id, g.assignment_id, g.submission_id,
-                       g.score, g.max_score, g.percentage, g.grade_level, g.status,
-                       g.updated_at, g.published_at
-                """;
-        return (xml.substring(0, select) + columns + xml.substring(from)).getBytes(StandardCharsets.UTF_8);
-    }
-
     private static GradeService build(HikariDataSource db, Reads reads) throws Exception {
         var cfg = new Configuration(new Environment("grade-page-fixture", new SpringManagedTransactionFactory(), db));
         cfg.addInterceptor(reads);
@@ -133,9 +110,7 @@ public class StucoreGradePageBaseline {
             String path = "mapper/" + name + ".xml";
             try (var xml = StucoreGradePageBaseline.class.getClassLoader().getResourceAsStream(path)) {
                 if (xml == null) throw new IllegalStateException("Missing packaged mapper: " + path);
-                byte[] content = xml.readAllBytes();
-                if (reads.trial && name.equals("GradeMapper")) content = trialGradeMapper(content);
-                new XMLMapperBuilder(new ByteArrayInputStream(content), cfg, path, cfg.getSqlFragments()).parse();
+                new XMLMapperBuilder(xml, cfg, path, cfg.getSqlFragments()).parse();
             }
         }
         var sql = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(cfg));
@@ -320,12 +295,12 @@ public class StucoreGradePageBaseline {
 
     public static void main(String[] args) throws Exception {
         var flags = Arrays.asList(args).subList(1, args.length);
-        if (flags.stream().anyMatch(f -> !f.equals("--mysql") && !f.equals("--candidate") && !f.equals("--thin-grade-trial"))) {
+        if (flags.stream().anyMatch(f -> !f.equals("--mysql") && !f.equals("--candidate") && !f.equals("--narrow-grade"))) {
             throw new IllegalArgumentException("Unexpected grade pagination fixture flag");
         }
         boolean mysql = flags.contains("--mysql"), candidate = flags.contains("--candidate");
-        boolean trial = flags.contains("--thin-grade-trial");
-        if (trial && !candidate) throw new IllegalArgumentException("Trial requires the real metadata candidate");
+        boolean narrowGrade = flags.contains("--narrow-grade");
+        if (narrowGrade && !candidate) throw new IllegalArgumentException("Narrow grade mode requires the metadata candidate");
         ((ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger("ROOT")).setLevel(ch.qos.logback.classic.Level.WARN);
         var cfg = new HikariConfig();
         cfg.setMaximumPoolSize(1);
@@ -333,7 +308,7 @@ public class StucoreGradePageBaseline {
         if (mysql) {
             String port = System.getenv("STUCORE_MYSQL_PORT");
             if (port == null || !port.matches("[1-9][0-9]{0,4}")) throw new IllegalArgumentException("Invalid disposable MySQL port");
-            String schema = trial ? "stucore_grade_page_trial"
+            String schema = narrowGrade ? "stucore_grade_page_narrow"
                     : candidate ? "stucore_grade_page_candidate" : "stucore_grade_page_smoke";
             cfg.setJdbcUrl("jdbc:mysql://127.0.0.1:" + port + "/" + schema + "?allowPublicKeyRetrieval=true&sslMode=DISABLED&connectionTimeZone=UTC");
             cfg.setUsername("stucore_smoke");
@@ -349,7 +324,7 @@ public class StucoreGradePageBaseline {
             new ResourceDatabasePopulator(new FileSystemResource(Path.of(args[0]))).execute(db);
             seed(jdbc);
             try (var cn = db.getConnection()) { System.out.println("Fixture engine: " + cn.getMetaData().getDatabaseProductVersion()); }
-            var reads = new Reads(candidate, trial);
+            var reads = new Reads(candidate, narrowGrade);
             var service = build(db, reads);
             var json = JsonMapper.builder().addModule(new JavaTimeModule())
                     .enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY).build();
