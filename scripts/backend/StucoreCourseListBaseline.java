@@ -64,7 +64,7 @@ public class StucoreCourseListBaseline {
         void reset() { reads = updates = 0; }
     }
 
-    private static EnrollmentService service(DataSource db, Counter counter) throws Exception {
+    private static EnrollmentService service(DataSource db, Counter counter, boolean grouped) throws Exception {
         var configuration = new Configuration(new Environment("course-list-fixture",
                 new SpringManagedTransactionFactory(), db));
         configuration.addInterceptor(counter);
@@ -83,9 +83,15 @@ public class StucoreCourseListBaseline {
                 new XMLMapperBuilder(xml, configuration, location, configuration.getSqlFragments()).parse();
             }
         }
+        if (grouped) configuration.addMapper(StucoreCourseListGrouped.Rates.class);
         var session = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(configuration));
-        var impl = new EnrollmentServiceImpl(session.getMapper(EnrollmentMapper.class),
-                session.getMapper(CourseMapper.class), null, session.getMapper(LessonProgressMapper.class), null, null);
+        var enroll = session.getMapper(EnrollmentMapper.class);
+        var courses = session.getMapper(CourseMapper.class);
+        var lessons = session.getMapper(LessonProgressMapper.class);
+        EnrollmentServiceImpl impl = grouped
+                ? new StucoreCourseListGrouped(enroll, courses, lessons,
+                        session.getMapper(StucoreCourseListGrouped.Rates.class))
+                : new EnrollmentServiceImpl(enroll, courses, null, lessons, null, null);
         var proxy = new ProxyFactory(impl);
         proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(db),
                 new AnnotationTransactionAttributeSource()));
@@ -188,7 +194,7 @@ public class StucoreCourseListBaseline {
     }
 
     private static double run(JdbcTemplate jdbc, EnrollmentService service, Counter counter,
-                              int n, int page, String q, boolean stale) {
+                              int n, int page, String q, boolean stale, boolean grouped) {
         jdbc.update("""
                 UPDATE enrollments SET last_access_time=?,updated_at=?
                 WHERE student_id=?
@@ -206,7 +212,7 @@ public class StucoreCourseListBaseline {
         double millis = (System.nanoTime() - start) / 1e6;
         verifyPage(result, n, page, q);
         eq(n, counter.updates);
-        eq(n + (result.getTotal() == 0 ? 2 : 3), counter.reads);
+        eq((grouped && n > 0 ? 1 : n) + (result.getTotal() == 0 ? 2 : 3), counter.reads);
         eq(n, jdbc.queryForObject("""
                 SELECT COUNT(*) FROM enrollments WHERE student_id=? AND last_access_time>? AND updated_at>?
                 """, Integer.class, student(n), OLD, OLD));
@@ -221,6 +227,123 @@ public class StucoreCourseListBaseline {
         }
         eq(stale ? n : 0, numericChanges);
         return millis;
+    }
+
+    private static double percentile(List<Double> values, double fraction) {
+        var sorted = values.stream().sorted().toList();
+        return sorted.get((int) Math.ceil(fraction * sorted.size()) - 1);
+    }
+
+    private static void compare(JdbcTemplate jdbc, EnrollmentService baseline, EnrollmentService grouped,
+                                Counter a, Counter b) {
+        for (int n : COURSE_COUNTS) {
+            for (boolean stale : List.of(false, true)) {
+                var old = new ArrayList<Double>();
+                var trial = new ArrayList<Double>();
+                var pairedDelta = new ArrayList<Double>();
+                for (int i = 0; i < 25; i++) {
+                    double x, y;
+                    if (i % 2 == 0) {
+                        x = run(jdbc, baseline, a, n, 1, null, stale, false);
+                        y = run(jdbc, grouped, b, n, 1, null, stale, true);
+                    } else {
+                        y = run(jdbc, grouped, b, n, 1, null, stale, true);
+                        x = run(jdbc, baseline, a, n, 1, null, stale, false);
+                    }
+                    if (i >= 4) {
+                        old.add(x);
+                        trial.add(y);
+                        pairedDelta.add(x - y);
+                    }
+                }
+                System.out.printf(Locale.ROOT,
+                        "GROUPED_AB enrollments=%d stale=%s pairs=%d SELECT=%d->%d UPDATE=%d->%d " +
+                        "p50Ms=%.3f->%.3f p95Ms=%.3f->%.3f pairedMedianSavedMs=%.3f%n",
+                        n, stale, old.size(), a.reads, b.reads, a.updates, b.updates,
+                        percentile(old, .5), percentile(trial, .5),
+                        percentile(old, .95), percentile(trial, .95), percentile(pairedDelta, .5));
+            }
+        }
+        for (var s : List.of(baseline, grouped)) {
+            boolean candidate = s == grouped;
+            var counter = candidate ? b : a;
+            run(jdbc, s, counter, 24, 2, null, true, candidate);
+            run(jdbc, s, counter, 24, 1, "  Fixture-2  ", false, candidate);
+            run(jdbc, s, counter, 24, 1, "No matching fixture", true, candidate);
+        }
+    }
+
+    private static void edgeCases(JdbcTemplate jdbc, EnrollmentService baseline, EnrollmentService grouped,
+                                  Counter a, Counter b) {
+        long id = student(77);
+        jdbc.update("""
+                INSERT INTO courses (id,title,teacher_id,status,deleted)
+                VALUES (27,'Fixture deleted',1,'published',TRUE)
+                """);
+        jdbc.update("INSERT INTO lessons (id,course_id,title,order_index) VALUES (13,1,'Fixture third lesson',3)");
+        int[][] enrollmentRows = {{1,1}, {1,2}, {2,2}, {4,1}, {6,3}, {8,1}, {27,1}};
+        for (int i = 0; i < enrollmentRows.length; i++) {
+            int[] pair = enrollmentRows[i];
+            var status = List.of("active", "dropped", "completed").get(pair[1] - 1);
+            jdbc.update("""
+                    INSERT INTO enrollments (student_id,course_id,status,enrolled_at,progress)
+                    VALUES (?,?,?,?,37)
+                    """, id, pair[0], status, enrolled(40 + i));
+        }
+        jdbc.update("""
+                INSERT INTO lesson_progress (student_id,lesson_id,course_id,progress,completed)
+                VALUES (?,11,1,100,TRUE),(?,12,1,12,FALSE),(?,13,1,27,FALSE),(?,81,404,55,FALSE)
+                """, id, id, id, id);
+        jdbc.update("""
+                INSERT INTO assignments (id,course_id,teacher_id,title,lesson_id,status,assignment_type,deleted)
+                VALUES (81,8,1,'Fixture unrelated submission',81,'published','course_bound',FALSE)
+                """);
+        jdbc.update("INSERT INTO submissions (assignment_id,student_id,status) VALUES (81,999,'graded')");
+
+        List<?> firstRows = List.of();
+        List<?> firstPage = List.of();
+        for (var svc : List.of(baseline, grouped)) {
+            var counter = svc == grouped ? b : a;
+            jdbc.update("""
+                    UPDATE enrollments SET progress=37,last_access_time=?,updated_at=? WHERE student_id=?
+                    """, OLD, OLD, id);
+            var unrelatedBefore = jdbc.queryForList("""
+                    SELECT id,progress,last_access_time,updated_at FROM enrollments
+                    WHERE student_id<>? ORDER BY id
+                    """, id);
+            counter.reset();
+            var result = invoke(svc, 77, 1, null);
+            var rows = jdbc.queryForList("""
+                    SELECT course_id,progress,IF(last_access_time>'2000-01-01',1,0) AS accessed,
+                           IF(updated_at>'2000-01-01',1,0) AS updated
+                    FROM enrollments WHERE student_id=? ORDER BY id
+                    """, id);
+            eq(unrelatedBefore, jdbc.queryForList("""
+                    SELECT id,progress,last_access_time,updated_at FROM enrollments
+                    WHERE student_id<>? ORDER BY id
+                    """, id));
+            eq(4, counter.updates); // only the four selected course rows trigger the same individual UPDATE
+            eq(svc == grouped ? 4 : 7, counter.reads);
+            eq(7L, result.getTotal());
+            eq(7, result.getItems().size());
+            eq(List.of(27L,8L,6L,4L,2L,1L,1L), result.getItems().stream().map(StudentCourseResponse::getId).toList());
+            eq(List.of(37.0,0.0,0.0,0.0,37.0,33.33,33.33),
+                    result.getItems().stream().map(StudentCourseResponse::getProgress).toList());
+            int[] expectedTouched = {1,1,0,1,1,1,0};
+            for (int i = 0; i < expectedTouched.length; i++) {
+                var row = rows.get(i);
+                eq(expectedTouched[i], ((Number) row.get("accessed")).intValue());
+                eq(expectedTouched[i], ((Number) row.get("updated")).intValue());
+            }
+            if (svc == baseline) {
+                firstRows = rows;
+                firstPage = result.getItems();
+            } else {
+                eq(firstRows, rows);
+                eq(firstPage, result.getItems());
+            }
+        }
+        System.out.println("PASS grouped comparator: fraction, duplicates, dropped/deleted rows, missing progress, other-student submission and timestamps");
     }
 
     public static void main(String[] args) throws Exception {
@@ -242,23 +365,13 @@ public class StucoreCourseListBaseline {
             System.out.println("Course-list baseline engine: " + jdbc.queryForObject("SELECT VERSION()", String.class));
             new ResourceDatabasePopulator(new FileSystemResource(Path.of(args[0]))).execute(db);
             seed(jdbc);
-            var counter = new Counter();
-            var enrollment = service(db, counter);
-            for (int n : COURSE_COUNTS) {
-                for (int i = 0; i < 4; i++) run(jdbc, enrollment, counter, n, 1, null, i % 2 == 0);
-                for (boolean stale : List.of(false, true)) {
-                    var ms = new ArrayList<Double>();
-                    for (int i = 0; i < 15; i++) ms.add(run(jdbc, enrollment, counter, n, 1, null, stale));
-                    ms.sort(Double::compareTo);
-                    System.out.printf(Locale.ROOT,
-                            "COURSE_LIST enrollments=%d stale=%s SELECT=%d UPDATE=%d timestampRows=%d numericRows=%d medianMs=%.3f%n",
-                            n, stale, counter.reads, counter.updates, n, stale ? n : 0, ms.get(7));
-                }
-            }
-            run(jdbc, enrollment, counter, 24, 2, null, true);
-            run(jdbc, enrollment, counter, 24, 1, "  Fixture-2  ", false);
-            run(jdbc, enrollment, counter, 24, 1, "No matching fixture", true);
-            System.out.println("PASS course list: 0/1/12/24 enrollments, current/stale progress, page 2, keyword, and no matches");
+            var a = new Counter();
+            var b = new Counter();
+            var baseline = service(db, a, false);
+            var grouped = service(db, b, true);
+            compare(jdbc, baseline, grouped, a, b);
+            edgeCases(jdbc, baseline, grouped, a, b);
+            System.out.println("PASS course list A/B: existing behavior and test-only grouped-read trial");
         }
     }
 }
