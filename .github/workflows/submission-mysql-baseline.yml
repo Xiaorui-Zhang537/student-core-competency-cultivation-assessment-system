@@ -63,6 +63,27 @@ jobs:
           CREATE DATABASE stucore_submission_restore;
           GRANT ALL PRIVILEGES ON stucore_submission_restore.* TO 'stucore_smoke'@'%';
           SQL
+      - name: Measure student course pagination on a separate disposable schema
+        shell: bash
+        env:
+          STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          STUCORE_MYSQL_PASSWORD: smoke-db-test-only
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          [[ "$STUCORE_MYSQL_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          # This course-list slice uses the pinned recovery package. Fail rather
+          # than silently validating an older course-list implementation.
+          for source in \
+            backend/src/main/java/com/noncore/assessment/{controller/{BaseController,StudentController},service/{EnrollmentService,impl/EnrollmentServiceImpl},mapper/{CourseMapper,EnrollmentMapper,LessonProgressMapper},dto/response/StudentCourseResponse,util/PageResult}.java \
+            backend/src/main/resources/mapper/{CourseMapper,EnrollmentMapper,LessonProgressMapper}.xml; do
+            cmp -- "$source" "recovery/$source"
+          done
+          docker exec -i "$STUCORE_MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' <<'SQL'
+          CREATE DATABASE stucore_course_list_smoke;
+          GRANT ALL PRIVILEGES ON stucore_course_list_smoke.* TO 'stucore_smoke'@'%';
+          SQL
+          bash scripts/backend/smoke-course-list-mysql.sh recovery/backend/target/student-assessment-system-1.0.5.jar
       - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash
         env:
