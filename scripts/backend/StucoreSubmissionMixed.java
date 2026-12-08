@@ -1,4 +1,5 @@
 import java.net.URI;
+import java.sql.Connection;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
@@ -14,6 +15,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
+import javax.sql.DataSource;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,17 +28,17 @@ class StucoreSubmissionMixed {
     private static final ObjectMapper JSON = new ObjectMapper();
     private enum Mode { READ_ONLY, WRITE_ONLY, MIXED }
     private record Read(long student, long submission, long grade, int offset) {}
-    private record Result(long id, long nanos) {}
+    private record Result(long id, long nanos, long dispatched) {}
     private record Job(long student, Read read, String content, HttpRequest request) {}
 
-    static void run(JdbcTemplate jdbc, int port, StucoreSubmissionTimings timings) throws Exception {
+    static void run(JdbcTemplate jdbc, int port, StucoreSubmissionTimings timings, DataSource pool) throws Exception {
         var reads = fixtures(jdbc);
         var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
                 .version(HttpClient.Version.HTTP_1_1).build();
         var workers = Executors.newFixedThreadPool(CLASS_SIZE);
         try {
             System.out.println("MIX benchmark: same 50-cap pool, reference batches match each mixed component's request count");
-            batch(jdbc, port, client, workers, timings, reads, 1501, 24, Mode.MIXED, "warmup");
+            batch(jdbc, port, client, workers, timings, reads, 1501, 24, Mode.MIXED, "warmup", 0);
             long assignment = 1502;
             for (int size : new int[]{50, 100, 200}) {
                 Mode[] modes = Mode.values();
@@ -43,14 +46,63 @@ class StucoreSubmissionMixed {
                     for (int step = 0; step < modes.length; step++) {
                         Mode mode = modes[(round + step) % modes.length];
                         batch(jdbc, port, client, workers, timings, reads, assignment++, size, mode,
-                                "n=" + size + " round=" + (round + 1) + " " + mode);
+                                "n=" + size + " round=" + (round + 1) + " " + mode, 0);
                     }
                 }
             }
             System.out.println("PASS mixed HTTP: all 27 measured batches verified");
+            if ("true".equals(System.getenv("STUCORE_HTTP_MIXED_PACED"))) {
+                runPacingComparison(jdbc, port, client, workers, timings, reads, pool);
+            }
         } finally {
             workers.shutdownNow();
             if (!workers.awaitTermination(15, TimeUnit.SECONDS)) throw new AssertionError("mixed workers still active");
+        }
+    }
+
+    private static void runPacingComparison(JdbcTemplate jdbc, int port, HttpClient client, ExecutorService workers,
+                                            StucoreSubmissionTimings timings, List<Read> fixtures, DataSource pool)
+            throws Exception {
+        // Borrow all 50 simultaneously, then release them before each comparison.
+        // This keeps connection setup out of the isolated request timing.
+        warmPool(pool);
+        batch(jdbc, port, client, workers, timings, fixtures, 1550, 24, Mode.MIXED, "PACE warmup", 0);
+        long assignment = 1551;
+        for (int round = 1; round <= 3; round++) {
+            for (int step = 0; step < 2; step++) {
+                boolean paced = ((round + step) % 2 == 0);
+                warmPool(pool);
+                batch(jdbc, port, client, workers, timings, fixtures, assignment++, CLASS_SIZE, Mode.MIXED,
+                        "PACE round=" + round + (paced ? " EVEN" : " BURST"),
+                        paced ? TimeUnit.MILLISECONDS.toNanos(5) : 0);
+            }
+        }
+        System.out.println("PASS pacing HTTP: all six equal-load batches verified");
+    }
+
+    private static void warmPool(DataSource pool) throws Exception {
+        var opened = new ArrayList<Connection>(50);
+        try {
+            for (int i = 0; i < 50; i++) opened.add(pool.getConnection());
+        } finally {
+            // Try every close even if one fails, while preserving a failure for the caller.
+            java.sql.SQLException failure = null;
+            for (var connection : opened) {
+                try {
+                    connection.close();
+                } catch (java.sql.SQLException e) {
+                    if (failure == null) failure = e;
+                    else failure.addSuppressed(e);
+                }
+            }
+            if (failure != null) throw failure;
+        }
+    }
+
+    private static void waitUntil(long target) throws InterruptedException {
+        for (long left; (left = target - System.nanoTime()) > 0; ) {
+            if (Thread.interrupted()) throw new InterruptedException("dispatch interrupted");
+            LockSupport.parkNanos(left);
         }
     }
 
@@ -97,7 +149,7 @@ class StucoreSubmissionMixed {
 
     private static void batch(JdbcTemplate jdbc, int port, HttpClient client, ExecutorService workers,
                               StucoreSubmissionTimings timings, List<Read> fixtures, long assignment, int size,
-                              Mode mode, String label) throws Exception {
+                              Mode mode, String label, long intervalNanos) throws Exception {
         int readShare = (size * 7 + 5) / 10;
         int nReads = mode == Mode.WRITE_ONLY ? 0 : readShare;
         int nWrites = mode == Mode.READ_ONLY ? 0 : size - readShare;
@@ -123,10 +175,15 @@ class StucoreSubmissionMixed {
         var inFlight = new AtomicInteger();
         var peak = new AtomicInteger();
         var futures = new ArrayList<Future<Result>>();
-        for (Job job : jobs) {
+        // CountDownLatch establishes visibility for the common monotonic start time.
+        long[] epoch = new long[1];
+        for (int i = 0; i < jobs.size(); i++) {
+            Job job = jobs.get(i);
+            long offsetNanos = i * intervalNanos;
             futures.add(workers.submit(() -> {
                 ready.countDown();
                 if (!start.await(15, TimeUnit.SECONDS)) throw new AssertionError("mixed start timeout");
+                if (offsetNanos != 0) waitUntil(epoch[0] + offsetNanos);
                 peak.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
                 long before = System.nanoTime();
                 HttpResponse<String> response;
@@ -139,7 +196,7 @@ class StucoreSubmissionMixed {
                 var data = StucoreSubmissionHttp.responseData(JSON, response);
                 if (job.read != null) {
                     checkRead(job.read, data);
-                    return new Result(job.read.submission, nanos);
+                    return new Result(job.read.submission, nanos, before);
                 }
                 StucoreSubmissionJdbc.eq(data.path("assignmentId").asLong(), assignment);
                 StucoreSubmissionJdbc.eq(data.path("studentId").asLong(), job.student);
@@ -148,19 +205,24 @@ class StucoreSubmissionMixed {
                 StucoreSubmissionJdbc.eq(data.path("content").asText(), job.content);
                 long id = data.path("id").asLong();
                 if (id <= 0) throw new AssertionError("missing mixed submission ID");
-                return new Result(id, nanos);
+                return new Result(id, nanos, before);
             }));
         }
         if (!ready.await(15, TimeUnit.SECONDS)) throw new AssertionError("mixed workers not ready");
         timings.startMixed();
         long begin = System.nanoTime();
+        epoch[0] = begin;
         start.countDown();
         var readNanos = new long[nReads];
         var writeNanos = new long[nWrites];
         var written = new java.util.HashMap<Long, Job>();
+        var dispatch = new long[jobs.size()];
+        var dispatchDelay = new long[jobs.size()];
         for (int i = 0, r = 0, w = 0; i < jobs.size(); i++) {
             Job job = jobs.get(i);
             Result result = futures.get(i).get(30, TimeUnit.SECONDS);
+            dispatch[i] = result.dispatched;
+            dispatchDelay[i] = Math.max(0, result.dispatched - begin - i * intervalNanos);
             if (job.read != null) readNanos[r++] = result.nanos;
             else {
                 writeNanos[w++] = result.nanos;
@@ -170,6 +232,13 @@ class StucoreSubmissionMixed {
         double seconds = (System.nanoTime() - begin) / 1e9;
         timings.finishMixed(nReads, nWrites, label);
         if (!written.isEmpty()) checkWrites(jdbc, assignment, written);
+        if (label.startsWith("PACE")) {
+            Arrays.sort(dispatch);
+            Arrays.sort(dispatchDelay);
+            System.out.printf(Locale.ROOT, "DISPATCH %s: planned=%.1f ms, actual=%.1f ms, lateness p95=%.1f ms%n",
+                    label, (jobs.size() - 1) * intervalNanos / 1e6,
+                    (dispatch[dispatch.length - 1] - dispatch[0]) / 1e6, percentile(dispatchDelay, 0.95));
+        }
         System.out.printf(Locale.ROOT, "PASS MIX %s: peak=%d, %s, %s, errors=0%n",
                 label, peak.get(), stats("read", readNanos, seconds), stats("write", writeNanos, seconds));
     }

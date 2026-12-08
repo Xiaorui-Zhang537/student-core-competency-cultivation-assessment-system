@@ -53,9 +53,9 @@ class StucoreSubmissionHttp {
         });
     }
 
-    static void runMixed(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings)
-            throws Exception {
-        withServer(service, null, null, timings, port -> StucoreSubmissionMixed.run(jdbc, port, timings));
+    static void runMixed(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,
+                         javax.sql.DataSource pool) throws Exception {
+        withServer(service, null, null, timings, port -> StucoreSubmissionMixed.run(jdbc, port, timings, pool));
     }
 
     @FunctionalInterface

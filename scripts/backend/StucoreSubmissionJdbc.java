@@ -69,6 +69,8 @@ class StucoreSubmissionJdbc {
         var standalone = createDataSource(mysql);
         boolean comparePools = "true".equals(System.getenv("STUCORE_HTTP_COMPARE_POOLS"));
         boolean mixed = "true".equals(System.getenv("STUCORE_HTTP_MIXED"));
+        boolean paced = "true".equals(System.getenv("STUCORE_HTTP_MIXED_PACED"));
+        if (paced && !mixed) throw new IllegalArgumentException("pacing comparison requires STUCORE_HTTP_MIXED=true");
         if ((comparePools || mixed) && !http) throw new IllegalArgumentException("HTTP benchmarks require --http");
         try (Connection keepDatabaseOpen = standalone.getConnection()) {
             var jdbc = new JdbcTemplate(standalone);
@@ -93,7 +95,7 @@ class StucoreSubmissionJdbc {
                 var mixedTimings = new StucoreSubmissionTimings();
                 try (var pool = newPool(standalone, 50, 2, mixedTimings)) {
                     var harness = createHarness(pool, mixedTimings, false);
-                    StucoreSubmissionHttp.runMixed(jdbc, harness.transactionalService(), mixedTimings);
+                    StucoreSubmissionHttp.runMixed(jdbc, harness.transactionalService(), mixedTimings, pool);
                 }
             }
         }
