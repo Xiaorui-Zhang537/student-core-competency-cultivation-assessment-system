@@ -14,16 +14,18 @@ export const useSubmissionStore = defineStore('submission', () => {
 
   // Actions
   const fetchSubmissionForAssignment = async (assignmentId: string) => {
-    const response = await handleApiCall(
-      () => submissionApi.getSubmissionForAssignment(assignmentId),
+    const result = await handleApiCall(
+      async () => ({ submission: await submissionApi.getSubmissionForAssignment(assignmentId) }),
       uiStore,
       '获取提交记录失败'
     );
-    if (response) {
-      submissions.value.set(assignmentId, response);
+    if (result?.submission) {
+      submissions.value.set(assignmentId, result.submission);
       // 触发依赖组件的响应式更新（Map 原地修改不触发）
       submissions.value = new Map(submissions.value);
     }
+    // 成功且无提交也是一次有效查询，不能与网络失败混淆。
+    return result !== null;
   };
 
   const submitAssignment = async (assignmentId: string, data: SubmissionRequest) => {
