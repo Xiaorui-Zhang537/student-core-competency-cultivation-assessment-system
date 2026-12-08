@@ -33,6 +33,9 @@ public interface UserMapper {
      */
     User selectUserById(Long id);
 
+    /** 仅供学生成绩分页显示教师名称，不读取完整用户资料。 */
+    User selectStudentGradeTeacher(@Param("id") Long id);
+
     /**
      * 根据用户名查询用户
      *

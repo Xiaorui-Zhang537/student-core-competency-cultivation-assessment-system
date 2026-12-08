@@ -10,6 +10,12 @@ on:
       - 'backend/src/main/java/com/noncore/assessment/mapper/SubmissionMapper.java'
       - 'backend/src/main/resources/mapper/SubmissionMapper.xml'
       - 'backend/src/main/resources/mapper/CourseMapper.xml'
+      - 'backend/src/main/resources/mapper/AssignmentMapper.xml'
+      - 'backend/src/main/resources/mapper/UserMapper.xml'
+      - 'backend/src/main/resources/mapper/GradeMapper.xml'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/UserMapper.java'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/GradeMapper.java'
+      - 'backend/src/main/java/com/noncore/assessment/service/impl/GradeServiceImpl.java'
       - 'backend/src/main/java/com/noncore/assessment/mapper/CourseMapper.java'
       - 'backend/src/main/java/com/noncore/assessment/service/impl/EnrollmentServiceImpl.java'
 permissions:
@@ -51,10 +57,10 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           mvn -B -f recovery/backend/pom.xml package
           cp -- recovery/backend/target/student-assessment-system-1.0.5.jar "$RUNNER_TEMP/stucore-legacy.jar"
-          for source in backend/src/main/java/com/noncore/assessment/{service/impl/{SubmissionServiceImpl,EnrollmentServiceImpl},mapper/{AssignmentMapper,SubmissionMapper,CourseMapper}}.java; do
+          for source in backend/src/main/java/com/noncore/assessment/{service/impl/{SubmissionServiceImpl,EnrollmentServiceImpl,GradeServiceImpl},mapper/{AssignmentMapper,SubmissionMapper,CourseMapper,UserMapper}}.java; do
             cp -- "$source" "recovery/$source"
           done
-          for mapper in backend/src/main/resources/mapper/{SubmissionMapper,CourseMapper}.xml; do
+          for mapper in backend/src/main/resources/mapper/{SubmissionMapper,CourseMapper,AssignmentMapper,UserMapper}.xml; do
             cp -- "$mapper" "recovery/$mapper"
           done
           mvn -B -f recovery/backend/pom.xml clean package
@@ -91,7 +97,7 @@ jobs:
           SQL
           bash scripts/backend/smoke-course-list-mysql.sh "$RUNNER_TEMP/stucore-legacy.jar"
           bash scripts/backend/smoke-course-list-mysql.sh recovery/backend/target/student-assessment-system-1.0.5.jar --candidate
-      - name: Compare grade pagination with a narrow metadata projection
+      - name: Compare actual candidate grade pagination and fixed baseline
         shell: bash
         env:
           STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
@@ -100,21 +106,33 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           [[ "$STUCORE_MYSQL_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
-          # Only the isolated grade read below is measured, not the submission grade list.
           for source in \
-            backend/src/main/java/com/noncore/assessment/{service/impl/GradeServiceImpl,mapper/{GradeMapper,UserMapper},dto/response/GradeListItem,util/PageResult}.java \
+            backend/src/main/java/com/noncore/assessment/{service/impl/GradeServiceImpl,mapper/{AssignmentMapper,GradeMapper,UserMapper},dto/response/GradeListItem,util/PageResult}.java \
             backend/src/main/resources/mapper/{GradeMapper,AssignmentMapper,UserMapper}.xml; do
             cmp -- "$source" "recovery/$source"
           done
-          # AssignmentMapper's unrelated candidate locking method is not used by this read.
-          pattern='^[[:space:]]*Assignment selectAssignmentById\('
-          cmp <(grep -E "$pattern" backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java) \
-              <(grep -E "$pattern" recovery/backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java)
           docker exec -i "$STUCORE_MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' <<'SQL'
           CREATE DATABASE stucore_grade_page_smoke;
           GRANT ALL PRIVILEGES ON stucore_grade_page_smoke.* TO 'stucore_smoke'@'%';
+          CREATE DATABASE stucore_grade_page_candidate;
+          GRANT ALL PRIVILEGES ON stucore_grade_page_candidate.* TO 'stucore_smoke'@'%';
           SQL
-          bash scripts/backend/smoke-grade-page.sh "$RUNNER_TEMP/stucore-legacy.jar" --mysql
+          old_log="$RUNNER_TEMP/grade-page-legacy.log"
+          new_log="$RUNNER_TEMP/grade-page-candidate.log"
+          candidate=recovery/backend/target/student-assessment-system-1.0.5.jar
+          if cmp -s "$RUNNER_TEMP/stucore-legacy.jar" "$candidate"; then
+            echo "The candidate must be built from the overlay, not the fixed baseline" >&2
+            exit 1
+          fi
+          bash scripts/backend/smoke-grade-page.sh "$RUNNER_TEMP/stucore-legacy.jar" --mysql | tee "$old_log"
+          bash scripts/backend/smoke-grade-page.sh "$candidate" --mysql --candidate | tee "$new_log"
+          test "$(grep -c '^DTO ' "$old_log")" -eq 11
+          diff -u <(grep '^DTO ' "$old_log") <(grep '^DTO ' "$new_log")
+          old_bytes=$(sed -n 's/^PASS 24-long-assignments .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$old_log")
+          new_bytes=$(sed -n 's/^PASS 24-long-assignments .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$new_log")
+          [[ "$old_bytes" =~ ^[0-9]+$ && "$new_bytes" =~ ^[0-9]+$ ]]
+          test "$((old_bytes - new_bytes))" -ge "$((24 * 48000))"
+          echo "PASS candidate same 11 DTOs and pagination; long assignment session bytes $old_bytes -> $new_bytes"
       - name: Verify submission transactions and loopback HTTP on disposable MySQL
         shell: bash
         env:

@@ -63,6 +63,13 @@
         WHERE a.id = #{id} AND a.deleted = false
     </select>
 
+    <select id="selectStudentGradeAssignment" parameterType="long" resultMap="AssignmentResultMap">
+        SELECT a.id, a.course_id, a.teacher_id, a.title, c.title AS course_name
+        FROM assignments a
+        LEFT JOIN courses c ON a.course_id = c.id
+        WHERE a.id = #{id} AND a.deleted = false
+    </select>
+
     <!-- 更新作业信息 -->
     <update id="updateAssignment" parameterType="com.noncore.assessment.entity.Assignment">
         UPDATE assignments

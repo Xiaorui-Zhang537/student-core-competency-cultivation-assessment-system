@@ -38,6 +38,9 @@ public interface AssignmentMapper {
      */
     Assignment selectAssignmentById(@Param("id") Long id);
 
+    /** 仅供学生成绩分页补充课程、作业及教师编号，不读取作业正文。 */
+    Assignment selectStudentGradeAssignment(@Param("id") Long id);
+
     /**
      * 更新作业信息
      *

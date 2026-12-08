@@ -67,6 +67,12 @@
         WHERE id = #{id} AND deleted = false
     </select>
 
+    <select id="selectStudentGradeTeacher" parameterType="long" resultMap="UserResultMap">
+        SELECT id, nickname, username
+        FROM users
+        WHERE id = #{id} AND deleted = false
+    </select>
+
     <!-- 根据课程ID查询学生（高级筛选/排序 - 预留扩展，当前仅实现关键字与排序字段白名单） -->
     <select id="selectStudentsByCourseIdAdvanced" resultMap="UserResultMap">
         SELECT <include refid="aliasedUserColumns"/>

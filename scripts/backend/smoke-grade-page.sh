@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run on an in-memory H2 or an empty, isolated loopback MySQL schema only.
 set -euo pipefail
-if [[ $# -ne 2 || ! -r $1 ]]; then
-  echo 'Usage: smoke-grade-page.sh <fixed recovery JAR> <H2 JAR | --mysql>' >&2
+if [[ $# -lt 2 || $# -gt 3 || ! -r $1 || (${3:-} != "" && ${3:-} != --candidate) ]]; then
+  echo 'Usage: smoke-grade-page.sh <recovery or candidate JAR> <H2 JAR | --mysql> [--candidate]' >&2
   exit 2
 fi
 archive=$(realpath -- "$1")
@@ -19,6 +19,7 @@ else
   [[ -r $2 ]]
   extra=":$(realpath -- "$2")"
 fi
+if [[ ${3:-} == --candidate ]]; then engine+=(--candidate); fi
 (
   cd -- "$sandbox"
   "${bin}jar" -xf "$archive" BOOT-INF/classes BOOT-INF/lib
