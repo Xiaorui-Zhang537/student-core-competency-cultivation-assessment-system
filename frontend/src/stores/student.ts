@@ -27,14 +27,18 @@ export const useStudentStore = defineStore('student', () => {
   const dashboardData = ref<StudentDashboardData>(defaultDashboardData);
   const myCourses = ref<StudentCourse[]>([]);
   const loading = computed(() => uiStore.loading);
+  let dashboardLoadVersion = 0;
 
   // Actions
   const fetchDashboardData = async () => {
+    const loadVersion = ++dashboardLoadVersion;
     const response = await handleApiCall(
       () => studentApi.getDashboardData(),
       uiStore,
       '获取仪表盘数据失败'
     );
+    // 从其他页面返回时，旧请求仍可能在途。不要让它启动备用查询或覆盖本轮数据。
+    if (loadVersion !== dashboardLoadVersion) return;
     if (response) {
       // 适配后端 StudentDashboardResponse 到前端期望结构
       const stats = (response as any)?.stats || {};
@@ -81,6 +85,7 @@ export const useStudentStore = defineStore('student', () => {
           uiStore,
           '获取我的课程失败'
         );
+        if (loadVersion !== dashboardLoadVersion) return;
         if (paged) {
           const items = (paged as any)?.items ?? (Array.isArray(paged) ? paged : []);
           const fallbackCourses = (items || []).slice(0, 5).map((c: any) => ({
