@@ -495,6 +495,7 @@ let courseSelectionVersion = 0
 watch(selectedCourseId, () => {
   courseSelectionVersion++
   latestFeedback.value = null
+  trends.value.score = []
 }, { flush: 'sync' })
 const themeVersion = ref(0)
 let themeListenerBound = false
@@ -1239,16 +1240,18 @@ watch(() => selectedCourseId.value, async () => {
   const version = courseSelectionVersion
   await fetchCourseAssignments()
   if (version !== courseSelectionVersion) return
-  loadScoreTrend()
+  loadScoreTrend(version)
   runIdle(() => { loadHoursTrend() })
   runIdle(() => { fetchLatestAiFeedback(version) })
 })
 
-async function loadScoreTrend() {
+async function loadScoreTrend(version: number) {
+  if (version !== courseSelectionVersion) return
   try {
     const studentId = auth.user?.id
     if (!studentId || !selectedCourseId.value) { trends.value.score = []; return }
-    const resp: any = await gradeApi.getGradesByStudent(String(studentId), { page: 1, size: 1000, courseId: selectedCourseId.value as any })
+    const resp: any = await gradeApi.getGradesByStudent(String(studentId), { page: 1, size: 1000, courseId: selectedCourseId.value })
+    if (version !== courseSelectionVersion) return
     const unwrap = (r: any) => r?.data?.items?.items ?? r?.data?.items ?? r?.items ?? (Array.isArray(r) ? r : [])
     const list = unwrap(resp) as any[]
 
@@ -1273,7 +1276,7 @@ async function loadScoreTrend() {
       y: Number(g?.score ?? g?.percentage ?? 0) || 0
     }))
   } catch {
-    trends.value.score = []
+    if (version === courseSelectionVersion) trends.value.score = []
   }
 }
 
@@ -1352,11 +1355,14 @@ onMounted(async () => {
   await nextTick()
   observeLazySections()
   await scrollToGoalsSection(false)
-  await loadScoreTrend()
   const version = courseSelectionVersion
-  runIdle(() => { loadHoursTrend() })
-  runIdle(() => { fetchLatestAiFeedback(version) })
+  // 首次成绩仍在加载时，筛选控件已经可用。
   initialAnalysisReady.value = true
+  await loadScoreTrend(version)
+  if (version === courseSelectionVersion) {
+    runIdle(() => { loadHoursTrend() })
+    runIdle(() => { fetchLatestAiFeedback(version) })
+  }
   // 监听全局主题事件：切换中隐藏可能的 tooltip；切换完成后重绘仪表并重算颜色
   if (!themeListenerBound) {
     themeChangedHandler = () => { themeVersion.value++ }
