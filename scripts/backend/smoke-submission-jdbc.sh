@@ -41,6 +41,21 @@ else
   javac_bin=javac
 fi
 
+legacy_archive=
+if [[ -n ${STUCORE_LEGACY_JAR:-} ]]; then
+  if [[ ${STUCORE_HTTP_RESTORE:-} != true || ${3:-} != --http || ! -r "$STUCORE_LEGACY_JAR" ]]; then
+    printf '旧版本读回要求 STUCORE_HTTP_RESTORE=true、--http 和可读取的旧 JAR。\n' >&2
+    exit 2
+  fi
+  legacy_dir=$(cd -- "$(dirname -- "$STUCORE_LEGACY_JAR")" && pwd -P)
+  legacy_archive="$legacy_dir/$(basename -- "$STUCORE_LEGACY_JAR")"
+  if cmp -s "$archive" "$legacy_archive"; then
+    printf '候选与旧 JAR 不得是同一份产物。\n' >&2
+    exit 2
+  fi
+  sha256sum -- "$archive" "$legacy_archive"
+fi
+
 sandbox=$(mktemp -d)
 trap 'rm -rf -- "$sandbox"' EXIT
 (
@@ -52,5 +67,12 @@ trap 'rm -rf -- "$sandbox"' EXIT
   fi
   classpath="BOOT-INF/classes:BOOT-INF/lib/*$extra_classpath"
   "$javac_bin" -proc:none -classpath "$classpath" -d harness "$script_dir"/StucoreSubmission{Jdbc,Http,Timings,Attachments,Mixed,AttachmentLoad,Recovery}.java "$script_dir/StucoreManualGrading.java"
+  unset STUCORE_LEGACY_CLASSPATH
+  if [[ -n "$legacy_archive" ]]; then
+    mkdir legacy
+    (cd legacy && "$jar_bin" -xf "$legacy_archive" BOOT-INF/classes BOOT-INF/lib)
+    [[ -d legacy/BOOT-INF/classes && -d legacy/BOOT-INF/lib ]]
+    export STUCORE_LEGACY_CLASSPATH="$PWD/harness:$PWD/legacy/BOOT-INF/classes:$PWD/legacy/BOOT-INF/lib/*$extra_classpath"
+  fi
   "$java_bin" -classpath "harness:$classpath" StucoreSubmissionJdbc "$script_dir/submission-jdbc-fixture.sql" "${engine_args[@]}"
 )

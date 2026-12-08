@@ -54,11 +54,14 @@ class StucoreSubmissionHttp {
         });
     }
 
-    static void runRecoveredReadback(SubmissionService service, FileStorageService files,
+    static void runRecoveredReadback(SubmissionService service, FileStorageService files, GradeService grades,
                                      long submission, String filename, String content) throws Exception {
-        withServer(service, files, null, new StucoreSubmissionTimings(), false, port ->
-                StucoreSubmissionAttachments.checkTeacherReadback(HttpClient.newHttpClient(), port,
-                        submission, java.util.Map.of(filename, content)));
+        withServer(service, files, grades, new StucoreSubmissionTimings(), false, port -> {
+            var http = HttpClient.newHttpClient();
+            StucoreSubmissionAttachments.checkTeacherReadback(http, port, submission,
+                    java.util.Map.of(filename, content));
+            StucoreManualGrading.readRestoredGrade(http, port);
+        });
     }
 
     static void runMixed(JdbcTemplate jdbc, SubmissionService service, StucoreSubmissionTimings timings,

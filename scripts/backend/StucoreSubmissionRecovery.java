@@ -40,7 +40,8 @@ class StucoreSubmissionRecovery {
             target.setUsername(origin.getUsername());
             target.setPassword(origin.getPassword());
         } else {
-            target.setUrl("jdbc:h2:mem:stucore_submission_restore;MODE=MySQL;LOCK_TIMEOUT=10000");
+            target.setUrl("jdbc:h2:file:" + staging.resolve("stucore_submission_restore").normalize()
+                    + ";MODE=MySQL;LOCK_TIMEOUT=10000");
         }
         Snapshot before = snapshot(source, live);
         String content = Files.readString(before.path());
@@ -52,44 +53,82 @@ class StucoreSubmissionRecovery {
         StucoreSubmissionJdbc.eq(manifest(backup), before.manifest());
         long captureMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - captureStart);
 
-        try (var connection = target.getConnection()) {
-            long restoreStart = System.nanoTime();
-            if (mysql) {
-                JdbcTemplate jdbc = new JdbcTemplate(target);
-                StucoreSubmissionJdbc.eq(jdbc.queryForObject("SELECT DATABASE()", String.class),
-                        "stucore_submission_restore");
-                StucoreSubmissionJdbc.eq(jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()", Integer.class), 0);
-                mysql(support, "restore", dump);
-            } else {
-                new JdbcTemplate(target).execute("RUNSCRIPT FROM '" + dump.toString().replace("'", "''") + "'");
-            }
-
-            // Retain the stored absolute path, as when remounting a replacement disk at the same target.
-            Files.move(live, hiddenOriginal);
-            try {
-                if (Files.exists(before.path())) throw new AssertionError("original disk was not detached");
-                copyTree(backup, live);
-                if (Files.isSameFile(before.path(), hiddenOriginal.resolve(live.relativize(before.path())))) {
-                    throw new AssertionError("readback would use the original file");
-                }
-                var recovered = new JdbcTemplate(target);
-                Snapshot after = snapshot(recovered, live);
-                StucoreSubmissionJdbc.eq(after, before);
-                int initialDownloads = downloads(source, before.file());
-                StucoreSubmissionJdbc.eq(downloads(recovered, after.file()), initialDownloads);
-                readback.check(target, after.submission(), FILENAME, content);
-                StucoreSubmissionJdbc.eq(downloads(recovered, after.file()), initialDownloads + 1);
-                StucoreSubmissionJdbc.eq(downloads(source, before.file()), initialDownloads);
-                long restoreMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - restoreStart);
-                System.out.printf("PASS isolated backup/restore: counts %s; %d attachment hashes matched; "
-                                + "teacher download and ZIP match restored bytes; backup=%d ms restore+verify=%d ms%n",
-                        after.tableCounts(), after.manifest().size(), captureMs, restoreMs);
-            } finally {
-                if (Files.exists(live)) Files.move(live, staging.resolve("recovered-files"));
-                Files.move(hiddenOriginal, live);
-            }
+        long restoreStart = System.nanoTime();
+        if (mysql) {
+            JdbcTemplate jdbc = new JdbcTemplate(target);
+            StucoreSubmissionJdbc.eq(jdbc.queryForObject("SELECT DATABASE()", String.class),
+                    "stucore_submission_restore");
+            StucoreSubmissionJdbc.eq(jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()", Integer.class), 0);
+            mysql(support, "restore", dump);
+        } else {
+            new JdbcTemplate(target).execute("RUNSCRIPT FROM '" + dump.toString().replace("'", "''") + "'");
         }
+
+        // Retain the stored absolute path, as when remounting a replacement disk at the same target.
+        Files.move(live, hiddenOriginal);
+        try {
+            if (Files.exists(before.path())) throw new AssertionError("original disk was not detached");
+            copyTree(backup, live);
+            if (Files.isSameFile(before.path(), hiddenOriginal.resolve(live.relativize(before.path())))) {
+                throw new AssertionError("readback would use the original file");
+            }
+            var recovered = new JdbcTemplate(target);
+            Snapshot after = snapshot(recovered, live);
+            StucoreSubmissionJdbc.eq(after, before);
+            int initialDownloads = downloads(source, before.file());
+            StucoreSubmissionJdbc.eq(downloads(recovered, after.file()), initialDownloads);
+            readback.check(target, after.submission(), FILENAME, content);
+            StucoreSubmissionJdbc.eq(downloads(recovered, after.file()), initialDownloads + 1);
+            StucoreSubmissionJdbc.eq(downloads(source, before.file()), initialDownloads);
+            String legacy = System.getenv("STUCORE_LEGACY_CLASSPATH");
+            if (legacy != null && !legacy.isBlank()) {
+                runLegacy(target, legacy, after.submission(), content);
+                StucoreSubmissionJdbc.eq(downloads(recovered, after.file()), initialDownloads + 2);
+                StucoreSubmissionJdbc.eq(downloads(source, before.file()), initialDownloads);
+                StucoreSubmissionJdbc.eq(snapshot(recovered, live), before);
+                System.out.println("PASS legacy readback on candidate recovery: verified rows and hashes unchanged; restored download count incremented");
+            }
+            long restoreMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - restoreStart);
+            System.out.printf("PASS isolated backup/restore: counts %s; %d attachment hashes matched; "
+                            + "teacher download and ZIP match restored bytes; backup=%d ms restore+verify=%d ms%n",
+                    after.tableCounts(), after.manifest().size(), captureMs, restoreMs);
+        } finally {
+            if (Files.exists(live)) Files.move(live, staging.resolve("recovered-files"));
+            Files.move(hiddenOriginal, live);
+        }
+    }
+
+    private static void runLegacy(DriverManagerDataSource target, String classpath, long submission, String content)
+            throws Exception {
+        var command = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", classpath, "StucoreSubmissionJdbc", "--restored-readback", Long.toString(submission), content);
+        command.environment().put("STUCORE_RESTORED_JDBC", target.getUrl());
+        Process process = command.inheritIO().start();
+        if (!process.waitFor(40, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IllegalStateException("legacy readback timed out");
+        }
+        if (process.exitValue() != 0) throw new IllegalStateException("legacy readback failed");
+    }
+
+    static void legacyReadback(long submission, String content) throws Exception {
+        String jdbc = java.util.Objects.requireNonNull(System.getenv("STUCORE_RESTORED_JDBC"));
+        var target = new DriverManagerDataSource();
+        if (jdbc.matches("jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/stucore_submission_restore\\?.+")) {
+            target.setUsername("stucore_smoke");
+            target.setPassword(java.util.Objects.requireNonNull(System.getenv("STUCORE_MYSQL_PASSWORD")));
+        } else {
+            String sandbox = Path.of(".").toAbsolutePath().normalize().toString();
+            if (!jdbc.startsWith("jdbc:h2:file:" + sandbox + "/restore-drill-")
+                    || !jdbc.endsWith("/stucore_submission_restore;MODE=MySQL;LOCK_TIMEOUT=10000")) {
+                throw new IllegalStateException("not a disposable recovery JDBC URL");
+            }
+            jdbc += ";IFEXISTS=TRUE";
+        }
+        target.setUrl(jdbc);
+        StucoreSubmissionJdbc.recoveredReadback(target, submission, FILENAME, content);
+        System.out.println("PASS legacy application: teacher download, ZIP and student published grade");
     }
 
     private static int downloads(JdbcTemplate jdbc, long file) {

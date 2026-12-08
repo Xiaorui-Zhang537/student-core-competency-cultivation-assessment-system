@@ -41,17 +41,19 @@ jobs:
           git init -q recovery
           git -C recovery fetch --no-tags --depth 1 "$remote" d7a675ea0e1e7d943c464de9eb877a72c5511c10
           git -C recovery checkout -q --detach FETCH_HEAD
-      - name: Package the recovery baseline with candidate submission code
+      - name: Package pinned legacy baseline and candidate overlay
         shell: bash
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -f recovery/backend/pom.xml package
+          cp -- recovery/backend/target/student-assessment-system-1.0.5.jar "$RUNNER_TEMP/stucore-legacy.jar"
           for source in backend/src/main/java/com/noncore/assessment/{service/impl/SubmissionServiceImpl,mapper/AssignmentMapper,mapper/SubmissionMapper}.java; do
             cp -- "$source" "recovery/$source"
           done
           mapper='backend/src/main/resources/mapper/SubmissionMapper.xml'
           cp -- "$mapper" "recovery/$mapper"
-          mvn -B -f recovery/backend/pom.xml package
+          mvn -B -f recovery/backend/pom.xml clean package
       - name: Prepare an empty recovery schema in the disposable service
         env:
           STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
@@ -75,4 +77,5 @@ jobs:
           STUCORE_HTTP_ATTACHMENT_LOAD: "true"
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
+          export STUCORE_LEGACY_JAR="$RUNNER_TEMP/stucore-legacy.jar"
           bash scripts/backend/smoke-submission-jdbc.sh recovery/backend/target/student-assessment-system-1.0.5.jar --mysql --http

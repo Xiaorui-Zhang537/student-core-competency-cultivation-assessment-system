@@ -64,6 +64,10 @@ class StucoreSubmissionJdbc {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 3 && "--restored-readback".equals(args[0])) {
+            StucoreSubmissionRecovery.legacyReadback(Long.parseLong(args[1]), args[2]);
+            return;
+        }
         boolean mysql = java.util.Arrays.asList(args).contains("--mysql");
         boolean http = java.util.Arrays.asList(args).contains("--http");
         var standalone = createDataSource(mysql);
@@ -94,11 +98,7 @@ class StucoreSubmissionJdbc {
 
             if (restore) {
                 StucoreSubmissionRecovery.run(jdbc, mysql, java.nio.file.Path.of(args[0]).getParent(),
-                        (target, submission, filename, content) -> {
-                            var restored = createHarness(target, null, true);
-                            StucoreSubmissionHttp.runRecoveredReadback(restored.transactionalService(),
-                                    restored.files(), submission, filename, content);
-                        });
+                        StucoreSubmissionJdbc::recoveredReadback);
             }
 
             if (comparePools) comparePools(standalone, jdbc);
@@ -117,6 +117,15 @@ class StucoreSubmissionJdbc {
                 }
             }
         }
+    }
+
+    static void recoveredReadback(DriverManagerDataSource target, long submission,
+                                  String filename, String content) throws Exception {
+        var restored = createHarness(target, null, true);
+        var submissions = restored.transactionalService();
+        var grades = StucoreManualGrading.service(restored.grades(), restored.assignmentMapper(),
+                submissions, restored.manager());
+        StucoreSubmissionHttp.runRecoveredReadback(submissions, restored.files(), grades, submission, filename, content);
     }
 
     private static HikariDataSource newPool(javax.sql.DataSource source, int cap, int minIdle,

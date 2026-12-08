@@ -51,6 +51,19 @@ class StucoreManualGrading {
         checkPublish(jdbc, port, client, 1072, true);
     }
 
+    static void readRestoredGrade(HttpClient client, int port) throws Exception {
+        var grade = call(client, port, STUDENT, "/grades/student/" + STUDENT + "/assignment/1071", null);
+        eq(grade.path("status").asText(), "published");
+        eq(grade.path("score").asInt(), 95);
+        eq(grade.path("feedback").asText(), "Revision accepted");
+        long submission = grade.path("submissionId").asLong();
+        if (submission <= 0) throw new AssertionError("missing linked restored submission");
+        var detail = call(client, port, STUDENT, "/submissions/" + submission + "/grade", null);
+        eq(field(detail, "grade_status").asText(), "published");
+        eq(field(detail, "score").asInt(), 95);
+        eq(field(detail, "feedback").asText(), "Revision accepted");
+    }
+
     private static void checkPublish(JdbcTemplate jdbc, int port, HttpClient client,
                                      long assignment, boolean immediate) throws Exception {
         var url = "/assignments/" + assignment;
