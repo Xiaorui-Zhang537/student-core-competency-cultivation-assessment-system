@@ -1,10 +1,13 @@
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.SQLSyntaxErrorException;
+import java.sql.SQLTransactionRollbackException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Properties;
 import javax.sql.DataSource;
 
@@ -35,6 +38,8 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 
@@ -52,16 +57,43 @@ public class StucoreCourseListBaseline {
     @Intercepts(@Signature(type = StatementHandler.class, method = "prepare",
             args = {Connection.class, Integer.class}))
     public static class Counter implements Interceptor {
-        int reads, updates;
+        int reads, updates, groupedReads, singleReads;
+        String groupFault;
+        Long skipCourse;
+        Runnable beforeFirstUpdate;
         @Override public Object intercept(Invocation invocation) throws Throwable {
             var statement = (StatementHandler) invocation.getTarget();
             var text = statement.getBoundSql().getSql().stripLeading().toUpperCase(Locale.ROOT);
-            if (text.startsWith("SELECT")) reads++;
-            else if (text.startsWith("UPDATE ENROLLMENTS")) updates++;
-            else throw new AssertionError("Unexpected SQL type in course list");
+            if (text.startsWith("SELECT")) {
+                reads++;
+                if (text.contains("GROUP BY L.COURSE_ID")) {
+                    groupedReads++;
+                    if ("syntax".equals(groupFault)) {
+                        throw new SQLSyntaxErrorException("fixture statement failure", "42000", 1146);
+                    }
+                    if ("rollback".equals(groupFault)) {
+                        throw new SQLTransactionRollbackException("fixture invalid transaction", "40001", 1213);
+                    }
+                } else if (text.contains("AS COMPLETION_RATE")) {
+                    singleReads++;
+                    if (skipCourse != null && statement.getBoundSql().getParameterObject() instanceof Map<?, ?> params
+                            && skipCourse.equals(params.get("courseId"))) {
+                        throw new SQLSyntaxErrorException("fixture single-course failure", "42000", 1146);
+                    }
+                }
+            } else if (text.startsWith("UPDATE ENROLLMENTS")) {
+                updates++;
+                if (beforeFirstUpdate != null) {
+                    var action = beforeFirstUpdate;
+                    beforeFirstUpdate = null;
+                    action.run();
+                }
+            } else {
+                throw new AssertionError("Unexpected SQL type in course list");
+            }
             return invocation.proceed();
         }
-        void reset() { reads = updates = 0; }
+        void reset() { reads = updates = groupedReads = singleReads = 0; }
     }
 
     private static EnrollmentService service(DataSource db, Counter counter, boolean grouped) throws Exception {
@@ -212,7 +244,10 @@ public class StucoreCourseListBaseline {
         double millis = (System.nanoTime() - start) / 1e6;
         verifyPage(result, n, page, q);
         eq(n, counter.updates);
-        eq((grouped && n > 0 ? 1 : n) + (result.getTotal() == 0 ? 2 : 3), counter.reads);
+        boolean groupUsed = grouped && n > 1;
+        eq((groupUsed ? 1 : n) + (result.getTotal() == 0 ? 2 : 3), counter.reads);
+        eq(groupUsed ? 1 : 0, counter.groupedReads);
+        eq(groupUsed ? 0 : n, counter.singleReads);
         eq(n, jdbc.queryForObject("""
                 SELECT COUNT(*) FROM enrollments WHERE student_id=? AND last_access_time>? AND updated_at>?
                 """, Integer.class, student(n), OLD, OLD));
@@ -346,12 +381,85 @@ public class StucoreCourseListBaseline {
         System.out.println("PASS grouped comparator: fraction, duplicates, dropped/deleted rows, missing progress, other-student submission and timestamps");
     }
 
-    public static void main(String[] args) throws Exception {
-        int port = Integer.parseInt(System.getenv("STUCORE_MYSQL_PORT"));
-        String password = System.getenv("STUCORE_MYSQL_PASSWORD");
-        if (args.length != 1 || port < 1 || port > 65535 || password == null || password.isBlank()) {
-            throw new IllegalArgumentException("provide the fixture schema file and the disposable MySQL port/password");
+    private static void resetCourseState(JdbcTemplate jdbc, long id) {
+        jdbc.update("""
+                UPDATE enrollments SET progress=37,last_access_time=?,updated_at=? WHERE student_id=?
+                """, OLD, OLD, id);
+    }
+
+    private static int touched(JdbcTemplate jdbc, long id) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM enrollments WHERE student_id=? AND last_access_time>? AND updated_at>?
+                """, Integer.class, id, OLD, OLD);
+    }
+
+    private static void faultPaths(JdbcTemplate jdbc, EnrollmentService grouped, Counter counter) {
+        long id = student(12);
+        resetCourseState(jdbc, id);
+        counter.reset();
+        counter.groupFault = "syntax";
+        var recovered = invoke(grouped, 12, 1, null);
+        verifyPage(recovered, 12, 1, null);
+        eq(1, counter.groupedReads);
+        eq(12, counter.singleReads);
+        eq(12, counter.updates);
+        eq(12, touched(jdbc, id));
+
+        resetCourseState(jdbc, id);
+        counter.reset();
+        counter.skipCourse = 2L;
+        var partial = invoke(grouped, 12, 1, null);
+        eq(12L, partial.getTotal());
+        eq(1, counter.groupedReads);
+        eq(12, counter.singleReads);
+        eq(11, counter.updates);
+        eq(11, touched(jdbc, id));
+        for (var row : partial.getItems()) {
+            eq(row.getId() == 2L ? 37.0 : progress(row.getId().intValue()), row.getProgress());
         }
+        counter.skipCourse = null;
+
+        resetCourseState(jdbc, id);
+        counter.reset();
+        counter.groupFault = "rollback";
+        var stale = invoke(grouped, 12, 1, null);
+        eq(1, counter.groupedReads);
+        eq(0, counter.singleReads);
+        eq(0, counter.updates);
+        eq(0, touched(jdbc, id));
+        eq(List.of(37.0), stale.getItems().stream().map(StudentCourseResponse::getProgress).distinct().toList());
+        counter.groupFault = null;
+        System.out.println("PASS grouped fault probe: statement-only error falls back, one legacy failure stays local, transaction error stops sync");
+    }
+
+    private static void snapshotProbe(DataSource db, boolean repeatable) throws Exception {
+        var jdbc = new JdbcTemplate(db);
+        String iso = jdbc.queryForObject("SELECT @@session.transaction_isolation", String.class);
+        eq(repeatable ? "REPEATABLE-READ" : "READ-COMMITTED", iso);
+        long id = student(88);
+        var independent = new TransactionTemplate(new DataSourceTransactionManager(db));
+        independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        for (boolean grouped : List.of(false, true)) {
+            resetCourseState(jdbc, id);
+            jdbc.update("UPDATE lesson_progress SET completed=FALSE WHERE student_id=? AND lesson_id=11", id);
+            var counter = new Counter();
+            var runner = service(db, counter, grouped);
+            counter.beforeFirstUpdate = () -> independent.executeWithoutResult(tx -> eq(1, jdbc.update("""
+                    UPDATE lesson_progress SET completed=TRUE WHERE student_id=? AND lesson_id=11
+                    """, id)));
+            var page = invoke(runner, 88, 1, null);
+            eq(null, counter.beforeFirstUpdate);
+            eq(2, counter.updates);
+            eq(2, touched(jdbc, id));
+            var result = page.getItems().stream().filter(c -> c.getId() == 1L).findFirst().orElseThrow().getProgress();
+            eq(!repeatable && !grouped ? 100.0 : 0.0, result);
+            System.out.printf(Locale.ROOT,
+                    "COURSE_SNAPSHOT isolation=%s grouped=%s concurrentEarlierLessonCompletion=100 pageProgress=%.2f%n",
+                    iso, grouped, result);
+        }
+    }
+
+    private static HikariConfig pool(int port, String password) {
         var pool = new HikariConfig();
         pool.setJdbcUrl("jdbc:mysql://127.0.0.1:" + port
                 + "/stucore_course_list_smoke?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC");
@@ -359,7 +467,18 @@ public class StucoreCourseListBaseline {
         pool.setPassword(password);
         pool.setMaximumPoolSize(2);
         pool.setMinimumIdle(1);
-        try (var db = new HikariDataSource(pool)) {
+        return pool;
+    }
+
+    public static void main(String[] args) throws Exception {
+        int port = Integer.parseInt(System.getenv("STUCORE_MYSQL_PORT"));
+        String password = System.getenv("STUCORE_MYSQL_PASSWORD");
+        if (args.length != 1 || port < 1 || port > 65535 || password == null || password.isBlank()) {
+            throw new IllegalArgumentException("provide the fixture schema file and the disposable MySQL port/password");
+        }
+        var repeatable = pool(port, password);
+        repeatable.setTransactionIsolation("TRANSACTION_REPEATABLE_READ");
+        try (var db = new HikariDataSource(repeatable)) {
             var jdbc = new JdbcTemplate(db);
             eq(0, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()", Integer.class));
             System.out.println("Course-list baseline engine: " + jdbc.queryForObject("SELECT VERSION()", String.class));
@@ -371,7 +490,20 @@ public class StucoreCourseListBaseline {
             var grouped = service(db, b, true);
             compare(jdbc, baseline, grouped, a, b);
             edgeCases(jdbc, baseline, grouped, a, b);
-            System.out.println("PASS course list A/B: existing behavior and test-only grouped-read trial");
+            faultPaths(jdbc, grouped, b);
+            long id = student(88);
+            jdbc.update("""
+                    INSERT INTO enrollments (student_id,course_id,status,enrolled_at,progress)
+                    VALUES (?,1,'active',?,37),(?,2,'active',?,37)
+                    """, id, enrolled(1), id, enrolled(2));
+            jdbc.update("INSERT INTO lesson_progress (student_id,lesson_id,course_id,progress,completed) VALUES (?,11,1,0,FALSE)", id);
+            snapshotProbe(db, true);
         }
+        var readCommitted = pool(port, password);
+        readCommitted.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
+        try (var db = new HikariDataSource(readCommitted)) {
+            snapshotProbe(db, false);
+        }
+        System.out.println("PASS course list A/B, fault fallback, and isolation boundary (fixture only)");
     }
 }
