@@ -60,13 +60,14 @@ export const aiApi = {
       body: JSON.stringify(data),
       signal: controller.signal,
     }).then(async (response) => {
+      if (controller.signal.aborted) return
       if (!response.ok) {
         let msg = 'AI 请求失败'
         try {
           const errBody = await response.json()
           msg = errBody?.message || errBody?.data?.message || msg
         } catch { /* ignore */ }
-        callbacks.onError?.(msg)
+        if (!controller.signal.aborted) callbacks.onError?.(msg)
         return
       }
       const reader = response.body?.getReader()
@@ -75,14 +76,23 @@ export const aiApi = {
       const decoder = new TextDecoder()
       let buffer = ''
       let terminalEventReceived = false
-      let stopReading = false
+      let previousChunkEndedInCR = false
+
+      function appendText(text: string) {
+        if (!text) return
+        // A CRLF pair can be split between two chunks; count it as one newline.
+        if (previousChunkEndedInCR && text.startsWith('\n')) text = text.slice(1)
+        previousChunkEndedInCR = text.endsWith('\r')
+        buffer += text.replace(/\r\n?/g, '\n')
+      }
 
       /** 解析并分派缓冲区中的所有完整 SSE 事件 */
       function flushEvents() {
-        // SSE 事件之间以 \n\n 分隔
+        // 归一化后，空行标记 SSE 事件边界
         const blocks = buffer.split('\n\n')
         buffer = blocks.pop() || '' // 保留最后一个不完整的块
         for (const block of blocks) {
+          if (terminalEventReceived || controller.signal.aborted) break
           if (!block.trim()) continue
           let evName = ''
           let evData = ''
@@ -99,12 +109,10 @@ export const aiApi = {
               case 'token': callbacks.onToken?.(parsed.text || ''); break
               case 'done':
                 terminalEventReceived = true
-                stopReading = true
                 callbacks.onDone?.(parsed)
                 break
               case 'error':
                 terminalEventReceived = true
-                stopReading = true
                 callbacks.onError?.(parsed.message || 'AI 请求失败')
                 break
               // ping 事件忽略
@@ -113,33 +121,41 @@ export const aiApi = {
         }
       }
 
+      const flushRemainder = () => {
+        appendText(decoder.decode())
+        // Preserve compatibility with a final complete JSON frame without a trailing blank line.
+        if (buffer.trim()) { buffer += '\n\n'; flushEvents() }
+      }
+
       try {
-        while (true) {
+        while (!terminalEventReceived && !controller.signal.aborted) {
           const { done, value } = await reader.read()
-          if (done) break
-          buffer += decoder.decode(value, { stream: true })
+          if (controller.signal.aborted || done) break
+          appendText(decoder.decode(value, { stream: true }))
           flushEvents()
-          // 收到 done/error 后主动停止读取，避免服务端/代理关闭 SSE chunk 时浏览器报
-          // ERR_INCOMPLETE_CHUNKED_ENCODING；终态数据已经处理完毕。
-          if (stopReading) break
         }
-        // 流结束后刷新剩余缓冲
-        if (!terminalEventReceived && buffer.trim()) { buffer += '\n\n'; flushEvents() }
-        if (terminalEventReceived) {
-          try { await reader.cancel() } catch { /* ignore */ }
+        if (!terminalEventReceived && !controller.signal.aborted) {
+          flushRemainder()
+          if (!terminalEventReceived && !controller.signal.aborted) {
+            // Do not silently finish or trigger a second model call on a clean but premature EOF.
+            callbacks.onError?.('回复在生成完成前结束，请重试')
+          }
         }
       } catch (readErr: any) {
-        // ERR_INCOMPLETE_CHUNKED_ENCODING 等网络错误：如果已经收到了 done/error 事件则忽略。
-        if (readErr?.name !== 'AbortError') {
-          // 尝试刷新缓冲区中可能残留的最终事件
-          if (buffer.trim()) { buffer += '\n\n'; flushEvents() }
-          if (!terminalEventReceived) {
+        if (!terminalEventReceived && !controller.signal.aborted && readErr?.name !== 'AbortError') {
+          flushRemainder()
+          if (!terminalEventReceived && !controller.signal.aborted) {
             callbacks.onError?.(readErr?.message || '流式连接中断，请重试')
           }
         }
+      } finally {
+        if (terminalEventReceived || controller.signal.aborted) {
+          try { await reader.cancel() } catch { /* already closed or aborted */ }
+        }
+        reader.releaseLock()
       }
     }).catch((err) => {
-      if (err.name === 'AbortError') return // 用户主动中断
+      if (controller.signal.aborted || err?.name === 'AbortError') return // 用户主动中断
       callbacks.onError?.(err.message || 'AI 请求失败')
     })
 
