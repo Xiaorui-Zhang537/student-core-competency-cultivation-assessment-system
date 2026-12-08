@@ -30,7 +30,7 @@ PY
   cd -- "$sandbox"
   "${bin}jar" -xf "$archive" BOOT-INF/classes BOOT-INF/lib
   classpath="BOOT-INF/classes:BOOT-INF/lib/*"
-  "${bin}javac" --release 17 -proc:none -cp "$classpath" -d harness "$script_dir"/StucoreCourseList{Baseline,Grouped}.java
+  "${bin}javac" --release 17 -proc:none -cp "$classpath" -d harness "$script_dir"/StucoreCourseList{Baseline,Grouped,Projected}.java
   if [[ ${STUCORE_COURSE_LIST_COMPILE_ONLY:-false} != true ]]; then
     "${bin}java" -cp "harness:$classpath" StucoreCourseListBaseline "$sandbox/schema.sql"
   fi

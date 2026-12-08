@@ -1,6 +1,7 @@
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.Statement;
 import java.sql.SQLSyntaxErrorException;
 import java.sql.SQLTransactionRollbackException;
 import java.time.LocalDateTime;
@@ -30,6 +31,7 @@ import org.apache.ibatis.plugin.Intercepts;
 import org.apache.ibatis.plugin.Invocation;
 import org.apache.ibatis.plugin.Signature;
 import org.apache.ibatis.session.Configuration;
+import org.apache.ibatis.session.ResultHandler;
 import org.apache.ibatis.session.SqlSessionFactoryBuilder;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
@@ -54,16 +56,29 @@ public class StucoreCourseListBaseline {
         }
     }
 
-    @Intercepts(@Signature(type = StatementHandler.class, method = "prepare",
-            args = {Connection.class, Integer.class}))
+    @Intercepts({
+            @Signature(type = StatementHandler.class, method = "prepare", args = {Connection.class, Integer.class}),
+            @Signature(type = StatementHandler.class, method = "query", args = {Statement.class, ResultHandler.class})
+    })
     public static class Counter implements Interceptor {
         int reads, updates, groupedReads, singleReads;
         String groupFault;
         Long skipCourse;
         Runnable beforeFirstUpdate;
+        boolean measureMembershipBytes;
+        long membershipBytes;
+        final List<Long> updateOrder = new ArrayList<>();
         @Override public Object intercept(Invocation invocation) throws Throwable {
             var statement = (StatementHandler) invocation.getTarget();
             var text = statement.getBoundSql().getSql().stripLeading().toUpperCase(Locale.ROOT);
+            if (invocation.getMethod().getName().equals("query")) {
+                if (!measureMembershipBytes || !text.contains("INNER JOIN ENROLLMENTS E")) return invocation.proceed();
+                var conn = ((Statement) invocation.getArgs()[0]).getConnection();
+                long before = bytesSent(conn);
+                var result = invocation.proceed();
+                membershipBytes += bytesSent(conn) - before;
+                return result;
+            }
             if (text.startsWith("SELECT")) {
                 reads++;
                 if (text.contains("GROUP BY L.COURSE_ID")) {
@@ -83,6 +98,9 @@ public class StucoreCourseListBaseline {
                 }
             } else if (text.startsWith("UPDATE ENROLLMENTS")) {
                 updates++;
+                if (statement.getBoundSql().getParameterObject() instanceof Map<?, ?> params) {
+                    updateOrder.add(((Number) params.get("courseId")).longValue());
+                }
                 if (beforeFirstUpdate != null) {
                     var action = beforeFirstUpdate;
                     beforeFirstUpdate = null;
@@ -93,10 +111,26 @@ public class StucoreCourseListBaseline {
             }
             return invocation.proceed();
         }
-        void reset() { reads = updates = groupedReads = singleReads = 0; }
+        private static long bytesSent(Connection conn) throws java.sql.SQLException {
+            try (var probe = conn.createStatement();
+                 var rows = probe.executeQuery("SHOW SESSION STATUS LIKE 'Bytes_sent'")) {
+                if (!rows.next()) throw new IllegalStateException("MySQL session has no Bytes_sent");
+                return rows.getLong(2);
+            }
+        }
+        void reset() {
+            reads = updates = groupedReads = singleReads = 0;
+            membershipBytes = 0;
+            updateOrder.clear();
+        }
     }
 
     private static EnrollmentService service(DataSource db, Counter counter, boolean grouped) throws Exception {
+        return service(db, counter, grouped, false);
+    }
+
+    private static EnrollmentService service(DataSource db, Counter counter, boolean grouped,
+                                            boolean projected) throws Exception {
         var configuration = new Configuration(new Environment("course-list-fixture",
                 new SpringManagedTransactionFactory(), db));
         configuration.addInterceptor(counter);
@@ -116,6 +150,7 @@ public class StucoreCourseListBaseline {
             }
         }
         if (grouped) configuration.addMapper(StucoreCourseListGrouped.Rates.class);
+        if (projected) configuration.addMapper(StucoreCourseListProjected.Ids.class);
         var session = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(configuration));
         var enroll = session.getMapper(EnrollmentMapper.class);
         var courses = session.getMapper(CourseMapper.class);
@@ -123,6 +158,8 @@ public class StucoreCourseListBaseline {
         EnrollmentServiceImpl impl = grouped
                 ? new StucoreCourseListGrouped(enroll, courses, lessons,
                         session.getMapper(StucoreCourseListGrouped.Rates.class))
+                : projected ? new StucoreCourseListProjected(enroll, courses, lessons,
+                        session.getMapper(StucoreCourseListProjected.Ids.class))
                 : new EnrollmentServiceImpl(enroll, courses, null, lessons, null, null);
         var proxy = new ProxyFactory(impl);
         proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(db),
@@ -439,11 +476,12 @@ public class StucoreCourseListBaseline {
         long id = student(88);
         var independent = new TransactionTemplate(new DataSourceTransactionManager(db));
         independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        for (boolean grouped : List.of(false, true)) {
+        for (String variant : List.of("original", "grouped", "projected")) {
+            boolean grouped = variant.equals("grouped");
             resetCourseState(jdbc, id);
             jdbc.update("UPDATE lesson_progress SET completed=FALSE WHERE student_id=? AND lesson_id=11", id);
             var counter = new Counter();
-            var runner = service(db, counter, grouped);
+            var runner = service(db, counter, grouped, variant.equals("projected"));
             counter.beforeFirstUpdate = () -> independent.executeWithoutResult(tx -> eq(1, jdbc.update("""
                     UPDATE lesson_progress SET completed=TRUE WHERE student_id=? AND lesson_id=11
                     """, id)));
@@ -454,9 +492,114 @@ public class StucoreCourseListBaseline {
             var result = page.getItems().stream().filter(c -> c.getId() == 1L).findFirst().orElseThrow().getProgress();
             eq(!repeatable && !grouped ? 100.0 : 0.0, result);
             System.out.printf(Locale.ROOT,
-                    "COURSE_SNAPSHOT isolation=%s grouped=%s concurrentEarlierLessonCompletion=100 pageProgress=%.2f%n",
-                    iso, grouped, result);
+                    "COURSE_SNAPSHOT isolation=%s variant=%s concurrentEarlierLessonCompletion=100 pageProgress=%.2f%n",
+                    iso, variant, result);
         }
+    }
+
+    private record ProjectionTrial(List<?> page, List<?> rows, List<Long> order, int reads, int writes,
+                                   double millis, long bytes) {}
+
+    private static ProjectionTrial projectionTrial(JdbcTemplate jdbc, EnrollmentService service, Counter counter,
+                                                   int n, int page, String keyword, boolean measure) {
+        long id = student(n);
+        resetCourseState(jdbc, id);
+        counter.reset();
+        counter.measureMembershipBytes = measure;
+        long start = System.nanoTime();
+        var result = invoke(service, n, page, keyword);
+        double millis = (System.nanoTime() - start) / 1e6;
+        counter.measureMembershipBytes = false;
+        var data = List.of(result.getItems(), result.getPage(), result.getSize(), result.getTotal(),
+                result.getTotalPages(), result.isHasPrevious(), result.isHasNext());
+        var rows = jdbc.queryForList("""
+                SELECT course_id,progress,IF(last_access_time>'2000-01-01',1,0) AS accessed,
+                       IF(updated_at>'2000-01-01',1,0) AS updated
+                FROM enrollments WHERE student_id=? ORDER BY id
+                """, id);
+        return new ProjectionTrial(data, rows, List.copyOf(counter.updateOrder), counter.reads,
+                counter.updates, millis, counter.membershipBytes);
+    }
+
+    private static void verifyProjection(ProjectionTrial a, ProjectionTrial b, boolean exactOrder) {
+        eq(true, a.page().equals(b.page()));
+        eq(a.rows(), b.rows());
+        eq(a.reads(), b.reads());
+        eq(a.writes(), b.writes());
+        eq(a.order().stream().sorted().toList(), b.order().stream().sorted().toList());
+        if (exactOrder) eq(a.order(), b.order());
+    }
+
+    private static void projection(DataSource db) throws Exception {
+        var a = new Counter();
+        var b = new Counter();
+        var full = service(db, a, false);
+        var ids = service(db, b, false, true);
+        var jdbc = new JdbcTemplate(db);
+        // Edge fixture includes duplicate enrollments, active/completed/dropped,
+        // logically deleted course, zero rate, rounding and another student's work.
+        for (int n : List.of(0, 1, 77)) {
+            var old = projectionTrial(jdbc, full, a, n, 1, null, true);
+            var cand = projectionTrial(jdbc, ids, b, n, 1, null, true);
+            verifyProjection(old, cand, true);
+        }
+        for (var q : java.util.Arrays.asList(null, "  Fixture-2  ", "No matching fixture")) {
+            verifyProjection(projectionTrial(jdbc, full, a, 24, 1, q, false),
+                    projectionTrial(jdbc, ids, b, 24, 1, q, false), true);
+        }
+        verifyProjection(projectionTrial(jdbc, full, a, 24, 2, null, false),
+                projectionTrial(jdbc, ids, b, 24, 2, null, false), true);
+
+        // Deliberately test ties without promising MySQL's ORDER BY has a tie-breaker.
+        long tied = student(89);
+        for (int c : List.of(8, 6, 14, 13, 7, 12)) jdbc.update("""
+                INSERT INTO enrollments (student_id,course_id,status,enrolled_at,progress)
+                VALUES (?,?,'active',?,37)
+                """, tied, c, OLD);
+        // The fixture schema permits a missing teacher; left join should not remove that enrollment.
+        jdbc.update("UPDATE courses SET teacher_id=999999 WHERE id=14");
+        var tiedA = projectionTrial(jdbc, full, a, 89, 1, null, true);
+        var tiedB = projectionTrial(jdbc, ids, b, 89, 1, null, true);
+        verifyProjection(tiedA, tiedB, false);
+        eq(6, tiedA.writes());
+        System.out.printf("PROJECTION_TIES sameOrder=%s rows=%d%n", tiedA.order().equals(tiedB.order()), tiedA.writes());
+        jdbc.update("UPDATE courses SET teacher_id=2 WHERE id=14");
+        for (boolean large : List.of(false, true)) {
+            if (large) jdbc.update("""
+                    UPDATE courses SET content=REPEAT('c',16384),objectives=REPEAT('o',16384),
+                        requirements=REPEAT('r',16384) WHERE id<=24
+                    """);
+            for (int n : List.of(1,12,24)) {
+                var old = new ArrayList<Double>();
+                var trial = new ArrayList<Double>();
+                var paired = new ArrayList<Double>();
+                for (int i = 0; i < 19; i++) {
+                    ProjectionTrial x, y;
+                    if (i % 2 == 0) {
+                        x = projectionTrial(jdbc, full, a, n, 1, null, false);
+                        y = projectionTrial(jdbc, ids, b, n, 1, null, false);
+                    } else {
+                        y = projectionTrial(jdbc, ids, b, n, 1, null, false);
+                        x = projectionTrial(jdbc, full, a, n, 1, null, false);
+                    }
+                    verifyProjection(x, y, true);
+                    if (i >= 4) {
+                        old.add(x.millis()); trial.add(y.millis()); paired.add(x.millis() - y.millis());
+                    }
+                }
+                var x = projectionTrial(jdbc, full, a, n, 1, null, true);
+                var y = projectionTrial(jdbc, ids, b, n, 1, null, true);
+                verifyProjection(x, y, true);
+                eq(true, x.bytes() > y.bytes() && y.bytes() > 0);
+                if (large) eq(true, x.bytes() - y.bytes() >= n * (3L * 16384));
+                System.out.printf(Locale.ROOT,
+                        "PROJECTION large=%s courses=%d bytes=%d->%d SELECT=%d->%d UPDATE=%d->%d " +
+                        "p50Ms=%.3f->%.3f pairedMedianSavedMs=%.3f%n",
+                        large, n, x.bytes(), y.bytes(), x.reads(), y.reads(), x.writes(), y.writes(),
+                        percentile(old, .5), percentile(trial, .5), percentile(paired, .5));
+            }
+        }
+        System.out.println("PASS course ID projection: same course page and sync side effects; serialized read bytes measured separately");
     }
 
     private static HikariConfig pool(int port, String password) {
@@ -498,6 +641,7 @@ public class StucoreCourseListBaseline {
                     """, id, enrolled(1), id, enrolled(2));
             jdbc.update("INSERT INTO lesson_progress (student_id,lesson_id,course_id,progress,completed) VALUES (?,11,1,0,FALSE)", id);
             snapshotProbe(db, true);
+            projection(db);
         }
         var readCommitted = pool(port, password);
         readCommitted.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
