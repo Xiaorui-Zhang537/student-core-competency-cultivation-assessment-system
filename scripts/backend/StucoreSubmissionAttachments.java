@@ -14,6 +14,7 @@ import java.util.zip.ZipInputStream;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.FileRecordMapper;
 import com.noncore.assessment.service.FileStorageService;
 import com.noncore.assessment.service.impl.FileStorageServiceImpl;
@@ -88,6 +89,37 @@ class StucoreSubmissionAttachments {
         eq(related(http, port, multipartAssignment, STUDENT), Map.of());
         fileOnDisk(jdbc, ownFiles.get("direct.txt"), one.get("direct.txt"));
         System.out.println("PASS attachment multipart disk contents, student/teacher list, downloads and ZIP");
+        checkRejectedThenRetried(jdbc, http, port);
+    }
+
+    private static void checkRejectedThenRetried(JdbcTemplate jdbc, HttpClient http, int port) throws Exception {
+        long assignment = 1057;
+        String filename = "retry.txt";
+        var fields = Map.of("purpose", "submission", "relatedId", Long.toString(assignment));
+        var rejected = sendMultipart(http, "/files/upload", port, fields, filename, "", STUDENT);
+        eq(rejected.statusCode(), 400);
+        var error = JSON.readTree(rejected.body());
+        eq(error.path("code").asInt(), ErrorCode.FILE_EMPTY.getCode());
+        if (error.path("data").hasNonNull("id")) throw new AssertionError("rejected upload returned a file ID");
+        StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 0);
+        eq(related(http, port, assignment, STUDENT), Map.of());
+
+        String text = "re-saved synthetic attachment\n";
+        long file = multipart(http, "/files/upload", port, fields, filename, text).path("id").asLong();
+        if (file <= 0) throw new AssertionError("retry has no file ID");
+        StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 0);
+        eq(related(http, port, assignment, STUDENT), Map.of(filename, file));
+        var submit = request(port, "/assignments/" + assignment + "/submit", STUDENT)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(
+                        Map.of("content", "synthetic retry homework", "fileIds", List.of(file))))).build();
+        long submission = data(http.send(submit, HttpResponse.BodyHandlers.ofString())).path("id").asLong();
+        StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
+        eq(related(http, port, assignment, STUDENT), Map.of());
+        eq(related(http, port, submission, STUDENT), Map.of(filename, file));
+        fileOnDisk(jdbc, file, text);
+        checkTeacherReadback(http, port, submission, Map.of(filename, text));
+        System.out.println("PASS attachment rejection writes no formal submission; corrected retry saves one and reads back");
     }
 
     private static void fileOnDisk(JdbcTemplate jdbc, long id, String expected) throws Exception {
@@ -141,6 +173,11 @@ class StucoreSubmissionAttachments {
 
     static JsonNode multipart(HttpClient http, String path, int port, Map<String, String> fields,
                               String filename, String content, long student) throws Exception {
+        return data(sendMultipart(http, path, port, fields, filename, content, student));
+    }
+
+    private static HttpResponse<String> sendMultipart(HttpClient http, String path, int port,
+            Map<String, String> fields, String filename, String content, long student) throws Exception {
         String boundary = "stucore-boundary";
         var body = new StringBuilder();
         fields.forEach((name, value) -> body.append("--").append(boundary)
@@ -149,9 +186,9 @@ class StucoreSubmissionAttachments {
         body.append("--").append(boundary).append("\r\nContent-Disposition: form-data; name=\"file\"; filename=\"")
                 .append(filename).append("\"\r\nContent-Type: text/plain\r\n\r\n").append(content)
                 .append("\r\n--").append(boundary).append("--\r\n");
-        return data(http.send(request(port, path, student)
+        return http.send(request(port, path, student)
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-                .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(), HttpResponse.BodyHandlers.ofString()));
+                .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     static HttpRequest.Builder request(int port, String path, long user) {

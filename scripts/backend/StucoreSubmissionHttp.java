@@ -22,6 +22,7 @@ import com.noncore.assessment.controller.GradeController;
 import com.noncore.assessment.service.GradeService;
 import com.noncore.assessment.service.FileStorageService;
 import com.noncore.assessment.entity.User;
+import com.noncore.assessment.exception.GlobalExceptionHandler;
 import com.noncore.assessment.service.SubmissionService;
 import com.noncore.assessment.service.UserService;
 import jakarta.servlet.Filter;
@@ -106,7 +107,7 @@ class StucoreSubmissionHttp {
         ((org.apache.coyote.AbstractProtocol<?>) tomcat.getConnector().getProtocolHandler()).setMaxThreads(200);
         var site = tomcat.addContext("", root);
         try (var mvc = new AnnotationConfigWebApplicationContext()) {
-            mvc.register(Mvc.class);
+            mvc.register(Mvc.class, GlobalExceptionHandler.class);
             mvc.addBeanFactoryPostProcessor(factory -> {
                 factory.registerSingleton("submissionController", new SubmissionController(service, null, users));
                 if (grades != null) factory.registerSingleton("gradeController", new GradeController(grades, users));

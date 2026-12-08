@@ -44,6 +44,7 @@ INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, a
   (1054, 7, 9, 'HTTP overlapping draft retry', FALSE, 'published', 'normal'),
   (1055, 7, 9, 'HTTP attachment upload and readback', FALSE, 'published', 'normal'),
   (1056, 7, 9, 'HTTP multipart attachment', FALSE, 'published', 'normal'),
+  (1057, 7, 9, 'HTTP attachment rejection and retry', FALSE, 'published', 'normal'),
   (1071, 7, 9, 'HTTP manual grade draft and publish', FALSE, 'published', 'normal'),
   (1072, 7, 9, 'HTTP manual grade immediate publish', FALSE, 'published', 'normal'),
   (1100, 7, 9, '100 HTTP students', FALSE, 'published', 'normal'),
