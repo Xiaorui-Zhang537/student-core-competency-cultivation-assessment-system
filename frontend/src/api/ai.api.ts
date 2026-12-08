@@ -35,8 +35,8 @@ export const aiApi = {
     return api.get('/ai/models', { params })
   },
 
-  chat: (data: { messages: { role: ChatRole; content: string }[]; courseId?: number; studentIds?: number[]; model?: string; conversationId?: number; attachmentFileIds?: number[]; jsonOnly?: boolean; useGradingPrompt?: boolean }): Promise<{ answer: string }> => {
-    return api.post('/ai/chat', data, { timeout: AI_CHAT_TIMEOUT })
+  chat: (data: { messages: { role: ChatRole; content: string }[]; courseId?: number; studentIds?: number[]; model?: string; conversationId?: number; attachmentFileIds?: number[]; jsonOnly?: boolean; useGradingPrompt?: boolean }, signal?: AbortSignal): Promise<{ answer: string }> => {
+    return api.post('/ai/chat', data, { timeout: AI_CHAT_TIMEOUT, signal })
   },
 
   /**

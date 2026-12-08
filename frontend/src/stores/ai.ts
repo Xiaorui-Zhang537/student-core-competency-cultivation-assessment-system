@@ -22,6 +22,7 @@ export interface AiMessage {
   createdAt?: string
   /** 标记：流式生成中 */
   streaming?: boolean
+  interrupted?: boolean
 }
 
 export interface PendingAttachmentMeta {
@@ -218,7 +219,7 @@ export const useAIStore = defineStore('ai', () => {
     const key = String(conversationId)
     const msgs = messagesByConvId[key] || []
     const normalized = msgs
-      .filter((m) => (m.role === 'user' || m.role === 'assistant' || m.role === 'system') && !m.streaming)
+      .filter((m) => (m.role === 'user' || m.role === 'assistant' || m.role === 'system') && !m.streaming && !m.interrupted)
       .map((m) => ({ role: m.role, content: String(m.content || '') }))
       .filter((m) => m.content.trim().length > 0)
       .slice(-CONTEXT_WINDOW_SIZE)
@@ -231,16 +232,10 @@ export const useAIStore = defineStore('ai', () => {
 
   /** 流式生成状态 */
   const streaming = ref(false)
-  let _streamAbort: AbortController | null = null
+  let stopActiveStream: (() => void) | null = null
 
   /** 中断当前流式生成 */
-  const abortStream = () => {
-    if (_streamAbort) {
-      try { _streamAbort.abort() } catch {}
-      _streamAbort = null
-    }
-    streaming.value = false
-  }
+  const abortStream = () => stopActiveStream?.()
 
   /**
    * 流式发送消息：通过 SSE 逐句接收 AI 回答并实时更新消息列表
@@ -259,7 +254,7 @@ export const useAIStore = defineStore('ai', () => {
       const created = await createConversation({ title: payload.content?.slice(0, 20) || '新对话', model: model.value })
       convId = created?.id
     }
-    if (!convId) return null
+    if (!convId || stopActiveStream) return null
     const key = String(convId)
     messagesByConvId[key] = messagesByConvId[key] || []
 
@@ -275,150 +270,135 @@ export const useAIStore = defineStore('ai', () => {
 
     const attachments = (pendingAttachmentIds[key] || []).slice()
 
-    // 添加占位 assistant 消息（流式填充）
-    const placeholderId = Date.now() + 1
-    messagesByConvId[key].push({ id: placeholderId, role: 'assistant', content: '', streaming: true })
-    streaming.value = true
-
-    // 打字机队列：后端快速推送所有句子，前端缓冲后逐字追加
-    const tokenQueue: string[] = []
-    let typewriterRunning = false
-    let streamDoneData: { messageId: number; fullText: string } | null = null
-
-    function runTypewriter() {
-      if (typewriterRunning) return
-      typewriterRunning = true
-      const step = () => {
-        if (tokenQueue.length === 0) {
-          typewriterRunning = false
-          // 如果流已结束且队列已空，立即完成
-          if (streamDoneData) finishStream()
-          return
-        }
-        const chunk = tokenQueue.shift()!
-        const msgs = messagesByConvId[key]
-        if (msgs) {
-          const last = msgs[msgs.length - 1]
-          if (last && last.id === placeholderId) {
-            last.content += chunk
-          }
-        }
-        // 根据句子长度调整延迟：短句快，长句慢，模拟自然打字节奏
-        const delay = Math.min(80, Math.max(15, chunk.length * 3))
-        setTimeout(step, delay)
-      }
-      step()
-    }
-
-    function finishStream() {
-      const data = streamDoneData
-      if (!data) return
-      const msgs = messagesByConvId[key]
-      if (msgs) {
-        const last = msgs[msgs.length - 1]
-        if (last && last.id === placeholderId) {
-          last.content = data.fullText || last.content
-          last.id = data.messageId || last.id
-          last.streaming = false
-        }
-      }
-      streaming.value = false
-      _streamAbort = null
-      draftsByConvId[key] = ''
-      clearPendingAttachments(convId!)
-    }
+    // 保留占位对象的身份，旧回调不能改写下一次回复。
+    const messages = messagesByConvId[key]
+    messages.push({ id: Date.now() + 1, role: 'assistant', content: '', streaming: true })
+    const placeholder = messages[messages.length - 1]
+    let messageKey = key
 
     const streamPayload = {
       messages: requestMessages.length ? requestMessages : [{ role: 'user' as const, content: payload.content }],
       courseId: payload.courseId,
       studentIds: payload.studentIds,
-      ...(convId ? { conversationId: convId } : {}),
+      conversationId: convId,
       ...(attachments.length ? { attachmentFileIds: attachments } : {}),
     }
 
     return new Promise<void>((resolve) => {
-      let settled = false
+      const tokenQueue: string[] = []
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let controller: AbortController | undefined
+      let fallbackController: AbortController | undefined
+      let terminal = false
+      let done: { messageId: number; fullText: string } | undefined
+      const isActive = () => stopActiveStream === stop
 
-      const finishWithFallback = async (message: string) => {
-        if (settled) return
-        settled = true
+      function stopTyping() {
+        if (timer !== undefined) clearTimeout(timer)
+        timer = undefined
         tokenQueue.length = 0
-        const msgs = messagesByConvId[key]
-        const last = msgs?.[msgs.length - 1]
-        const placeholderIsEmpty = !!last && last.id === placeholderId && !String(last.content || '').trim()
-        const canRetryAsNonStream = /流式连接中断|incomplete|chunked|network|failed to fetch|load failed|terminated/i.test(message || '')
+      }
 
-        if (!canRetryAsNonStream) {
-          if (placeholderIsEmpty) {
-            msgs?.pop()
-          } else if (last && last.id === placeholderId) {
-            last.streaming = false
-          }
-          ui.showNotification({ type: 'warning', title: 'AI 回复失败', message })
-          return
-        }
+      function settle() {
+        stopTyping()
+        stopActiveStream = null
+        streaming.value = false
+        resolve()
+      }
 
-        if (placeholderIsEmpty) {
-          try {
-            const resp: any = await handleApiCall(() => aiApi.chat(streamPayload), ui, '发送失败')
-            const rawAnswer = resp?.answer ?? resp?.data?.answer
-            const answerText = typeof rawAnswer === 'string' ? rawAnswer : (rawAnswer == null ? '' : String(rawAnswer))
-            if (answerText.trim()) {
-              last.content = answerText
-              last.id = Number(resp?.messageId || resp?.data?.messageId || last.id)
-              last.streaming = false
-              draftsByConvId[key] = ''
-              clearPendingAttachments(convId!)
-              return
-            }
-          } catch {
-            // handleApiCall 已经给出错误提示
-          }
-          msgs?.pop()
-          ui.showNotification({ type: 'warning', title: 'AI 回复失败', message })
-        } else if (last && last.id === placeholderId) {
-          last.streaming = false
-          ui.showNotification({ type: 'warning', title: 'AI 流式连接中断', message })
+      function clearPlaceholder(interrupted: boolean) {
+        if (placeholder.content.trim()) {
+          placeholder.interrupted = interrupted
+          placeholder.streaming = false
         } else {
-          ui.showNotification({ type: 'warning', title: 'AI 回复失败', message })
+          const list = messagesByConvId[messageKey]
+          const index = list?.indexOf(placeholder) ?? -1
+          if (index >= 0) list.splice(index, 1)
         }
       }
 
-      _streamAbort = aiApi.chatStream(
-        streamPayload,
-        {
-          onMeta: (meta) => {
-            if (meta.conversationId && meta.conversationId !== convId) {
-              const newKey = String(meta.conversationId)
-              if (messagesByConvId[key]) {
-                messagesByConvId[newKey] = messagesByConvId[key]
-                delete messagesByConvId[key]
-              }
-            }
-          },
-          onToken: (text) => {
-            tokenQueue.push(text)
-            runTypewriter()
-          },
-          onDone: (data) => {
-            settled = true
-            streamDoneData = data
-            // 如果打字机队列已空，立即完成；否则等队列消耗完
-            if (tokenQueue.length === 0 && !typewriterRunning) {
-              finishStream()
-            }
-            resolve()
-          },
-          onError: (message) => {
-            void (async () => {
-              await finishWithFallback(message)
-              streaming.value = false
-              _streamAbort = null
-              resolve()
-            })()
-          },
+      function stop() {
+        clearPlaceholder(true)
+        settle()
+        controller?.abort()
+        fallbackController?.abort()
+      }
+
+      function complete(answer: string, messageId: number) {
+        placeholder.content = answer || placeholder.content
+        placeholder.id = messageId || placeholder.id
+        placeholder.streaming = false
+        draftsByConvId[key] = ''
+        clearPendingAttachments(convId!)
+        settle()
+      }
+
+      function drawNextChunk() {
+        if (!isActive()) return
+        const chunk = tokenQueue.shift()
+        if (chunk === undefined) {
+          timer = undefined
+          if (done) complete(done.fullText, done.messageId)
+          return
         }
-      )
+        placeholder.content += chunk
+        // 保持原有打字节奏。
+        timer = setTimeout(drawNextChunk, Math.min(80, Math.max(15, chunk.length * 3)))
+      }
+
+      async function fail(message: string) {
+        if (!isActive() || terminal) return
+        terminal = true
+        stopTyping()
+        const empty = !placeholder.content.trim()
+        const canRetryAsNonStream = /流式连接中断|incomplete|chunked|network|failed to fetch|load failed|terminated/i.test(message || '')
+        if (empty && canRetryAsNonStream) {
+          fallbackController = new AbortController()
+          try {
+            const resp: any = await aiApi.chat(streamPayload, fallbackController.signal)
+            if (!isActive()) return
+            const rawAnswer = resp?.answer ?? resp?.data?.answer
+            const answer = typeof rawAnswer === 'string' ? rawAnswer : (rawAnswer == null ? '' : String(rawAnswer))
+            if (answer.trim()) {
+              complete(answer, Number(resp?.messageId || resp?.data?.messageId || placeholder.id))
+              return
+            }
+          } catch {
+            if (!isActive()) return
+          }
+        }
+        clearPlaceholder(false)
+        ui.showNotification({
+          type: 'warning',
+          title: !empty && canRetryAsNonStream ? 'AI 流式连接中断' : 'AI 回复失败',
+          message,
+        })
+        settle()
+      }
+
+      stopActiveStream = stop
+      streaming.value = true
+      controller = aiApi.chatStream(streamPayload, {
+        onMeta: (meta) => {
+          if (!isActive() || terminal || !meta.conversationId || meta.conversationId === convId || messageKey !== key) return
+          if (messagesByConvId[key] !== messages) return
+          messageKey = String(meta.conversationId)
+          messagesByConvId[messageKey] = messages
+          delete messagesByConvId[key]
+        },
+        onToken: (text) => {
+          if (!isActive() || terminal) return
+          tokenQueue.push(text)
+          if (timer === undefined) drawNextChunk()
+        },
+        onDone: (data) => {
+          if (!isActive() || terminal) return
+          terminal = true
+          done = data
+          if (timer === undefined) complete(data.fullText, data.messageId)
+        },
+        onError: (message) => { void fail(message) },
+      })
     })
   }
 
