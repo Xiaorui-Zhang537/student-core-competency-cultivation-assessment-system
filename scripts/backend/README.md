@@ -105,3 +105,26 @@ REPEATABLE READ 和 READ COMMITTED。测试版不等于上线方案；
 CI 保存未修改的恢复版，再独立构建已叠加真实源文件的候选版，用相同夹具比较全部 DTO 字段、顺序和分页指纹，并核对实际 SELECT 次数和投影。MySQL 两种事务隔离下也会比较取页后第二连接的正常元数据修改。输出的本地耗时含断言，不适合跨 JVM 对照；会话 Bytes_sent 差分含一次状态读取等固定开销，不是 HTTP 或线上数据。
 
 可另加 `--candidate --narrow-grade` 检查实际缩窄的成绩行查询，使用单独空库 `stucore_grade_page_narrow`。CI 依次保存固定恢复版、只精简元数据的真实构建、包含正式 GradeMapper 修改的真实构建；测试从这三个 JAR 读取实际 XML，不再在测试内改写。第三版跟第二版比较完整响应和长反馈/量表的 MySQL 会话字节差。
+
+## 参数校验日志回归（离线）
+
+从仓库根目录执行，JAR 必须是要验证的已构建候选（不是未修改的恢复版）：
+
+```bash
+root="$(pwd -P)"
+archive="$root/backend/target/student-assessment-system-1.0.5.jar"
+sandbox="$(mktemp -d)"
+(
+  trap 'rm -rf -- "$sandbox"' EXIT
+  set -e
+  cd -- "$sandbox"
+  jar -xf "$archive" BOOT-INF/classes BOOT-INF/lib
+  java --class-path 'BOOT-INF/classes:BOOT-INF/lib/*' \
+    "$root/scripts/backend/StucoreValidationDiagnostics.java"
+)
+```
+
+直接调用参数校验、参数绑定、约束校验和类型不匹配处理器，检查合成样例的
+HTTP 状态、业务码、前端提示与字段映射，核对每条 WARN 只包含预期的诊断类别和计数。
+不启动应用、不联网、不读取真实日志。叠加候选类的隔离测试只验证这些方法，
+不代表当前源码完整构建、HTTP 路由或全站日志验收。
