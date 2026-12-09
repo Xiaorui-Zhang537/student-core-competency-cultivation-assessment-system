@@ -58,6 +58,14 @@
 
 相同隔离环境的[混合基线](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/47949005862)共 2,100 请求通过。随后[同量节奏对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/47968454334)每组 140 条查本人已发布成绩、60 条首次交另一作业，三轮分别突发与约 1 秒均匀发起，1,200 请求全过。HTTP P95 的三轮中位数，查成绩 499.2→13.8 ms、提交 534.8→13.9 ms；连接等待 P95 约 400→0.2 ms。说明该隔离环境对到达节奏敏感，不是生产提速、吞吐增加或给学生端加延时的依据。不盲调连接池或为追求数字升到 500 人。
 
+### 2026-12-09 组合前端构建与浏览器验收
+
+- **固定输入。** `main@103fda8` 保持原样。仅在隔离检出中组合 [PR #3](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/pull/3) 的 `0b12e12be51c2d85a05f27a0c7272f8ee08ce2f3` 与 [PR #5](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/pull/5) 的 `36a5d94b11a027346ec30cdf5b08200980ae76ae`，没有合并或推送组合分支。组合树为 `0a3fb1f8e8a11d6726f9bc8284920e2626dde454`，其中前端子树为 `2579e8f2736e7bef0ea470e9867543b2af746f3d`。
+- **从空目录构建。** Linux x86-64、Node 24.22.3、npm 11.21.3，在独立空目录以锁文件执行 `npm ci` 和 `npm run build`。同机两次独立构建的 210 个产物路径及 SHA-256 一致（排好序的逐文件散列清单：`787e9b01d3f5bdb25c199ff4a5b2b195c491188812b2eb66d36faa603739ec90`），复跑亦一致。PR #5 单独干净安装仍遇到 Vue 2 虚拟列表依赖与 Vue 3 冲突；PR #3 移除了该未使用的依赖，不用 `--force` 或 `--legacy-peer-deps` 绕过。此结果不是跨平台复现，也不代表单个草稿或完整系统可构建。
+- **教师路径。** 同一组合前端验证了批阅列表乱序回包、退回／过期／已重交、失败后重试与按需预览，详情资料请求去重也通过。另实际点击导出：进入列表、批阅和预览时 JSZip 请求为零，点击后才加载一个库资源、请求一次基础 ZIP；浏览器下载的 ZIP 内合成正文和附件逐项读回一致。未验证 AI PDF 附加或语音审计导出。
+- **学生路径。** 课程切换后迟到的作业评语与成绩响应不覆盖当前课程，首次加载时切换、失败后恢复也通过。工作台覆盖空课表、备用查询失败恢复、迟到结果和重复作业状态读取。普通附件上传失败后，同批其余文件继续，重选后提交只携带成功文件编号。合成会话退出后关闭两类通知连接，再登录正常连接。使用 PR #5 固定版本的浏览器测试；上传回归注入测试会话，不是身份授权测试。
+- **边界。** 本批只在 Chromium 158.0.8127.0／Playwright 1.65.2 中用回环合成 API 与账号验证前端行为。未用真实用户、线上服务、外部模型或真实数据；没有新增完整角色授权、生产储存或跨版本恢复证据。后端缺失原文件仍阻塞完整构建，以下发布门槛不变。
+
 ### 接续队列与上线门槛
 
 | 优先级／状态 | 接续 | 证据与完成条件 |
