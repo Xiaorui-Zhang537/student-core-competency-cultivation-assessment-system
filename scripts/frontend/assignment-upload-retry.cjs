@@ -1,21 +1,48 @@
-// Run against a local Vite production preview on 127.0.0.1:5179.
-// Install playwright@1.65.2 and @sparticuz/chromium@158.0.1 in a disposable npm project (Linux),
-// copy this script into that project, then run: node assignment-upload-retry.cjs
+// Local built SPA, with synthetic student state and uploads intercepted by Playwright.
+// Run from the repository with scripts/frontend/run-browser-smoke.cjs.
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
 const { chromium } = require('playwright');
 
-const origin = 'http://127.0.0.1:5179';
+const MIME = {
+  '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2',
+};
 const assignment = '/api/assignments/1055';
 const uploadPath = '/api/files/upload';
 
 async function main() {
-  const { default: binary } = await import('@sparticuz/chromium');
-  const browser = await chromium.launch({
-    args: binary.args,
-    executablePath: await binary.executablePath(),
-    headless: true,
+  assert.equal(process.argv.length, 3, 'Expected the local production dist directory');
+  const dist = path.resolve(process.argv[2]);
+  await fs.access(path.join(dist, 'index.html'));
+  const serve = async (req, res) => {
+    const { pathname } = new URL(req.url, 'http://127.0.0.1');
+    const file = path.extname(pathname) ? path.resolve(dist, '.' + pathname) : path.join(dist, 'index.html');
+    if (req.method !== 'GET' || pathname.startsWith('/api/') || !file.startsWith(dist + path.sep)) {
+      return res.writeHead(404).end();
+    }
+    try {
+      const body = await fs.readFile(file);
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  };
+  const server = http.createServer((req, res) => { void serve(req, res).catch(() => res.destroy()); });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
   });
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  let browser;
   try {
+    const { default: binary } = await import('@sparticuz/chromium');
+    browser = await chromium.launch({
+      args: binary.args, executablePath: await binary.executablePath(), headless: true,
+    });
     const page = await browser.newPage({ serviceWorkers: 'block' });
     page.setDefaultTimeout(8000);
     await page.addInitScript(() => {
@@ -66,8 +93,10 @@ async function main() {
     });
     assert.equal(await submit.isDisabled(), true);
     assert.equal(submits.length, 0);
+    // The page announces the upload outcome after the batch has settled.
     release();
     await page.getByText(/上传失败|Upload Failed/i).first().waitFor();
+    await page.getByText('kept.txt', { exact: true }).last().waitFor();
     await page.getByText(/已上传文件|Uploaded files/i).first().waitFor();
     assert.equal(await page.getByText('retry.txt', { exact: true }).count(), 0);
     assert.equal(await submit.isEnabled(), true);
@@ -80,10 +109,15 @@ async function main() {
     await submit.click();
     await saved;
     assert.deepEqual(uploads, ['retry.txt', 'kept.txt', 'retry.txt']);
-    assert.deepEqual(submits.map(body => body.fileIds), [[7001, 7002]]);
+    assert.deepEqual(submits.map(body => [body.content, body.fileIds]), [['fixture text', [7001, 7002]]]);
     console.log('PASS: failed upload clears only its selection, sibling finishes, identical file retries, final payload contains two successful IDs');
   } finally {
-    await browser.close();
+    try {
+      if (browser) await browser.close();
+    } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
   }
 }
 

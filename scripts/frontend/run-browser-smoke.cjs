@@ -10,6 +10,7 @@ const suites = [
   ['Course score trend', 'analysis-feedback-browser.cjs', '--trend'],
   ['Dashboard course fallback', 'dashboard-course-fallback-browser.cjs'],
   ['Dashboard submission status', 'dashboard-submission-browser.cjs'],
+  ['Student attachment upload retry', 'assignment-upload-retry.cjs'],
   ['Notification and chat lifecycle', 'notification-session-browser.cjs'],
   ['Teacher submission list', 'teacher-submissions-browser.cjs'],
   ['Teacher grading profile', 'teacher-grading-profile-browser.cjs'],
