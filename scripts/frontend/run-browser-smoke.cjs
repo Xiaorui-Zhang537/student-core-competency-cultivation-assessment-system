@@ -14,6 +14,7 @@ const suites = [
   ['Notification and chat lifecycle', 'notification-session-browser.cjs'],
   ['Teacher submission list', 'teacher-submissions-browser.cjs'],
   ['Teacher grading profile', 'teacher-grading-profile-browser.cjs'],
+  ['Teacher ZIP on demand', 'teacher-submissions-browser.cjs', '--zip'],
 ];
 const expectedVersions = { playwright: '1.65.2', '@sparticuz/chromium': '158.0.1' };
 const usage = 'Usage: node scripts/frontend/run-browser-smoke.cjs <local-dist-dir> <browser-deps-dir>';

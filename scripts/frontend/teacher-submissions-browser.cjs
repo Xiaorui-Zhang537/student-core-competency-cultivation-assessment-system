@@ -1,6 +1,7 @@
 // Production-build A/B smoke test using only a disposable loopback classroom.
-// Install playwright and @sparticuz/chromium; run with the dist directory and optional --legacy.
+// Run with a local dist and optional --legacy (serial reads) or --zip (combined-build export).
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
@@ -8,6 +9,18 @@ const { chromium } = require('playwright');
 
 const dist = path.resolve(process.argv[2] ?? 'frontend/dist');
 const legacy = process.argv.includes('--legacy');
+const testZip = process.argv.includes('--zip');
+// Tiny synthetic ZIP containing only submission.txt and attachments/fixture.txt.
+const fixtureZip = Buffer.from(
+  'UEsDBBQAAAAAAGuriF0hGm4wJAAAACQAAAAOAAAAc3VibWlzc2lvbi50eHRTeW50aGV0aWMgc3VibWlzc2lvbiBleHBvcnQg'
+  + 'd2l0bmVzcwpQSwMEFAAAAAAAa6uIXfkjjbQkAAAAJAAAABcAAABhdHRhY2htZW50cy9maXh0dXJlLnR4dFN5bnRoZXRpYyBh'
+  + 'dHRhY2htZW50IGV4cG9ydCB3aXRuZXNzClBLAQIUAxQAAAAAAGuriF0hGm4wJAAAACQAAAAOAAAAAAAAAAAAAACAAQAAAABz'
+  + 'dWJtaXNzaW9uLnR4dFBLAQIUAxQAAAAAAGuriF35I420JAAAACQAAAAXAAAAAAAAAAAAAACAAVAAAABhdHRhY2htZW50cy9m'
+  + 'aXh0dXJlLnR4dFBLBQYAAAAAAgACAIEAAACpAAAAAAA=',
+  'base64',
+);
+const exportPath = '/api/submissions/7101/export';
+let exportReads = 0;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const MIME = {
   '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html',
@@ -82,6 +95,10 @@ async function serve(req, res) {
     if (pathname === '/api/grades/assignment/71/page') {
       return listed(res, 'grades', { items: grades }, true);
     }
+    if (testZip && pathname === exportPath) {
+      exportReads++;
+      return res.writeHead(200, { 'Content-Type': 'application/zip' }).end(fixtureZip);
+    }
     if (pathname === '/api/submissions/7101') return reply(res, submission);
     if (pathname === '/api/submissions/7101/grade' || pathname === '/api/ability/teacher/report/latest') return reply(res, null);
     if (pathname === '/api/files/related') {
@@ -112,6 +129,8 @@ async function serve(req, res) {
 
 async function main() {
   await fs.access(path.join(dist, 'index.html'));
+  const requestedZipChunks = [];
+  const zipChunk = testZip ? await findZipChunk() : null;
   const server = http.createServer((req, res) => { void serve(req, res).catch(() => res.destroy()); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + server.address().port;
@@ -123,6 +142,14 @@ async function main() {
     page.setDefaultTimeout(10000);
     await page.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
     await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+    if (zipChunk) {
+      page.on('request', req => {
+        const url = new URL(req.url());
+        if (url.origin === origin && url.pathname === '/assets/' + zipChunk) {
+          requestedZipChunks.push(url.pathname);
+        }
+      });
+    }
     await page.goto(origin + '/auth/login?redirect=' + encodeURIComponent(sample), { waitUntil: 'domcontentloaded' });
     await page.locator('input#username').fill('fixture teacher');
     await page.locator('input#password').fill('disposable fixture password');
@@ -182,6 +209,24 @@ async function main() {
     await actions.getByRole('button').first().click();
     assert.equal((await previewReply).status(), 200);
     assert.deepEqual(attachmentReads, ['related:submission:7101', 'preview']);
+    if (testZip) {
+      assert.equal(requestedZipChunks.length, 0, 'list, grading and preview must not load JSZip');
+      assert.equal(exportReads, 0, 'ZIP endpoint must not be called before download');
+      await page.keyboard.press('Escape');
+      const download = page.waitForEvent('download');
+      await page.getByRole('button', { name: /导出提交|Export submission/i }).click();
+      const file = await download;
+      assert.equal(file.suggestedFilename(), 'submission_7101.zip');
+      const zip = await file.path();
+      assert.equal(execFileSync('unzip', ['-p', zip, 'submission.txt'], { encoding: 'utf8' }),
+        'Synthetic submission export witness\n');
+      assert.equal(execFileSync('unzip', ['-p', zip, 'attachments/fixture.txt'], { encoding: 'utf8' }),
+        'Synthetic attachment export witness\n');
+      assert.equal(exportReads, 1);
+      assert.equal(requestedZipChunks.length, 1);
+      console.log('PASS teacher ZIP: no eager loading, one library and export request on click, downloaded contents intact');
+      return;
+    }
     for (const label of ['stats', 'roster', 'grades', 'submissions']) {
       failingRead = label;
       gradeReads.length = 0;
@@ -220,6 +265,18 @@ async function main() {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
   }
+}
+
+async function findZipChunk() {
+  const assets = await fs.readdir(path.join(dist, 'assets'));
+  const matches = assets.filter(name => /^(?:jszip\.min|vendor-jszip)-[\w-]+\.js$/.test(name));
+  assert.equal(matches.length, 1, 'Expected the combined front-end build with one JSZip chunk');
+  try {
+    execFileSync('unzip', ['-v'], { stdio: 'ignore' });
+  } catch {
+    throw new Error('The teacher ZIP test requires unzip on PATH.');
+  }
+  return matches[0];
 }
 
 main().catch(error => {
