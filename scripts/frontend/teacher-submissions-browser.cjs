@@ -18,10 +18,32 @@ const sample = '/teacher/assignments/71/submissions';
 const profile = { id: '19', username: 'fixture teacher', nickname: 'Fixture Teacher', role: 'TEACHER' };
 const assignment = { id: 71, courseId: 7, courseName: 'Fixture Seminar', title: 'Fixture assignment', maxScore: 100, dueDate: '2090-01-02T00:00:00Z' };
 const submission = { id: 7101, assignmentId: 71, studentId: 201, studentName: 'Fixture Alice', status: 'submitted', submittedAt: '2026-01-01T10:00:00Z', fileName: 'fixture.png', content: 'Fixture submission text' };
+const statusFixtures = [
+  { id: 204, name: 'Fixture Drew', submittedAt: '2026-01-01T10:00:00Z', until: '2090-01-02T00:00:00Z', status: /^(已退回|Returned)$/i },
+  { id: 205, name: 'Fixture Evan', submittedAt: '2026-01-01T10:00:00Z', until: '2026-01-03T00:00:00Z', status: /^(未提交|Not submitted|Unsubmitted)$/i },
+  { id: 206, name: 'Fixture Finn', submittedAt: '2026-01-04T10:00:00Z', until: '2026-01-03T00:00:00Z', status: /^(已提交|Submitted)$/i },
+];
+const submissions = [submission, ...statusFixtures.map(({ id, name, submittedAt }) => ({
+  id: 6900 + id, assignmentId: 71, studentId: id, studentName: name, status: 'submitted', submittedAt,
+}))];
 const roster = [
   { id: 201, nickname: 'Fixture Alice' }, { id: 202, nickname: 'Fixture Blake' }, { id: 203, nickname: 'Fixture Casey' },
+  ...statusFixtures.map(({ id, name }) => ({ id, nickname: name })),
 ];
+const grades = [
+  { id: 991, studentId: 203, status: 'published', score: 90 },
+  ...statusFixtures.map(({ id, until }) => ({
+    id: id + 991, studentId: id, status: 'returned', updatedAt: '2026-01-02T10:00:00Z', resubmitUntil: until,
+  })),
+];
+const optionalPaths = new Map([
+  ['stats', '/api/assignments/71/submission-stats'],
+  ['roster', '/api/courses/7/students'],
+  ['grades', '/api/grades/assignment/71/page'],
+]);
 const gradeReads = [];
+const pending = new Map();
+let holdOptional = !legacy;
 let failingRead;
 const attachmentReads = [];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xy0kAAAAASUVORK5CYII=', 'base64');
@@ -32,7 +54,11 @@ function reply(res, data) {
 async function listed(res, label, data, delay) {
   const row = { label, start: performance.now() };
   gradeReads.push(row);
-  if (delay) await pause(160);
+  if (holdOptional && optionalPaths.has(label)) {
+    await new Promise(resolve => pending.set(label, resolve));
+  } else if (delay) {
+    await pause(160);
+  }
   row.end = performance.now();
   if (failingRead === label) {
     res.writeHead(503, { 'Content-Type': 'application/json' });
@@ -50,11 +76,11 @@ async function serve(req, res) {
     if (req.method !== 'GET') return res.writeHead(405).end();
     if (pathname === '/api/users/profile') return reply(res, profile);
     if (pathname === '/api/assignments/71') return listed(res, 'assignment', assignment, false);
-    if (pathname === '/api/assignments/71/submissions') return listed(res, 'submissions', { items: [submission], total: 1 }, true);
-    if (pathname === '/api/assignments/71/submission-stats') return listed(res, 'stats', { totalEnrolled: 3, submittedCount: 1, unsubmittedCount: 2 }, true);
+    if (pathname === '/api/assignments/71/submissions') return listed(res, 'submissions', { items: submissions, total: submissions.length }, true);
+    if (pathname === '/api/assignments/71/submission-stats') return listed(res, 'stats', { totalEnrolled: roster.length, submittedCount: submissions.length, unsubmittedCount: roster.length - submissions.length }, true);
     if (pathname === '/api/courses/7/students') return listed(res, 'roster', { items: roster }, true);
     if (pathname === '/api/grades/assignment/71/page') {
-      return listed(res, 'grades', { items: [{ id: 991, studentId: 203, status: 'published', score: 90 }] }, true);
+      return listed(res, 'grades', { items: grades }, true);
     }
     if (pathname === '/api/submissions/7101') return reply(res, submission);
     if (pathname === '/api/submissions/7101/grade' || pathname === '/api/ability/teacher/report/latest') return reply(res, null);
@@ -102,6 +128,23 @@ async function main() {
     await page.locator('input#password').fill('disposable fixture password');
     await page.locator('form button[type=submit]').click();
     await page.waitForURL('**' + sample);
+    if (!legacy) {
+      const deadline = performance.now() + 10000;
+      while (pending.size < optionalPaths.size && performance.now() < deadline) await pause(20);
+      assert.equal(pending.size, 3, 'all optional reads must be waiting before the first reply');
+      holdOptional = false;
+      const loading = page.getByText(/^(正在加载[.。…]*|Loading[.。…]*)$/i);
+      for (const [i, [label, release]] of [...pending].reverse().entries()) {
+        const received = page.waitForResponse(r => new URL(r.url()).pathname === optionalPaths.get(label));
+        release();
+        assert.equal((await received).status(), 200);
+        if (i < 2) {
+          await loading.waitFor();
+          assert.equal(await page.getByText('Fixture Alice', { exact: true }).count(), 0);
+        }
+      }
+      pending.clear();
+    }
     const row = name => page.locator('.relative').filter({ has: page.getByText(name, { exact: true }) }).filter({ has: page.getByRole('button', { name: /批改|评分|Grade/i }) }).last();
     await page.getByText('Fixture Alice', { exact: true }).waitFor();
     await page.getByText('Fixture Blake', { exact: true }).waitFor();
@@ -109,6 +152,9 @@ async function main() {
     await row('Fixture Alice').getByText(/^(已提交|Submitted)$/i).waitFor();
     await row('Fixture Blake').getByText(/^(未提交|Not submitted|Unsubmitted)$/i).first().waitFor();
     await row('Fixture Casey').getByText(/^(已评分|已批改|Graded)$/i).waitFor();
+    for (const fixture of statusFixtures) {
+      await row(fixture.name).getByText(fixture.status).first().waitFor();
+    }
     const baseline = gradeReads.slice();
     assert.deepEqual(baseline.slice(0, 2).map(r => r.label), ['assignment', 'submissions']);
     assert.ok(baseline[1].start >= baseline[0].end);
@@ -120,6 +166,11 @@ async function main() {
     } else {
       assert.ok(Math.max(...optional.map(r => r.start)) < Math.min(...optional.map(r => r.end)),
         'all three independent requests must start before any returns');
+      assert.deepEqual(
+        [...optional].sort((a, b) => a.end - b.end).map(r => r.label),
+        [...optional].reverse().map(r => r.label),
+        'fixture replies in reverse arrival order',
+      );
     }
     assert.deepEqual(attachmentReads, []);
     await row('Fixture Alice').getByRole('button', { name: /批改|评分|Grade/i }).click();
@@ -160,9 +211,11 @@ async function main() {
       assert.deepEqual(gradeReads.map(r => r.label).sort(), expected);
       assert.deepEqual(attachmentReads, ['related:submission:7101', 'preview']);
     }
-    console.log('PASS teacher submissions: five reads, three distinct states, isolated read failures, primary retry and lazy preview (' + (legacy ? 'serial' : 'parallel') + ')');
+    console.log('PASS teacher submissions: five reads, return/expiry/resubmission states, isolated read failures, primary retry and lazy preview (' + (legacy ? 'serial' : 'parallel') + ')');
     console.log(JSON.stringify(baseline.map(({ label, start, end }) => ({ label, startMs: Math.round(start - baseline[0].start), durationMs: Math.round(end - start) }))));
   } finally {
+    for (const release of pending.values()) release();
+    pending.clear();
     if (browser) await browser.close();
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
