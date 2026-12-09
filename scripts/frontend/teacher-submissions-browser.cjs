@@ -1,0 +1,175 @@
+// Production-build A/B smoke test using only a disposable loopback classroom.
+// Install playwright and @sparticuz/chromium; run with the dist directory and optional --legacy.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const http = require('node:http');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const dist = path.resolve(process.argv[2] ?? 'frontend/dist');
+const legacy = process.argv.includes('--legacy');
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const MIME = {
+  '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2',
+};
+const sample = '/teacher/assignments/71/submissions';
+const profile = { id: '19', username: 'fixture teacher', nickname: 'Fixture Teacher', role: 'TEACHER' };
+const assignment = { id: 71, courseId: 7, courseName: 'Fixture Seminar', title: 'Fixture assignment', maxScore: 100, dueDate: '2090-01-02T00:00:00Z' };
+const submission = { id: 7101, assignmentId: 71, studentId: 201, studentName: 'Fixture Alice', status: 'submitted', submittedAt: '2026-01-01T10:00:00Z', fileName: 'fixture.png', content: 'Fixture submission text' };
+const roster = [
+  { id: 201, nickname: 'Fixture Alice' }, { id: 202, nickname: 'Fixture Blake' }, { id: 203, nickname: 'Fixture Casey' },
+];
+const gradeReads = [];
+let failingRead;
+const attachmentReads = [];
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xy0kAAAAASUVORK5CYII=', 'base64');
+function reply(res, data) {
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ code: 200, message: 'ok', data }));
+}
+async function listed(res, label, data, delay) {
+  const row = { label, start: performance.now() };
+  gradeReads.push(row);
+  if (delay) await pause(160);
+  row.end = performance.now();
+  if (failingRead === label) {
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ code: 503, message: 'Fixture service unavailable' }));
+  }
+  return reply(res, data);
+}
+async function serve(req, res) {
+  const { pathname, searchParams } = new URL(req.url, 'http://127.0.0.1');
+  if (pathname.startsWith('/api/')) {
+    if (pathname === '/api/auth/login' && req.method === 'POST') {
+      req.resume();
+      return reply(res, { user: profile, accessToken: 'fixture-token', refreshToken: 'fixture-refresh' });
+    }
+    if (req.method !== 'GET') return res.writeHead(405).end();
+    if (pathname === '/api/users/profile') return reply(res, profile);
+    if (pathname === '/api/assignments/71') return listed(res, 'assignment', assignment, false);
+    if (pathname === '/api/assignments/71/submissions') return listed(res, 'submissions', { items: [submission], total: 1 }, true);
+    if (pathname === '/api/assignments/71/submission-stats') return listed(res, 'stats', { totalEnrolled: 3, submittedCount: 1, unsubmittedCount: 2 }, true);
+    if (pathname === '/api/courses/7/students') return listed(res, 'roster', { items: roster }, true);
+    if (pathname === '/api/grades/assignment/71/page') {
+      return listed(res, 'grades', { items: [{ id: 991, studentId: 203, status: 'published', score: 90 }] }, true);
+    }
+    if (pathname === '/api/submissions/7101') return reply(res, submission);
+    if (pathname === '/api/submissions/7101/grade' || pathname === '/api/ability/teacher/report/latest') return reply(res, null);
+    if (pathname === '/api/files/related') {
+      attachmentReads.push('related:' + searchParams.get('purpose') + ':' + searchParams.get('relatedId'));
+      return reply(res, [{ id: 501, originalName: 'fixture.png', fileSize: png.length }]);
+    }
+    if (pathname === '/api/files/501/preview') {
+      attachmentReads.push('preview');
+      return res.writeHead(200, { 'Content-Type': 'image/png' }).end(png);
+    }
+    if (/unread.*count/i.test(pathname)) return reply(res, 0);
+    return reply(res, []);
+  }
+  const candidate = path.resolve(dist, '.' + pathname);
+  if (!candidate.startsWith(dist + path.sep) && candidate !== dist) {
+    res.writeHead(404).end();
+    return;
+  }
+  const file = path.extname(candidate) ? candidate : path.join(dist, 'index.html');
+  try {
+    const bytes = await fs.readFile(file);
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream' });
+    res.end(bytes);
+  } catch {
+    res.writeHead(404).end();
+  }
+}
+
+async function main() {
+  await fs.access(path.join(dist, 'index.html'));
+  const server = http.createServer((req, res) => { void serve(req, res).catch(() => res.destroy()); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  let browser;
+  try {
+    const { default: binary } = await import('@sparticuz/chromium');
+    browser = await chromium.launch({ args: binary.args, executablePath: await binary.executablePath(), headless: true });
+    const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1420, height: 960 } });
+    page.setDefaultTimeout(10000);
+    await page.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
+    await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
+    await page.goto(origin + '/auth/login?redirect=' + encodeURIComponent(sample), { waitUntil: 'domcontentloaded' });
+    await page.locator('input#username').fill('fixture teacher');
+    await page.locator('input#password').fill('disposable fixture password');
+    await page.locator('form button[type=submit]').click();
+    await page.waitForURL('**' + sample);
+    const row = name => page.locator('.relative').filter({ has: page.getByText(name, { exact: true }) }).filter({ has: page.getByRole('button', { name: /批改|评分|Grade/i }) }).last();
+    await page.getByText('Fixture Alice', { exact: true }).waitFor();
+    await page.getByText('Fixture Blake', { exact: true }).waitFor();
+    await page.getByText('Fixture Casey', { exact: true }).waitFor();
+    await row('Fixture Alice').getByText(/^(已提交|Submitted)$/i).waitFor();
+    await row('Fixture Blake').getByText(/^(未提交|Not submitted|Unsubmitted)$/i).first().waitFor();
+    await row('Fixture Casey').getByText(/^(已评分|已批改|Graded)$/i).waitFor();
+    const baseline = gradeReads.slice();
+    assert.deepEqual(baseline.slice(0, 2).map(r => r.label), ['assignment', 'submissions']);
+    assert.ok(baseline[1].start >= baseline[0].end);
+    const optional = baseline.slice(2);
+    assert.deepEqual(optional.map(r => r.label).sort(), ['grades', 'roster', 'stats']);
+    assert.ok(Math.min(...optional.map(r => r.start)) >= baseline[1].end);
+    if (legacy) {
+      for (let i = 1; i < optional.length; i++) assert.ok(optional[i].start >= optional[i - 1].end);
+    } else {
+      assert.ok(Math.max(...optional.map(r => r.start)) < Math.min(...optional.map(r => r.end)),
+        'all three independent requests must start before any returns');
+    }
+    assert.deepEqual(attachmentReads, []);
+    await row('Fixture Alice').getByRole('button', { name: /批改|评分|Grade/i }).click();
+    await page.waitForURL('**/teacher/assignments/71/submissions/7101/grade');
+    await page.getByText('fixture.png', { exact: true }).waitFor();
+    assert.deepEqual(attachmentReads, []);
+    const actions = page.locator('.glass-ultraThin').filter({ has: page.getByText('fixture.png', { exact: true }) }).filter({ has: page.getByRole('button') }).last();
+    const previewReply = page.waitForResponse(r => new URL(r.url()).pathname === '/api/files/501/preview');
+    await actions.getByRole('button').first().click();
+    assert.equal((await previewReply).status(), 200);
+    assert.deepEqual(attachmentReads, ['related:submission:7101', 'preview']);
+    for (const label of ['stats', 'roster', 'grades', 'submissions']) {
+      failingRead = label;
+      gradeReads.length = 0;
+      await page.goto(origin + sample, { waitUntil: 'domcontentloaded' });
+      if (label === 'submissions') {
+        const retry = page.getByRole('button', { name: /重试|retry/i });
+        await retry.waitFor();
+        assert.deepEqual(gradeReads.map(r => r.label), ['assignment', 'submissions']);
+        failingRead = undefined;
+        await retry.click();
+      }
+      await row('Fixture Alice').getByText(/^(已提交|Submitted)$/i).waitFor();
+      if (label === 'roster') {
+        assert.equal(await page.getByText('Fixture Blake', { exact: true }).count(), 0);
+        assert.equal(await page.getByText('Fixture Casey', { exact: true }).count(), 0);
+      } else {
+        await row('Fixture Blake').getByText(/^(未提交|Not submitted|Unsubmitted)$/i).first().waitFor();
+        if (label === 'grades') {
+          await row('Fixture Casey').getByText(/^(未提交|Not submitted|Unsubmitted)$/i).first().waitFor();
+        } else {
+          await row('Fixture Casey').getByText(/^(已评分|已批改|Graded)$/i).waitFor();
+        }
+      }
+      if (label === 'stats') await page.getByText(/统计加载失败|Stats load failed/i).first().waitFor();
+      const expected = ['assignment', 'grades', 'roster', 'stats', 'submissions'];
+      if (label === 'submissions') expected.push('submissions');
+      assert.deepEqual(gradeReads.map(r => r.label).sort(), expected);
+      assert.deepEqual(attachmentReads, ['related:submission:7101', 'preview']);
+    }
+    console.log('PASS teacher submissions: five reads, three distinct states, isolated read failures, primary retry and lazy preview (' + (legacy ? 'serial' : 'parallel') + ')');
+    console.log(JSON.stringify(baseline.map(({ label, start, end }) => ({ label, startMs: Math.round(start - baseline[0].start), durationMs: Math.round(end - start) }))));
+  } finally {
+    if (browser) await browser.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+main().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
