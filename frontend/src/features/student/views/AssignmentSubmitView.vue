@@ -32,9 +32,11 @@
               <h2 class="text-xl font-semibold">{{ t('student.assignments.submit.uploadTitle') }}</h2>
             </template>
             <file-upload v-if="!readOnly"
+              ref="attachmentPicker"
               :accept="'*'"
               :multiple="true"
               :showPreview="true"
+              :disabled="submissionStore.loading"
               :compact="false"
               :dense="false"
               @files-selected="onFilesSelected"
@@ -72,7 +74,7 @@
             </template>
             {{ t('student.assignments.submit.saveDraft') }}
           </Button>
-          <Button variant="primary" @click="handleSubmit" :disabled="disableActions || pastDue || !form.content">
+          <Button variant="primary" @click="handleSubmit" :disabled="disableActions || isUploading || pastDue || !form.content">
             <template #icon>
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7" /></svg>
             </template>
@@ -219,7 +221,9 @@ const form = reactive({
 });
 
 const uploadedFiles = ref<FileInfo[]>([]);
-const isUploading = ref(false);
+const attachmentPicker = ref<InstanceType<typeof FileUpload> | null>(null);
+const pendingUploadBatches = ref(0);
+const isUploading = computed(() => pendingUploadBatches.value > 0);
 const grade = ref<any | null>(null);
 const teacherAttachments = ref<any[]>([])
 const latestReport = ref<any|null>(null)
@@ -414,21 +418,26 @@ const statusText = (status: string | undefined) => {
 const onFilesSelected = async (files: File[]) => {
   if (!files || files.length === 0) return;
   const assignmentId = route.params.id as string;
-  isUploading.value = true;
+  pendingUploadBatches.value += 1;
+  let hadFailure = false;
   try {
-    // 顺序上传，收集返回的 fileId
-    for (const f of files) {
-      const info = await fileApi.uploadFile(f, { purpose: 'submission', relatedId: assignmentId });
-      if (info) {
-        uploadedFiles.value.push(info as FileInfo);
-        const newId = String((info as any).id ?? (info as any).fileId ?? '');
-        if (newId) form.fileIds.push(newId);
+    for (const file of files) {
+      try {
+        const info = await fileApi.uploadFile(file, { purpose: 'submission', relatedId: assignmentId });
+        const id = String(info?.id ?? info?.fileId ?? '');
+        if (!info || !id) throw new Error('Missing uploaded file ID');
+        uploadedFiles.value.push(info);
+        form.fileIds.push(id);
+      } catch {
+        hadFailure = true;
+        attachmentPicker.value?.forgetSelectedFile(file);
       }
     }
-  } catch (e) {
-    uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.uploadFailedTitle') as string, message: t('student.assignments.submit.errors.uploadFailedMsg') as string });
+    if (hadFailure) {
+      uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.uploadFailedTitle') as string, message: t('student.assignments.submit.errors.uploadFailedMsg') as string });
+    }
   } finally {
-    isUploading.value = false;
+    pendingUploadBatches.value -= 1;
   }
 };
 
@@ -461,6 +470,7 @@ const handleSaveDraft = async () => {
 };
 
 const handleSubmit = async () => {
+  if (isUploading.value || submissionStore.loading) return;
   if (!form.content) {
     uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.contentEmptyTitle') as string, message: t('student.assignments.submit.errors.contentEmptyMsg') as string });
     return;

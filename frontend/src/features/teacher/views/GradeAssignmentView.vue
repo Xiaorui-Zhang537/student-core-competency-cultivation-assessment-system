@@ -1191,6 +1191,24 @@ import { onMounted as vueOnMounted } from 'vue'
 
 const loadSubmission = async () => {
   const pickData = (v: any) => (v && v.data !== undefined) ? v.data : v
+  // 只在本次加载中复用已确认属同一学生的结果；失败或空响应保留原兜底机会。
+  let loadedTeacherProfileId: string | undefined
+  let loadedPublicProfileId: string | undefined
+  const readTeacherProfile = async (studentId: string) => {
+    const data = pickData(await teacherStudentApi.getStudentProfile(studentId))
+    if (data?.id != null && String(data.id) === studentId) loadedTeacherProfileId = studentId
+    return data
+  }
+  const readPublicMbti = async (studentId: string) => {
+    if (loadedPublicProfileId === studentId) return
+    try {
+      const res: any = await userApi.getProfileById(studentId)
+      const data: any = res?.data?.data ?? res?.data ?? res
+      if (data?.id != null && String(data.id) === studentId) loadedPublicProfileId = studentId
+      const mbti = data?.mbti || data?.MBTI || data?.profile?.mbti || data?.profile?.MBTI || ''
+      if (mbti) submission.mbti = String(mbti)
+    } catch {}
+  }
   const toMs = (v: any): number => {
     if (!v) return NaN
     if (typeof v === 'number') return v
@@ -1216,20 +1234,12 @@ const loadSubmission = async () => {
       submission.status = 'unsubmitted'
       if (submission.studentId) {
         try {
-          const prof: any = await teacherStudentApi.getStudentProfile(String(submission.studentId))
-          const pdata: any = pickData(prof)
+          const pdata = await readTeacherProfile(String(submission.studentId))
           const name = pdata?.nickname || pdata?.name || pdata?.username
           submission.studentName = name || String(submission.studentId)
           submission.avatar = pdata?.avatar
           submission.mbti = pdata?.mbti || pdata?.MBTI || pdata?.profile?.mbti || pdata?.profile?.MBTI || ''
-          if (!submission.mbti) {
-            try {
-              const ures: any = await userApi.getProfileById(String(submission.studentId))
-              const udata: any = (ures?.data?.data) ?? (ures?.data) ?? ures
-              const resolvedMbti = udata?.mbti || udata?.MBTI || udata?.profile?.mbti || udata?.profile?.MBTI || ''
-              if (resolvedMbti) submission.mbti = String(resolvedMbti)
-            } catch {}
-          }
+          if (!submission.mbti) await readPublicMbti(String(submission.studentId))
         } catch {}
       }
     }
@@ -1295,20 +1305,15 @@ const loadSubmission = async () => {
     }
     // 兜底头像
     if ((!submission.avatar || !submission.mbti) && submission.studentId) {
-      try {
-        const prof: any = await teacherStudentApi.getStudentProfile(String(submission.studentId))
-        const pdata: any = pickData(prof)
-        if (pdata?.avatar) submission.avatar = pdata.avatar
-        if (!submission.mbti) submission.mbti = pdata?.mbti || pdata?.MBTI || pdata?.profile?.mbti || pdata?.profile?.MBTI || ''
-      } catch {}
-      if (!submission.mbti) {
+      const studentId = String(submission.studentId)
+      if (loadedTeacherProfileId !== studentId) {
         try {
-          const ures: any = await userApi.getProfileById(String(submission.studentId))
-          const udata: any = (ures?.data?.data) ?? (ures?.data) ?? ures
-          const resolvedMbti = udata?.mbti || udata?.MBTI || udata?.profile?.mbti || udata?.profile?.MBTI || ''
-          if (resolvedMbti) submission.mbti = String(resolvedMbti)
+          const pdata = await readTeacherProfile(studentId)
+          if (pdata?.avatar) submission.avatar = pdata.avatar
+          if (!submission.mbti) submission.mbti = pdata?.mbti || pdata?.MBTI || pdata?.profile?.mbti || pdata?.profile?.MBTI || ''
         } catch {}
       }
+      if (!submission.mbti) await readPublicMbti(studentId)
     }
   } catch (error) {
     // 仅在确实没有 studentId 和 assignmentId 时提示失败；未提交路径不提示

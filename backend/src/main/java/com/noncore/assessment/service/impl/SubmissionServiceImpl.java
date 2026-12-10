@@ -103,6 +103,7 @@ public class SubmissionServiceImpl implements SubmissionService {
 
         // 检查是否已提交
         Submission existingSubmission = submissionMapper.selectByAssignmentAndStudent(assignmentId, studentId);
+        boolean draftPromotion = existingSubmission != null && isUnsubmittedDraft(existingSubmission);
         
         Submission submission;
         boolean isNewSubmission = false;
@@ -131,27 +132,24 @@ public class SubmissionServiceImpl implements SubmissionService {
             submission.setUpdatedAt(LocalDateTime.now());
         }
 
+        Long uploadedFileId = null;
         // 处理文件上传
         if (file != null && !file.isEmpty()) {
             if (fileStorageService != null) {
                 FileRecord fileRecord = fileStorageService.uploadFile(file, studentId, "submission", assignmentId);
                 submission.setFileName(fileRecord.getOriginalName());
                 submission.setFilePath(fileRecord.getFilePath());
+                uploadedFileId = fileRecord.getId();
             } else {
                 logger.warn("文件存储服务不可用，跳过文件上传");
             }
         }
 
         // 保存提交记录
-        if (existingSubmission != null) {
-            submissionMapper.updateSubmission(submission);
-        } else {
-            submissionMapper.insertSubmission(submission);
-        }
-        
-        // 如果是全新的提交，更新作业的提交计数
-        if(isNewSubmission) {
-            assignmentMapper.updateSubmissionCount(assignmentId, 1);
+        persistSubmission(submission, isNewSubmission, draftPromotion, uploadedFileId != null);
+        if (uploadedFileId != null) {
+            // 教师端通过提交 ID 查询附件；表单直传与 JSON 预上传采用同一个关联规则。
+            fileStorageService.relinkFilesTo(List.of(uploadedFileId), "submission", submission.getId(), studentId);
         }
 
         logger.info("作业提交成功，提交ID: {}", submission.getId());
@@ -217,6 +215,7 @@ public class SubmissionServiceImpl implements SubmissionService {
 
         // 查是否已有提交
         Submission existingSubmission = submissionMapper.selectByAssignmentAndStudent(assignmentId, studentId);
+        boolean draftPromotion = existingSubmission != null && isUnsubmittedDraft(existingSubmission);
 
         Submission submission;
         boolean isNewSubmission = false;
@@ -243,6 +242,7 @@ public class SubmissionServiceImpl implements SubmissionService {
             submission.setUpdatedAt(LocalDateTime.now());
         }
 
+        boolean attachmentUpdated = false;
         // 若传入 fileIds，从文件记录表读取首个文件信息回填名称与路径（保持最小改动兼容现有Submission字段）
         if (fileId != null) {
             try {
@@ -254,21 +254,14 @@ public class SubmissionServiceImpl implements SubmissionService {
                 if (fileRecord != null) {
                     submission.setFileName(fileRecord.getOriginalName());
                     submission.setFilePath(fileRecord.getFilePath());
+                    attachmentUpdated = true;
                 }
             } catch (Exception e) {
                 logger.warn("回填文件信息失败，fileId={}", fileId, e);
             }
         }
 
-        if (existingSubmission != null) {
-            submissionMapper.updateSubmission(submission);
-        } else {
-            submissionMapper.insertSubmission(submission);
-        }
-
-        if (isNewSubmission) {
-            assignmentMapper.updateSubmissionCount(assignmentId, 1);
-        }
+        persistSubmission(submission, isNewSubmission, draftPromotion, attachmentUpdated);
 
         // 将预上传的所有文件重绑到具体的 submissionId，目的为 submission
         if (request != null && request.getFileIds() != null && !request.getFileIds().isEmpty()) {
@@ -281,6 +274,42 @@ public class SubmissionServiceImpl implements SubmissionService {
 
         logger.info("作业提交成功(JSON)，提交ID: {}", submission.getId());
         return submission;
+    }
+
+    private boolean isUnsubmittedDraft(Submission submission) {
+        return "draft".equalsIgnoreCase(submission.getStatus())
+                && (submission.getSubmissionCount() == null || submission.getSubmissionCount() == 0);
+    }
+
+    private void persistSubmission(Submission submission, boolean isNewSubmission,
+                                   boolean draftPromotion, boolean attachmentUpdated) {
+        boolean firstFormalSubmission = isNewSubmission;
+        if (draftPromotion) {
+            // 先锁作业、再锁提交记录。使用当前读，避免重叠请求重复把同一份草稿算作首次提交。
+            if (assignmentMapper.lockAssignmentById(submission.getAssignmentId()) == null) {
+                throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
+            }
+            Submission current = submissionMapper.selectSubmissionStateForUpdate(submission.getId());
+            if (current == null) {
+                throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
+            }
+            firstFormalSubmission = isUnsubmittedDraft(current);
+            int attempts = current.getSubmissionCount() == null ? 0 : current.getSubmissionCount();
+            submission.setSubmissionCount(attempts + 1);
+            if (!attachmentUpdated) {
+                submission.setFileName(current.getFileName());
+                submission.setFilePath(current.getFilePath());
+            }
+        }
+        if (firstFormalSubmission) {
+            // 首次正式提交计一次，即使此前有草稿；事务失败时记录和计数一并回滚。
+            assignmentMapper.updateSubmissionCount(submission.getAssignmentId(), 1);
+        }
+        if (isNewSubmission) {
+            submissionMapper.insertSubmission(submission);
+        } else {
+            submissionMapper.updateSubmission(submission);
+        }
     }
 
     @Override
@@ -372,7 +401,7 @@ public class SubmissionServiceImpl implements SubmissionService {
     public PageResult<Map<String, Object>> getStudentGrades(Long studentId, Integer page, Integer size) {
         logger.info("分页获取学生成绩列表，学生ID: {}, 页码: {}, 每页大小: {}", studentId, page, size);
         PageHelper.startPage(page, size);
-        List<Map<String, Object>> grades = submissionMapper.selectStudentGradesWithPagination(studentId, 0, size); // Offset is managed by PageHelper
+        List<Map<String, Object>> grades = submissionMapper.selectStudentGrades(studentId);
         PageInfo<Map<String, Object>> pageInfo = new PageInfo<>(grades);
         return PageResult.of(pageInfo.getList(), page, size, pageInfo.getTotal(), pageInfo.getPages());
     }

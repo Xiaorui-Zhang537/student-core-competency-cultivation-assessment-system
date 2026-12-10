@@ -3,6 +3,8 @@ package com.noncore.assessment.mapper;
 import com.noncore.assessment.entity.Submission;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.ResultMap;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 import java.util.Map;
@@ -26,6 +28,13 @@ public interface SubmissionMapper {
      * 根据ID查询提交
      */
     Submission selectSubmissionById(Long id);
+
+    @Select("""
+            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path
+            FROM submissions WHERE id = #{id} FOR UPDATE
+            """)
+    @ResultMap("SubmissionResultMap")
+    Submission selectSubmissionStateForUpdate(@Param("id") Long id);
 
     /**
      * 更新提交记录
@@ -80,9 +89,7 @@ public interface SubmissionMapper {
     /**
      * 获取学生成绩列表（关联查询）
      */
-    List<Map<String, Object>> selectStudentGradesWithPagination(@Param("studentId") Long studentId,
-                                                                @Param("offset") int offset,
-                                                                @Param("size") Integer size);
+    List<Map<String, Object>> selectStudentGrades(@Param("studentId") Long studentId);
 
     /**
      * 统计学生成绩数量

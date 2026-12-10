@@ -218,6 +218,44 @@ function badgeClass(s?: string) {
   return `${base} bg-gray-100 text-gray-800 dark:bg-gray-800/60 dark:text-gray-200`;
 }
 
+// 刷新统计
+async function loadSubmissionStats() {
+  try {
+    const st = await assignmentApi.getAssignmentSubmissionStats(assignmentId)
+    const d: any = (st as any)?.data || st
+    stats.value.totalEnrolled = Number(d?.totalEnrolled || 0)
+    stats.value.submittedCount = Number(d?.submittedCount || 0)
+    stats.value.unsubmittedCount = Number(d?.unsubmittedCount || Math.max(0, stats.value.totalEnrolled - stats.value.submittedCount))
+  } catch (e) {
+    ui.showNotification({ type: 'error', title: t('teacher.submissions.notify.statsLoadFailed'), message: t('teacher.submissions.notify.statsLoadFailedMsg') })
+  }
+}
+
+// 拉取课程学生（用于展示未提交者）
+async function loadCourseRoster() {
+  try {
+    if (courseId.value) {
+      const res: any = await import('@/api/course.api').then(m => m.courseApi.getCourseStudents(String(courseId.value), { page: 1, size: 1000 }))
+      const list: any[] = (res?.data?.items || res?.items || res || []) as any[]
+      students.value = list.map((u: any) => ({ id: String(u?.id || ''), name: resolveUserDisplayName(u) || u?.nickname || u?.username || String(u?.id || ''), avatar: u?.avatar || '' }))
+    }
+  } catch {}
+}
+
+// 拉取该作业的成绩（用于无提交但已评分的场景）
+async function loadAssignmentGrades() {
+  try {
+    const gres: any = await gradeApi.getGradesByAssignment(String(assignmentId), { page: 1, size: 1000 })
+    const items: any[] = Array.isArray(gres?.data) ? gres.data : (Array.isArray(gres) ? gres : (Array.isArray(gres?.items) ? gres.items : (Array.isArray(gres?.data?.items) ? gres.data.items : [])))
+    const map: Record<string, any> = {}
+    for (const g of (items || [])) {
+      const sid = String((g as any)?.studentId || (g as any)?.student_id || '')
+      if (sid) map[sid] = g
+    }
+    gradesByStudent.value = map
+  } catch {}
+}
+
 async function fetch() {
   loading.value = true;
   errorMessage.value = '';
@@ -226,35 +264,11 @@ async function fetch() {
     const payload: any = res?.data ?? res;
     const items = payload?.items ?? payload?.data ?? payload?.list ?? payload ?? [];
     submissions.value = Array.isArray(items) ? items : [];
-    // 刷新统计
-    try {
-      const st = await assignmentApi.getAssignmentSubmissionStats(assignmentId)
-      const d: any = (st as any)?.data || st
-      stats.value.totalEnrolled = Number(d?.totalEnrolled || 0)
-      stats.value.submittedCount = Number(d?.submittedCount || 0)
-      stats.value.unsubmittedCount = Number(d?.unsubmittedCount || Math.max(0, stats.value.totalEnrolled - stats.value.submittedCount))
-    } catch (e) {
-      ui.showNotification({ type: 'error', title: t('teacher.submissions.notify.statsLoadFailed'), message: t('teacher.submissions.notify.statsLoadFailedMsg') })
-    }
-    // 拉取课程学生（用于展示未提交者）
-    try {
-      if (courseId.value) {
-        const res: any = await import('@/api/course.api').then(m => m.courseApi.getCourseStudents(String(courseId.value), { page: 1, size: 1000 }))
-        const list: any[] = (res?.data?.items || res?.items || res || []) as any[]
-        students.value = list.map((u: any) => ({ id: String(u?.id || ''), name: resolveUserDisplayName(u) || u?.nickname || u?.username || String(u?.id || ''), avatar: u?.avatar || '' }))
-      }
-    } catch {}
-    // 拉取该作业的成绩（用于无提交但已评分的场景）
-    try {
-      const gres: any = await gradeApi.getGradesByAssignment(String(assignmentId), { page: 1, size: 1000 })
-      const items: any[] = Array.isArray(gres?.data) ? gres.data : (Array.isArray(gres) ? gres : (Array.isArray(gres?.items) ? gres.items : (Array.isArray(gres?.data?.items) ? gres.data.items : [])))
-      const map: Record<string, any> = {}
-      for (const g of (items || [])) {
-        const sid = String((g as any)?.studentId || (g as any)?.student_id || '')
-        if (sid) map[sid] = g
-      }
-      gradesByStudent.value = map
-    } catch {}
+    await Promise.all([
+      loadSubmissionStats(),
+      loadCourseRoster(),
+      loadAssignmentGrades(),
+    ]);
   } catch (e: any) {
     errorMessage.value = e?.message || (t('teacher.submissions.errors.fetch') as string);
   } finally {
