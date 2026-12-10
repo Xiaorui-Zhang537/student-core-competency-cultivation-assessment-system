@@ -214,7 +214,7 @@
                     <div v-for="(lesson, index) in group.items" :key="lesson.id" class="p-4 border rounded-xl glass-ultraThin">
                       <div class="flex items-start gap-4">
                         <div class="flex-shrink-0 mr-1">
-                          <div v-if="getLessonProgress(lesson.id) >= 100" class="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-success-content)] bg-[color-mix(in_oklab,var(--color-success)_80%,transparent)]">✓</div>
+                          <div v-if="getLessonProgress(lesson) >= 100" class="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-success-content)] bg-[color-mix(in_oklab,var(--color-success)_80%,transparent)]">✓</div>
                           <div v-else class="w-8 h-8 rounded-full flex items-center justify-center font-medium text-[var(--color-primary-content)] bg-[color-mix(in_oklab,var(--color-primary)_70%,transparent)]">{{ index + 1 }}</div>
                         </div>
                         <div class="flex-1 min-w-0">
@@ -222,7 +222,7 @@
                             <div class="min-w-0">
                               <div class="flex items-center gap-2 min-w-0">
                                 <h3 class="font-medium truncate">{{ lesson.title }}</h3>
-                                <badge v-if="getLessonProgress(lesson.id) >= 100" size="sm" variant="success">{{ t('student.courses.detail.completed') }}</badge>
+                                <badge v-if="getLessonProgress(lesson) >= 100" size="sm" variant="success">{{ t('student.courses.detail.completed') }}</badge>
                                 <badge v-else size="sm" variant="secondary">{{ t('common.status.incomplete') || '未完成' }}</badge>
                               </div>
                               <p class="text-sm text-muted mt-1.5 whitespace-pre-line">{{ lesson.description || lesson.content }}</p>
@@ -246,7 +246,7 @@
                 <div v-for="(lesson, index) in lessons" :key="lesson.id" class="p-4 border rounded-xl glass-ultraThin">
                   <div class="flex items-start gap-4">
                     <div class="flex-shrink-0 mr-1">
-                      <div v-if="getLessonProgress(lesson.id) >= 100" class="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-success-content)] bg-[color-mix(in_oklab,var(--color-success)_80%,transparent)]">✓</div>
+                      <div v-if="getLessonProgress(lesson) >= 100" class="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-success-content)] bg-[color-mix(in_oklab,var(--color-success)_80%,transparent)]">✓</div>
                       <div v-else class="w-8 h-8 rounded-full flex items-center justify-center font-medium text-[var(--color-primary-content)] bg-[color-mix(in_oklab,var(--color-primary)_70%,transparent)]">{{ index + 1 }}</div>
                     </div>
                     <div class="flex-1 min-w-0">
@@ -254,7 +254,7 @@
                             <div class="min-w-0">
                               <div class="flex items-center gap-2 min-w-0">
                                 <h3 class="font-medium truncate">{{ lesson.title }}</h3>
-                                <badge v-if="getLessonProgress(lesson.id) >= 100" size="sm" variant="success">{{ t('student.courses.detail.completed') }}</badge>
+                                <badge v-if="getLessonProgress(lesson) >= 100" size="sm" variant="success">{{ t('student.courses.detail.completed') }}</badge>
                                 <badge v-else size="sm" variant="secondary">{{ t('common.status.incomplete') || '未完成' }}</badge>
                               </div>
                               <p class="text-sm text-muted mt-1.5 whitespace-pre-line">{{ lesson.description || lesson.content }}</p>
@@ -367,12 +367,11 @@ const completedByProgressCount = computed(() => {
 })
 // 兼容旧引用：统一用按进度统计的数量
 const completedLessonsCount = computed(() => completedByProgressCount.value)
-function getLessonProgress(id: string | number): number {
+function getLessonProgress(lesson: StudentLesson): number {
   try {
-    const lid = String(id)
-    const l: any = (lessons.value || []).find((x: any) => String(x.id) === lid)
+    const lid = String(lesson.id)
     const pm = Number(progressMap.value[lid] || 0)
-    const fallback = Number(l?.progress || (l?.isCompleted ? 100 : 0) || 0)
+    const fallback = Number(lesson.progress || (lesson.isCompleted ? 100 : 0) || 0)
     const p = Number.isFinite(pm) && pm > 0 ? pm : fallback
     return Number.isFinite(p) ? Math.round(p) : 0
   } catch { return 0 }
@@ -530,7 +529,7 @@ function goLessonDetail(lessonId: string) { router.push(`/student/lessons/${less
 
 function continueLearning() {
   const sorted = [...(lessons.value || [])].sort((a: any, b: any) => Number(a?.orderIndex ?? a?.order ?? a?.id ?? 0) - Number(b?.orderIndex ?? b?.order ?? b?.id ?? 0))
-  const target = sorted.find((l: any) => getLessonProgress(l.id) < 100) || sorted[0]
+  const target = sorted.find(l => getLessonProgress(l) < 100) || sorted[0]
   if (target?.id) goLessonDetail(String(target.id))
 }
 

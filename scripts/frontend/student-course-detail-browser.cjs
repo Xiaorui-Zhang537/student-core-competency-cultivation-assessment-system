@@ -23,10 +23,15 @@ async function serve(req, res) {
   const p = url.pathname;
   if (p === '/api/users/profile') return reply(res, profile);
   if (p === '/api/courses/7') return reply(res, { id: 7, title: 'Fixture course' });
-  if (p === '/api/lessons/course/7') return reply(res, [{ id: 11, title: 'First fixture lesson' }, { id: 12, title: 'Second fixture lesson' }]);
+  if (p === '/api/lessons/course/7') return reply(res, [
+    { id: 14, title: 'Later fixture lesson', orderIndex: 4 },
+    { id: '11', title: 'First fixture lesson', chapterId: 31, orderIndex: 1 },
+    { id: 12, title: 'Second fixture lesson', chapterId: 31, orderIndex: 2, progress: 99.6 },
+    { id: 13, title: 'Next fixture lesson', orderIndex: 3, isCompleted: true },
+  ]);
   if (p === '/api/lessons/course/7/student-progress') {
     calls.push('lesson progress');
-    releaseProgress = () => reply(res, [{ lessonId: 11, progress: 100 }]);
+    releaseProgress = () => reply(res, [{ lessonId: 11, progress: 100 }, { lessonId: '13', progress: 40 }]);
     return;
   }
   if (p === '/api/students/courses/7/progress') {
@@ -111,10 +116,18 @@ async function main() {
       }
       releaseProgress();
       await Promise.all([attachments.waitFor(), classmate.waitFor(), teacher.waitFor(), assignmentSummary.waitFor()]);
-      await page.locator('div.h-2 > div[style="width: ' + (failed ? '50%' : '73%') + ';"]').first().waitFor();
+      await page.locator('div.h-2 > div[style="width: ' + (failed ? '25%' : '73%') + ';"]').first().waitFor();
+      // A rounded row may be marked complete without increasing the raw fallback course count.
+      for (const [title, complete] of [['First', true], ['Second', true], ['Next', false], ['Later', false]]) {
+        const row = page.locator('div.p-4.border.rounded-xl.glass-ultraThin').filter({ has: page.getByRole('heading', { name: title + ' fixture lesson', exact: true }) });
+        await row.waitFor();
+        assert.equal(await row.getByText(/^(已完成|Completed)$/).count(), Number(complete), title);
+      }
       const expected = ['lesson progress', 'overall progress', 'assignments', 'materials', 'participants', 'teacher profile'];
       if (!failed) expected.push('fallback percentage');
       assert.deepEqual([...calls].sort(), expected.sort(), 'each course API is called once');
+      await page.getByRole('button', { name: /^(继续学习|Continue Learning)$/i }).click();
+      await page.waitForURL('**/student/lessons/13');
       console.log((failed ? 'Failure fallbacks' : 'Normal course') + ': ' + calls.join(' → '));
     }
   } finally {
