@@ -28,6 +28,9 @@ async function serve(req, res) {
     { id: '11', title: 'First fixture lesson', chapterId: 31, orderIndex: 1 },
     { id: 12, title: 'Second fixture lesson', chapterId: 31, orderIndex: 2, progress: 99.6 },
     { id: 13, title: 'Next fixture lesson', orderIndex: 3, isCompleted: true },
+    { id: 15, title: 'Tied fixture lesson', chapterId: 31, orderIndex: 2, isCompleted: true },
+    { id: 16, title: 'Tied fixture chapter lesson', chapterId: 32, orderIndex: 1, isCompleted: true },
+    { id: 17, title: 'Earliest fixture chapter lesson', chapterId: 33, orderIndex: 0, isCompleted: true },
   ]);
   if (p === '/api/lessons/course/7/student-progress') {
     calls.push('lesson progress');
@@ -116,13 +119,33 @@ async function main() {
       }
       releaseProgress();
       await Promise.all([attachments.waitFor(), classmate.waitFor(), teacher.waitFor(), assignmentSummary.waitFor()]);
-      await page.locator('div.h-2 > div[style="width: ' + (failed ? '25%' : '73%') + ';"]').first().waitFor();
+      await page.locator('div.h-2 > div[style="width: ' + (failed ? '57%' : '73%') + ';"]').first().waitFor();
       // A rounded row may be marked complete without increasing the raw fallback course count.
       for (const [title, complete] of [['First', true], ['Second', true], ['Next', false], ['Later', false]]) {
         const row = page.locator('div.p-4.border.rounded-xl.glass-ultraThin').filter({ has: page.getByRole('heading', { name: title + ' fixture lesson', exact: true }) });
         await row.waitFor();
         assert.equal(await row.getByText(/^(已完成|Completed)$/).count(), Number(complete), title);
       }
+      // Check numbering, stable order for ties, ungrouped last, and independent expansion.
+      const chapterGroups = [
+        [/^(第1章|Chapter 1)$/, ['Earliest fixture chapter lesson']],
+        [/^(第2章|Chapter 2)$/, ['First fixture lesson', 'Second fixture lesson', 'Tied fixture lesson']],
+        [/^(第3章|Chapter 3)$/, ['Tied fixture chapter lesson']],
+        [/^(未分组|Ungrouped)$/, ['Next fixture lesson', 'Later fixture lesson']],
+      ];
+      const lessonRows = 'div.p-4.border.rounded-xl.glass-ultraThin h3';
+      assert.deepEqual(await page.locator(lessonRows).allTextContents(), chapterGroups.flatMap(([, titles]) => titles));
+      for (const [name, titles] of chapterGroups) {
+        const group = page.getByText(name).locator('../..');
+        assert.deepEqual(await group.locator(lessonRows).allTextContents(), titles);
+      }
+      const chapter = page.getByText(chapterGroups[1][0]).locator('..');
+      const second = page.getByRole('heading', { name: 'Second fixture lesson', exact: true });
+      await chapter.getByRole('button', { name: /^(收起|Collapse)$/i }).click();
+      await second.waitFor({ state: 'hidden' });
+      assert(await page.getByRole('heading', { name: 'Tied fixture chapter lesson', exact: true }).isVisible());
+      await chapter.getByRole('button', { name: /^(展开|Expand)$/i }).click();
+      await second.waitFor({ state: 'visible' });
       const expected = ['lesson progress', 'overall progress', 'assignments', 'materials', 'participants', 'teacher profile'];
       if (!failed) expected.push('fallback percentage');
       assert.deepEqual([...calls].sort(), expected.sort(), 'each course API is called once');

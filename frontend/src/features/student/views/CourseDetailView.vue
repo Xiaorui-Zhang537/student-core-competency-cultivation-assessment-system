@@ -462,26 +462,26 @@ const groupedChapters = computed(() => {
     if (!buckets[key]) buckets[key] = []
     buckets[key].push(l)
   }
-  const chapterKeys = Object.keys(buckets).filter(k => k !== '__ungrouped__')
-  // 用每组内最小顺序值排序章节
   const orderOf = (it: any) => Number(it?.orderIndex ?? it?.order ?? it?.id ?? 0)
-  chapterKeys.sort((a, b) => {
-    const la = [...buckets[a]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))[0]
-    const lb = [...buckets[b]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))[0]
-    return orderOf(la) - orderOf(lb)
-  })
+  const byOrder = (a: any, b: any) => orderOf(a) - orderOf(b)
+  const chapters = Object.keys(buckets)
+    .filter(key => key !== '__ungrouped__')
+    .map(key => ({ key, items: [...buckets[key]].sort(byOrder) }))
+  // 同一份排序结果用于章节排序和课时展示。
+  chapters.sort((a, b) => byOrder(a.items[0], b.items[0]))
   const isZh = String(locale.value || 'zh-CN').toLowerCase().startsWith('zh')
-  const list: Array<{ key: string, title: string, items: any[] }> = []
-  for (let i = 0; i < chapterKeys.length; i++) {
-    const k = chapterKeys[i]
-    const items = [...buckets[k]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))
-    const title = isZh ? `第${i + 1}章` : `Chapter ${i + 1}`
-    list.push({ key: k, title, items })
-  }
-  const ungrouped = buckets['__ungrouped__'] || []
-  if (ungrouped.length) {
-    const items = [...ungrouped].sort((x:any,y:any)=> orderOf(x) - orderOf(y))
-    list.push({ key: '__ungrouped__', title: t('student.courses.detail.noChapter') || '未分组', items })
+  const list = chapters.map(({ key, items }, i) => ({
+    key,
+    title: isZh ? `第${i + 1}章` : `Chapter ${i + 1}`,
+    items
+  }))
+  const ungrouped = buckets['__ungrouped__']
+  if (ungrouped?.length) {
+    list.push({
+      key: '__ungrouped__',
+      title: t('student.courses.detail.noChapter') || '未分组',
+      items: [...ungrouped].sort(byOrder)
+    })
   }
   return list
 })
