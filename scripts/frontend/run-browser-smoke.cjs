@@ -8,6 +8,7 @@ const { spawnSync } = require('node:child_process');
 const suites = [
   ['Course feedback', 'analysis-feedback-browser.cjs'],
   ['Course score trend', 'analysis-feedback-browser.cjs', '--trend'],
+  ['Student course detail', 'student-course-detail-browser.cjs'],
   ['Dashboard course fallback', 'dashboard-course-fallback-browser.cjs'],
   ['Dashboard submission status', 'dashboard-submission-browser.cjs'],
   ['Student attachment upload retry', 'assignment-upload-retry.cjs'],
