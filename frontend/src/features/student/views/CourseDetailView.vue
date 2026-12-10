@@ -573,17 +573,24 @@ function handleContact(payload: { userId: string | number, userName: string | nu
 onMounted(async () => {
   const courseId = route.params.id as string
   if (!courseId) return
-    await Promise.all([
-      courseStore.fetchCourseById(courseId),
-      lessonStore.fetchLessonsForCourse(courseId)
+  await Promise.all([
+    courseStore.fetchCourseById(courseId),
+    lessonStore.fetchLessonsForCourse(courseId)
   ])
-  try { await loadStudentProgress(courseId) } catch {}
-  await fetchCourseProgress(courseId)
-  await loadAssignmentSummary(courseId)
-  await loadCourseMaterials(courseId)
-  studentsLoading.value = true
-  try { await loadTeacher(courseId) } finally { studentsLoading.value = false }
+  // 作业、资料和参与者互不依赖，不需等待进度接口返回。
+  await Promise.all([
+    loadCourseProgress(courseId),
+    loadAssignmentSummary(courseId),
+    loadCourseMaterials(courseId),
+    loadCourseParticipants(courseId)
+  ])
 })
+
+async function loadCourseProgress(courseId: string) {
+  // 整体进度失败时使用已读取的课时进度计算兜底值。
+  await loadStudentProgress(courseId)
+  await fetchCourseProgress(courseId)
+}
 
 async function loadAssignmentSummary(courseId: string) {
   try {
@@ -722,7 +729,8 @@ async function downloadFile(file: any) {
   } catch { alert('下载失败') }
 }
 
-async function loadTeacher(courseId: string) {
+async function loadCourseParticipants(courseId: string) {
+  studentsLoading.value = true
   try {
     const r: any = await studentApi.getCourseParticipants(courseId)
     const teachers = (r?.data?.teachers) || (r?.teachers) || []
@@ -753,7 +761,11 @@ async function loadTeacher(courseId: string) {
       avatar: s.avatar || null
     })).filter((s: any) => s.id)
     students.value = normalized.filter((s: any) => !myId || String(s.id) !== myId)
-  } catch { teacher.value = null }
+  } catch {
+    teacher.value = null
+  } finally {
+    studentsLoading.value = false
+  }
 }
 </script>
 
