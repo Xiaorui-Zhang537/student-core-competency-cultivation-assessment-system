@@ -77,6 +77,15 @@
 
 - **只读静态检查。** 同一组合子树空目录装依赖后，`npm run type-check` 通过（`vue-tsc --noEmit`）。按现有 ESLint 命令去掉 `--fix`，扫 278 个文件，报 1,009 项错误、211 项警告，无解析失败，退出码 1。核对 348 份跟踪文件内容均未改变。当前全量 ESLint 只能记录基线，不能直接设为强制门槛；后续先区分存量与新增，不用自动修复扫全库。
 
+### 2026-12-10 学生课程详情验收快照
+
+- **固定版本。** [#3](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/pull/3) `0b12e12be51c2d85a05f27a0c7272f8ee08ce2f3` 与 [#5](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/pull/5) `54c30e5c331368f1787bb66030efafaad9e43c07` 仅在隔离检出中组合。组合树 `aa78ddf42f726e8ab3c205a4db8aca7cfdaf0eef`，前端子树 `5c3634d549b855dac20ef7a57b2b12e2ded464af`，不推组合分支，不动 main。
+- **空目录复建。** Linux x86-64、Node 24.22.3、npm 11.21.3，以锁文件 `npm ci` 后 `npm run build`。210 个产物的相对路径与 SHA-256 逐项对照一致，清单 SHA-256 为 `6f1f9ac38d9b2f73d390d5997d3c33b38cb4c32e18e1ec4d0822c5ba3ba8e392`。浏览器结果对应这组字节，不是跨平台复现。
+- **浏览器结果。** 按 [#5 固定版运行说明](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/blob/54c30e5c331368f1787bb66030efafaad9e43c07/scripts/frontend/README.md) 从本机生产包跑统一 Chromium／Playwright 入口，使用回环合成 API，**10/10，退出 0**。课程进度回包延迟时，作业数、课程资料、师生列表可以先显示；正常与部分失败时请求数、进度回退保持不变。比较旧、新生产包，章节编号、并列顺序、未分组位置、折叠、完成态和继续学习跳转一致。之前有两个浏览器用例间歇超时，本快照通过且未调高时限，不据此断定最初根因。
+- **可量化的范围。** 500 课时合成列表的两次渲染判定，去掉 250,500 次按 ID 扫描元素；十章各二十节的合成排序，排序字段读取由 7,398 降至 1,314。均为确定性操作数，不是线上耗时、并发容量或吞吐。改动页只读 ESLint 报告仍为 10 错 8 警告，未设新门槛。
+- **单节课资料另验。** 这条路径不在上述十项内。回环 Chromium 用两节已完成的合成课时，验证“下一节”后资料跟随课时切换、两次下载分别与对应合成 ZIP 字节一致、访问已完成的样例未新增进度上报。每节资料清单确实读取两次。未验证资料失败后的进度处理或视频自动上报，先补状态和失败契约，不为合并读取修改进度或评分。
+- **边界。** 此快照不替代完整后端构建、角色矩阵、恢复、回退或生产验证。
+
 ### 接续队列与上线门槛
 
 | 优先级／状态 | 接续 | 证据与完成条件 |
