@@ -117,6 +117,9 @@ public interface SubmissionMapper {
     long countByAssignmentAndStudent(@Param("assignmentId") Long assignmentId,
                                        @Param("studentId") Long studentId);
 
+    /** 查询该作业中有任意提交记录的学生编号，不读取提交正文或附件。 */
+    List<Long> findStudentIdsWithSubmission(@Param("assignmentId") Long assignmentId);
+
     long countPendingByTeacher(@Param("teacherId") Long teacherId);
 
     List<com.noncore.assessment.dto.response.TeacherDashboardResponse.PendingGradingDto> findPendingByTeacher(@Param("teacherId") Long teacherId, @Param("limit") int limit);

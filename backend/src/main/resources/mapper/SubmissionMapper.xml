@@ -265,6 +265,11 @@
         WHERE assignment_id = #{assignmentId} AND student_id = #{studentId}
     </select>
 
+    <select id="findStudentIdsWithSubmission" resultType="long">
+        SELECT DISTINCT student_id FROM submissions
+        WHERE assignment_id = #{assignmentId}
+    </select>
+
     <!-- 统计教师的待批改作业数 -->
     <select id="countPendingByTeacher" resultType="long">
         SELECT COUNT(s.id)

@@ -21,8 +21,10 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 作业服务实现类
@@ -404,12 +406,13 @@ public class AssignmentServiceImpl implements AssignmentService {
             throw new BusinessException(ErrorCode.OPERATION_FAILED, "作业已过截止时间，无法发送提醒");
         }
         List<Long> activeStudentIds = enrollmentMapper.findActiveStudentIdsByCourse(assignment.getCourseId());
-        // 过滤已提交学生
-        // 简化：逐个判定是否已提交（可优化为批量查询）
+        // 任何状态的记录都沿用原来的排除口径，保留在读名单的顺序和重复行为。
+        Set<Long> studentsWithSubmission = activeStudentIds.isEmpty()
+                ? Set.of()
+                : new HashSet<>(submissionMapper.findStudentIdsWithSubmission(assignmentId));
         List<Long> targets = new java.util.ArrayList<>();
         for (Long sid : activeStudentIds) {
-            long cnt = submissionMapper.countByAssignmentAndStudent(assignmentId, sid);
-            if (cnt == 0) targets.add(sid);
+            if (!studentsWithSubmission.contains(sid)) targets.add(sid);
         }
         if (targets.isEmpty()) {
             Map<String, Object> result = new HashMap<>();
