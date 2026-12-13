@@ -8,6 +8,7 @@ import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.EnrollmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.mapper.UserMapper;
+import com.noncore.assessment.mapper.projection.CourseStudentAverage;
 import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class TeacherCourseRosterTest {
 
     private final List<List<Long>> requestedBatches = new ArrayList<>();
+    private final List<List<Long>> requestedGradeBatches = new ArrayList<>();
 
     private TeacherStudentService service(List<Enrollment> roster, Function<List<Long>, List<User>> results) {
         Course course = new Course();
@@ -37,8 +39,15 @@ class TeacherCourseRosterTest {
                     return results.apply(batch);
                 }),
                 mapper(EnrollmentMapper.class, "selectEnrollmentsByCourseId", args -> roster),
-                mapper(GradeMapper.class, "calculateCourseAverageScore", args ->
-                        Long.valueOf(1L).equals(args[0]) ? new BigDecimal("88.5") : BigDecimal.ZERO),
+                mapper(GradeMapper.class, "calculateCourseAverageScores", args -> {
+                    assertEquals(7L, args[0]);
+                    @SuppressWarnings("unchecked")
+                    List<Long> batch = (List<Long>) args[1];
+                    requestedGradeBatches.add(List.copyOf(batch));
+                    return batch.contains(1L)
+                            ? List.of(new CourseStudentAverage(1L, new BigDecimal("88.5")))
+                            : List.of();
+                }),
                 mapper(CourseMapper.class, "selectCourseById", args -> course),
                 null, null, null, null, null, null);
     }
@@ -70,10 +79,12 @@ class TeacherCourseRosterTest {
         assertNull(firstPage.getItems().get(0).getProgress());
         assertEquals(88.5, firstPage.getItems().get(0).getAverageGrade());
         assertEquals(30.0, firstPage.getItems().get(1).getProgress());
+        assertEquals(0.0, firstPage.getItems().get(1).getAverageGrade());
 
         var secondPage = service.getCourseStudentsBasic(9L, 7L, 2, 2, "a-0");
         assertEquals(firstPage.getItems().get(0), secondPage.getItems().get(0));
         assertEquals(List.of(List.of(1L, 2L, 3L), List.of(1L, 2L, 3L)), requestedBatches);
+        assertEquals(List.of(List.of(1L, 2L), List.of(1L)), requestedGradeBatches);
     }
 
     @Test
@@ -89,6 +100,7 @@ class TeacherCourseRosterTest {
         assertEquals(501L, roster.getTotal());
         assertEquals(ids, roster.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
         assertEquals(List.of(ids.subList(0, 500), ids.subList(500, 501)), requestedBatches);
+        assertEquals(requestedBatches, requestedGradeBatches);
     }
 
     @Test
@@ -98,6 +110,21 @@ class TeacherCourseRosterTest {
         assertEquals(0L, roster.getTotal());
         assertEquals(List.of(), roster.getItems());
         assertTrue(requestedBatches.isEmpty());
+        assertTrue(requestedGradeBatches.isEmpty());
+    }
+
+    @Test
+    void skipsGradeReadsForOffPageAndDeduplicatesGradesForRetainedRows() {
+        User first = user(1L);
+        User second = user(2L);
+        var service = service(List.of(enrollment(1L, null), enrollment(1L, 90.0), enrollment(2L, 30.0)),
+                batch -> List.of(second, first));
+
+        var page = service.getCourseStudentsBasic(9L, 7L, 1, 2, null);
+        assertEquals(3L, page.getTotal());
+        assertEquals(List.of(88.5, 88.5), page.getItems().stream().map(CourseStudentBasicItem::getAverageGrade).toList());
+        assertTrue(service.getCourseStudentsBasic(9L, 7L, 9, 2, null).getItems().isEmpty());
+        assertEquals(List.of(List.of(1L)), requestedGradeBatches);
     }
 
     private static Enrollment enrollment(Long id, Double progress) {

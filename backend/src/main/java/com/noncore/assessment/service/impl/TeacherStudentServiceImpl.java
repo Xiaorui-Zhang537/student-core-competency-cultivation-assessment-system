@@ -12,6 +12,7 @@ import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.EnrollmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.mapper.projection.CourseStudentAverage;
 import com.noncore.assessment.mapper.SubmissionMapper;
 import com.noncore.assessment.mapper.UserMapper;
 import com.noncore.assessment.mapper.LessonProgressMapper;
@@ -35,7 +36,7 @@ import java.util.Objects;
 @Service
 public class TeacherStudentServiceImpl implements TeacherStudentService {
 
-    private static final int ROSTER_USER_BATCH_SIZE = 500;
+    private static final int ROSTER_QUERY_BATCH_SIZE = 500;
 
     private final UserMapper userMapper;
     private final GradeMapper gradeMapper;
@@ -219,8 +220,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         }
         List<Long> distinctIds = new ArrayList<>(firstEnrollmentByStudentId.keySet());
         Map<Long, User> userById = new HashMap<>();
-        for (int start = 0; start < distinctIds.size(); start += ROSTER_USER_BATCH_SIZE) {
-            int end = Math.min(start + ROSTER_USER_BATCH_SIZE, distinctIds.size());
+        for (int start = 0; start < distinctIds.size(); start += ROSTER_QUERY_BATCH_SIZE) {
+            int end = Math.min(start + ROSTER_QUERY_BATCH_SIZE, distinctIds.size());
             for (User user : userMapper.selectUsersByIds(distinctIds.subList(start, end))) {
                 userById.put(user.getId(), user);
             }
@@ -241,7 +242,6 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                     continue;
                 }
             }
-            java.math.BigDecimal avg = gradeMapper.calculateCourseAverageScore(sid, courseId);
             Double progress = firstEnrollmentByStudentId.get(sid).getProgress();
             String displayName;
             boolean hasCnName = (u.getLastName() != null && !u.getLastName().isBlank()) || (u.getFirstName() != null && !u.getFirstName().isBlank());
@@ -263,7 +263,6 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                     .studentNo(u.getStudentNo())
                     .avatar(u.getAvatar())
                     .progress(progress)
-                    .averageGrade(avg == null ? null : avg.doubleValue())
                     .lastActiveAt(null)
                     .joinedAt(null)
                     .build());
@@ -274,7 +273,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         int s = (size == null || size < 1) ? 10000 : size;
         int from = (p - 1) * s;
         int to = Math.min(from + s, items.size());
-        java.util.List<CourseStudentBasicItem> paged = from >= items.size() ? java.util.Collections.emptyList() : items.subList(from, to);
+        List<CourseStudentBasicItem> paged = from >= items.size() ? java.util.Collections.emptyList() : items.subList(from, to);
+        fillRosterAverageGrades(courseId, paged);
 
         return CourseStudentBasicResponse.builder()
                 .courseId(course.getId())
@@ -284,6 +284,21 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                 .size(s)
                 .items(paged)
                 .build();
+    }
+
+    private void fillRosterAverageGrades(Long courseId, List<CourseStudentBasicItem> page) {
+        List<Long> studentIds = page.stream().map(CourseStudentBasicItem::getStudentId).distinct().toList();
+        Map<Long, BigDecimal> averageByStudentId = new HashMap<>();
+        for (int start = 0; start < studentIds.size(); start += ROSTER_QUERY_BATCH_SIZE) {
+            int end = Math.min(start + ROSTER_QUERY_BATCH_SIZE, studentIds.size());
+            for (CourseStudentAverage grade : gradeMapper.calculateCourseAverageScores(courseId, studentIds.subList(start, end))) {
+                averageByStudentId.put(grade.studentId(), grade.averageScore());
+            }
+        }
+        for (CourseStudentBasicItem item : page) {
+            // 原单学生聚合用 COALESCE：没有可计入成绩时返回 0 而不是空值。
+            item.setAverageGrade(averageByStudentId.getOrDefault(item.getStudentId(), BigDecimal.ZERO).doubleValue());
+        }
     }
 
     @Override

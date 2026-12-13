@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Grade;
+import com.noncore.assessment.mapper.projection.CourseStudentAverage;
 import com.noncore.assessment.dto.response.StudentDashboardResponse;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -122,6 +123,10 @@ public interface GradeMapper {
      */
     BigDecimal calculateCourseAverageScore(@Param("studentId") Long studentId, 
                                          @Param("courseId") Long courseId);
+
+    /** 批量读取本页学生的课程平均分；无成绩的学生不返回行。 */
+    List<CourseStudentAverage> calculateCourseAverageScores(@Param("courseId") Long courseId,
+                                                            @Param("studentIds") List<Long> studentIds);
 
     /**
      * 计算作业平均分
