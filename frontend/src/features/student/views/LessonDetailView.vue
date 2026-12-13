@@ -916,21 +916,24 @@ const groupedChapters = computed(() => {
   }
   const chapterKeys = Object.keys(buckets).filter(k => k !== '__ungrouped__')
   const orderOf = (it: any) => Number(it?.orderIndex ?? it?.order ?? it?.id ?? 0)
+  const sorted = Object.fromEntries(Object.entries(buckets).map(([key, items]) =>
+    [key, [...items].sort((a, b) => orderOf(a) - orderOf(b))]
+  ))
   chapterKeys.sort((a, b) => {
-    const la = [...buckets[a]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))[0]
-    const lb = [...buckets[b]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))[0]
+    const la = sorted[a][0]
+    const lb = sorted[b][0]
     return orderOf(la) - orderOf(lb)
   })
   const list: Array<{ key: string, title: string, items: any[] }> = []
   for (let i = 0; i < chapterKeys.length; i++) {
     const k = chapterKeys[i]
-    const items = [...buckets[k]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))
+    const items = sorted[k]
     const title = `第${i + 1}章`
     list.push({ key: k, title, items })
   }
   const ungrouped = buckets['__ungrouped__'] || []
   if (ungrouped.length) {
-    const items = [...ungrouped].sort((x:any,y:any)=> orderOf(x) - orderOf(y))
+    const items = sorted.__ungrouped__
     list.push({ key: '__ungrouped__', title: (t('student.courses.detail.noChapter') as any) || '未分组', items })
   }
   return list
