@@ -172,6 +172,12 @@ npm --workspaces=false run build
 - Linux x86-64、Node 24.24.0 / npm 11.21.3 以两个空目录显式使用前端锁（`npm --workspaces=false ci`，再 `npm --workspaces=false run build`）。两份均通过 3 项附件测试，210 个产物逐字节一致，与上一轮已测前端清单相同（SHA-256 `20c678cb1eb1f598dc963ecb279d088593544505ba29d4bbd7b6d9a6a4ae1b82`）。 JDK 17.0.17 / Maven 3.9.12 两个空目录使用预置依赖离线 `clean verify`，`-Dproject.build.outputTimestamp=2026-12-13T16:00:00Z` 仅用于此次重现性试验；两轮各 18 项测试通过，两个 JAR 逐字节一致（SHA-256 `3f596ccc98441227e39ec86a93ff877f5c8589c395ef3e18635892f55a1de30b`）。
 - **构建时间不能当作纯元数据参数。** 和此前运行过的默认构建比较，868 份 JAR 内文件中只有 `BOOT-INF/classpath.idx` 内容变化，162 个依赖内容相同但顺序改变；Java 17 实际加载的 `LogFactory` 从此前的 `spring-jcl` 换成了固定时间包里的 `commons-logging`。固定时间包已独立跑通隔离 H2 正常登录、附件提交与评分、名册、只读模型目录和本地模拟 AI；两种依赖顺序下用打包后的同一提取类处理普通合成 TXT、DOCX、PDF、XLSX，规范化文本一致。新包的浏览器复验完成师生登录、学生上传和提交，但教师评分页在环境限时前未到达断言，不能算作新包浏览器闭环通过；不把它当作旧包或改默认发布参数，真实 MySQL 和完整浏览器套件仍未验收。
 
+#### 固定时间和默认打包的日志桥接一致性
+
+- Maven 本地解析图确认，Tika 标准解析包会把 `commons-logging` 和 `jcl-over-slf4j` 带入运行包。仅排除前述同一依赖下的两个重复实现，不升级任何依赖，也不改默认打包参数。单独排除 `commons-logging` 后仍有两份 `LogFactory`，未采用该方案。最终两种打包模式均由 `spring-jcl 6.2.9` 提供 `LogFactory`；JAR 内 160 份其余依赖和 600 份应用类／资源的内容与基线一致。按 Java 17 检查依赖中的有效类路径，这组库没有重复类名，不把这点视为所有资源加载顺序都一致。
+- 精确组合树 `6716205449d843e68a965f4814759215fe50c3a1`（前端树未变）。JDK17 默认与固定时间两包均通过 18 项测试；SHA-256 分别为 `8ca122bbe4444fb6d74ea30d89c61e5cc9b48bc7d1a0317dc783229fe24212f8` 与 `9bc28548e58cd70e96cebf3ef3ce530f33f7691b67c89d096f55c9ffdb366141`。两包正常合成 TXT、DOCX、PDF、XLSX 提取结果与上轮一致；真实登录、附件、提交、发分与读回、目录及本地模拟 AI 的隔离 H2 流程均通过。未修改产品、模型或生产参数，不等同于完整浏览器或真实 MySQL 验收。
+- 依赖范围修正只在[提交草稿 #5](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/pull/5) `33a9a41ccff8424919d926e1b496c95981edf1fe`；不合并、不部署。
+
 ### 接续队列与上线门槛
 
 | 优先级／状态 | 接续 | 证据与完成条件 |
