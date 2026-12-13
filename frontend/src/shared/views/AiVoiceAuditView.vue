@@ -362,7 +362,6 @@ import { ArchiveBoxArrowDownIcon, CodeBracketIcon, DocumentTextIcon } from '@her
 import { adminApi, type AdminAiQuotaOverview } from '@/api/admin.api'
 import { buildFileUrl, fileApi } from '@/api/file.api'
 import { downloadBlobAsFile } from '@/utils/download'
-import JSZip from 'jszip'
 import { renderMarkdown, installCodeCopyHandler } from '@/shared/utils/markdownRenderer'
 import { useUIStore } from '@/stores/ui'
 
@@ -826,6 +825,7 @@ async function loadMoreVoiceTurns() {
 
 async function exportVoiceAudioZip() {
   try {
+    const { default: JSZip } = await import('jszip')
     const zip = new JSZip()
     const toCompactTime = (v?: string) => {
       if (!v) return 'unknown_time'

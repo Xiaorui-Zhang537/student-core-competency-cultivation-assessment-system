@@ -41,7 +41,6 @@ export default defineConfig({
           if (id.includes('node_modules/rive')) return 'vendor-rive'
           if (id.includes('node_modules/jspdf')) return 'vendor-jspdf'
           if (id.includes('node_modules/html2canvas')) return 'vendor-html2canvas'
-          if (id.includes('node_modules/jszip')) return 'vendor-jszip'
           if (id.includes('node_modules/gsap') || id.includes('node_modules/lenis')) return 'vendor-motion'
           if (id.includes('node_modules/markdown-it') || id.includes('node_modules/dompurify') || id.includes('node_modules/katex')) return 'vendor-content'
         }
