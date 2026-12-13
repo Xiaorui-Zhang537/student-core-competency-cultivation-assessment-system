@@ -136,6 +136,7 @@ import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { submissionApi } from '@/api/submission.api';
 import { gradeApi } from '@/api/grade.api';
+import { courseApi } from '@/api/course.api';
 import { assignmentApi } from '@/api/assignment.api';
 import { useUIStore } from '@/stores/ui';
 import Button from '@/components/ui/Button.vue'
@@ -164,6 +165,8 @@ const students = ref<any[]>([]);
 const gradesByStudent = ref<Record<string, any>>({});
 const loading = ref(false);
 const errorMessage = ref('');
+let activeView = true
+let loadVersion = 0
 const currentPage = ref(1);
 const pageSize = ref(10);
 const courseId = ref<string | null>(null)
@@ -218,28 +221,31 @@ function badgeClass(s?: string) {
   return `${base} bg-gray-100 text-gray-800 dark:bg-gray-800/60 dark:text-gray-200`;
 }
 
-// 刷新统计
+// 读取结果先不写页面；主要提交列表失败时，保留原先统一的重试入口。
 async function loadSubmissionStats() {
   try {
     const st = await assignmentApi.getAssignmentSubmissionStats(assignmentId)
     const d: any = (st as any)?.data || st
-    stats.value.totalEnrolled = Number(d?.totalEnrolled || 0)
-    stats.value.submittedCount = Number(d?.submittedCount || 0)
-    stats.value.unsubmittedCount = Number(d?.unsubmittedCount || Math.max(0, stats.value.totalEnrolled - stats.value.submittedCount))
-  } catch (e) {
-    ui.showNotification({ type: 'error', title: t('teacher.submissions.notify.statsLoadFailed'), message: t('teacher.submissions.notify.statsLoadFailedMsg') })
+    const totalEnrolled = Number(d?.totalEnrolled || 0)
+    const submittedCount = Number(d?.submittedCount || 0)
+    const unsubmittedCount = Number(d?.unsubmittedCount || Math.max(0, totalEnrolled - submittedCount))
+    return { totalEnrolled, submittedCount, unsubmittedCount }
+  } catch {
+    return undefined
   }
 }
 
 // 拉取课程学生（用于展示未提交者）
 async function loadCourseRoster() {
+  if (!courseId.value) return undefined
+  const id = courseId.value
   try {
-    if (courseId.value) {
-      const res: any = await import('@/api/course.api').then(m => m.courseApi.getCourseStudents(String(courseId.value), { page: 1, size: 1000 }))
-      const list: any[] = (res?.data?.items || res?.items || res || []) as any[]
-      students.value = list.map((u: any) => ({ id: String(u?.id || ''), name: resolveUserDisplayName(u) || u?.nickname || u?.username || String(u?.id || ''), avatar: u?.avatar || '' }))
-    }
-  } catch {}
+    const res: any = await courseApi.getCourseStudents(id, { page: 1, size: 1000 })
+    const list: any[] = (res?.data?.items || res?.items || res || []) as any[]
+    return list.map((u: any) => ({ id: String(u?.id || ''), name: resolveUserDisplayName(u) || u?.nickname || u?.username || String(u?.id || ''), avatar: u?.avatar || '' }))
+  } catch {
+    return undefined
+  }
 }
 
 // 拉取该作业的成绩（用于无提交但已评分的场景）
@@ -252,27 +258,36 @@ async function loadAssignmentGrades() {
       const sid = String((g as any)?.studentId || (g as any)?.student_id || '')
       if (sid) map[sid] = g
     }
-    gradesByStudent.value = map
-  } catch {}
+    return map
+  } catch {
+    return undefined
+  }
 }
 
 async function fetch() {
-  loading.value = true;
-  errorMessage.value = '';
+  if (!activeView) return
+  const version = ++loadVersion
+  loading.value = true
+  errorMessage.value = ''
   try {
-    const res: any = await submissionApi.getSubmissionsByAssignment(assignmentId, { page: 1, size: 1000 });
-    const payload: any = res?.data ?? res;
-    const items = payload?.items ?? payload?.data ?? payload?.list ?? payload ?? [];
-    submissions.value = Array.isArray(items) ? items : [];
-    await Promise.all([
+    const [res, newStats, roster, grades] = await Promise.all([
+      submissionApi.getSubmissionsByAssignment(assignmentId, { page: 1, size: 1000 }),
       loadSubmissionStats(),
       loadCourseRoster(),
       loadAssignmentGrades(),
-    ]);
+    ])
+    if (version !== loadVersion) return
+    const payload: any = (res as any)?.data ?? res
+    const items = payload?.items ?? payload?.data ?? payload?.list ?? payload ?? []
+    submissions.value = Array.isArray(items) ? items : []
+    if (roster !== undefined) students.value = roster
+    if (grades !== undefined) gradesByStudent.value = grades
+    if (newStats !== undefined) stats.value = newStats
+    else ui.showNotification({ type: 'error', title: t('teacher.submissions.notify.statsLoadFailed'), message: t('teacher.submissions.notify.statsLoadFailedMsg') })
   } catch (e: any) {
-    errorMessage.value = e?.message || (t('teacher.submissions.errors.fetch') as string);
+    if (version === loadVersion) errorMessage.value = e?.message || (t('teacher.submissions.errors.fetch') as string)
   } finally {
-    loading.value = false;
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -441,6 +456,8 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  activeView = false
+  ++loadVersion
   syncDebouncedSearch.cancel()
 })
 

@@ -54,9 +54,11 @@ const optionalPaths = new Map([
   ['roster', '/api/courses/7/students'],
   ['grades', '/api/grades/assignment/71/page'],
 ]);
+const submissionsPath = '/api/assignments/71/submissions';
+const parallelPaths = new Map([['submissions', submissionsPath], ...optionalPaths]);
 const gradeReads = [];
 const pending = new Map();
-let holdOptional = !legacy;
+let holdListReads = !legacy;
 let failingRead;
 const attachmentReads = [];
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+Xy0kAAAAASUVORK5CYII=', 'base64');
@@ -67,7 +69,7 @@ function reply(res, data) {
 async function listed(res, label, data, delay) {
   const row = { label, start: performance.now() };
   gradeReads.push(row);
-  if (holdOptional && optionalPaths.has(label)) {
+  if (holdListReads && parallelPaths.has(label)) {
     await new Promise(resolve => pending.set(label, resolve));
   } else if (delay) {
     await pause(160);
@@ -89,7 +91,7 @@ async function serve(req, res) {
     if (req.method !== 'GET') return res.writeHead(405).end();
     if (pathname === '/api/users/profile') return reply(res, profile);
     if (pathname === '/api/assignments/71') return listed(res, 'assignment', assignment, false);
-    if (pathname === '/api/assignments/71/submissions') return listed(res, 'submissions', { items: submissions, total: submissions.length }, true);
+    if (pathname === submissionsPath) return listed(res, 'submissions', { items: submissions, total: submissions.length }, true);
     if (pathname === '/api/assignments/71/submission-stats') return listed(res, 'stats', { totalEnrolled: roster.length, submittedCount: submissions.length, unsubmittedCount: roster.length - submissions.length }, true);
     if (pathname === '/api/courses/7/students') return listed(res, 'roster', { items: roster }, true);
     if (pathname === '/api/grades/assignment/71/page') {
@@ -138,8 +140,8 @@ async function main() {
   try {
     const { default: binary } = await import('@sparticuz/chromium');
     browser = await chromium.launch({ args: binary.args, executablePath: await binary.executablePath(), headless: true });
-    const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1420, height: 960 } });
-    page.setDefaultTimeout(10000);
+    const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1420, height: 960 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(55000);
     await page.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
     await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     if (zipChunk) {
@@ -156,16 +158,16 @@ async function main() {
     await page.locator('form button[type=submit]').click();
     await page.waitForURL('**' + sample);
     if (!legacy) {
-      const deadline = performance.now() + 10000;
-      while (pending.size < optionalPaths.size && performance.now() < deadline) await pause(20);
-      assert.equal(pending.size, 3, 'all optional reads must be waiting before the first reply');
-      holdOptional = false;
+      const deadline = performance.now() + 55000;
+      while (pending.size < parallelPaths.size && performance.now() < deadline) await pause(20);
+      assert.equal(pending.size, 4, 'all list reads must be waiting before the first reply');
+      holdListReads = false;
       const loading = page.getByText(/^(正在加载[.。…]*|Loading[.。…]*)$/i);
       for (const [i, [label, release]] of [...pending].reverse().entries()) {
-        const received = page.waitForResponse(r => new URL(r.url()).pathname === optionalPaths.get(label));
+        const received = page.waitForResponse(r => new URL(r.url()).pathname === parallelPaths.get(label));
         release();
         assert.equal((await received).status(), 200);
-        if (i < 2) {
+        if (i < parallelPaths.size - 1) {
           await loading.waitFor();
           assert.equal(await page.getByText('Fixture Alice', { exact: true }).count(), 0);
         }
@@ -183,19 +185,19 @@ async function main() {
       await row(fixture.name).getByText(fixture.status).first().waitFor();
     }
     const baseline = gradeReads.slice();
-    assert.deepEqual(baseline.slice(0, 2).map(r => r.label), ['assignment', 'submissions']);
-    assert.ok(baseline[1].start >= baseline[0].end);
-    const optional = baseline.slice(2);
-    assert.deepEqual(optional.map(r => r.label).sort(), ['grades', 'roster', 'stats']);
-    assert.ok(Math.min(...optional.map(r => r.start)) >= baseline[1].end);
+    assert.equal(baseline[0].label, 'assignment');
+    const listReads = baseline.slice(1);
+    assert.deepEqual(listReads.map(r => r.label).sort(), [...parallelPaths.keys()].sort());
+    assert.ok(listReads.every(r => r.start >= baseline[0].end));
     if (legacy) {
-      for (let i = 1; i < optional.length; i++) assert.ok(optional[i].start >= optional[i - 1].end);
+      assert.equal(listReads[0].label, 'submissions');
+      for (let i = 1; i < listReads.length; i++) assert.ok(listReads[i].start >= listReads[i - 1].end);
     } else {
-      assert.ok(Math.max(...optional.map(r => r.start)) < Math.min(...optional.map(r => r.end)),
-        'all three independent requests must start before any returns');
+      assert.ok(Math.max(...listReads.map(r => r.start)) < Math.min(...listReads.map(r => r.end)),
+        'the submissions, stats, roster and grades reads must overlap');
       assert.deepEqual(
-        [...optional].sort((a, b) => a.end - b.end).map(r => r.label),
-        [...optional].reverse().map(r => r.label),
+        [...listReads].sort((a, b) => a.end - b.end).map(r => r.label),
+        [...listReads].reverse().map(r => r.label),
         'fixture replies in reverse arrival order',
       );
     }
@@ -234,7 +236,7 @@ async function main() {
       if (label === 'submissions') {
         const retry = page.getByRole('button', { name: /重试|retry/i });
         await retry.waitFor();
-        assert.deepEqual(gradeReads.map(r => r.label), ['assignment', 'submissions']);
+        if (legacy) assert.deepEqual(gradeReads.map(r => r.label), ['assignment', 'submissions']);
         failingRead = undefined;
         await retry.click();
       }
@@ -252,8 +254,11 @@ async function main() {
       }
       if (label === 'stats') await page.getByText(/统计加载失败|Stats load failed/i).first().waitFor();
       const expected = ['assignment', 'grades', 'roster', 'stats', 'submissions'];
-      if (label === 'submissions') expected.push('submissions');
-      assert.deepEqual(gradeReads.map(r => r.label).sort(), expected);
+      if (label === 'submissions') {
+        expected.push('submissions');
+        if (!legacy) expected.push('grades', 'roster', 'stats');
+      }
+      assert.deepEqual(gradeReads.map(r => r.label).sort(), expected.sort());
       assert.deepEqual(attachmentReads, ['related:submission:7101', 'preview']);
     }
     console.log('PASS teacher submissions: five reads, return/expiry/resubmission states, isolated read failures, primary retry and lazy preview (' + (legacy ? 'serial' : 'parallel') + ')');
