@@ -768,6 +768,7 @@ import GlassDateTimePicker from '@/components/ui/inputs/GlassDateTimePicker.vue'
 import SegmentedPills from '@/components/ui/SegmentedPills.vue'
 import AnimatedScoreBar from '@/features/teacher/components/grading/AnimatedScoreBar.vue'
 import SubmissionContentCard from '@/features/teacher/components/grading/SubmissionContentCard.vue'
+import { attachmentId, displayedAttachmentId, findDisplayedAttachment } from '@/features/teacher/components/grading/submissionAttachment'
 import ReturnForResubmitModal from '@/features/teacher/components/grading/ReturnForResubmitModal.vue'
 import { useRafTweenNumber } from '@/shared/composables/useRafTweenNumber'
 import { exportNodeAsPng, exportNodeAsPdf, exportNodeAsPdfBlob, applyExportGradientsInline } from '@/shared/utils/exporters'
@@ -1603,14 +1604,28 @@ const downloadFile = (file: any) => {
   })
 }
 
+const loadSubmissionAttachments = async (): Promise<any[]> => {
+  if (!submission.id) return []
+  const response: any = await fileApi.getRelatedFiles('submission', String(submission.id))
+  return Array.isArray(response?.data) ? response.data : (Array.isArray(response) ? response : [])
+}
+
+const notifyAttachmentMismatch = () => {
+  uiStore.showNotification({
+    type: 'warning',
+    title: t('teacher.grading.submission.attachment') as string,
+    message: t('teacher.grading.notify.attachmentMismatch') as string,
+  })
+}
+
 const previewSingleFile = async () => {
   try {
-    // 优先读取与该提交关联的文件列表
-    const res: any = await fileApi.getRelatedFiles('submission', String(submission.id))
-    const list: any[] = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : [])
-    if (list.length > 0) {
-      return await previewFile(list[0])
-    }
+    const id = displayedAttachmentId(submission)
+    if (id) return await previewFile({ id, originalName: submission.fileName })
+    const list = await loadSubmissionAttachments()
+    const match = findDisplayedAttachment(list, submission)
+    if (match) return await previewFile(match)
+    if (list.length) { notifyAttachmentMismatch(); return }
     // 无附件则尝试预览文本内容（已在页面显示）；这里给出提示
     if (String(submission.content || '').trim()) {
       uiStore.showNotification({ type: 'info', title: t('teacher.grading.submission.content') as string, message: t('teacher.grading.notify.textShown') as string || '该提交无附件，已显示文本内容。' })
@@ -2169,27 +2184,16 @@ const authHeaders = (): Record<string, string> => {
 const downloadSingleFile = async () => {
   const name = submission.fileName || 'attachment'
   try {
-    // 1) 优先：submission.fileId
-    const fid = String((submission as any).fileId || '')
-    if (fid) { await fileApi.downloadFile(fid, name); return }
+    const id = displayedAttachmentId(submission)
+    if (id) { await fileApi.downloadFile(id, name); return }
 
-    // 2) 兼容：从后端查询与该 submission 关联的文件列表
-    if (submission.id) {
-      try {
-        const res: any = await fileApi.getRelatedFiles('submission', String(submission.id))
-        const list: any[] = (res?.data || res || []) as any[]
-        const first = (Array.isArray(list) ? list : []).find((f: any) => f && (f.id || f.fileId))
-        const rid = String(first?.id || first?.fileId || '')
-        if (rid) { await fileApi.downloadFile(rid, first?.originalName || first?.fileName || name); return }
-      } catch {}
-    }
+    // 关联接口不保证顺序，不能用列表首项替代卡片显示的附件。
+    const list = await loadSubmissionAttachments().catch(() => [])
+    const match = findDisplayedAttachment(list, submission)
+    if (match) { await fileApi.downloadFile(attachmentId(match), name); return }
+    if (list.length) { notifyAttachmentMismatch(); return }
 
-    // 3) 兼容：从 filePath 中提取 /files/{id}/...
     const path = String(submission.filePath || '')
-    const m = path.match(/\/files\/(\d+)(?:\/[\w-]+)?/)
-    if (m && m[1]) { await fileApi.downloadFile(m[1], name); return }
-
-    // 4) 兜底：直链（可能 401，尽量避免）
     if (!path) return
     const tryAuthFetch = async (raw: string) => {
       const normPath = raw.startsWith('http') ? raw : (raw.startsWith('/') ? raw : `/${raw}`)
