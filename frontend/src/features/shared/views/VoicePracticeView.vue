@@ -639,9 +639,7 @@ const loadTurns = async (sid: number) => {
   }
 }
 
-const createNewSession = async () => {
-  if (status.value === 'connecting' || status.value === 'recording' || status.value === 'waiting' || status.value === 'saving') return
-  try { await closeSession() } catch {}
+const createSessionRecord = async () => {
   requireAccessToken()
   const title = scenario.value?.trim() ? `口语训练-${scenario.value.trim()}` : '口语训练'
   const res: any = await voicePracticeApi.createSession({
@@ -658,6 +656,12 @@ const createNewSession = async () => {
     messages.value = []
     await loadSessions()
   }
+}
+
+const createNewSession = async () => {
+  if (status.value === 'connecting' || status.value === 'recording' || status.value === 'waiting' || status.value === 'saving') return
+  try { await closeSession() } catch {}
+  await createSessionRecord()
 }
 
 const selectSession = async (sid: number) => {
@@ -684,7 +688,7 @@ const startSession = async () => {
     try {
       // 确保存在一个语音会话
       if (!activeSessionId.value) {
-        await createNewSession()
+        await createSessionRecord()
       }
       const sid = activeSessionId.value
       if (!sid) throw new Error('无法创建语音会话')
