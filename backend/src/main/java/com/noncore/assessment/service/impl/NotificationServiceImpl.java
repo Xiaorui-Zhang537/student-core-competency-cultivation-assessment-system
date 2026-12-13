@@ -621,13 +621,11 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     public int markConversationAsRead(Long userId, Long peerId, Long courseId) {
         logger.info("标记会话已读：userId={}, peerId={}, courseId={}", userId, peerId, courseId);
-        // 简化处理：取我作为接收者的未读消息，逐条标记
-        List<Notification> mine = notificationMapper.selectConversationBetween(userId, peerId, 0, Integer.MAX_VALUE, courseId);
+        // 只取本人的入站未读 ID；保留逐条更新与后续未读刷新行为。
+        List<Long> unreadIds = notificationMapper.selectUnreadConversationIds(userId, peerId, courseId);
         int count = 0;
-        for (Notification n : mine) {
-            if (Boolean.FALSE.equals(n.getIsRead()) && userId.equals(n.getRecipientId())) {
-                count += notificationMapper.markAsRead(n.getId());
-            }
+        for (Long notificationId : unreadIds) {
+            count += notificationMapper.markAsRead(notificationId);
         }
         if (count > 0) {
             // 重算该会话在成员表的未读（若能定位 conversationId）

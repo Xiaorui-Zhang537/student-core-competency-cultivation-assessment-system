@@ -132,6 +132,21 @@
         LIMIT #{offset}, #{size}
     </select>
 
+    <!-- 只取接收端待标记的 ID。旧结果映射保留实体的未读默认值，兼容历史 NULL。 -->
+    <select id="selectUnreadConversationIds" resultType="java.lang.Long">
+        SELECT id
+        FROM notifications
+        WHERE deleted = 0
+          AND user_id = #{userId}
+          AND sender_id = #{peerId}
+          AND type = 'message'
+          AND (is_read = 0 OR is_read IS NULL)
+          <if test="courseId != null">
+            AND (related_id = #{courseId} OR related_id IS NULL OR related_id = 0)
+          </if>
+        ORDER BY created_at DESC
+    </select>
+
     <select id="countConversationBetween" resultType="java.lang.Integer">
         SELECT COUNT(*)
         FROM notifications
