@@ -24,7 +24,7 @@
                 variant="primary"
                 icon="plus"
                 class="whitespace-nowrap shrink-0"
-                :disabled="status === 'recording' || status === 'connecting' || status === 'waiting' || status === 'saving'"
+                :disabled="!canUseVoiceModel || status === 'recording' || status === 'connecting' || status === 'waiting' || status === 'saving'"
                 @click="createNewSession"
               >
                 {{ t('common.new') || t('shared.voicePractice.newSession') }}
@@ -100,6 +100,12 @@
               <glass-popover-select v-model="locale" :options="localeOptions" size="sm" />
             </div>
 
+            <div v-if="voiceCatalogStatus !== 'ready'" class="text-xs text-gray-600 dark:text-gray-300">
+              <p role="status">{{ t(voiceCatalogNotice) }}</p>
+              <Button v-if="voiceCatalogStatus === 'error'" size="xs" variant="secondary" @click="loadVoiceModels">
+                {{ t('common.retry') }}
+              </Button>
+            </div>
             <div v-if="showVoiceModelSelector">
               <label class="block text-xs text-gray-500 mb-1">{{ t('shared.voicePractice.model') }}</label>
               <glass-popover-select v-model="model" :options="modelOptions" size="sm" />
@@ -171,7 +177,7 @@
           </div>
 
           <div class="border-t border-white/25 dark:border-white/10 p-3 bg-transparent flex items-center gap-2">
-            <Button variant="primary" :disabled="starting || status === 'connecting' || status === 'recording' || status === 'waiting' || status === 'saving'" :loading="starting" @click="startSession">
+            <Button variant="primary" :disabled="!canUseVoiceModel || starting || status === 'connecting' || status === 'recording' || status === 'waiting' || status === 'saving'" :loading="starting" @click="startSession">
               {{ t('shared.voicePractice.start') }}
             </Button>
             <Button variant="warning" :disabled="status !== 'recording'" @click="stopSession">
@@ -269,7 +275,7 @@ const requireAccessToken = () => {
 const mode = ref<'text' | 'audio' | 'both'>('both')
 const locale = ref<string>('en-US')
 const scenario = ref<string>('')
-const model = ref<string>('volc/voice-realtime')
+const model = ref('')
 
 const modeOptions = computed(() => [
   { label: t('shared.voicePractice.modeBoth') as string, value: 'both' },
@@ -289,35 +295,55 @@ watch(locale, (v) => {
   }
 }, { immediate: true })
 
-const modelOptions = ref<{ label: string; value: string; capabilities?: string[] }[]>([
-  { label: 'Volc Realtime Voice', value: 'volc/voice-realtime', capabilities: ['voice', 'realtime'] }
-])
+type VoiceCatalogStatus = 'loading' | 'ready' | 'empty' | 'error'
+const voiceCatalogStatus = ref<VoiceCatalogStatus>('loading')
+const voiceCatalogNotice = computed(() => {
+  if (voiceCatalogStatus.value === 'empty') return 'shared.voicePractice.catalogEmpty'
+  if (voiceCatalogStatus.value === 'error') return 'shared.voicePractice.catalogError'
+  return 'shared.voicePractice.catalogLoading'
+})
+const modelOptions = ref<{ label: string; value: string; capabilities: string[] }[]>([])
 const showVoiceModelSelector = ref(false)
+const canUseVoiceModel = computed(() =>
+  voiceCatalogStatus.value === 'ready' && modelOptions.value.some(option => option.value === model.value)
+)
 
 const loadVoiceModels = async () => {
+  voiceCatalogStatus.value = 'loading'
+  modelOptions.value = []
+  model.value = ''
+  showVoiceModelSelector.value = false
   try {
     const payload = await aiApi.getModels({ surface: 'voice' })
-    const models = Array.isArray(payload?.models) ? payload.models : []
-    if (models.length) {
-      modelOptions.value = models.map((m: AiModelOption) => ({
-        label: m.label || m.id,
-        value: m.id,
-        capabilities: m.capabilities || []
-      }))
-      showVoiceModelSelector.value = !!payload?.showSelector && modelOptions.value.length > 1
-      model.value = payload?.defaultModel || modelOptions.value[0]?.value || 'volc/voice-realtime'
+    if (!Array.isArray(payload?.models)) {
+      voiceCatalogStatus.value = 'error'
+      return
     }
+    if (payload.models.length === 0) {
+      voiceCatalogStatus.value = 'empty'
+      return
+    }
+
+    const options = payload.models
+      .filter((item: AiModelOption) => typeof item?.id === 'string' && item.id.trim() !== '')
+      .map((item: AiModelOption) => ({
+        label: item.label || item.id,
+        value: item.id,
+        capabilities: item.capabilities || []
+      }))
+    const firstOption = options[0]
+    if (!firstOption) {
+      voiceCatalogStatus.value = 'error'
+      return
+    }
+    modelOptions.value = options
+    model.value = options.find(option => option.value === payload.defaultModel)?.value || firstOption.value
+    showVoiceModelSelector.value = !!payload.showSelector && options.length > 1
+    voiceCatalogStatus.value = 'ready'
   } catch {
-    showVoiceModelSelector.value = false
+    voiceCatalogStatus.value = 'error'
   }
 }
-
-watch(modelOptions, (opts) => {
-  const allowed = opts.map(o => o.value)
-  if (allowed.length && !allowed.includes(model.value)) {
-    model.value = allowed[0]
-  }
-}, { deep: true })
 
 type Status = 'idle' | 'connecting' | 'ready' | 'recording' | 'waiting' | 'saving' | 'error'
 const status = ref<Status>('idle')
@@ -544,7 +570,7 @@ const loadSessions = async () => {
 }
 
 onMounted(async () => {
-  try { await loadVoiceModels() } catch {}
+  void loadVoiceModels()
   // 首次进入页面：自动加载“我的会话”列表
   try { await loadSessions() } catch {}
   try {
@@ -659,6 +685,7 @@ const createSessionRecord = async () => {
 }
 
 const createNewSession = async () => {
+  if (!canUseVoiceModel.value) return
   if (status.value === 'connecting' || status.value === 'recording' || status.value === 'waiting' || status.value === 'saving') return
   try { await closeSession() } catch {}
   await createSessionRecord()
@@ -677,7 +704,7 @@ const startSession = async () => {
   // Gemini Live 与新版火山豆包实时语音都走后端 /ai/live/ws 代理。
   // 火山 API Key 只保存在后端环境变量中，不再由前端 RTC SDK 直连。
   // 语音训练改为“按回合”：开始=开始本轮；停止=结束本轮触发 AI 回复（不中断会话）
-  if (starting.value) return
+  if (!canUseVoiceModel.value || starting.value) return
   if (status.value === 'recording' || status.value === 'waiting' || status.value === 'saving') return
 
   // 1) 首次：建立 WS + 麦克风
