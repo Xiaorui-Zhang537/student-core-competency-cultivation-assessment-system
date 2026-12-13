@@ -117,6 +117,8 @@
 - [草稿 #5 固定提交](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/commit/fcbf2434f096490895e9c696df3e0f797b2ef801) 在切换课时或离开页面时释放该课时的视频临时地址，并取消还没有完成的读取。原有文件访问、播放回退和进度规则不变。
 - Chromium 用本机合成 WebM 播放并切换三次。旧页累计留下三份临时地址，新页释放两份，仅当前视频保留；若在第一次视频读取返回前离开，新页取消该请求且没有生成临时地址。常规播放、流读取失败后的下载回退、直链、定时和结束上报均通过，资料七项回归通过；精确 #5 前端生产构建通过。这是资源计数与隔离验证，不是生产内存或完整浏览器验收。未修改 HLS、模型配置和部署。
 
+- 随后的[HLS 播放器提交](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/commit/246d3c18badb695a6f2712154c704099ccf4e27b) 独立验证正常挂载后离开、加载过程中离开以及挂载失败都不会遗留播放器。Chromium 使用本机模拟播放器和截获的脚本响应做新旧对照，不是实际 CDN、Safari 或 HLS 内容播放验收。精确生产构建、非 HLS 的实际 WebM 回退与进度复跑通过；发布门槛照旧。
+
 ### 接续队列与上线门槛
 
 | 优先级／状态 | 接续 | 证据与完成条件 |
