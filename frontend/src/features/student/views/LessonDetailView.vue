@@ -100,7 +100,10 @@
         <!-- 资料 -->
         <card padding="md" class="space-y-3" tint="info">
           <h4 class="font-medium mb-4">{{ t('student.lesson.materialsTitle') || t('student.courses.detail.materials') }}</h4>
-            <template v-if="materials.length">
+            <p v-if="materialsLoadFailed" role="status" class="text-sm">
+              {{ t('student.lesson.materialsLoadFailed') }}
+            </p>
+            <template v-else-if="materials.length">
               <ul class="space-y-3">
                 <li v-for="f in materials" :key="f.id">
                   <div class="space-y-2">
@@ -324,9 +327,13 @@ function guessMimeFromUrl(url: string): string {
   return 'video/mp4'
 }
 
+const materialsLoadFailed = ref(false)
+let materialsKnown = false
+let lessonActive = true
 let watchTimer: number | undefined
 function startAutoReport() {
   stopAutoReport()
+  if (!lessonActive || !materialsKnown) return
   watchTimer = window.setInterval(async () => {
     try {
       const vid = videoRef.value
@@ -364,14 +371,10 @@ async function loadAll(lessonId: string) {
     } catch {
       notes.value = ''
     }
-    // 初始化材料勾选状态
-    try {
-      const res: any = await lessonApi.getLessonMaterials(String(lessonId))
-      const list = res?.data || res || []
-      for (const it of (Array.isArray(list)?list:[])) {
-        materialsChecked.value[String(it.id)] = false
-      }
-    } catch {}
+    // 成功时使用同一清单渲染和初始化阅读状态；仅在读取失败时再试一次。
+    let materialList: any[] | undefined
+    try { materialList = await readMaterials(lessonId) } catch {}
+    if (!lessonActive) return
     // 如果 videoUrl 是文件ID，则尝试预览接口优先
     if (lesson.value?.videoUrl && /^\d+$/.test(String(lesson.value.videoUrl))) {
       const id = String(lesson.value.videoUrl)
@@ -452,13 +455,19 @@ async function loadAll(lessonId: string) {
         progressMap.value = merged
       }
     } catch { progressMap.value = {} }
-    // 加载资料（方案A：走 /lessons/{id}/materials）
-    try {
-      const res: any = await lessonApi.getLessonMaterials(String(lessonId))
-      materials.value = res?.data || res || []
-    } catch { materials.value = [] }
-    // 依据内容与已存进度进行一次和解：
-    try { await reconcileStoredProgressWithContent() } catch {}
+    if (!lessonActive) return
+    if (materialList === undefined) {
+      try { materialList = await readMaterials(lessonId) } catch {}
+    }
+    if (!lessonActive) return
+    if (materialList !== undefined) {
+      materialsChecked.value = Object.fromEntries(materialList.map(item => [String(item.id), false]))
+      materials.value = materialList
+      materialsKnown = true
+      try { await reconcileStoredProgressWithContent() } catch {}
+    } else {
+      materialsLoadFailed.value = true
+    }
     // 加载关联作业（按课程取，再按 lessonId 过滤）
     try {
       if (data?.courseId) {
@@ -476,7 +485,15 @@ async function loadAll(lessonId: string) {
   }
 }
 
+async function readMaterials(lessonId: string): Promise<any[]> {
+  const response: any = await lessonApi.getLessonMaterials(lessonId)
+  const list = response?.data ?? response
+  if (!Array.isArray(list)) throw new Error('Invalid lesson material list')
+  return list
+}
+
 async function reconcileStoredProgressWithContent() {
+  if (!lessonActive || !materialsKnown) return
   const id = String(lesson.value?.id || '')
   if (!id) return
   // 后端存量
@@ -489,6 +506,7 @@ async function reconcileStoredProgressWithContent() {
       if (Number.isFinite(pv)) stored = Math.round(pv)
     } catch { stored = 0 as any }
   }
+  if (!lessonActive) return
   const hasVideo = !!String(lesson.value?.videoUrl || '')
   const hasMaterials = (materials.value || []).length > 0
   const currentSig = computeContentSignature()
@@ -575,7 +593,10 @@ onMounted(() => {
   const id = String(route.params.id || '')
   if (id) loadAll(id)
 })
-onBeforeUnmount(stopAutoReport)
+onBeforeUnmount(() => {
+  lessonActive = false
+  stopAutoReport()
+})
 onBeforeUnmount(() => { if (fileObserver) { try { fileObserver.disconnect() } catch {} fileObserver = null } })
 
 function onVideoClick() {
@@ -658,12 +679,6 @@ function attachVideoGuards() {
 watch(() => [lesson.value?.allowScrubbing, lesson.value?.allowSpeedChange, videoSrc.value], async () => {
   await nextTick()
   attachVideoGuards()
-})
-
-// 当内容结构变化（视频地址或资料数量），触发一次持久化和解（用于“后期新增内容则重算”）
-watch(() => [String(lesson.value?.videoUrl || ''), (materials.value || []).length], async () => {
-  await nextTick()
-  try { await reconcileStoredProgressWithContent() } catch {}
 })
 
 async function onVideoError() {
@@ -857,6 +872,7 @@ function computeCombinedProgress(): number {
 }
 
 async function reportProgressImmediate(reason?: string) {
+  if (!lessonActive || !materialsKnown) return
   try {
     const progress = Math.min(100, Math.max(0, computeCombinedProgress()))
     const curId = String(lesson.value?.id || '')
