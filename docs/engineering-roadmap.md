@@ -178,6 +178,12 @@ npm --workspaces=false run build
 - 精确组合树 `6716205449d843e68a965f4814759215fe50c3a1`（前端树未变）。JDK17 默认与固定时间两包均通过 18 项测试；SHA-256 分别为 `8ca122bbe4444fb6d74ea30d89c61e5cc9b48bc7d1a0317dc783229fe24212f8` 与 `9bc28548e58cd70e96cebf3ef3ce530f33f7691b67c89d096f55c9ffdb366141`。两包正常合成 TXT、DOCX、PDF、XLSX 提取结果与上轮一致；真实登录、附件、提交、发分与读回、目录及本地模拟 AI 的隔离 H2 流程均通过。未修改产品、模型或生产参数，不等同于完整浏览器或真实 MySQL 验收。
 - 依赖范围修正只在[提交草稿 #5](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/pull/5) `33a9a41ccff8424919d926e1b496c95981edf1fe`；不合并、不部署。
 
+#### 批量附件解析复用同一配置
+
+- [草稿 #5](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/pull/5) `cf72fc3443474be2230b5c8d450d542259d7eaa2` 复用服务实例的 Tika 默认配置，不再每份文档重新初始化解析配置。解析器外层、元数据、处理器和输入流仍逐次创建／关闭，保留原回退路径。这个模式与 [Tika 2.9.2 自带服务的配置用法](https://github.com/apache/tika/blob/2.9.2/tika-server/tika-server-core/src/main/java/org/apache/tika/server/core/resource/TikaResource.java#L91-L119) 一致。19 项 JDK17 测试通过，新增并发混合 TXT／DOCX 的内容与输入流隔离回归。
+- 同机本地合成负载：每轮 8 个工作线程解析 64 份小型 TXT／DOCX／PDF／XLSX；各运行三轮、交错比较且各自预热。工作线程累计分配字节的中位数 `278,291,912→134,856,960`（约少 51.5%），批次时间中位数 `7.07→0.80` 秒，六轮规范化正文摘要相同。仅说明合成小样本的分配开销与批次时间，不是生产内存或线上延迟。
+- 旧包和新包都用隔离 H2 的正常师生账号上传、提交四种合成附件，从教师文件入口提取并转交本地模拟模型；四份正文标记和接口结果逐项一致，没有真实模型请求或成绩发布。包内除提取类的字节码外，其他内容一致。组合树 `2ffa6c80173dcc6ba676604bb7f0a5b40eedfa1d`，JAR SHA-256 `530d422827679d49de5b6153dc94562d24dd594e11f923f3cbbec843d1ab247a`。未改上传限制、评分、模型、前端或发布配置；完整浏览器与真实 MySQL 仍待验收。
+
 ### 接续队列与上线门槛
 
 | 优先级／状态 | 接续 | 证据与完成条件 |
