@@ -119,6 +119,18 @@
 
 - 随后的[HLS 播放器提交](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/commit/246d3c18badb695a6f2712154c704099ccf4e27b) 独立验证正常挂载后离开、加载过程中离开以及挂载失败都不会遗留播放器。Chromium 使用本机模拟播放器和截获的脚本响应做新旧对照，不是实际 CDN、Safari 或 HLS 内容播放验收。精确生产构建、非 HLS 的实际 WebM 回退与进度复跑通过；发布门槛照旧。
 
+### 2026-12-13：文件预览与前端构建入口
+
+- [草稿 #5 文档预览](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/commit/a3c93a89b7ba9600aaf982501090d0a691033a7f) 在切换／离开时取消未完成的 Word 下载，不让迟到的转换结果或错误盖住当前文件；多个 Word 预览共用一次脚本初始化。Chromium 合成对照中同时打开两份文件的脚本标签从 2 个减为 1 个，两组浏览器实际均合并成一次网络请求，不能算作下载流量下降。覆盖 PDF 切换、失败后重试与 ZIP 逐字节下载，保持外部脚本地址和现有 HTML 转换不变；模拟的是组件行为，不代表真实 CDN 或文档格式覆盖。
+- **构建入口实证。** 固定重建分支 `b06ba5dd45fe8605108dfb3ab7191b81334a4e19`、#3 `0b12e12be51c2d85a05f27a0c7272f8ee08ce2f3` 和上述 #5，仅本地组合，树 `8855f39b9f8039ae954bad609195445da405a7e2`。同机 Linux x86-64、Node 24.24.0／npm 11.21.3，两份空目录分别从完整仓库显式使用前端锁和只检出 `frontend` 普通构建。两者实际使用 Vite 5.4.21、DaisyUI 5.5.19、Vue 3.5.29，前端锁散列 `7ef332475fdf1cf3cf18062254f577027e301faa07579e653e08e0e4b24a7dce`，210 个产物路径和文件 SHA-256 完全一致，总清单散列 `5117d8df61524b709de1f64e7b4bd2a71fcc1195eebfdd2e57c776e67980f27b`。
+- 后续建议把这两个入口视为等价复跑方式，并显式记录所用锁文件和 npm 版本。完整仓库的未显式写 `--workspaces=false` 的默认构建仍可能走根锁，不与此前端产物混用。未改任何锁文件、CI 或部署流程，也未新增完整浏览器、真实 MySQL 或线上证据。
+
+```sh
+cd frontend
+npm --workspaces=false ci
+npm --workspaces=false run build
+```
+
 ### 接续队列与上线门槛
 
 | 优先级／状态 | 接续 | 证据与完成条件 |
