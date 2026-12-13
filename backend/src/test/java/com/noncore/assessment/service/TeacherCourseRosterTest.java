@@ -1,0 +1,116 @@
+package com.noncore.assessment.service;
+
+import com.noncore.assessment.dto.response.CourseStudentBasicItem;
+import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.entity.Enrollment;
+import com.noncore.assessment.entity.User;
+import com.noncore.assessment.mapper.CourseMapper;
+import com.noncore.assessment.mapper.EnrollmentMapper;
+import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.mapper.UserMapper;
+import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.function.Function;
+import java.util.stream.LongStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TeacherCourseRosterTest {
+
+    private final List<List<Long>> requestedBatches = new ArrayList<>();
+
+    private TeacherStudentService service(List<Enrollment> roster, Function<List<Long>, List<User>> results) {
+        Course course = new Course();
+        course.setId(7L);
+        course.setTeacherId(9L);
+        return new TeacherStudentServiceImpl(
+                mapper(UserMapper.class, "selectUsersByIds", args -> {
+                    @SuppressWarnings("unchecked")
+                    List<Long> batch = (List<Long>) args[0];
+                    requestedBatches.add(List.copyOf(batch));
+                    return results.apply(batch);
+                }),
+                mapper(EnrollmentMapper.class, "selectEnrollmentsByCourseId", args -> roster),
+                mapper(GradeMapper.class, "calculateCourseAverageScore", args ->
+                        Long.valueOf(1L).equals(args[0]) ? new BigDecimal("88.5") : BigDecimal.ZERO),
+                mapper(CourseMapper.class, "selectCourseById", args -> course),
+                null, null, null, null, null, null);
+    }
+
+    private static <T> T mapper(Class<T> type, String allowedMethod, Function<Object[], Object> apply) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, method, args) -> {
+            assertEquals(allowedMethod, method.getName(), "Unexpected " + type.getSimpleName() + " call");
+            return apply.apply(args);
+        }));
+    }
+
+    @Test
+    void preservesEnrollmentOrderDuplicateAndFirstNullProgressAfterFiltering() {
+        User first = user(1L);
+        first.setFirstName("宁");
+        first.setLastName("张");
+        first.setNickname("Alpha");
+        first.setStudentNo("A-01");
+        User second = user(2L);
+        second.setStudentNo("A-02");
+
+        var service = service(List.of(enrollment(1L, null), enrollment(null, 15.0), enrollment(2L, 30.0),
+                enrollment(1L, 90.0), enrollment(3L, 99.0)), batch -> List.of(second, first));
+
+        var firstPage = service.getCourseStudentsBasic(9L, 7L, 1, 2, "a-0");
+        assertEquals(3L, firstPage.getTotal());
+        assertEquals(List.of(1L, 2L), firstPage.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
+        assertEquals("张宁", firstPage.getItems().get(0).getStudentName());
+        assertNull(firstPage.getItems().get(0).getProgress());
+        assertEquals(88.5, firstPage.getItems().get(0).getAverageGrade());
+        assertEquals(30.0, firstPage.getItems().get(1).getProgress());
+
+        var secondPage = service.getCourseStudentsBasic(9L, 7L, 2, 2, "a-0");
+        assertEquals(firstPage.getItems().get(0), secondPage.getItems().get(0));
+        assertEquals(List.of(List.of(1L, 2L, 3L), List.of(1L, 2L, 3L)), requestedBatches);
+    }
+
+    @Test
+    void loadsAFullRosterInBoundedBatchesWithoutDependingOnMapperOrder() {
+        List<Long> ids = LongStream.rangeClosed(1, 501).boxed().toList();
+        var service = service(ids.stream().map(id -> enrollment(id, 100.0)).toList(), batch -> {
+            List<User> result = new ArrayList<>(batch.stream().map(TeacherCourseRosterTest::user).toList());
+            Collections.reverse(result);
+            return result;
+        });
+
+        var roster = service.getCourseStudentsBasic(9L, 7L, null, null, null);
+        assertEquals(501L, roster.getTotal());
+        assertEquals(ids, roster.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
+        assertEquals(List.of(ids.subList(0, 500), ids.subList(500, 501)), requestedBatches);
+    }
+
+    @Test
+    void doesNotQueryUsersWhenNoEnrollmentReferencesAStudent() {
+        var service = service(List.of(enrollment(null, null)), batch -> fail("No students to query"));
+        var roster = service.getCourseStudentsBasic(9L, 7L, null, null, null);
+        assertEquals(0L, roster.getTotal());
+        assertEquals(List.of(), roster.getItems());
+        assertTrue(requestedBatches.isEmpty());
+    }
+
+    private static Enrollment enrollment(Long id, Double progress) {
+        Enrollment enrollment = new Enrollment();
+        enrollment.setStudentId(id);
+        enrollment.setProgress(progress);
+        return enrollment;
+    }
+
+    private static User user(Long id) {
+        User user = new User();
+        user.setId(id);
+        user.setUsername("synthetic-student-" + id);
+        return user;
+    }
+}

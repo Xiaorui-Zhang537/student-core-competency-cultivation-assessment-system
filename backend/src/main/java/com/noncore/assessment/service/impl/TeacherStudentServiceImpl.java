@@ -5,6 +5,7 @@ import com.noncore.assessment.dto.response.TeacherStudentActivityResponse;
 import com.noncore.assessment.dto.response.CourseStudentBasicResponse;
 import com.noncore.assessment.dto.response.CourseStudentBasicItem;
 import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.entity.Enrollment;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
@@ -24,11 +25,17 @@ import com.noncore.assessment.dto.response.AbilityRadarResponse;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 @Service
 public class TeacherStudentServiceImpl implements TeacherStudentService {
+
+    private static final int ROSTER_USER_BATCH_SIZE = 500;
 
     private final UserMapper userMapper;
     private final GradeMapper gradeMapper;
@@ -203,14 +210,26 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                     .build();
         }
 
-        // 过滤关键字（按学生姓名/学号）
-        List<Long> studentIds = new java.util.ArrayList<>();
-        for (com.noncore.assessment.entity.Enrollment e : enrollments) {
-            if (e.getStudentId() != null) studentIds.add(e.getStudentId());
+        // 保留选课记录的顺序和重复项；进度仍取同一学生的首条记录。
+        Map<Long, Enrollment> firstEnrollmentByStudentId = new LinkedHashMap<>();
+        for (Enrollment enrollment : enrollments) {
+            if (enrollment.getStudentId() != null) {
+                firstEnrollmentByStudentId.putIfAbsent(enrollment.getStudentId(), enrollment);
+            }
         }
-        java.util.List<CourseStudentBasicItem> items = new java.util.ArrayList<>();
-        for (Long sid : studentIds) {
-            com.noncore.assessment.entity.User u = userMapper.selectUserById(sid);
+        List<Long> distinctIds = new ArrayList<>(firstEnrollmentByStudentId.keySet());
+        Map<Long, User> userById = new HashMap<>();
+        for (int start = 0; start < distinctIds.size(); start += ROSTER_USER_BATCH_SIZE) {
+            int end = Math.min(start + ROSTER_USER_BATCH_SIZE, distinctIds.size());
+            for (User user : userMapper.selectUsersByIds(distinctIds.subList(start, end))) {
+                userById.put(user.getId(), user);
+            }
+        }
+
+        List<CourseStudentBasicItem> items = new ArrayList<>();
+        for (Enrollment enrollment : enrollments) {
+            Long sid = enrollment.getStudentId();
+            User u = userById.get(sid);
             if (u == null) continue;
             if (keyword != null && !keyword.trim().isEmpty()) {
                 String name = u.getNickname() != null ? u.getNickname() : u.getUsername();
@@ -223,14 +242,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                 }
             }
             java.math.BigDecimal avg = gradeMapper.calculateCourseAverageScore(sid, courseId);
-            // progress 可从 Enrollment 冗余获取（若表有 progress 字段）
-            Double progress = null;
-            for (com.noncore.assessment.entity.Enrollment e : enrollments) {
-                if (sid.equals(e.getStudentId())) {
-                    progress = e.getProgress();
-                    break;
-                }
-            }
+            Double progress = firstEnrollmentByStudentId.get(sid).getProgress();
             String displayName;
             boolean hasCnName = (u.getLastName() != null && !u.getLastName().isBlank()) || (u.getFirstName() != null && !u.getFirstName().isBlank());
             if (hasCnName) {
