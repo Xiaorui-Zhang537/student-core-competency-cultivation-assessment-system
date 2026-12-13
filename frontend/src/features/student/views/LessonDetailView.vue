@@ -283,6 +283,12 @@ const videoWatchedSeconds = ref(0)
 let fileObserver: IntersectionObserver | null = null
 const requiredWatchPercent = 0.98
 let hls: any = null
+
+function releaseHls() {
+  const player = hls
+  hls = null
+  try { player?.destroy() } catch {}
+}
 let lastAllowedTime = 0
 let guardsBoundForSrc = ''
 
@@ -613,6 +619,7 @@ onBeforeUnmount(() => {
   lessonActive = false
   videoRequest.abort()
   releaseVideoUrl()
+  releaseHls()
   stopAutoReport()
 })
 onBeforeUnmount(() => { if (fileObserver) { try { fileObserver.disconnect() } catch {} fileObserver = null } })
@@ -725,7 +732,7 @@ async function onVideoError() {
     // HLS 回退提示
     if (/\.m3u8(\?|$)/i.test(v)) {
       const ok = await trySetupHls(v)
-      if (!ok) videoError.value = (t('student.courses.video.hlsNotSupported') as any) || '该浏览器不支持 HLS 播放，请尝试使用 Safari 或更换视频格式。'
+      if (lessonActive && !ok) videoError.value = (t('student.courses.video.hlsNotSupported') as any) || '该浏览器不支持 HLS 播放，请尝试使用 Safari 或更换视频格式。'
     } else {
       videoError.value = (t('student.courses.video.playFailed') as any) || '视频播放失败，请检查网络或文件格式。'
     }
@@ -736,6 +743,7 @@ async function onVideoError() {
 }
 
 async function trySetupHls(url: string): Promise<boolean> {
+  if (!lessonActive) return false
   try {
     // 若浏览器原生支持（如 Safari），无需 HLS.js
     const v = videoRef.value
@@ -749,12 +757,18 @@ async function trySetupHls(url: string): Promise<boolean> {
       if (!ok) return false
       HlsCtor = (window as any).Hls
     }
-    if (hls) { try { hls.destroy() } catch {} hls = null }
+    if (!lessonActive || videoRef.value !== v) return false
+    releaseHls()
     if (HlsCtor && HlsCtor.isSupported && HlsCtor.isSupported()) {
-      hls = new HlsCtor()
-      hls.loadSource(url)
-      hls.attachMedia(v)
-      return true
+      const player = new HlsCtor()
+      hls = player
+      try {
+        player.loadSource(url)
+        player.attachMedia(v)
+        return true
+      } catch {
+        releaseHls()
+      }
     }
     return false
   } catch {
