@@ -819,6 +819,7 @@ import GlassDateTimePicker from '@/components/ui/inputs/GlassDateTimePicker.vue'
 import SegmentedPills from '@/components/ui/SegmentedPills.vue'
 import AnimatedScoreBar from '@/features/teacher/components/grading/AnimatedScoreBar.vue'
 import ReturnForResubmitModal from '@/features/teacher/components/grading/ReturnForResubmitModal.vue'
+import { returnedSubmissionStatus } from '@/features/teacher/components/grading/returnedSubmissionStatus'
 import { useRafTweenNumber } from '@/shared/composables/useRafTweenNumber'
 import { exportNodeAsPng, exportNodeAsPdf, exportNodeAsPdfBlob, applyExportGradientsInline } from '@/shared/utils/exporters'
 import JSZip from 'jszip'
@@ -1209,13 +1210,7 @@ const loadSubmission = async () => {
       if (mbti) submission.mbti = String(mbti)
     } catch {}
   }
-  const toMs = (v: any): number => {
-    if (!v) return NaN
-    if (typeof v === 'number') return v
-    const s = String(v)
-    const d = new Date(s.includes(' ') && !s.includes('T') ? s.replace(' ', 'T') : s)
-    return d.getTime()
-  }
+  let fetchedSubmissionStatus: unknown
   try {
     const submissionId = String(route.params.submissionId || '')
     const assignmentId = String(route.params.assignmentId || '')
@@ -1223,7 +1218,8 @@ const loadSubmission = async () => {
       try {
   const sRes = await submissionApi.getSubmissionById(submissionId)
         const s = pickData(sRes)
-    Object.assign(submission, s)
+        fetchedSubmissionStatus = s?.status
+        Object.assign(submission, s)
         if (!submission.status) submission.status = 'submitted'
       } catch (e) {
         // 容错：提交不存在时也允许进入评分（视为未提交）
@@ -1269,19 +1265,12 @@ const loadSubmission = async () => {
         if (sg && (sg.id || sg.grade_id)) {
           const gStatus = String((sg.status || sg.grade_status || '')).toLowerCase()
           if (gStatus === 'returned') {
-            // 若在打回之后已有重新提交 → 显示已提交；否则按是否超期显示未提交/已退回
-            const untilMs = toMs(sg.resubmitUntil || sg.resubmit_until)
-            const nowMs = Date.now()
-            const updatedMs = toMs(sg.updatedAt || sg.updated_at || sg.gradedAt || sg.graded_at)
-            const submittedMs = toMs((submission as any).submittedAt)
-            const resubmittedAfterReturn = Number.isFinite(submittedMs) && Number.isFinite(updatedMs) && submittedMs > updatedMs
-            if (resubmittedAfterReturn) {
-              submission.status = 'submitted'
-            } else if (Number.isFinite(untilMs) && nowMs > untilMs) {
-              submission.status = 'unsubmitted'
-            } else {
-              submission.status = 'returned'
-            }
+            submission.status = returnedSubmissionStatus(
+              fetchedSubmissionStatus,
+              submission.submittedAt,
+              sg.updatedAt || sg.updated_at || sg.gradedAt || sg.graded_at,
+              sg.resubmitUntil || sg.resubmit_until
+            )
           } else if (gStatus === 'published') {
             submission.status = 'graded'
           } else if (!submissionId) {
