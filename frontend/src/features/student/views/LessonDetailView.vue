@@ -258,6 +258,23 @@ const savedLessonRating = ref(0)
 const ratingSaving = ref(false)
 const videoRef = ref<HTMLVideoElement | null>(null)
 const videoSrc = ref<string>('')
+const videoRequest = new AbortController()
+let ownedVideoUrl: string | undefined
+
+function releaseVideoUrl() {
+  if (!ownedVideoUrl) return
+  URL.revokeObjectURL(ownedVideoUrl)
+  ownedVideoUrl = undefined
+}
+
+function setVideoBlob(blob: Blob, type: string) {
+  if (videoRequest.signal.aborted) return
+  releaseVideoUrl()
+  ownedVideoUrl = URL.createObjectURL(blob)
+  videoSrc.value = ownedVideoUrl
+  videoType.value = type
+  videoError.value = ''
+}
 const videoType = ref<string>('video/mp4')
 const videoError = ref('')
 const videoProgress = ref(0)
@@ -381,11 +398,10 @@ async function loadAll(lessonId: string) {
       // 直接使用 /download 播放通常可行；部分环境下需要带 token 的 blob URL
       try {
         const blob: Blob = await fetchVideoBlob(String(id))
-        videoType.value = blob.type || 'video/mp4'
-        const url = URL.createObjectURL(blob)
-        videoSrc.value = url
-        videoError.value = ''
+        setVideoBlob(blob, blob.type || 'video/mp4')
+        if (!lessonActive) return
       } catch {
+        if (!lessonActive) return
         videoSrc.value = buildAuthedFileUrl(`/files/${encodeURIComponent(String(id))}/preview?inline=1`)
         videoType.value = 'video/mp4'
         videoError.value = ''
@@ -398,10 +414,10 @@ async function loadAll(lessonId: string) {
         try {
           const id = m[1]
           const blob: Blob = await fetchVideoBlob(String(id))
-          videoType.value = blob.type || guessMimeFromUrl(direct)
-          videoSrc.value = URL.createObjectURL(blob)
-          videoError.value = ''
+          setVideoBlob(blob, blob.type || guessMimeFromUrl(direct))
+          if (!lessonActive) return
         } catch {
+          if (!lessonActive) return
           const id = m[1]
           videoSrc.value = buildAuthedFileUrl(`/files/${encodeURIComponent(String(id))}/stream`)
           videoType.value = guessMimeFromUrl(direct)
@@ -595,6 +611,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   lessonActive = false
+  videoRequest.abort()
+  releaseVideoUrl()
   stopAutoReport()
 })
 onBeforeUnmount(() => { if (fileObserver) { try { fileObserver.disconnect() } catch {} fileObserver = null } })
@@ -682,6 +700,7 @@ watch(() => [lesson.value?.allowScrubbing, lesson.value?.allowSpeedChange, video
 })
 
 async function onVideoError() {
+  if (!lessonActive) return
   try {
     const v = String(lesson.value?.videoUrl || '')
     if (!v) return
@@ -689,18 +708,16 @@ async function onVideoError() {
     if (!/^blob:/.test(videoSrc.value)) {
       if (/^\d+$/.test(v)) {
         const blob: Blob = await fetchVideoBlob(String(v))
-        videoType.value = blob.type || 'video/mp4'
-        videoSrc.value = URL.createObjectURL(blob)
-        videoError.value = ''
+        setVideoBlob(blob, blob.type || 'video/mp4')
+        if (!lessonActive) return
         await nextTick(); videoRef.value?.load?.()
         return
       }
       const m = v.match(/\/files\/(\d+)\/(?:download|preview|stream)(\b|$)/)
       if (v.startsWith(baseURL) && m && m[1]) {
         const blob: Blob = await fetchVideoBlob(String(m[1]))
-        videoType.value = blob.type || guessMimeFromUrl(v)
-        videoSrc.value = URL.createObjectURL(blob)
-        videoError.value = ''
+        setVideoBlob(blob, blob.type || guessMimeFromUrl(v))
+        if (!lessonActive) return
         await nextTick(); videoRef.value?.load?.()
         return
       }
@@ -713,6 +730,7 @@ async function onVideoError() {
       videoError.value = (t('student.courses.video.playFailed') as any) || '视频播放失败，请检查网络或文件格式。'
     }
   } catch {
+    if (!lessonActive) return
     videoError.value = (t('student.courses.video.playFailed') as any) || '视频播放失败，请检查网络或文件格式。'
   }
 }
@@ -769,9 +787,11 @@ async function fetchVideoBlob(id: string): Promise<Blob> {
     `/files/${encodeURIComponent(id)}/download`
   ]
   let lastErr: any = null
+  const signal = videoRequest.signal
   for (const path of tries) {
+    signal.throwIfAborted()
     try {
-      const resp: any = await client.get(path, { responseType: 'blob' })
+      const resp: any = await client.get(path, { responseType: 'blob', signal })
       const blob: Blob = resp instanceof Blob ? resp : new Blob([resp])
       if (blob && blob.size > 0) return blob
     } catch (e) {
