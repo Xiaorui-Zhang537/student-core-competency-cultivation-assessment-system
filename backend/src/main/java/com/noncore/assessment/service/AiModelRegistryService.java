@@ -15,6 +15,7 @@ public class AiModelRegistryService {
     public static final String AUDIENCE_STUDENT = "student";
     public static final String SURFACE_ASSISTANT = "assistant";
     public static final String SURFACE_VOICE = "voice";
+    public static final String SURFACE_GRADING = "grading";
 
     private static final String LITE = "volc/doubao-seed-2.0-lite";
     private static final String MINI = "volc/doubao-seed-2.0-mini";
@@ -25,6 +26,8 @@ public class AiModelRegistryService {
     private static final Set<String> CHAT_MODELS = Set.of(LITE, MINI, PRO,
             "google/gemini-2.5-pro", "google/gemini-2.5-flash", "google/gemini-2.5-flash-lite",
             "glm-4.5-air", "glm-4.6", "glm-4.6v");
+    // 已有教师批改页面的三个选项；仅用于目录，不改变评分请求可接受的模型。
+    private static final Set<String> GRADING_CATALOG_MODELS = Set.of(PRO, "google/gemini-2.5-pro", "glm-4.6");
     private static final Set<String> VOICE_MODELS = Set.of(VOLC_VOICE, GOOGLE_AUDIO_VOICE, GOOGLE_TEXT_VOICE);
     private static final Map<String, String> ALIASES = Map.of(
             "z-ai/glm-4.5-air", "glm-4.5-air",
@@ -86,6 +89,24 @@ public class AiModelRegistryService {
             case MINI -> configuration.getModels().getDoubaoSeed20Mini();
             case PRO -> configuration.getModels().getDoubaoSeed20Pro();
             default -> model;
+        };
+    }
+
+    Set<String> catalogModelIds(String surface) {
+        return switch (surface) {
+            case SURFACE_ASSISTANT -> CHAT_MODELS;
+            case SURFACE_VOICE -> VOICE_MODELS;
+            case SURFACE_GRADING -> GRADING_CATALOG_MODELS;
+            default -> throw new IllegalArgumentException("Unsupported AI surface");
+        };
+    }
+
+    String catalogConfiguredDefault(String surface) {
+        return switch (surface) {
+            case SURFACE_ASSISTANT -> defaultAssistantModel();
+            case SURFACE_VOICE -> normalizeVoiceModel(null, null);
+            case SURFACE_GRADING -> normalizeGradingModel(null);
+            default -> throw new IllegalArgumentException("Unsupported AI surface");
         };
     }
 
