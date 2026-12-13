@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Submission;
+import com.noncore.assessment.mapper.projection.AssignmentSubmissionCounts;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.ResultMap;
@@ -124,8 +125,8 @@ public interface SubmissionMapper {
 
     List<com.noncore.assessment.dto.response.TeacherDashboardResponse.PendingGradingDto> findPendingByTeacher(@Param("teacherId") Long teacherId, @Param("limit") int limit);
 
-    /** 统计作业提交（排除软删除） */
-    long countByAssignment(@Param("assignmentId") Long assignmentId);
+    /** 一次读取作业全部提交记录数和已评分记录数。 */
+    AssignmentSubmissionCounts countAssignmentSubmissionStatuses(@Param("assignmentId") Long assignmentId);
 
     /**
      * 按天统计学生提交数量（用于完成率趋势的分子）

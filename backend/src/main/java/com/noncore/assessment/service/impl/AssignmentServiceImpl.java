@@ -371,16 +371,10 @@ public class AssignmentServiceImpl implements AssignmentService {
         Assignment assignment = getAssignmentById(assignmentId);
         // 若需要限制教师只能查看自己作业的统计，可在此校验 assignment.getTeacherId()
         long totalEnrolled = enrollmentMapper.countActiveByCourse(assignment.getCourseId());
-        long submitted = submissionMapper.countByAssignment(assignmentId);
-        // 通过聚合查询获取已评分数量
-        java.util.Map<String, Object> agg = submissionMapper.getSubmissionStatistics(assignmentId);
-        long graded = 0L;
-        if (agg != null) {
-            Object gv = agg.get("graded_count");
-            if (gv != null) {
-                try { graded = Long.parseLong(String.valueOf(gv)); } catch (Exception ignored) { }
-            }
-        }
+        // 保留原统计口径：所有提交记录计入总数，只有 graded 算已评分。
+        var counts = submissionMapper.countAssignmentSubmissionStatuses(assignmentId);
+        long submitted = counts.total();
+        long graded = counts.graded();
         long unsubmitted = Math.max(0L, totalEnrolled - submitted);
         long ungraded = Math.max(0L, submitted - graded);
         return AssignmentSubmissionStatsResponse.builder()

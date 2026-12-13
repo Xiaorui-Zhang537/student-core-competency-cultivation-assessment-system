@@ -4,6 +4,14 @@
 
 <mapper namespace="com.noncore.assessment.mapper.SubmissionMapper">
 
+    <resultMap id="AssignmentSubmissionCountsMap"
+               type="com.noncore.assessment.mapper.projection.AssignmentSubmissionCounts">
+        <constructor>
+            <arg column="total_submissions" javaType="_long"/>
+            <arg column="graded_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
     <!-- 结果映射 -->
     <resultMap id="SubmissionResultMap" type="com.noncore.assessment.entity.Submission">
         <id property="id" column="id"/>
@@ -188,8 +196,11 @@
     </select>
 
     <!-- 统计作业提交（排除软删除），如无deleted字段则与 countByAssignmentId 等价 -->
-    <select id="countByAssignment" resultType="long">
-        SELECT COUNT(*) FROM submissions WHERE assignment_id = #{assignmentId}
+    <select id="countAssignmentSubmissionStatuses" resultMap="AssignmentSubmissionCountsMap">
+        SELECT COUNT(*) AS total_submissions,
+               COUNT(CASE WHEN status = 'graded' THEN 1 END) AS graded_count
+        FROM submissions
+        WHERE assignment_id = #{assignmentId}
     </select>
 
     <!-- 获取提交的成绩详情：只为当前学生匹配到的成绩计算排名。 -->
