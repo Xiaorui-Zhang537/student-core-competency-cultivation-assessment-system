@@ -116,6 +116,24 @@
         ORDER BY sa.current_score DESC
     </select>
 
+    <!-- 使用本次读取的在读名单，避免重新查询选课而混用不同时间点的名单。 -->
+    <select id="selectClassStatsRows" resultMap="StudentAbilityResultMap">
+        SELECT sa.id, sa.student_id, sa.current_score, sa.level
+        FROM student_abilities sa
+        WHERE sa.dimension_id = #{dimensionId}
+        <choose>
+            <when test="studentIds == null or studentIds.isEmpty()">
+                AND 1 = 0
+            </when>
+            <when test="studentIds.size() &lt;= 1000">
+                AND sa.student_id IN
+                <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">
+                    #{studentId,jdbcType=BIGINT}
+                </foreach>
+            </when>
+        </choose>
+    </select>
+
     <!-- 分页查询学生能力记录 -->
     <select id="selectStudentAbilitiesWithPagination" resultMap="StudentAbilityResultMap">
         SELECT sa.*,
