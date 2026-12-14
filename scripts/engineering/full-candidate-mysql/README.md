@@ -59,3 +59,9 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 `--verify-course-report` 在同一浏览器恢复场景加验教师课程表现 CSV。教师正常登录后，通过 HTTP 读取自己课程的分页列表和真实 CSV 下载响应；用原生 MySQL 已发布成绩对账学生 ID 和均分，并核对 CSV 的五个维度分数/评级与列表一致。验证带逗号、双引号的合成中文姓名可以正确解析，搜索命中和零结果均正确。首次发布 88 分、真实浏览器退回重交后重新发 89 分，两次均通过；没有在浏览器里点击 CSV 按钮，也没有验证未发布成绩的导出行为。
 
 **2026-12-14 成绩报表验收：** [CI 49280711206](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49280711206)，job `151622495584`，测试树 `308f4bf0faef805ee5e1b120e350b6ba319cb6ea`。仍为同一组合树 `88a83e91e8631f217e3374cf122fc6cef16abc1d`、隔离 MySQL 8.4.13；仅加验收，不变更成绩或报表规则，不涉及生产数据或发布批准。
+
+### 200 人课程报表查询基线
+
+[原生 MySQL 基准通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49294029818)，job `151668567899`，测试树 `af321fca0e3beb36246009efe2089d4c99203e10`。固定候选 `88a83e91e8631f217e3374cf122fc6cef16abc1d`、隔离 MySQL 8.4.13，用 200 个选课学生、200 条已发布成绩和 800 条课时进度对账真实教师列表与 CSV。分页 20 人、导出 200 人或搜索后仅导出 1 人，每次原生 `Com_select` 增量均为 **2,212**；分页和搜索在当前实现中没有减少前置计算。默认执行器且不打开语句日志，预热三次后各取八次：成功轮分页中位 806 ms、全量 CSV 771 ms。此前同候选两次探索轮的延迟更短，不能作为线上 SLA 或将微小差异归因于某个改动。
+
+`report_scale.py` 用独立临时参数启用 SIMPLE 作诊断（默认 REUSE 的 `Preparing` 数不能代表查询执行数），保持相同合成数据和业务返回：SESSION 下每请求实际准备课时总数查询 1 次、完成率查询 200 次；STATEMENT 对照为 200 次、400 次，总 `Com_select` 上升至 4,006。两种诊断模式结果一致。默认配置已经合并相同参数的重复查询，不把删除重复 Java 调用算成数据库提速。不改变默认缓存，下一步测批量取各学生数据，保留分页、筛选、五维口径与报表字段。
