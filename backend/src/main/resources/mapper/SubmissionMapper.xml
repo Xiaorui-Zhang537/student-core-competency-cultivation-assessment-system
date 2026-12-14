@@ -116,6 +116,25 @@
         ORDER BY s.created_at DESC
     </select>
 
+    <resultMap id="StudentLatestSubmissionMap"
+               type="com.noncore.assessment.mapper.projection.StudentLatestSubmission">
+        <constructor>
+            <arg column="student_id" javaType="java.lang.Long"/>
+            <arg column="submitted_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectLatestSubmittedAt" resultMap="StudentLatestSubmissionMap">
+        SELECT student_id, MAX(submitted_at) AS submitted_at
+        FROM submissions
+        WHERE submitted_at IS NOT NULL
+          AND student_id IN
+          <foreach collection="studentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND assignment_id IN
+          <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY student_id
+    </select>
+
     <!-- 分页查询学生提交 -->
     <select id="selectByStudentIdWithPagination" resultMap="SubmissionResultMap">
         SELECT

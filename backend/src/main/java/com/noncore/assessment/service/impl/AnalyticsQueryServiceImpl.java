@@ -14,6 +14,7 @@ import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.*;
+import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
 import com.noncore.assessment.service.AbilityAnalyticsService;
 import com.noncore.assessment.service.AnalyticsQueryService;
 import org.slf4j.Logger;
@@ -52,6 +53,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
     private final AbilityAnalyticsService abilityAnalyticsService;
 
     private static final Map<String, String> DIMENSION_NAME_TO_CODE;
+    private static final int REPORT_BATCH_SIZE = 500;
     private static final double HIGH_THRESHOLD = 75.0;
 
     static {
@@ -215,6 +217,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
         final Set<Long> courseAssignmentIds = assignments.stream().map(Assignment::getId).collect(Collectors.toSet());
 
+        Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
+
         // 构建条目并计算平均分（基于该课程的作业）
         List<CourseStudentPerformanceItem> items = new ArrayList<>();
         for (User s : students) {
@@ -245,17 +249,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                         .orElse(null);
             }
 
-            // 最近提交时间（限定为本课程的作业）
-            java.time.LocalDateTime lastSubmissionAt = null;
-            java.util.List<com.noncore.assessment.entity.Submission> submissions = submissionMapper.selectByStudentId(s.getId());
-            if (submissions != null && !submissions.isEmpty()) {
-                lastSubmissionAt = submissions.stream()
-                        .filter(sub -> sub.getAssignmentId() != null && courseAssignmentIds.contains(sub.getAssignmentId()))
-                        .map(com.noncore.assessment.entity.Submission::getSubmittedAt)
-                        .filter(Objects::nonNull)
-                        .max(java.time.LocalDateTime::compareTo)
-                        .orElse(null);
-            }
+            LocalDateTime lastSubmissionAt = lastSubmissions.get(s.getId());
 
             // enrollment 回退（进入课程/访问行为）
             java.time.LocalDateTime enrollmentLastAccess = null;
@@ -425,6 +419,25 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                 .activeStudents(activeCount)
                 .passRate(passRate)
                 .build();
+    }
+
+    private Map<Long, LocalDateTime> latestSubmissions(List<User> students, Set<Long> assignmentIds) {
+        if (students.isEmpty() || assignmentIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> studentIds = students.stream().map(User::getId).distinct().toList();
+        List<Long> assignments = new ArrayList<>(assignmentIds);
+        Map<Long, LocalDateTime> latest = new HashMap<>();
+        for (int i = 0; i < studentIds.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> studentBatch = studentIds.subList(i, Math.min(i + REPORT_BATCH_SIZE, studentIds.size()));
+            for (int j = 0; j < assignments.size(); j += REPORT_BATCH_SIZE) {
+                List<Long> assignmentBatch = assignments.subList(j, Math.min(j + REPORT_BATCH_SIZE, assignments.size()));
+                for (StudentLatestSubmission row : submissionMapper.selectLatestSubmittedAt(studentBatch, assignmentBatch)) {
+                    latest.merge(row.studentId(), row.submittedAt(), (a, b) -> a.isAfter(b) ? a : b);
+                }
+            }
+        }
+        return latest;
     }
 
     private String resolveDisplayName(User user) {

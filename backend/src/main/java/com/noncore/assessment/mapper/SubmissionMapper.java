@@ -2,6 +2,7 @@ package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Submission;
 import com.noncore.assessment.mapper.projection.AssignmentSubmissionCounts;
+import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.ResultMap;
@@ -57,6 +58,11 @@ public interface SubmissionMapper {
      * 根据学生ID查询提交列表
      */
     List<Submission> selectByStudentId(@Param("studentId") Long studentId);
+
+    /** 批量读取指定作业范围内每位学生最近一次非空提交时间。 */
+    List<StudentLatestSubmission> selectLatestSubmittedAt(
+            @Param("studentIds") List<Long> studentIds,
+            @Param("assignmentIds") List<Long> assignmentIds);
 
     /**
      * 分页查询学生提交
