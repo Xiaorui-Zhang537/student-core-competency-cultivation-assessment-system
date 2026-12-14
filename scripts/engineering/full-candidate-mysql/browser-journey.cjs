@@ -72,8 +72,10 @@ let stage='startup', browser, contexts=[];
   const student=await login('student',2001);
   const teacher=await login('teacher',9,'/teacher/assignments/1058/submissions');
   stage='open the existing published attempt from the teacher submission list';
-  let rowAction=teacher.getByRole('button',{name:'评分',exact:true});
-  await rowAction.click();
+  const gradedCard = teacher.locator('.slot-container').filter({
+    has:teacher.getByText('已评分', {exact:true})
+  });
+  await gradedCard.getByRole('button', {name:'评分', exact:true}).click();
   const gradeRoute=`/teacher/assignments/1058/submissions/${submissionId}/grade`;
   await teacher.waitForURL(u=>u.pathname===gradeRoute);
   await teacher.getByText('Synthetic ordinary student submission',{exact:true}).waitFor();
@@ -258,7 +260,7 @@ let stage='startup', browser, contexts=[];
       const data = await good(response);
       assert.equal(data.total, 11);
       assert.equal(data.items.length, count);
-      await teacher.locator('.pg-current').getByText(String(page), {exact:true}).waitFor();
+      await teacher.locator('.pg-current').filter({hasText:new RegExp('^'+page+'$')}).waitFor();
       for (const [index, item] of data.items.entries()) {
         await rankingRows.nth(index).getByText(item.studentName, {exact:true}).waitFor();
       }
