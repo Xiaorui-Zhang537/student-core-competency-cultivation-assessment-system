@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Bounded mixed teacher/classroom workload; only an owned disposable loopback fixture."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import math
+from pathlib import Path
+import random
+import re
+import shutil
+import signal
+import statistics
+import subprocess
+import tempfile
+from threading import Barrier
+import time
+
+import check
+import journey
+
+READERS = tuple(range(30001, 30021))
+WRITERS = tuple(range(31001, 31121))
+GRADE_ASSIGNMENT = 2400
+WRITE_ASSIGNMENTS = (2411, 2412, 2413, 2414)
+FEEDBACK = "Synthetic published grade for mixed classroom comparison"
+CONTENT = "Synthetic first submission"
+PACE = .010
+COUNT = 100
+WRITES = 30
+
+
+def fixture(mysql):
+    # Copy only the existing disposable student's seeded test hash, not any production record.
+    for cohort in (READERS, WRITERS):
+        sql = " UNION ALL ".join(
+            f"SELECT {i},'mixed-fixture-{i}','mixed-{i}@example.test',password,'student','active',TRUE FROM users WHERE id=2001"
+            for i in cohort)
+        mysql.sql(("INSERT INTO users(id,username,email,password,role,status,email_verified) " + sql + ";").encode())
+        ids = ",".join(map(str, cohort))
+        mysql.sql(f"INSERT INTO enrollments(course_id,student_id,status) SELECT 7,id,'active' FROM users WHERE id IN ({ids});".encode())
+    rows = ",".join(f"({i},7,9,'Synthetic mixed fixture {i}','published','normal')" for i in (GRADE_ASSIGNMENT, *WRITE_ASSIGNMENTS))
+    mysql.sql(f"INSERT INTO assignments(id,course_id,teacher_id,title,status,assignment_type) VALUES {rows};".encode())
+    # Coherent read fixture: real enrolled owner, graded submission, published score.
+    mysql.sql((f"INSERT INTO submissions(assignment_id,student_id,content,status,submitted_at) "
+               f"SELECT {GRADE_ASSIGNMENT},id,'Synthetic pre-existing graded submission','graded',NOW() FROM users "
+               f"WHERE id BETWEEN {READERS[0]} AND {READERS[-1]};").encode())
+    mysql.sql(f"UPDATE assignments SET submission_count={len(READERS)} WHERE id={GRADE_ASSIGNMENT};".encode())
+    mysql.sql((f"INSERT INTO grades(student_id,assignment_id,submission_id,grader_id,score,max_score,status,feedback,published_at) "
+               f"SELECT student_id,assignment_id,id,9,88,100,'published','{FEEDBACK}',NOW() FROM submissions "
+               f"WHERE assignment_id={GRADE_ASSIGNMENT};").encode())
+
+
+def login(uid):
+    return journey.login(f"mixed-fixture-{uid}", uid, "student")
+
+
+def read(uid, token):
+    r = journey.api(f"/grades/student/{uid}/assignment/{GRADE_ASSIGNMENT}", token)
+    check.require(r["studentId"] == uid and r["assignmentId"] == GRADE_ASSIGNMENT and
+                  r["status"] == "published" and r["score"] == 88 and r["feedback"] == FEEDBACK,
+                  "Published grade read differs from the synthetic fixture.")
+
+
+def write(uid, token, assignment):
+    r = journey.api(f"/assignments/{assignment}/submit", token, {"content": CONTENT})
+    check.require(r["studentId"] == uid and r["assignmentId"] == assignment and r["id"] > 0 and
+                  r["status"] == "submitted" and r["submissionCount"] == 1 and r["content"] == CONTENT,
+                  "First submission differs from the synthetic request.")
+
+
+def p95(samples):
+    return sorted(samples)[math.ceil(.95 * len(samples)) - 1]
+
+
+def wave(tokens, number, paced):
+    assignment = WRITE_ASSIGNMENTS[number]
+    writers = WRITERS[number * WRITES:(number + 1) * WRITES]
+    readers = [READERS[i % len(READERS)] for i in range(COUNT - WRITES)]
+    jobs = [("write", uid) for uid in writers] + [("read", uid) for uid in readers]
+    # Keep the read/write sequence and synthetic data shape fixed across all four waves.
+    random.Random(2114).shuffle(jobs)
+    barrier = Barrier(COUNT, timeout=20)
+    def perform(arg):
+        i, (kind, uid) = arg
+        barrier.wait()
+        if paced:
+            time.sleep(i * PACE)
+        start = time.perf_counter()
+        if kind == "read":
+            read(uid, tokens[uid])
+        else:
+            write(uid, tokens[uid], assignment)
+        return kind, start, time.perf_counter()
+
+    with ThreadPoolExecutor(max_workers=COUNT) as pool:
+        rows = list(pool.map(perform, enumerate(jobs)))
+    check.require(len(rows) == COUNT, "Incomplete request wave.")
+    starts = [start for _, start, _ in rows]
+    first = min(starts)
+    span = max(starts) - first
+    wall = max(end for _, _, end in rows) - first
+    check.require((.85 <= span <= 1.25) if paced else span < .18, "Actual emission span did not match intended shape.")
+    active = peak = 0
+    for _, delta in sorted([(start, 1) for _, start, _ in rows] + [(end, -1) for _, _, end in rows]):
+        active += delta
+        peak = max(peak, active)
+    pace = "paced" if paced else "burst"
+    print(f"wave={number+1} profile={pace} n={len(rows)} emission_ms={span*1000:.1f} wall_ms={wall*1000:.1f} peak_client_inflight={peak}")
+    for kind in ("read", "write"):
+        times = [(end - start) * 1000 for k, start, end in rows if k == kind]
+        print(f"profile={pace} wave={number+1} kind={kind} n={len(times)} p50_ms={statistics.median(times):.1f} p95_ms={p95(times):.1f}")
+    return assignment, writers
+
+
+def persisted(mysql, assignment, writers):
+    ids = ",".join(map(str, writers))
+    values = mysql.sql(f"""SELECT
+        (SELECT submission_count FROM assignments WHERE id={assignment}),
+        (SELECT COUNT(*) FROM submissions WHERE assignment_id={assignment}),
+        (SELECT COUNT(DISTINCT student_id) FROM submissions WHERE assignment_id={assignment}
+         AND student_id IN ({ids}) AND status='submitted' AND submission_count=1 AND content='{CONTENT}'),
+        (SELECT COUNT(*) FROM grades WHERE assignment_id={assignment});""".encode())
+    check.require(values == f"{WRITES}\t{WRITES}\t{WRITES}\t0", "Persisted first submission state differs.")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--jar", type=Path, required=True)
+    p.add_argument("--sha", required=True)
+    p.add_argument("--image", required=True)
+    p.add_argument("--java", type=Path, required=True)
+    args = p.parse_args()
+    check.require(__debug__, "Do not run with Python assertions disabled.")
+    with tempfile.TemporaryDirectory(prefix="stucore-mixed-native-") as raw:
+        root = Path(raw)
+        jar = root / "candidate.jar"
+        shutil.copyfile(args.jar.resolve(strict=True), jar)
+        schema, count = check.preflight(jar, args.sha)
+        env = check.clean_environment(root)
+        java = args.java.resolve(strict=True)
+        version = subprocess.run([java, "-version"], env=env, text=True, capture_output=True, timeout=15, check=True)
+        check.require(re.search(r'version "17[."]', version.stderr), "Expected JDK 17.")
+        mysql = check.DisposableMySql(root, args.image)
+        try:
+            port = mysql.create()
+            check.initialize(mysql, schema, count)
+            fixture(mysql)
+            temp, opts = check.app_options(root)
+            opts += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
+            cfg = [f"-Djava.io.tmpdir={temp}", "-jar", str(jar), *opts]
+            with check.application(java, cfg, check.database_environment(env, port, mysql.app_pass), root) as app_port:
+                journey.BASE = f"http://127.0.0.1:{app_port}/api"
+                users = (*READERS, *WRITERS)
+                # Ordinary login, intentionally outside timed waves.
+                with ThreadPoolExecutor(max_workers=4) as auth:
+                    tokens = dict(zip(users, auth.map(login, users), strict=True))
+                for uid in READERS:
+                    read(uid, tokens[uid])
+                first = journey.login("fixturestudent", 2001, "student")
+                write(2001, first, 1058)
+                for number, paced in enumerate((False, True, True, False)):
+                    assignment, writers = wave(tokens, number, paced)
+                    persisted(mysql, assignment, writers)
+                    time.sleep(.25)
+                final = mysql.sql(f"SELECT COUNT(*) FROM grades WHERE assignment_id={GRADE_ASSIGNMENT} AND status='published' AND score=88;".encode())
+                check.require(final == str(len(READERS)), "Published grade fixture changed unexpectedly.")
+                print("PASS 400 normal mixed HTTP requests, 120 uniquely persisted first submissions, original grades unchanged.")
+        finally:
+            mysql.close()
+
+
+def stop(_signum, _frame):
+    raise KeyboardInterrupt
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop)
+    main()
