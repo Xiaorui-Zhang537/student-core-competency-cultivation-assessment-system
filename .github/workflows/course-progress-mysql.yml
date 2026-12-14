@@ -15,33 +15,39 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Build exact full candidate
+      - name: Build exact before and fixed full candidates
         shell: bash
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
           test "$GITHUB_EVENT_NAME" = push
           root="$RUNNER_TEMP/stucore-mixed-mysql"
-          mkdir -p "$root/git" "$root/current" "$root/verify"
+          mkdir -p "$root/git" "$root/current" "$root/fixed" "$root/verify"
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           R=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           G=3d45db03d71f807fd276974c0ae39dad9feea7ae
           N=56d8d304fc351a2e8465aa26683777d818019d18
+          F=6f6982d1f7fab06a2830ab3f71e767ab4a394103
           git -C "$root/git" init -q
-          git -C "$root/git" fetch --no-tags "$remote" "$R" "$G" "$N" "$GITHUB_SHA"
+          git -C "$root/git" fetch --no-tags "$remote" "$R" "$G" "$N" "$F" "$GITHUB_SHA"
           t=$(git -C "$root/git" merge-tree --write-tree "$R" "$G")
           prefix=$(git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$t" -p "$R" -p "$G" -m 'Temporary app composition')
           tree=$(git -C "$root/git" merge-tree --write-tree "$prefix" "$N")
           test "$tree" = 86f37099c02d5eaffe51aeaa39ff383c20d3c9e5
           echo "Exact application source tree $tree"
+          fixed=$(git -C "$root/git" merge-tree --write-tree "$prefix" "$F")
+          test "$fixed" = 88a83e91e8631f217e3374cf122fc6cef16abc1d
+          echo "Exact fixed application source tree $fixed"
           git -C "$root/git" archive "$tree" backend | tar -x -C "$root/current"
+          git -C "$root/git" archive "$fixed" backend | tar -x -C "$root/fixed"
           git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
           mvn -B -ntp -f "$root/current/backend/pom.xml" clean verify
+          mvn -B -ntp -f "$root/fixed/backend/pom.xml" clean verify
           python3 -m unittest discover -s "$root/verify/scripts/engineering/full-candidate-mysql" -p 'test_*.py' -v
 
-      - name: Observe course progress on the exact baseline
+      - name: Observe baseline, verify fixed course progress and baseline classroom workflows
         shell: bash
         run: |
           set -euo pipefail
@@ -55,3 +61,10 @@ jobs:
           python3 -u "$root/verify/scripts/engineering/full-candidate-mysql/course_progress.py" \
             --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --baseline-witness \
             --jar "$jar" --sha "$(sha256sum "$jar" | cut -d ' ' -f1)"
+          fixed="$root/fixed/backend/target/student-assessment-system-1.0.5.jar"
+          fixed_sha=$(sha256sum "$fixed" | cut -d ' ' -f1)
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          python3 -u "$kit/course_progress.py" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" \
+            --jar "$fixed" --sha "$fixed_sha"
+          python3 -u "$kit/check.py" "$fixed" --expected-sha256 "$fixed_sha" \
+            --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java"
