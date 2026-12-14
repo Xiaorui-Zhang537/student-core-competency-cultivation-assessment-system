@@ -4,13 +4,14 @@
 
 ## 当前进展与试点门槛（2026-12-15 香港时间）
 
-**发布状态：No-Go。** 主分支停在 `103fda8`，缺少的三份原始后端源码未出现在主分支。独立重建分支 + 草稿 #3 + 草稿 #5 已组成可复验候选 `ca5d69b2f35cf000a70493f80d5d48b23ecd914c`；该树不是已发布分支，也不是旧线上产物。尚未合并、部署或修改模型供应商。
+**发布状态：No-Go。** 主分支停在 `103fda8`，缺少的三份原始后端源码未出现在主分支。独立重建分支 + 草稿 #3 + 草稿 #5 已组成可复验候选 `e38f666cd336fe8253606a03110f2bf5e27bbd44`；该树不是已发布分支，也不是旧线上产物。尚未合并、部署或修改模型供应商。
 
 | 项目 | 当前同候选的证据 | 上线前缺口 |
 | --- | --- | --- |
-| 教学与成绩 | [隔离 MySQL 和 Chrome 验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49368218068)：作业、附件 ZIP、退回重交、成绩 88→89、课程进度及资料读取。 | 真实网关、完整角色及数据访问范围、所有必需的真实后端界面仍未签验。 |
-| 成绩与课程报表 | [固定数据对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49368217967)：200／501 人的分页和两类 CSV 完全一致，数据库查询均少约 54%；[同机串行 HTTP 对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49380439611)的中位数少约 49%–50%。 | 未覆盖浏览器渲染、并发、生产容量或 SLA。 |
-| 恢复与回退 | [隔离冷恢复和旧版读回](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49368218068)：保留提交、成绩、附件与资料，恢复后再切回当前版本。 | 需要在获准环境核对实际数据备份、附件存储路径、旧版本兼容性和回滚负责人。 |
+| 教学与成绩 | [隔离 MySQL 和 Chrome 验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49415556765/attempts/2)：作业、附件 ZIP、退回重交、成绩 88→89、课程进度、资料读取，以及任课老师提醒未提交学生、学生已读并打开作业。 | 真实网关、完整角色及数据访问范围、所有必需的真实后端界面仍未签验。 |
+| 成绩与课程报表 | [固定数据对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49368217967)：200／501 人的分页和两类 CSV 完全一致，数据库查询均少约 54%；[同机串行 HTTP 对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49380439611)的中位数少约 49%–50%。 | 另已用浏览器验证实际翻页及整班导出；未测渲染时间、生产容量或 SLA。 |
+| 聊天 | 同一隔离验收：三个角色均只打开单一抽屉，师生收发与 MySQL 记录一致。 | 真实网关和多用户持续负载未签验。 |
+| 恢复与回退 | [隔离冷恢复和旧版读回](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49415556765/attempts/2)：保留提交、成绩、附件与资料，恢复后再切回当前版本。 | 需要在获准环境核对实际数据备份、附件存储路径、旧版本兼容性和回滚负责人。 |
 | AI 与口语 | 目录读取和部分回环模拟的历史证据各按下文版本保留。 | 真实模型网关、录音格式与存储配置未验收；当前不变更供应商或评分。 |
 
 先用批准范围内的隔离、合成或脱敏数据补齐高风险角色、真实后端浏览器和数据恢复证据，再由负责人明确授权是否试点。以下时间线保留各版本当时的结果，不把早期局部验证算作当前生产验收。
