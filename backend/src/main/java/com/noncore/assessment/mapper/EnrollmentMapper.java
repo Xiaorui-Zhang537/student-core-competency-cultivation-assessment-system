@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Enrollment;
+import com.noncore.assessment.mapper.projection.StudentEnrollmentAccess;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -65,6 +66,10 @@ public interface EnrollmentMapper {
      * @return 选课记录
      */
     Enrollment selectEnrollmentByStudentAndCourse(@Param("studentId") Long studentId, @Param("courseId") Long courseId);
+
+    /** 只投影当前报表名单的选课访问时间。 */
+    List<StudentEnrollmentAccess> selectRosterAccessTimes(@Param("courseId") Long courseId,
+                                                          @Param("studentIds") List<Long> studentIds);
 
     /**
      * 检查选课记录是否存在
