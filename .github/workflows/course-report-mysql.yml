@@ -1,4 +1,4 @@
-name: Course report submission comparison (isolated)
+name: Course report submission comparison and boundary coverage (isolated)
 
 on:
   push:
@@ -56,5 +56,8 @@ jobs:
           [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "Pinned MySQL image: $image_ref; local ID $image_id"
           python3 -u "$kit/compare_report_batch.py" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" \
+            --before "$jar" --before-sha "$(sha256sum "$jar" | cut -d ' ' -f1)" \
+            --after "$new" --after-sha "$(sha256sum "$new" | cut -d ' ' -f1)"
+          python3 -u "$kit/report_batch_boundary.py" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" \
             --before "$jar" --before-sha "$(sha256sum "$jar" | cut -d ' ' -f1)" \
             --after "$new" --after-sha "$(sha256sum "$new" | cut -d ' ' -f1)"
