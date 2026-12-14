@@ -115,16 +115,20 @@ def main():
             fixture(mysql)
             temp, opts = check.app_options(root)
             opts += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
-                     "--spring.datasource.hikari.connection-timeout=5000", "--logging.level.root=WARN",
-                     "--logging.level.com.noncore.assessment.AssessmentApplication=INFO",
-                     "--logging.level.org.springframework.boot.web.embedded.tomcat.TomcatWebServer=INFO"]
+                     "--spring.datasource.hikari.connection-timeout=5000"]
             reference = None
             combined = {key: [] for key in jars}
             for block, key in enumerate(("earlier", "current", "current", "earlier"), 1):
                 cfg = [f"-Djava.io.tmpdir={temp}", "-jar", str(jars[key]), *opts]
                 credentials = check.database_environment(env, port, mysql.app_pass)
-                with check.application(java, cfg, credentials, root) as app_port:
-                    data, batch = observe(app_port)
+                try:
+                    with check.application(java, cfg, credentials, root) as app_port:
+                        data, batch = observe(app_port)
+                except check.CheckError:
+                    log = (root / "app.log").read_text(errors="replace")
+                    kinds = sorted(set(re.findall(r"(?m)^\\s*(?:Caused by: )?([a-z][\\w.]*(?:Exception|Error)):", log)))
+                    print("Diagnostic exception classes:", ", ".join(kinds) or "(none found)")
+                    raise
                 reference = data if reference is None else reference
                 check.require(data == reference, "Semantic difference across versions or phases.")
                 combined[key].extend(batch)
