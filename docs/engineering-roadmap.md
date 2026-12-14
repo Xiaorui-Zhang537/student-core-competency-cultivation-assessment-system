@@ -257,6 +257,11 @@ npm --workspaces=false run build
 - [隔离 CI 记录](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49209940443) 在 MySQL 8.4.13 验证两个不同的后端：当前组合树 `86f37099c02d5eaffe51aeaa39ff383c20d3c9e5`（CI JAR SHA-256 `cb5f410464d253cfc783d60bd85c15ab25d3cc328abe89a9c0339a76ff3849eb`）；较早组合树 `758a590b4af52e866d5d5984793e2e6d5d171b9e`（`a56284a08e7d1151bd63579db79a7419fefc441357cd43154368c1de11073446`）。作业服务字节码不同；JDK 17 新版 28 项、旧版 18 项、验收脚本 9 项测试通过。
 - 新版产生合成作业、成绩和附件，冷恢复到独立空库。先验同版恢复，再在同一恢复库上先启动旧版、再切回新版。两版均关闭自动 SQL 初始化、分别重新做正常师生登录；同一提交及成绩 ID、原提交正文、已发布的 88 分、评语、附件下载原字节与文件散列都匹配。没有测试旧版写入、迁移或真实生产回滚，发布仍为 No-Go。
 
+### 2026-12-14 真实 MySQL 恢复后退回重交
+
+- 同一组合候选在 [隔离 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49210365633) 再次通过冷恢复与跨版本读回。回到新版后，用正常教师账号退回原作业并设新的期限，合成学生换附件重交。教师读到新正文和新附件原字节，并在同一成绩 ID 上重新发布；学生读到 89 分和新评语。MySQL 确认仍是一条提交和一条成绩，提交次数为 2，新附件与原提交 ID 关联。
+- 这是隔离真实后端的 HTTP 与数据库验证，不是浏览器或线上验收。生产数据、模型服务与部署未用。
+
 ### 接续队列与上线门槛
 
 | 优先级／状态 | 接续 | 证据与完成条件 |
