@@ -27,7 +27,7 @@ jobs:
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
           submission=54e9896da9641e709b3eda2af7e51a5bd96fa5d0
-          tool=a61671bfae8ad620078fdb1e835a23573b25df92
+          tool=381e7298c5e8835cd250002d541b7bca6b982c88
           expected_tree=b1c2b4146f92ab1f3b886f7b21f0f7e03c3ba274
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$tool"
