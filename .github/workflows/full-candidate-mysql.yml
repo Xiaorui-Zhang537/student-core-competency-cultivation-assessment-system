@@ -64,7 +64,7 @@ jobs:
           python3 -m unittest discover -s "$kit" -p 'test_*.py' -v
           python3 "$kit/check.py" "$jar" --expected-sha256 "$sha"
 
-      - name: Build the exact Vue bundle and prepare same-origin browser verification
+      - name: Build the exact Vue bundle for teaching and report browser verification
         shell: bash
         run: |
           set -euo pipefail

@@ -350,11 +350,13 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                   VALUES (8101,8,'Synthetic browser lesson one',1,1),
                          (8102,8,'Synthetic browser lesson two',2,1);
                 """)
+            if report:
+                course_report.add_pagination_roster(target)
             with application(java, cfg, database_environment(env, port, target.app_pass), root) as app_port:
-                revised = browser_revision(browser, app_port, observed, root, browser_course, materials)
+                revised = browser_revision(browser, app_port, observed, root, browser_course, materials, report)
                 persisted(target, revised, score=89, attempts=2)
                 if report:
-                    course_report.verify(app_port, target, 89)
+                    course_report.verify(app_port, target, 89, roster_size=11)
                 if browser_course:
                     require(target.sql(b"""SELECT
                       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),
@@ -384,7 +386,7 @@ def distinct_implementation(candidate, older):
                 "Earlier candidate must differ in assignment implementation bytecode.")
 
 
-def browser_revision(browser, port, original, root, browser_course=False, materials=None):
+def browser_revision(browser, port, original, root, browser_course=False, materials=None, report=False):
     dist, executable, driver = browser
     node = shutil.which("node")
     require(node is not None, "Node.js is required for the browser fixture.")
@@ -395,8 +397,10 @@ def browser_revision(browser, port, original, root, browser_course=False, materi
         cmd.append("--course-card")
     if materials:
         cmd.extend(("--lesson-materials", str(materials["pdf"]), str(materials["text"])))
+    if report:
+        cmd.append("--course-report")
     call = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True,
-                          timeout=240 if browser_course or materials else 180, check=False)
+                          timeout=240 if browser_course or materials or report else 180, check=False)
     print(call.stdout, end="")
     if call.returncode:
         print(call.stderr[-5000:], file=sys.stderr, end="")

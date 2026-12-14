@@ -16,6 +16,18 @@ def seed(mysql):
     mysql.sql(('UPDATE users SET nickname=\'' + NAME + '\' WHERE id=2001;').encode())
 
 
+def add_pagination_roster(mysql):
+    # Only after cold restore checks: retain the original single-student baseline above.
+    users = ",".join(
+        f"({i},'reportfixture{i}','report{i}@example.test','unused','student','active')"
+        for i in range(2002, 2012))
+    mysql.sql(("INSERT INTO users(id,username,email,password,role,status) VALUES "
+               + users + ";").encode())
+    mysql.sql(b"""INSERT INTO enrollments(course_id,student_id,status)
+        SELECT 7,id,'active' FROM users WHERE id BETWEEN 2002 AND 2011;
+        UPDATE courses SET enrollment_count=11 WHERE id=7;""")
+
+
 def download(path, token):
     request = journey.urllib.request.Request(journey.BASE + path,
                                              headers={"Authorization": "Bearer " + token})
@@ -31,7 +43,7 @@ def download(path, token):
         return rows
 
 
-def verify(port, mysql, expected_score):
+def verify(port, mysql, expected_score, roster_size=1):
     assert type(port) is int and 0 < port < 65536
     journey.BASE = f"http://127.0.0.1:{port}/api"
     teacher = journey.login("fixtureteacher", 9, "teacher")
@@ -43,8 +55,16 @@ def verify(port, mysql, expected_score):
     assert student_id == "2001" and display_name == NAME and Decimal(score) == expected_score
     listed = journey.api(REPORT + "?page=1&size=10", teacher)["items"]
     rows = download(REPORT + "/export", teacher)
-    assert len(rows) == len(listed) == 1
-    row, item = rows[0], listed[0]
+    roster = mysql.sql(b"""SELECT student_id FROM enrollments
+        WHERE course_id=7 AND status='active' ORDER BY student_id;""").splitlines()
+    assert len(roster) == len(rows) == roster_size
+    assert sorted(entry["studentId"] for entry in rows) == roster
+    assert len(listed) == min(roster_size, 10)
+    if roster_size > 1:
+        listed += journey.api(REPORT + "?page=2&size=10", teacher)["items"]
+    assert sorted(str(entry["studentId"]) for entry in listed) == roster
+    row = next(entry for entry in rows if entry["studentId"] == student_id)
+    item = next(entry for entry in listed if str(entry["studentId"]) == student_id)
     assert row["studentId"] == str(item["studentId"]) == student_id
     assert row["studentName"] == item["studentName"] == display_name
     assert Decimal(row["averageGrade"]) == Decimal(str(item["averageGrade"])) == Decimal(score)
@@ -56,5 +76,5 @@ def verify(port, mysql, expected_score):
         assert (row[f"{code}_score"] == "" if value is None
                 else Decimal(row[f"{code}_score"]) == Decimal(str(value)))
     assert download(REPORT + "/export?search=report-no-match-fixture", teacher) == []
-    assert download(REPORT + "/export?search=%E5%90%88%E6%88%90%E5%AD%A6%E7%94%9F", teacher) == rows
+    assert download(REPORT + "/export?search=%E5%90%88%E6%88%90%E5%AD%A6%E7%94%9F", teacher) == [row]
     print(f"PASS course analytics CSV and list match native grade {expected_score}; UTF-8 name and filters match")

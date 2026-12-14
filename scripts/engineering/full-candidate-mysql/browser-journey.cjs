@@ -244,6 +244,59 @@ let stage='startup', browser, contexts=[];
       Buffer.from('Synthetic lesson notes; download bytes match before and after restore.\n'));
     console.log('PASS restored lesson Vue PDF iframe fetched inline bytes and real link downloaded exact text notes');
   }
+  if (process.argv.includes('--course-report')) {
+    await teacher.bringToFront();
+    const reportPath = '/api/teachers/analytics/course/7/students';
+    const rankingResponse = (page) => teacher.waitForResponse(r => {
+      const params = new URL(r.url()).searchParams;
+      return is(r, 'GET', reportPath) && params.get('page') === String(page) &&
+        params.get('size') === '10' && params.get('sortBy') === 'radar';
+    });
+    const pick = teacher.getByRole('button', {name:'选为分析对象', exact:true});
+    const rankingRows = teacher.locator('li').filter({has:pick});
+    async function assertRanking(response, page, count) {
+      const data = await good(response);
+      assert.equal(data.total, 11);
+      assert.equal(data.items.length, count);
+      await teacher.locator('.pg-current').getByText(String(page), {exact:true}).waitFor();
+      for (const [index, item] of data.items.entries()) {
+        await rankingRows.nth(index).getByText(item.studentName, {exact:true}).waitFor();
+      }
+      assert.equal(await rankingRows.count(), count);
+      return data.items.map(item => Number(item.studentId));
+    }
+    stage = 'open classroom analytics and verify the first ranking page';
+    const pageOne = rankingResponse(1);
+    await teacher.goto(origin + '/teacher/analytics?courseId=7', {waitUntil:'domcontentloaded'});
+    await teacher.getByRole('heading', {name:'学生表现排行', exact:true}).waitFor();
+    const ids = await assertRanking(await pageOne, 1, 10);
+
+    stage = 'click next in the ranking and verify the second page';
+    const [pageTwo] = await Promise.all([rankingResponse(2), teacher.getByRole('button', {name:'下一页', exact:true}).click()]);
+    ids.push(...await assertRanking(pageTwo, 2, 1));
+    ids.sort((a,b)=>a-b);
+    assert.deepEqual(ids, Array.from({length:11}, (_,i)=>2001+i));
+
+    stage = 'download whole classroom CSV from page two in the browser';
+    const [download, exported] = await Promise.all([
+      teacher.waitForEvent('download'),
+      teacher.waitForResponse(r=>is(r,'GET',reportPath+'/export')),
+      teacher.getByRole('button', {name:'导出报告', exact:true}).click()
+    ]);
+    assert.equal(exported.status(), 200);
+    assert.match(await exported.headerValue('content-type') ?? '', /^text\/csv\b/i);
+    assert.equal(download.suggestedFilename(), 'course_7_students.csv');
+    const downloadedPath = await download.path();
+    assert.deepEqual(await fs.readFile(downloadedPath), await exported.body());
+    const records = JSON.parse(execFileSync('python3', ['-c',
+      "import csv,json,sys\nwith open(sys.argv[1],encoding='utf-8',newline='') as f: print(json.dumps(list(csv.DictReader(f,strict=True))))",
+      downloadedPath], {encoding:'utf8',timeout:5000}));
+    assert.deepEqual(records.map(row=>Number(row.studentId)).sort((a,b)=>a-b), ids);
+    const graded = records.find(row=>row.studentId==='2001');
+    assert.equal(graded.studentName, '合成学生, "课堂测试"');
+    assert.equal(Number(graded.averageGrade), 89);
+    console.log('PASS actual analytics ranking ten plus one and browser whole-class CSV from page two; UTF-8 name and revised 89 preserved');
+  }
   console.log(`BROWSER_FILE_ID=${Number(fi.id)}`);
 })().catch(error=>{
   process.exitCode=1; console.error('FAIL stage:',stage,error.stack);
