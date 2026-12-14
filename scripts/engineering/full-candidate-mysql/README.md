@@ -39,3 +39,5 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 在 `--verify-restore` 之外，可同时传入 `--rollback-jar /path/to/earlier.jar` 和 `--rollback-sha256 '<earlier build SHA-256>'`。两个 JAR 都要通过包完整性检查，且作业服务的编译后代码须不同。先照常恢复隔离快照，再依次启动旧版和新版；两次都关闭自动 SQL 初始化并使用同一恢复库与附件，不导入旧版 DDL。每次正常登录后校验提交、成绩、评语和附件，停机后核对附件散列。它只验证此对候选和这些业务数据的兼容性，不验证线上回滚、旧版写入或数据库迁移。
 
 还可传入 `--verify-revision`（需要 `--verify-restore`）。在恢复及任何跨版本读回之后，仅在当前版本正常登录、退回作业、换附件重交并重新发布成绩。核对 MySQL 内唯一提交和成绩、新附件关联及提交次数。它不是浏览器端验收。
+
+可用 `--browser-dist`、`--browser-chrome`、`--browser-driver` 一起替代 `--verify-revision`，仍需要 `--verify-restore`。分别给出生产前端 dist、已安装且启用沙箱的 Chrome、用该目录锁文件安装的 playwright-core。测试服务仅绑定回环地址，保留真实同源 Host；生产 Vue 前端的 API 请求直达隔离应用，外部页面资源被拦截。此流程检查浏览器正常师生操作、原卡片下载、新旧附件 ZIP、学生读分以及真实数据库对应关系，不测线上。
