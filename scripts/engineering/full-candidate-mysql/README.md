@@ -51,3 +51,7 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 `course_progress.py` 使用同样的全新隔离 MySQL 保护，覆盖正常选课、两门课各自教师名单、手动课节完成/取消/再次完成、普通退课及保留绑定作业提交贡献。需传入完整已验证 JAR 与 SHA-256、Java 17 路径、可信本地 MySQL 镜像 ID。`--baseline-witness` 只用于固定旧版本确认已知差异，不视为新版本验收通过。
 
 `--browser-course-progress` 需完整浏览器参数和恢复选项。在还原后的独立数据库再加入合成课程；当前浏览器流程会通过课程商店选课、由正常身份调用手动进度接口、验证真实卡片更新、浏览器退课和数据库状态。它不声称当前前端提供取消完成按钮，也不指向真实课程或外部网络。
+
+`--verify-lesson-materials` 需启用原生 MySQL 和冷恢复。在备份前，用正常教师账号把一份 PDF 和一份 TXT 上传至自己的合成课程，再关联到课时；已选课的合成学生通过正常登录读取清单，逐字节核对 PDF 预览和 TXT 下载。数据库同时对账两个文件 ID、所属课程、上传教师与课时关联。独立库恢复后，旧版读回和新版重启都重复这些断言。启用浏览器参数时，另查真实课时页面的 PDF iframe 收到 inline PDF，以及点击 TXT 下载取得完整文件；浏览器不测试 PDF 工具栏的渲染和打印，也没有用浏览器执行教师上传。
+
+**2026-12-14 验收：** [CI 第二次尝试通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49272418108/attempts/2)，job `151595309190`；测试树 `1e9f78c6ece098ac72c7e35c33775d1ef0147b8f`，未修改产品代码。组合树 `88a83e91e8631f217e3374cf122fc6cef16abc1d`，JAR SHA-256 `b8b5e6f6d74de495d6e8eb2f9816007031c549ee728f7172f38065bc9890809b`，MySQL 8.4.13、Chrome 158.0.8127.88。31 项 JDK 17 单测、11 项脚本保护检查，以及隔离教学、课时材料、恢复与跨版本读回全部通过。只验证合成账号和正常已选课读取，不把它记为完整角色授权、真实数据恢复或生产发布验收。
