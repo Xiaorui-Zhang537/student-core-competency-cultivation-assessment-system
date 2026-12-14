@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from decimal import Decimal, ROUND_HALF_UP
 import re
 import shutil
 import signal
@@ -65,9 +66,25 @@ def observe(port):
     empty = journey.api("/ability/teacher/class/8/stats", teacher)
     check.require([r["dimensionId"] for r in full] == list(DIMENSIONS), "Wrong dimension set or order.")
     check.require(all(r["studentCount"] == len(ACTIVE) for r in full), "Active count differs.")
-    assessed = sum(sid % 17 != 0 for sid in ACTIVE)
-    check.require([r["assessedCount"] for r in full] == [assessed] * 4 + [0] and
-                  one == [full[3]] and empty == [], "Null measurement, filter or empty-class shape differs.")
+    # Both application mappings leave the entity's default zero when SQL NULL
+    # doesn't call its setter. Preserve this established behavior, not the
+    # alternate callSettersOnNulls=true used by a separate mapping unit test.
+    counts = [r["assessedCount"] for r in full]
+    print(f"Actual assessed counts {counts}; selected dimension matches={one == [full[3]]}; empty matches={empty == []}")
+    check.require(counts == [len(ACTIVE)] * 4 + [0], "Default score handling or empty dimension differs.")
+    check.require(one == [full[3]], "Dimension-filtered response differs from the matching all-dimension row.")
+    check.require(empty == [], "Empty-class response differs.")
+    for d, row in zip(DIMENSIONS, full, strict=True):
+        scores = [0 if sid % 17 == 0 else (sid + d) % 101 for sid in ACTIVE] if d < 905 else []
+        average = (Decimal(sum(scores)) / max(1, len(scores))).quantize(Decimal(".01"), rounding=ROUND_HALF_UP)
+        check.require(Decimal(str(row["averageScore"])) == average and row["minScore"] == min(scores, default=0)
+                      and row["maxScore"] == max(scores, default=0),
+                      "Independent score aggregate differs.")
+        labels = ("beginner", "intermediate", "advanced", "expert")
+        expected_levels = {level: sum(sid % 4 == i for sid in ACTIVE) if scores else 0
+                           for i, level in enumerate(labels)}
+        check.require({part["level"]: part["count"] for part in row["distributions"]} == expected_levels,
+                      "Independent level distribution differs.")
     data = json.dumps([full, one, empty], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     samples = []
     for i in range(WARMUP + SAMPLES):

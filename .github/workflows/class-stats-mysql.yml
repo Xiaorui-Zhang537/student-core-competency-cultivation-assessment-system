@@ -41,7 +41,7 @@ jobs:
           git -C "$root/git" archive "$now" backend | tar -x -C "$root/current"
           git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
 
-      - name: Build and compare actual HTTP results and steady serial latency
+      - name: Build and compare actual HTTP results, legacy null behavior and latency
         shell: bash
         run: |
           set -euo pipefail
