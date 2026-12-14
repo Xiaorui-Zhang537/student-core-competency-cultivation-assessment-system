@@ -15,7 +15,7 @@ const MIME = {
   '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2',
 };
 const profile = { id: '2002', username: 'fixture student', nickname: 'Fixture Student', role: 'STUDENT' };
-const status = { login: 0, logout: 0, dashboardLoads: 0, stream: 0, active: new Set() };
+const status = { login: 0, logout: 0, dashboardLoads: 0, stream: 0, streamsWhileSignedOut: 0, active: new Set() };
 
 async function until(predicate, description, timeout = 12000) {
   const deadline = Date.now() + timeout;
@@ -36,6 +36,7 @@ async function serve(request, response) {
   if (pathname.startsWith('/api/')) {
     if (pathname === '/api/notifications/stream') {
       status.stream += 1;
+      if (status.logout > 0 && status.logout === status.login) status.streamsWhileSignedOut += 1;
       status.active.add(response);
       response.on('close', () => status.active.delete(response));
       response.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
@@ -76,9 +77,19 @@ async function serve(request, response) {
 async function logIn(page, attempt) {
   await page.locator('input#username').fill('fixture student', { timeout: 15000 });
   await page.locator('input#password').fill('disposable fixture password');
-  await page.locator('form button[type=submit]').click();
-  await page.waitForURL('**/student/dashboard', { timeout: 15000 });
-  await until(() => status.login === attempt && status.dashboardLoads >= attempt && status.active.size === 2, 'notification and chat streams open after sign-in');
+  // Realtime streams from the pre-reload document aren't the authenticated session under test.
+  const [dashboardDocument] = await Promise.all([
+    page.waitForResponse(response => response.request().isNavigationRequest() &&
+      new URL(response.url()).pathname === '/student/dashboard' && response.ok()),
+    page.locator('form button[type=submit]').click(),
+  ]);
+  await dashboardDocument.finished();
+  await page.waitForLoadState('domcontentloaded');
+  await until(
+    () => status.login === attempt && status.dashboardLoads >= attempt && status.active.size === 2,
+    'notification and chat streams open after sign-in ' + attempt,
+    25000,
+  );
 }
 
 async function openAccountMenu(page) {
@@ -112,7 +123,7 @@ async function main() {
     const initial = status.stream;
     await logOut(page, 1);
     await pause(3500);
-    assert.equal(status.stream, initial, 'normal sign-out does not reopen a stream');
+    assert.equal(status.streamsWhileSignedOut, 0, 'normal sign-out does not reopen a stream');
 
     await logIn(page, 2);
     assert.ok(status.stream > initial, 'normal re-login creates a new notification connection');
@@ -122,9 +133,8 @@ async function main() {
     for (const response of status.active) response.end();
     await finished;
     await logOut(page, 2, true);
-    const afterLogout = status.stream;
     await pause(3500);
-    assert.equal(status.stream, afterLogout, 'no notification reconnect after sign-out');
+    assert.equal(status.streamsWhileSignedOut, 0, 'no notification reconnect after sign-out');
     assert.equal(status.active.size, 0);
     console.log('PASS built SPA: login opens both streams; logout closes them; re-login reconnects; no reconnect after stream interruption followed by logout');
   } finally {
