@@ -93,3 +93,11 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 实际 MySQL 8.4.13 中分页、完整 CSV 与筛选 CSV 逐项一致，原生 SELECT 都从 **4,527 降至 4,028**；空班 6→6，无作业班 31→30。检验跨课程累加、两侧七天边界、活动阈值、空值及空数据和第 501 人。候选 JAR SHA-256 `035cfcaf60f27e70b057fa7ff67c6533dba3d537e81904dc80259a8af0d2edc4`；未测试生产流量或页面延迟。
 
 [完整候选通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49331272447)，job `151800796077`，测试树 `30df9c1c3ecdd56328425cffc0616532baec8bfa`。组合树 `6be897f9a0a539b982bd13af58401725e7d39411` 与 MySQL 对照的候选 JAR SHA-256 `035cfcaf60f27e70b057fa7ff67c6533dba3d537e81904dc80259a8af0d2edc4` 一致；32 项 Java 测试、11 项脚本保护检查、隔离 MySQL 8.4.13 冷恢复与前后版本读回，以及 Chrome 158 师生作业、课时材料、课程与成绩 88→89 对账通过。生产尚未验收或上线。
+
+### 教师课程报告数据库开销与完成率批量读取
+
+[原生查询归因通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49343009353)，job `151843188529`。在上一轮组合树 `6be897f9a0a539b982bd13af58401725e7d39411`，用两组独立合成数据（501 人边界班和 200 人已评分班），以正常任课身份重复请求列表和 CSV。MySQL 8.4.13 的 Performance Schema 覆盖每次请求 **4,027/4,028**、**1,614/1,615** 个全局 SELECT；各一次未归到应用 schema 的语句不分摊。两组分页旧完成率分别执行 501、200 次，三次有预热样本的数据库累计计时中位数 97.64、45.63 ms，属数据库开销而非页面响应时间。选课最后访问时间也分别查询 501、200 次；雷达回退中有多项逐学生读取，此轮不改变其规则。
+
+[501 人批量完成率对照通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49343009468)，job `151843190113`，测试树 `50bd224e9b565fbc2e32a1303a8ceb7de34bab9a`。#5 `b7a9727a57f6cd9a19e2e6108f53c41f6e72c58e` 按已选中名单每批最多 500 人读取课程完成率。批量和单人 SQL 共享原公式，按进度行实际关联的课时课程计入分母，保留软删除课时历史数据、空进度归零、整数截断、旧标记的原始 `completed=1` 判断，以及绑定作业已提交或已评分贡献。它不等同于按进度行自身课程字段统计的“完成课时数”。正常教师分页、全量 CSV、筛选 CSV 逐项相同，原生 SELECT 各为 **4,028→3,529**；空班 **6→6**，无作业班 **30→29**。不与不同夹具的历史查询数直接相减，不推断生产页面加速或并发容量。
+
+[完整候选复验通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49343655502)，job `151845471521`，测试树 `54f21ba06ace103f35db85790d52ac0cc482f85e`。组合树 `44ec629af325aefe724c357aa4a89594f127a356`，与对照同一 JAR SHA-256 `4636668711bc49611f51cc3697f71872bc9aa1dff54579336e2121d42c0549ea`。32 项 Java 测试、11 项脚本保护检查、隔离 MySQL 8.4.13 冷恢复、旧版读回及新版重启，Chrome 158 师生作业、课程、备份前后教材和成绩 88→89 CSV 对账均通过。未改数据库结构、评分、权限、模型接入或生产配置，未上线。
