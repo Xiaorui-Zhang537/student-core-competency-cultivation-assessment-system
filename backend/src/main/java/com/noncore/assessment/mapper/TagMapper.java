@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Tag;
+import com.noncore.assessment.mapper.projection.PostTagListItem;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -110,6 +111,9 @@ public interface TagMapper {
      * @return 标签列表
      */
     List<Tag> selectByPostId(Long postId);
+
+    /** 读取这些帖子已有的标签关联，结果按帖子和标签名排序。 */
+    List<PostTagListItem> selectByPostIds(@Param("postIds") List<Long> postIds);
 
     /**
      * 批量查询标签

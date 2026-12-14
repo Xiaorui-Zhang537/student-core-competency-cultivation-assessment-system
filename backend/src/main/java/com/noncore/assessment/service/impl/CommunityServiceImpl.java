@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
 @Service
 public class CommunityServiceImpl implements CommunityService {
 
-    private static final int LIKE_LOOKUP_BATCH_SIZE = 500;
+    private static final int PAGE_LOOKUP_BATCH_SIZE = 500;
 
     private final PostMapper postMapper;
     private final PostCommentMapper postCommentMapper;
@@ -174,13 +174,13 @@ public class CommunityServiceImpl implements CommunityService {
 
         List<Post> posts = postMapper.selectDetailList(params);
 
+        var pageIds = posts.stream().map(Post::getId).filter(Objects::nonNull).distinct().toList();
         Set<Long> likedPostIds = userId == null ? Set.of()
-                : findLikedIds(posts.stream().map(Post::getId).toList(), userId, postLikeMapper::selectLikedPostIds);
+                : findLikedIds(pageIds, userId, postLikeMapper::selectLikedPostIds);
+        Map<Long, List<Tag>> tagsByPost = findPageTags(pageIds);
         // 设置标签和点赞状态
         for (Post post : posts) {
-            // 获取标签
-            List<Tag> postTags = tagMapper.selectByPostId(post.getId());
-            post.setTags(postTags);
+            post.setTags(tagsByPost.getOrDefault(post.getId(), List.of()));
 
             // 检查用户是否已点赞
             if (userId != null) {
@@ -286,12 +286,23 @@ public class CommunityServiceImpl implements CommunityService {
         return PageResult.of(comments, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
     }
 
+    private Map<Long, List<Tag>> findPageTags(List<Long> pageIds) {
+        Map<Long, List<Tag>> tags = new HashMap<>();
+        for (int start = 0; start < pageIds.size(); start += PAGE_LOOKUP_BATCH_SIZE) {
+            int end = Math.min(start + PAGE_LOOKUP_BATCH_SIZE, pageIds.size());
+            for (var row : tagMapper.selectByPostIds(pageIds.subList(start, end))) {
+                tags.computeIfAbsent(row.getPostId(), unused -> new ArrayList<>()).add(row.getTag());
+            }
+        }
+        return tags;
+    }
+
     private static Set<Long> findLikedIds(List<Long> ids, Long userId,
                                           BiFunction<List<Long>, Long, List<Long>> lookup) {
         var pageIds = ids.stream().filter(Objects::nonNull).distinct().toList();
         Set<Long> liked = new HashSet<>();
-        for (int start = 0; start < pageIds.size(); start += LIKE_LOOKUP_BATCH_SIZE) {
-            int end = Math.min(start + LIKE_LOOKUP_BATCH_SIZE, pageIds.size());
+        for (int start = 0; start < pageIds.size(); start += PAGE_LOOKUP_BATCH_SIZE) {
+            int end = Math.min(start + PAGE_LOOKUP_BATCH_SIZE, pageIds.size());
             liked.addAll(lookup.apply(pageIds.subList(start, end), userId));
         }
         return liked;
