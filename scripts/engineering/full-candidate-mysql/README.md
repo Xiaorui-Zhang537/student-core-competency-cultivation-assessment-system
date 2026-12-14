@@ -70,6 +70,8 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 
 [原生 MySQL 对照通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49304409954)，job `151704919447`。#5 `0c1bd431e288eb3e0e2e96bf27a2635ed60f3299` 汇总这次报表既有的课程作业 ID，分组读取每个学生最新的非空提交时间，不读提交正文。分别对学生、作业 ID 按 500 分批；仍计入旧逻辑读取的退回及有时间的旧草稿，仍排除其他课程与已删除作业；学习及选课访问时间的比较未改。
 
-在 200 人、MySQL 8.4.13、同一合成数据和正常任课身份下，前后交错运行两版，对账最近活动排序的分页、全量 CSV、按学生筛选的 CSV，三者返回完全一致，原生 `Com_select` 均由 **2,212 降至 2,013**（减少 199，约 9.0%）。覆盖同一学生多项作业、其他课程/已删作业、没有提交时间而退回选课访问时间、有时间的旧草稿。没有实测超过 500 ID 边界或在线并发写入。分页耗时未显示稳定改善，不把小样本的 CSV 时间差用于生产估计。
+在 200 人、MySQL 8.4.13、同一合成数据和正常任课身份下，前后交错运行两版，对账最近活动排序的分页、全量 CSV、按学生筛选的 CSV，三者返回完全一致，原生 `Com_select` 均由 **2,212 降至 2,013**（减少 199，约 9.0%）。覆盖同一学生多项作业、其他课程/已删作业、没有提交时间而退回选课访问时间、有时间的旧草稿。此组 200 人试验没有覆盖超过 500 ID 边界或在线并发写入。分页耗时未显示稳定改善，不把小样本的 CSV 时间差用于生产估计。
 
 [同一完整组合候选复验](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49305197295) job `151707666051`：组合树 `b03f360f071ea0fd7fe410a9c794cc3247d1fc5c`，JAR SHA-256 `9190772d7891b60e3b52122e60e3957b73d86b4d2caa7f5c802d0bf0f0802e36`，与对照候选 JAR 相同。31 项 Java 测试，原生 MySQL 教学闭环、冷恢复和回退读回、Chrome 作业与课程、教材预览下载、首次发分及重交后 CSV 对账均通过。仍然不是完整授权矩阵或生产验收。
+
+[501 名学生 × 501 项有效作业的边界回归](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49316284406)，job `151747065097`，测试树 `2991e1c9e6b85109a7c2a6e5fbdae322a00ce169`。独立 MySQL 8.4.13 使用同一候选 JAR；经正常任课教师登录，两版分页、最近活动排序及完整 CSV 一致。覆盖学生和作业两侧都跨分批边界、跨批取最大时间、非空旧草稿和退回状态、空提交时间、跨课程与软删除作业；无学生或无作业时返回保持一致。分页与导出的原生 SELECT 均为 **5,523→5,026**；空班 **6→6**，无作业但有两名学生 **34→32**。仅为隔离合成数据验证。
