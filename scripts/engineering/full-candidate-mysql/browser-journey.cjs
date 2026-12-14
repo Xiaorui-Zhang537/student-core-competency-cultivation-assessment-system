@@ -1,0 +1,157 @@
+const assert=require('node:assert/strict'), fs=require('node:fs/promises'), http=require('node:http'), path=require('node:path');
+const { chromium } = require(path.resolve(process.argv[5]));
+const dist=path.resolve(process.argv[2]), port=Number(process.argv[3]), executablePath=path.resolve(process.argv[4]);
+const [submissionId, gradeId] = process.argv.slice(6).map(Number);
+if (![port, submissionId, gradeId].every(Number.isSafeInteger) || port < 1 || port > 65535 ||
+    submissionId < 1 || gradeId < 1) throw new Error('Expected a local port and synthetic IDs.');
+const MIME={'.js':'application/javascript','.html':'text/html','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.png':'image/png','.woff2':'font/woff2'};
+const observed=[];
+const server=http.createServer(async(req,res)=>{
+ const pathname=new URL(req.url,'http://127.0.0.1').pathname;
+ if(pathname.startsWith('/api/')){
+  const upstream=http.request({hostname:'127.0.0.1',port,method:req.method,path:req.url,headers:{...req.headers,host:'127.0.0.1:'+port}},r=>{
+   observed.push([req.method,pathname,r.statusCode]);
+   res.writeHead(r.statusCode,r.headers);
+   r.pipe(res);
+  });
+  upstream.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});
+  req.pipe(upstream);
+  res.on('close',()=>{if(!res.writableFinished)upstream.destroy()});
+  return;
+ }
+ const f=path.resolve(dist,path.extname(pathname)?'.'+pathname:'index.html');
+ if(!f.startsWith(dist+path.sep))return res.writeHead(404).end();
+ try {const bytes=await fs.readFile(f);res.writeHead(200,{'Content-Type':MIME[path.extname(f)]??'application/octet-stream'});res.end(bytes);}
+ catch {res.writeHead(404).end();}
+});
+const pw='Synthetic-Run1-Test-Only', answer='Revised browser fixture: second attempt after teacher return.';
+const filename='browser-fixture.txt', file=Buffer.from('Classroom synthetic attachment.\n');
+const feedback='Full browser fixture: your explanation is clear, and the final step could cite the observation.';
+const activate=locator=>locator.click();
+let stage='startup', browser, contexts=[];
+(async()=>{
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  browser=await chromium.launch({executablePath,headless:true,chromiumSandbox:true,args:['--disable-background-networking']});
+  async function login(role,id,destination) {
+    const frontDoor=destination||"/"+role+"/dashboard";
+    stage='login '+role;
+    const ctx=await browser.newContext({serviceWorkers:'block',reducedMotion:'reduce',acceptDownloads:true,viewport:{width:1440,height:1050}});
+    contexts.push(ctx);
+    await ctx.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
+    await ctx.addInitScript(()=>{localStorage.setItem('locale','zh-CN'); const n=Number(sessionStorage.getItem('__fixtureReload')||0); sessionStorage.setItem('__fixtureReload',String(n+1));});
+    const page=await ctx.newPage(); page.setDefaultTimeout(55000);
+    const logged=page.waitForResponse(r=>is(r,'POST','/api/auth/login'));
+    await page.goto(origin+(destination || '/auth/login'),{waitUntil:'domcontentloaded'});
+    await page.waitForURL(u=>u.pathname==='/auth/login');
+    await page.locator('input#username').fill('fixture'+role);
+    await page.locator('input#password').fill(pw);
+    const generation=await page.evaluate(()=>Number(sessionStorage.getItem('__fixtureReload')));
+    await page.locator('form button[type=submit]').click();
+    const acct=await good(await logged);
+    assert.equal(acct.user.id,id);
+    await page.waitForURL(u=>u.pathname===frontDoor);
+    await page.waitForFunction(([expected,old])=>location.pathname===expected&&Number(sessionStorage.getItem('__fixtureReload'))>old&&document.readyState!=='loading', [frontDoor,generation]);
+    await page.locator('body').waitFor();
+    console.log('PASS real browser login '+role+' landing at '+frontDoor);
+    return page;
+  }
+  function is(r,method,route) {
+    const u=new URL(r.url());return u.origin===origin&&r.request().method()===method&&(typeof route==='string'?u.pathname===route:route.test(u.pathname));
+  }
+  async function good(response) {
+    const j=await response.json();
+    assert.equal(response.status(),200,JSON.stringify({path:new URL(response.url()).pathname,http:response.status(),code:j.code,message:'fixture response'}));
+    assert.equal(j.code,200,JSON.stringify({path:new URL(response.url()).pathname,code:j.code,message:j.message}));
+    return j.data;
+  }
+  const student=await login('student',2001);
+  const teacher=await login('teacher',9,'/teacher/assignments/1058/submissions');
+  stage='open the existing published attempt from the teacher submission list';
+  let rowAction=teacher.getByRole('button',{name:'评分',exact:true});
+  await rowAction.click();
+  const gradeRoute=`/teacher/assignments/1058/submissions/${submissionId}/grade`;
+  await teacher.waitForURL(u=>u.pathname===gradeRoute);
+  await teacher.getByText('Synthetic ordinary student submission',{exact:true}).waitFor();
+  stage='teacher opens the return dialog and selects a future date';
+  await teacher.getByRole('button',{name:'打回重做',exact:true}).click();
+  const modal=teacher.locator('.modal-shell').filter({has:teacher.getByRole('heading',{name:'打回重做',exact:true})});
+  await modal.locator('textarea').fill('Please include a second observation.');
+  await modal.getByRole('button',{name:/选择日期时间/}).click();
+  const picker=teacher.locator('.popover-glass').filter({has:teacher.locator('.btn-confirm')});
+  await picker.getByRole('button',{name:'›',exact:true}).waitFor();
+  await picker.getByRole('button',{name:'›',exact:true}).click({timeout:8000});
+  await picker.getByRole('button',{name:'15',exact:true}).click({timeout:8000});
+  await picker.locator('.btn-confirm').click({timeout:8000});
+  const [returned]=await Promise.all([teacher.waitForResponse(r=>is(r,'POST',`/api/grades/${gradeId}/return`)),modal.getByRole('button',{name:'确定',exact:true}).click()]);
+  await good(returned);
+  console.log('PASS teacher picked next-month deadline and returned attempt through UI');
+  stage='render student assignment';
+  const entry=origin+'/student/assignments/1058/submit';
+  await student.goto(entry,{waitUntil:'domcontentloaded'});
+  await student.getByRole('heading',{name:'Synthetic full app run',exact:true}).waitFor();
+  await student.getByText('已退回',{exact:true}).first().waitFor();
+  stage='upload and submit via student UI';
+  const uploaded=student.waitForResponse(r=>is(r,'POST','/api/files/upload'));
+  await student.locator('input[type=file]').first().setInputFiles({name:filename,mimeType:'text/plain',buffer:file});
+  const fi=await good(await uploaded);
+  await student.getByText(filename,{exact:true}).first().waitFor();
+  const input=student.getByPlaceholder('在此输入您的作业内容...');
+  await input.fill(answer);
+  assert.equal(await input.inputValue(),answer);
+  console.log('Browser attachment stored and text filled after initial queries');
+  const submit=student.getByRole('button',{name:'提交作业',exact:true});
+  await submit.waitFor();
+  await student.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='提交作业'&&!b.disabled)).catch(async e=>{console.error('submit DOM',await submit.evaluate(b=>({disabled:b.disabled,text:b.textContent.trim(),textarea:document.querySelector('textarea')?.value?.length})));throw e;});
+  console.log('Student submit action is enabled');
+  const [saved]=await Promise.all([student.waitForResponse(r=>is(r,'POST','/api/assignments/1058/submit')),activate(submit)]);
+  const submission=await good(saved);
+  assert.equal(submission.content,answer);
+  assert.equal(submission.studentId,2001);
+  assert.equal(submission.id,submissionId); assert.equal(submission.submissionCount,2); assert.ok(fi.id>0);
+  assert.equal(String(submission.status).toLowerCase(),'submitted');
+  await student.getByText('已提交',{exact:true}).first().waitFor();
+  console.log('PASS browser upload, submit and submitted status');
+  stage='reload the grading view after resubmission';
+  await teacher.bringToFront();
+  const [teacherRead]=await Promise.all([teacher.waitForResponse(r=>is(r,'GET',`/api/submissions/${submissionId}`)),
+    teacher.reload({waitUntil:'domcontentloaded'})]);
+  const serverSubmission=await good(teacherRead);
+  assert.equal(serverSubmission.status,'submitted');
+  assert.equal(serverSubmission.content,answer);
+  console.log('PASS teacher API confirms revised content and submitted state');
+  await teacher.waitForURL(u=>u.pathname===gradeRoute);
+  stage='render teacher grading page after resubmission';
+  await teacher.getByText(answer,{exact:true}).waitFor();
+  await teacher.getByText(filename,{exact:true}).first().waitFor();
+  stage='download real attachment from grading view';
+  const row=teacher.getByText(filename,{exact:true}).first().locator('../../..');
+  const [savedFile]=await Promise.all([teacher.waitForEvent('download'),activate(row.getByRole('button').last())]);
+  assert.equal(savedFile.suggestedFilename(),filename);
+  assert.deepEqual(await fs.readFile(await savedFile.path()),file);
+  console.log('PASS grader fetched exact uploaded bytes via UI');
+  stage='grade and publish via teacher UI';
+  await teacher.locator('form input[type=number]').first().fill('89');
+  await teacher.getByPlaceholder('请提供详细的反馈意见，帮助学生改进...').fill(feedback);
+  const gradeButton=teacher.getByRole('button',{name:'提交评分',exact:true});
+  await gradeButton.waitFor();
+  await teacher.waitForFunction(()=>[...document.querySelectorAll('form button[type=submit]')].some(b=>b.textContent.trim()==='提交评分'&&!b.disabled));
+  const [published]=await Promise.all([teacher.waitForResponse(r=>is(r,'POST',`/api/grades/${gradeId}/publish`)),activate(gradeButton)]);
+  await good(published);
+  console.log('PASS real grade published from teacher page');
+  stage='student reads published score and feedback';
+  await student.bringToFront();
+  await student.goto(entry,{waitUntil:'domcontentloaded'});
+  await student.getByText(feedback,{exact:true}).waitFor();
+  await student.getByText('89.0',{exact:true}).first().waitFor();
+  console.log('PASS student sees 89.0 and exact published feedback');
+  console.log(`BROWSER_FILE_ID=${Number(fi.id)}`);
+})().catch(error=>{
+  process.exitCode=1; console.error('FAIL stage:',stage,error.stack);
+  console.error(JSON.stringify(observed.slice(-35)));
+}).finally(async()=>{
+  for(const c of contexts)await c.close().catch(()=>{});
+  if(browser)await browser.close().catch(()=>{});
+  server.closeIdleConnections();server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+});

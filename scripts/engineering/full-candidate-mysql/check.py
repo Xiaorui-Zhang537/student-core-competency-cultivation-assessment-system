@@ -272,7 +272,7 @@ def attachment_manifest(folder):
     return summary
 
 
-def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False):
+def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None):
     # Reached only after the source app exits; there are no concurrent writes.
     began = time.monotonic()
     before = source.sql(b"SELECT @@server_uuid;")
@@ -333,6 +333,10 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
             with application(java, cfg, database_environment(env, port, target.app_pass), root) as app_port:
                 revised = verify_revision(app_port, observed)
                 persisted(target, revised, score=89, attempts=2)
+        if browser:
+            with application(java, cfg, database_environment(env, port, target.app_pass), root) as app_port:
+                revised = browser_revision(browser, app_port, observed, root)
+                persisted(target, revised, score=89, attempts=2)
     finally:
         target.close()
 
@@ -354,6 +358,24 @@ def distinct_implementation(candidate, older):
                 "Earlier candidate must differ in assignment implementation bytecode.")
 
 
+def browser_revision(browser, port, original, root):
+    dist, executable, driver = browser
+    node = shutil.which("node")
+    require(node is not None, "Node.js is required for the browser fixture.")
+    env = clean_environment(root)
+    cmd = [node, str(ROOT / "browser-journey.cjs"), str(dist), str(port), str(executable),
+           str(driver), str(original["submission"]), str(original["grade"])]
+    call = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=180, check=False)
+    print(call.stdout, end="")
+    if call.returncode:
+        print(call.stderr[-5000:], file=sys.stderr, end="")
+        raise CheckError("Chromium teaching journey did not pass.")
+    files = re.findall(r"(?m)^BROWSER_FILE_ID=([1-9][0-9]*)$", call.stdout)
+    require(len(files) == 1 and int(files[0]) != original["file"],
+            "Browser did not report a distinct second attachment.")
+    return {**original, "file": int(files[0])}
+
+
 def execute(args):
     require(bool(args.rollback_jar) == bool(args.rollback_sha256),
             "Specify both the rollback JAR and its expected SHA-256.")
@@ -361,6 +383,11 @@ def execute(args):
             "Rollback needs the explicit disposable MySQL restore option.")
     require(not args.verify_revision or (args.verify_restore and args.mysql_image),
             "Revision needs the explicit disposable MySQL restore option.")
+    browser = (args.browser_dist, args.browser_chrome, args.browser_driver)
+    require(not any(browser) or (all(browser) and args.verify_restore and args.mysql_image
+                                 and not args.verify_revision),
+            "Browser needs all three paths and isolated restore; it replaces the HTTP revision.")
+    browser = tuple(p.resolve(strict=True) for p in browser) if all(browser) else None
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
         require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
@@ -398,7 +425,7 @@ def execute(args):
                 seen = classroom(app_port)
                 persisted(mysql, seen)
             if args.verify_restore:
-                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision)
+                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision, browser)
         finally:
             mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
@@ -410,6 +437,9 @@ def main():
     parser.add_argument("--expected-sha256", required=True, help="SHA-256 of the pinned build")
     parser.add_argument("--mysql-image", help="Opt in to launch a disposable local container by exact local image ID")
     parser.add_argument("--verify-restore", action="store_true", help="Stop the fixture app, back up and restore into another disposable MySQL instance")
+    parser.add_argument("--browser-dist", type=Path)
+    parser.add_argument("--browser-chrome", type=Path)
+    parser.add_argument("--browser-driver", type=Path, help="Verified playwright-core module directory")
     parser.add_argument("--verify-revision", action="store_true",
                         help="Return, resubmit and grade the restored fixture only in the latest JAR")
     parser.add_argument("--rollback-jar", type=Path, help="Earlier complete JAR; its DDL is never imported")

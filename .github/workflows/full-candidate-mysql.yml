@@ -37,7 +37,8 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          git -C "$root/git" archive "$tree" backend | tar -x -C "$root/app"
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 834cd653cc6d61a684856395cc683e2540ed7eb5
+          git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
           echo "Verified earlier combined source tree: $old"
@@ -63,7 +64,28 @@ jobs:
           python3 -m unittest discover -s "$kit" -p 'test_*.py' -v
           python3 "$kit/check.py" "$jar" --expected-sha256 "$sha"
 
-      - name: Run classroom, restore, rollback and resubmission on disposable MySQL 8.4.13
+      - name: Build the exact production Vue source and prepare the installed browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          node --version
+          npm --version
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          printf '%s\n' "$chrome" > "$root/chrome.path"
+          cd "$root/app/frontend"
+          # Switch only the download host in the throwaway lock copy; preserve pins and SRI.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          VITE_API_BASE_URL=/api npm run build
+          (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend.sha256"
+          wc -l "$root/frontend.sha256"
+          sha256sum "$root/frontend.sha256"
+          cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
+          npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Run classroom, restore, rollback and Chromium on disposable MySQL 8.4.13
         shell: bash
         run: |
           set -euo pipefail
@@ -77,4 +99,6 @@ jobs:
             "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
             --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java" --verify-restore \
             --rollback-jar "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
-            --rollback-sha256 "$(cat "$root/old.sha256")" --verify-revision
+            --rollback-sha256 "$(cat "$root/old.sha256")" \
+            --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
+            --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"
