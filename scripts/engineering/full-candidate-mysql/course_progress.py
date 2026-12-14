@@ -22,6 +22,8 @@ INSERT INTO courses(id,title,teacher_id,status,enrollment_count)
  VALUES(8,'Synthetic lifecycle course',10,'published',0);
 INSERT INTO lessons(id,course_id,title,order_index,weight) VALUES
  (8101,8,'Synthetic lesson one',1,1),(8102,8,'Synthetic lesson two',2,1);
+INSERT INTO assignments(id,course_id,teacher_id,title,status,assignment_type,lesson_id)
+ VALUES (1088,8,10,'Synthetic lesson assignment','published','course_bound',8101);
 """)
 
 
@@ -39,10 +41,11 @@ def total_progress(token):
     return float(journey.api("/students/courses/8/progress", token)["progress"])
 
 
-def completion_snapshot(mysql):
-    raw = mysql.sql(b"""SELECT
+def completion_snapshot(mysql, student=2001):
+    check.require(student in (2001, 2002), "Unexpected synthetic progress identity.")
+    raw = mysql.sql(f"""SELECT
       progress,completed,completed_at IS NULL
-      FROM lesson_progress WHERE student_id=2001 AND lesson_id=8101;""")
+      FROM lesson_progress WHERE student_id={student} AND lesson_id=8101;""".encode())
     columns = raw.split("\t")
     check.require(len(columns) == 3, "One matching progress row was expected.")
     db_progress, completed, timestamp_missing = columns
@@ -104,6 +107,21 @@ def exercise(port, mysql, baseline):
       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active' AND student_id=2001);""")
     check.require(remaining == "1\t1\t0", "Roster and course count not reconciled.")
     print("PASS withdrawal and both own-class rosters agree with MySQL")
+
+    for lesson in (8101, 8102):
+        journey.api(f"/students/lessons/{lesson}/incomplete", s2, {})
+    linked = journey.api("/assignments/1088/submit", s2, {"content": "Synthetic course-linked homework"})
+    check.require(linked["status"] == "submitted" and linked["studentId"] == 2002 and
+                  linked["assignmentId"] == 1088, "The ordinary course-linked assignment was not submitted.")
+    check.require(total_progress(s2) == 50.0 and course_page(s2)[8] == 50.0, "Existing assignment completion credit did not count.")
+    journey.api("/students/lessons/8101/complete", s2, {})
+    journey.api("/students/lessons/8101/incomplete", s2, {})
+    check.require(total_progress(s2) == 50.0 and course_page(s2)[8] == 50.0 and
+                  journey.api("/assignments/1088/submission", s2)["id"] == linked["id"],
+                  "Undo unexpectedly removed existing assignment completion credit or submission.")
+    expected_row = (0.0, 1, 0) if baseline else (0.0, 0, 1)
+    check.require(completion_snapshot(mysql, 2002) == expected_row, "Manual completion state differs for linked lesson.")
+    print("PASS undo preserves original credit and existing submission from a course-linked assignment")
 
 
 def main():

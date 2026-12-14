@@ -47,7 +47,7 @@ jobs:
           mvn -B -ntp -f "$root/fixed/backend/pom.xml" clean verify
           python3 -m unittest discover -s "$root/verify/scripts/engineering/full-candidate-mysql" -p 'test_*.py' -v
 
-      - name: Observe baseline, verify fixed course progress and baseline classroom workflows
+      - name: Verify course progress, retained assignment credit, and classroom smoke
         shell: bash
         run: |
           set -euo pipefail
