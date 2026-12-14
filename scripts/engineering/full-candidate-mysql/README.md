@@ -33,3 +33,5 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 ```
 
 上面的单测只验证脚本保护条件和模拟 Docker 交互，不是 MySQL 实跑。
+
+可在同一条原生 MySQL 命令末尾加 `--verify-restore`。它先退出合成应用，保存 MySQL 逻辑备份和附件散列，关闭第一台临时容器，再在第二台空白容器（服务器 UUID 必须不同）恢复。附件从备份复制回旧路径，不能继续使用原文件夹。恢复后重新启动同一 JAR，用正常师生身份验证作业、成绩、评语和附件原字节。所有备份只存在本次临时目录；此步骤不执行已有库升级、异版本回滚或生产操作。

@@ -3,7 +3,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from contextlib import redirect_stdout
 import zipfile
 
@@ -100,6 +100,39 @@ class DockerGuards(unittest.TestCase):
                                         "VOLCENGINE_ARK_API_KEY": "not-a-real-key"}, clear=False):
             env = check.clean_environment(Path("/tmp"))
         self.assertEqual(set(env), {"HOME", "PATH", "LANG", "TZ"})
+
+
+class RestoreGuards(unittest.TestCase):
+    def test_attachment_manifest_detects_changes_and_does_not_follow_links(self):
+        with tempfile.TemporaryDirectory() as p:
+            root = Path(p)
+            with self.assertRaisesRegex(check.CheckError, "No synthetic attachment"):
+                check.attachment_manifest(root)
+            (root / "one.txt").write_text("fixture")
+            first = check.attachment_manifest(root)
+            (root / "one.txt").write_text("changed")
+            self.assertNotEqual(first, check.attachment_manifest(root))
+            (root / "link.txt").symlink_to("one.txt")
+            with self.assertRaisesRegex(check.CheckError, "Unexpected file type"):
+                check.attachment_manifest(root)
+
+    def test_restore_requires_distinct_server_before_import(self):
+        with tempfile.TemporaryDirectory() as t, redirect_stdout(io.StringIO()):
+            root = Path(t)
+            (root / "uploads").mkdir()
+            (root / "uploads" / "one.txt").write_text("fixture")
+            uuid = "b" * 36
+            source = Mock()
+            source.sql.return_value = uuid
+            source.dump.return_value = b"fixture database snapshot"
+            target = Mock()
+            target.sql.return_value = uuid
+            with patch.object(check, "DisposableMySql", return_value=target), patch.object(check, "wait_empty"):
+                with self.assertRaisesRegex(check.CheckError, "not an independent MySQL server"):
+                    check.after_restore("java", root, {}, [], "unused", source, {}, 45)
+            source.close.assert_called_once_with()
+            target.sql.assert_called_once_with(b"SELECT @@server_uuid;")
+            target.close.assert_called_once_with()
 
 
 if __name__ == "__main__":

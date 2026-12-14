@@ -15,7 +15,7 @@ import tempfile
 import time
 import zipfile
 
-from journey import run as classroom
+from journey import run as classroom, verify_restored
 
 DB = "student_assessment_system"
 LABEL = "org.stucore.disposable-mysql-check"
@@ -141,6 +141,18 @@ class DisposableMySql:
                            "--batch", "--skip-column-names", "--database", DB, "-u", "stucore_fixture",
                            env={"MYSQL_PWD": self.app_pass}, input_data=statement, timeout=timeout)
 
+    def dump(self):
+        self.verify_owner(self.cid)
+        text = self.docker(
+            "exec", "-e", "MYSQL_PWD", self.cid, "mysqldump", "--protocol=TCP", "-h", "127.0.0.1",
+            "--default-character-set=utf8mb4", "--single-transaction", "--skip-lock-tables",
+            "--skip-add-drop-table", "--no-tablespaces", "--set-gtid-purged=OFF",
+            "--column-statistics=0", "--hex-blob", "-u", "stucore_fixture", DB,
+            env={"MYSQL_PWD": self.app_pass}, timeout=90,
+        )
+        require(text and "CREATE TABLE" in text and "INSERT INTO" in text, "Empty or incomplete synthetic dump.")
+        return (text + "\n").encode()
+
     def close(self):
         # If Docker create timed out, remove only a container proving our nonce label by our fresh name.
         target = self.cid or self.name
@@ -151,9 +163,10 @@ class DisposableMySql:
                 raise CheckError("Could not verify fixture ownership during cleanup; verify the disposable container locally.") from None
             return
         self.docker("rm", "-f", "-v", target)
+        self.cid = None
 
 
-def initialize(mysql, schema, table_count):
+def wait_empty(mysql):
     deadline = time.monotonic() + 100
     metadata = None
     while time.monotonic() < deadline:
@@ -170,6 +183,10 @@ def initialize(mysql, schema, table_count):
     require(len(metadata) == 4 and metadata[0].startswith("8.4.") and "mysql" in metadata[1].lower()
             and metadata[2:] == [DB, "0"], "Expected a fresh MySQL 8.4 schema with zero tables.")
     print(f"PASS isolated server: MySQL {metadata[0]}, empty app schema")
+
+
+def initialize(mysql, schema, table_count):
+    wait_empty(mysql)
     try:
         mysql.sql(schema, timeout=90)
     except CheckError as error:
@@ -189,8 +206,8 @@ def initialize(mysql, schema, table_count):
 
 def app_options(root):
     uploads, temp = root / "uploads", root / "java-tmp"
-    uploads.mkdir()
-    temp.mkdir()
+    uploads.mkdir(exist_ok=True)
+    temp.mkdir(exist_ok=True)
     cfg = ["--spring.config.location=classpath:/application.yml",
            "--server.address=127.0.0.1", "--server.port=0",
            "--spring.mail.host=127.0.0.1", "--spring.mail.port=1",
@@ -245,9 +262,74 @@ def persisted(mysql, seen):
     print("PASS database readback: one synthetic graded submission, published score and attachment row")
 
 
+
+def attachment_manifest(folder):
+    entries = list(folder.rglob("*"))
+    require(all(not p.is_symlink() and (p.is_file() or p.is_dir()) for p in entries),
+            "Unexpected file type in disposable attachment directory.")
+    summary = {p.relative_to(folder).as_posix(): digest(p) for p in entries if p.is_file()}
+    require(summary, "No synthetic attachment at backup time.")
+    return summary
+
+
+def after_restore(java, root, env, cfg, image, source, observed, table_count):
+    # Reached only after the source app exits; there are no concurrent writes.
+    began = time.monotonic()
+    before = source.sql(b"SELECT @@server_uuid;")
+    dump = source.dump()
+    snapshot = root / "snapshot"
+    snapshot.mkdir()
+    sql = snapshot / "fixture.sql"
+    sql.write_bytes(dump)
+    sql_sha = digest(sql)
+    active = root / "uploads"
+    files = attachment_manifest(active)
+    shutil.copytree(active, snapshot / "uploads")
+    require(attachment_manifest(snapshot / "uploads") == files, "Backup attachment bytes changed.")
+    source.close()
+    stale = root / "old-uploads"
+    active.rename(stale)
+    require(not active.exists(), "Original attachment directory still on the live path.")
+    del dump
+    print("PASS cold backup: owned source stopped, SQL dump and attachment hashes recorded")
+
+    restore_root = root / "restore-db"
+    restore_root.mkdir()
+    target = DisposableMySql(restore_root, image)
+    try:
+        port = target.create()
+        wait_empty(target)
+        after = target.sql(b"SELECT @@server_uuid;")
+        require(re.fullmatch(r"[0-9a-f-]{36}", before) and re.fullmatch(r"[0-9a-f-]{36}", after)
+                and before != after, "Restore target is not an independent MySQL server.")
+        require(digest(sql) == sql_sha, "Synthetic dump changed between backup and restore.")
+        target.sql(sql.read_bytes(), timeout=90)
+        actual = target.sql(
+            f"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{DB}';".encode()
+        )
+        require(actual == str(table_count), "Restored database did not contain the same tables.")
+        shutil.copytree(snapshot / "uploads", active)
+        require(attachment_manifest(active) == files, "Restored attachment bytes differ.")
+        restored_env = database_environment(env, port, target.app_pass)
+        with application(java, [*cfg], restored_env, root) as app_port:
+            verify_restored(app_port, observed)
+            persisted(target, observed)
+        print(f"PASS disposable MySQL cold restore in {time.monotonic() - began:.1f}s including bootstrap")
+    finally:
+        target.close()
+
+
+def database_environment(env, port, password):
+    return {**env, "JWT_SECRET": secrets.token_hex(48),
+            "SPRING_DATASOURCE_URL": (f"jdbc:mysql://127.0.0.1:{port}/{DB}"
+                                      "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Hong_Kong"),
+            "SPRING_DATASOURCE_USERNAME": "stucore_fixture",
+            "SPRING_DATASOURCE_PASSWORD": password}
+
 def execute(args):
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
+        require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
         preflight(candidate, args.expected_sha256)
         print("PREFLIGHT ONLY: no Docker, JDBC, MySQL, or app requests executed")
         return
@@ -268,17 +350,15 @@ def execute(args):
             port = mysql.create()
             initialize(mysql, schema, table_count)
             temp, cfg = app_options(root)
-            env.update({
-                "JWT_SECRET": secrets.token_hex(48),
-                "SPRING_DATASOURCE_URL": f"jdbc:mysql://127.0.0.1:{port}/{DB}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Hong_Kong",
-                "SPRING_DATASOURCE_USERNAME": "stucore_fixture",
-                "SPRING_DATASOURCE_PASSWORD": mysql.app_pass,
-            })
+            app_env = database_environment(env, port, mysql.app_pass)
             cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
                     "--spring.datasource.hikari.connection-timeout=5000"]
-            with application(java, [f"-Djava.io.tmpdir={temp}", "-jar", str(pinned), *cfg], env, root) as app_port:
+            java_args = [f"-Djava.io.tmpdir={temp}", "-jar", str(pinned), *cfg]
+            with application(java, java_args, app_env, root) as app_port:
                 seen = classroom(app_port)
                 persisted(mysql, seen)
+            if args.verify_restore:
+                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count)
         finally:
             mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
@@ -289,6 +369,7 @@ def main():
     parser.add_argument("jar", type=Path, help="Complete candidate's packaged Boot JAR")
     parser.add_argument("--expected-sha256", required=True, help="SHA-256 of the pinned build")
     parser.add_argument("--mysql-image", help="Opt in to launch a disposable local container by exact local image ID")
+    parser.add_argument("--verify-restore", action="store_true", help="Stop the fixture app, back up and restore into another disposable MySQL instance")
     parser.add_argument("--java", default="java", help="Java 17 executable, if not on PATH")
     args = parser.parse_args()
     # SIGTERM from an outer budget must run the same scoped finally blocks.

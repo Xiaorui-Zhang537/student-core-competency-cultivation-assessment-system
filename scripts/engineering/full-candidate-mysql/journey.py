@@ -100,3 +100,18 @@ def run(port):
     print("PASS normal logins and typed student/teacher/admin model catalog reads")
     # Native DB inspection matches IDs returned by the HTTP workflow without a data dump.
     return {"submission": int(submitted["id"]), "grade": int(grade["id"]), "file": int(file_id)}
+
+def verify_restored(port, observed):
+    global BASE
+    BASE = f"http://127.0.0.1:{port}/api"
+    student = login("fixturestudent", 2001, "student")
+    teacher = login("fixtureteacher", 9, "teacher")
+    own = api("/assignments/1058/submission", student)
+    assert own["id"] == observed["submission"] and own["status"] == "graded"
+    assert own["content"] == "Synthetic ordinary student submission"
+    grade = api("/grades/student/2001/assignment/1058", student)
+    assert grade["id"] == observed["grade"] and grade["status"] == "published"
+    assert grade["score"] == 88 and grade["feedback"] == "Fixture feedback"
+    status, body = call(f"/files/{observed['file']}/download", teacher)
+    assert status == 200 and body == b"Synthetic only: full candidate attachment bytes\n"
+    print("PASS restored app normal logins, submission, exact grade/feedback and teacher attachment bytes")
