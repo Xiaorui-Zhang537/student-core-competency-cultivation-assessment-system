@@ -75,3 +75,9 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 [同一完整组合候选复验](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49305197295) job `151707666051`：组合树 `b03f360f071ea0fd7fe410a9c794cc3247d1fc5c`，JAR SHA-256 `9190772d7891b60e3b52122e60e3957b73d86b4d2caa7f5c802d0bf0f0802e36`，与对照候选 JAR 相同。31 项 Java 测试，原生 MySQL 教学闭环、冷恢复和回退读回、Chrome 作业与课程、教材预览下载、首次发分及重交后 CSV 对账均通过。仍然不是完整授权矩阵或生产验收。
 
 [501 名学生 × 501 项有效作业的边界回归](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49316284406)，job `151747065097`，测试树 `2991e1c9e6b85109a7c2a6e5fbdae322a00ce169`。独立 MySQL 8.4.13 使用同一候选 JAR；经正常任课教师登录，两版分页、最近活动排序及完整 CSV 一致。覆盖学生和作业两侧都跨分批边界、跨批取最大时间、非空旧草稿和退回状态、空提交时间、跨课程与软删除作业；无学生或无作业时返回保持一致。分页与导出的原生 SELECT 均为 **5,523→5,026**；空班 **6→6**，无作业但有两名学生 **34→32**。仅为隔离合成数据验证。
+
+### 课程报表的课时活动批量读取
+
+[真实任课教师对照 CI 通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49317315360)，job `151750750249`，测试树 `b4dbc4a06b0b163df21024855744073aefbbbfb7`。#5 `e06641986c849edb01577347a478acfc094feba2` 只对已选中的学生按课时活动原字段聚合“完成课时数／最近学习时间”，不回传笔记正文，不改变课程完成率、周学习时长、雷达或权限。保留 JDBC 的旧布尔转换、空进度和空时间回退、状态为已删的历史行，以及报表课时计数与绑定作业贡献的区别。
+
+在同一隔离 MySQL 8.4.13 的 200 人合成课中，教师分页、完整 CSV、按学生筛选 CSV 的结果逐项一致，各比上一候选少 199 次 SELECT（**2,013→1,814**）。前一轮 200 人形状原始实现 2,212 次；本次夹具另覆盖了旧布尔值、空时间、时间来源优先级和口径差异。单元测试及对照不等同生产表现，尚无延迟或并发结论。
