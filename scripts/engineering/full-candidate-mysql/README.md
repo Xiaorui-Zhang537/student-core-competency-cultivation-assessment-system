@@ -65,3 +65,11 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 [原生 MySQL 基准通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49294029818)，job `151668567899`，测试树 `af321fca0e3beb36246009efe2089d4c99203e10`。固定候选 `88a83e91e8631f217e3374cf122fc6cef16abc1d`、隔离 MySQL 8.4.13，用 200 个选课学生、200 条已发布成绩和 800 条课时进度对账真实教师列表与 CSV。分页 20 人、导出 200 人或搜索后仅导出 1 人，每次原生 `Com_select` 增量均为 **2,212**；分页和搜索在当前实现中没有减少前置计算。默认执行器且不打开语句日志，预热三次后各取八次：成功轮分页中位 806 ms、全量 CSV 771 ms。此前同候选两次探索轮的延迟更短，不能作为线上 SLA 或将微小差异归因于某个改动。
 
 `report_scale.py` 用独立临时参数启用 SIMPLE 作诊断（默认 REUSE 的 `Preparing` 数不能代表查询执行数），保持相同合成数据和业务返回：SESSION 下每请求实际准备课时总数查询 1 次、完成率查询 200 次；STATEMENT 对照为 200 次、400 次，总 `Com_select` 上升至 4,006。两种诊断模式结果一致。默认配置已经合并相同参数的重复查询，不把删除重复 Java 调用算成数据库提速。不改变默认缓存，下一步测批量取各学生数据，保留分页、筛选、五维口径与报表字段。
+
+### 最近提交时间批量读取
+
+[原生 MySQL 对照通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49304409954)，job `151704919447`。#5 `0c1bd431e288eb3e0e2e96bf27a2635ed60f3299` 汇总这次报表既有的课程作业 ID，分组读取每个学生最新的非空提交时间，不读提交正文。分别对学生、作业 ID 按 500 分批；仍计入旧逻辑读取的退回及有时间的旧草稿，仍排除其他课程与已删除作业；学习及选课访问时间的比较未改。
+
+在 200 人、MySQL 8.4.13、同一合成数据和正常任课身份下，前后交错运行两版，对账最近活动排序的分页、全量 CSV、按学生筛选的 CSV，三者返回完全一致，原生 `Com_select` 均由 **2,212 降至 2,013**（减少 199，约 9.0%）。覆盖同一学生多项作业、其他课程/已删作业、没有提交时间而退回选课访问时间、有时间的旧草稿。没有实测超过 500 ID 边界或在线并发写入。分页耗时未显示稳定改善，不把小样本的 CSV 时间差用于生产估计。
+
+[同一完整组合候选复验](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49305197295) job `151707666051`：组合树 `b03f360f071ea0fd7fe410a9c794cc3247d1fc5c`，JAR SHA-256 `9190772d7891b60e3b52122e60e3957b73d86b4d2caa7f5c802d0bf0f0802e36`，与对照候选 JAR 相同。31 项 Java 测试，原生 MySQL 教学闭环、冷恢复和回退读回、Chrome 作业与课程、教材预览下载、首次发分及重交后 CSV 对账均通过。仍然不是完整授权矩阵或生产验收。
