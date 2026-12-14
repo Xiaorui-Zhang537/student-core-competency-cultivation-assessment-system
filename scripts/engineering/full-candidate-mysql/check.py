@@ -17,6 +17,7 @@ import zipfile
 
 from journey import run as classroom, verify_restored, verify_revision
 import lesson_materials
+import course_report
 
 DB = "student_assessment_system"
 LABEL = "org.stucore.disposable-mysql-check"
@@ -273,7 +274,7 @@ def attachment_manifest(folder):
     return summary
 
 
-def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False, materials=None):
+def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False, materials=None, report=False):
     # Reached only after the source app exits; there are no concurrent writes.
     began = time.monotonic()
     before = source.sql(b"SELECT @@server_uuid;")
@@ -352,6 +353,8 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
             with application(java, cfg, database_environment(env, port, target.app_pass), root) as app_port:
                 revised = browser_revision(browser, app_port, observed, root, browser_course, materials)
                 persisted(target, revised, score=89, attempts=2)
+                if report:
+                    course_report.verify(app_port, target, 89)
                 if browser_course:
                     require(target.sql(b"""SELECT
                       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),
@@ -420,6 +423,8 @@ def execute(args):
             "Course card verification needs the isolated browser restore options.")
     require(not args.verify_lesson_materials or (args.verify_restore and args.mysql_image),
             "Lesson materials verification needs the owned MySQL restore options.")
+    require(not args.verify_course_report or browser,
+            "Course report needs the native before/after browser restore fixture.")
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
         require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
@@ -452,6 +457,8 @@ def execute(args):
                 mysql.sql(b"""INSERT INTO lessons(id,course_id,title,order_index,weight)
                     VALUES (7001,7,'Synthetic lesson materials',1,1);""")
             materials = None
+            if args.verify_course_report:
+                course_report.seed(mysql)
             temp, cfg = app_options(root)
             app_env = database_environment(env, port, mysql.app_pass)
             cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
@@ -460,13 +467,15 @@ def execute(args):
             with application(java, java_args, app_env, root) as app_port:
                 seen = classroom(app_port)
                 persisted(mysql, seen)
+                if args.verify_course_report:
+                    course_report.verify(app_port, mysql, 88)
                 if args.verify_lesson_materials:
                     materials = lesson_materials.create(app_port)
                     lesson_materials.verify(app_port, materials)
                     lesson_materials.persisted(mysql, materials)
             if args.verify_restore:
                 after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision,
-                              browser, args.browser_course_progress, materials)
+                              browser, args.browser_course_progress, materials, args.verify_course_report)
         finally:
             mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
@@ -481,6 +490,8 @@ def main():
     parser.add_argument("--browser-course-progress", action="store_true")
     parser.add_argument("--verify-lesson-materials", action="store_true",
                         help="Upload teacher materials, read as enrolled student, and verify after restore")
+    parser.add_argument("--verify-course-report", action="store_true",
+                        help="Compare normal teacher CSV, list and DB after original/revised publishes")
     parser.add_argument("--browser-dist", type=Path)
     parser.add_argument("--browser-chrome", type=Path)
     parser.add_argument("--browser-driver", type=Path, help="Verified playwright-core module directory")

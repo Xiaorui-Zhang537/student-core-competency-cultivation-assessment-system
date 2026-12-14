@@ -100,5 +100,5 @@ jobs:
             --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java" --verify-restore \
             --rollback-jar "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
             --rollback-sha256 "$(cat "$root/old.sha256")" \
-            --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
+            --verify-course-report --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
             --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"
