@@ -773,33 +773,6 @@ create table if not exists student_assessment_system.help_ticket_message
 create index idx_help_ticket_message_ticket
     on student_assessment_system.help_ticket_message (ticket_id);
 
-alter table student_assessment_system.help_ticket
-    add column if not exists channel varchar(32) default 'support' null comment '渠道：support/feedback';
-
-alter table student_assessment_system.help_ticket
-    add column if not exists ticket_type varchar(64) default 'other' null comment '类型';
-
-alter table student_assessment_system.help_ticket
-    add column if not exists priority varchar(16) default 'medium' null comment '优先级';
-
-alter table student_assessment_system.help_ticket
-    add column if not exists source_role varchar(32) default 'student' null comment '来源角色';
-
-alter table student_assessment_system.help_ticket
-    add column if not exists contact varchar(255) null comment '联系方式';
-
-alter table student_assessment_system.help_ticket
-    add column if not exists is_anonymous tinyint(1) default 0 null comment '是否匿名展示';
-
-alter table student_assessment_system.help_ticket
-    add column if not exists assignee_admin_id bigint null comment '处理管理员ID';
-
-alter table student_assessment_system.help_ticket
-    add column if not exists last_reply_at timestamp null comment '最近回复时间';
-
-alter table student_assessment_system.help_ticket
-    add column if not exists closed_at timestamp null comment '关闭时间';
-
 create table if not exists student_assessment_system.learning_recommendations
 (
     id                  bigint auto_increment comment '建议ID'
