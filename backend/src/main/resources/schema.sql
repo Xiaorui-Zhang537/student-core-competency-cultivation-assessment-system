@@ -1441,8 +1441,6 @@ alter table student_assessment_system.posts
         foreign key (author_id) references student_assessment_system.users (id)
             on delete cascade;
 
-            on delete set null;
-
 alter table student_assessment_system.admin_audit_logs
     add constraint admin_audit_logs_ibfk_1
         foreign key (actor_id) references student_assessment_system.users (id)
