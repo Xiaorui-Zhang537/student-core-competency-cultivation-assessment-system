@@ -20,7 +20,7 @@ import journey
 READERS = tuple(range(30001, 30021))
 WRITERS = tuple(range(31001, 31121))
 GRADE_ASSIGNMENT = 2400
-WRITE_ASSIGNMENTS = (2411, 2412, 2413, 2414)
+WRITE_ASSIGNMENTS = tuple((2411 + 10 * i,) for i in range(4))
 FEEDBACK = "Synthetic published grade for mixed classroom comparison"
 CONTENT = "Synthetic first submission"
 PACE = .010
@@ -28,7 +28,7 @@ COUNT = 100
 WRITES = 30
 
 
-def fixture(mysql):
+def fixture(mysql, layout):
     # Copy only the existing disposable student's seeded test hash, not any production record.
     for cohort in (READERS, WRITERS):
         sql = " UNION ALL ".join(
@@ -37,7 +37,7 @@ def fixture(mysql):
         mysql.sql(("INSERT INTO users(id,username,email,password,role,status,email_verified) " + sql + ";").encode())
         ids = ",".join(map(str, cohort))
         mysql.sql(f"INSERT INTO enrollments(course_id,student_id,status) SELECT 7,id,'active' FROM users WHERE id IN ({ids});".encode())
-    rows = ",".join(f"({i},7,9,'Synthetic mixed fixture {i}','published','normal')" for i in (GRADE_ASSIGNMENT, *WRITE_ASSIGNMENTS))
+    rows = ",".join(f"({i},7,9,'Synthetic mixed fixture {i}','published','normal')" for i in (GRADE_ASSIGNMENT, *(key for row in layout for key in row)))
     mysql.sql(f"INSERT INTO assignments(id,course_id,teacher_id,title,status,assignment_type) VALUES {rows};".encode())
     # Coherent read fixture: real enrolled owner, graded submission, published score.
     mysql.sql((f"INSERT INTO submissions(assignment_id,student_id,content,status,submitted_at) "
@@ -71,16 +71,22 @@ def p95(samples):
     return sorted(samples)[math.ceil(.95 * len(samples)) - 1]
 
 
-def wave(tokens, number, paced):
-    assignment = WRITE_ASSIGNMENTS[number]
+def wave(tokens, number, profile, assignments):
+    paced = profile == "paced"
     writers = WRITERS[number * WRITES:(number + 1) * WRITES]
     readers = [READERS[i % len(READERS)] for i in range(COUNT - WRITES)]
-    jobs = [("write", uid) for uid in writers] + [("read", uid) for uid in readers]
+    targets = {assignment: [] for assignment in assignments}
+    jobs = []
+    for i, uid in enumerate(writers):
+        assignment = assignments[i % len(assignments)]
+        targets[assignment].append(uid)
+        jobs.append(("write", uid, assignment))
+    jobs += [("read", uid, None) for uid in readers]
     # Keep the read/write sequence and synthetic data shape fixed across all four waves.
     random.Random(2114).shuffle(jobs)
     barrier = Barrier(COUNT, timeout=20)
     def perform(arg):
-        i, (kind, uid) = arg
+        i, (kind, uid, assignment) = arg
         barrier.wait()
         if paced:
             time.sleep(i * PACE)
@@ -103,12 +109,11 @@ def wave(tokens, number, paced):
     for _, delta in sorted([(start, 1) for _, start, _ in rows] + [(end, -1) for _, _, end in rows]):
         active += delta
         peak = max(peak, active)
-    pace = "paced" if paced else "burst"
-    print(f"wave={number+1} profile={pace} n={len(rows)} emission_ms={span*1000:.1f} wall_ms={wall*1000:.1f} peak_client_inflight={peak}")
+    print(f"wave={number+1} profile={profile} n={len(rows)} emission_ms={span*1000:.1f} wall_ms={wall*1000:.1f} peak_client_inflight={peak}")
     for kind in ("read", "write"):
         times = [(end - start) * 1000 for k, start, end in rows if k == kind]
-        print(f"profile={pace} wave={number+1} kind={kind} n={len(times)} p50_ms={statistics.median(times):.1f} p95_ms={p95(times):.1f}")
-    return assignment, writers
+        print(f"profile={profile} wave={number+1} kind={kind} n={len(times)} p50_ms={statistics.median(times):.1f} p95_ms={p95(times):.1f}")
+    return targets
 
 
 def persisted(mysql, assignment, writers):
@@ -119,7 +124,7 @@ def persisted(mysql, assignment, writers):
         (SELECT COUNT(DISTINCT student_id) FROM submissions WHERE assignment_id={assignment}
          AND student_id IN ({ids}) AND status='submitted' AND submission_count=1 AND content='{CONTENT}'),
         (SELECT COUNT(*) FROM grades WHERE assignment_id={assignment});""".encode())
-    check.require(values == f"{WRITES}\t{WRITES}\t{WRITES}\t0", "Persisted first submission state differs.")
+    check.require(values == f"{len(writers)}\t{len(writers)}\t{len(writers)}\t0", "Persisted first submission state differs.")
 
 
 def main():
@@ -128,6 +133,7 @@ def main():
     p.add_argument("--sha", required=True)
     p.add_argument("--image", required=True)
     p.add_argument("--java", type=Path, required=True)
+    p.add_argument("--compare-layout", action="store_true", help="Four matched bursts; vary only write assignment grouping")
     args = p.parse_args()
     check.require(__debug__, "Do not run with Python assertions disabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-native-") as raw:
@@ -143,7 +149,13 @@ def main():
         try:
             port = mysql.create()
             check.initialize(mysql, schema, count)
-            fixture(mysql)
+            profiles = ("burst", "paced", "paced", "burst")
+            layout = WRITE_ASSIGNMENTS
+            if args.compare_layout:
+                profiles = ("single-assignment", "five-assignments", "five-assignments", "single-assignment")
+                layout = tuple(tuple(r[0] + x for x in range(5)) if profile == "five-assignments" else r
+                               for r, profile in zip(layout, profiles, strict=True))
+            fixture(mysql, layout)
             temp, opts = check.app_options(root)
             opts += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
             cfg = [f"-Djava.io.tmpdir={temp}", "-jar", str(jar), *opts]
@@ -157,9 +169,10 @@ def main():
                     read(uid, tokens[uid])
                 first = journey.login("fixturestudent", 2001, "student")
                 write(2001, first, 1058)
-                for number, paced in enumerate((False, True, True, False)):
-                    assignment, writers = wave(tokens, number, paced)
-                    persisted(mysql, assignment, writers)
+                for number, profile in enumerate(profiles):
+                    targets = wave(tokens, number, profile, layout[number])
+                    for assignment, writers in targets.items():
+                        persisted(mysql, assignment, writers)
                     time.sleep(.25)
                 final = mysql.sql(f"SELECT COUNT(*) FROM grades WHERE assignment_id={GRADE_ASSIGNMENT} AND status='published' AND score=88;".encode())
                 check.require(final == str(len(READERS)), "Published grade fixture changed unexpectedly.")

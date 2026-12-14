@@ -41,7 +41,7 @@ jobs:
           mvn -B -ntp -f "$root/current/backend/pom.xml" clean verify
           python3 -m unittest discover -s "$root/verify/scripts/engineering/full-candidate-mysql" -p 'test_*.py' -v
 
-      - name: Measure four bounded synthetic waves and validate persisted records
+      - name: Compare bounded timing and assignment-layout scenarios
         shell: bash
         run: |
           set -euo pipefail
@@ -54,4 +54,7 @@ jobs:
           jar="$root/current/backend/target/student-assessment-system-1.0.5.jar"
           python3 -u "$root/verify/scripts/engineering/full-candidate-mysql/mixed_classroom.py" \
             --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" \
+            --jar "$jar" --sha "$(sha256sum "$jar" | cut -d ' ' -f1)"
+          python3 -u "$root/verify/scripts/engineering/full-candidate-mysql/mixed_classroom.py" \
+            --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --compare-layout \
             --jar "$jar" --sha "$(sha256sum "$jar" | cut -d ' ' -f1)"
