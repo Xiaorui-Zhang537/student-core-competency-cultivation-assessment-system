@@ -358,6 +358,12 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                     course_report.add_pagination_roster(target)
                     run_browser(browser, app_port, revised, root, ["--report-only"], 150)
                     course_report.verify(app_port, target, 89, roster_size=11)
+                    run_browser(browser, app_port, revised, root, ["--chat-only"], 150)
+                    require(target.sql(b"""SELECT COUNT(*) FROM notifications WHERE
+                        sender_id=9 AND user_id=2001 AND type='message' AND deleted=FALSE
+                        AND content='Fixture: classroom chat still works from the single drawer.';""") == "1",
+                        "Expected exactly one durable teacher-to-student message.")
+                    print("PASS exactly one intended chat message row in restored MySQL.")
                 if browser_course:
                     require(target.sql(b"""SELECT
                       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),

@@ -121,6 +121,57 @@ let stage='startup', browser, contexts=[];
     assert.equal(Number(graded.averageGrade), 89);
     console.log('PASS actual analytics ranking ten plus one and browser whole-class CSV from page two; UTF-8 name and revised 89 preserved');
   }
+  if (process.argv.includes('--chat-only')) {
+    const dialogs = page => page.locator('[role=dialog][aria-labelledby=chatDrawerTitle]');
+    async function open(page) {
+      await page.getByRole('button', {name:'聊天', exact:true}).click();
+      await dialogs(page).first().waitFor();
+      assert.equal(await dialogs(page).count(), 1);
+      return dialogs(page);
+    }
+    async function close(page) {
+      await page.keyboard.press('Escape');
+      await dialogs(page).first().waitFor({state:'detached'});
+    }
+    const teacher = await login('teacher',9);
+    const student = await login('student',2001);
+    const admin = await login('admin',101,'/admin/console');
+    stage = 'check one chat drawer and close in all signed-in layouts';
+    for (const page of [teacher,student,admin]) {
+      await page.bringToFront();
+      await open(page);
+      await close(page);
+    }
+    console.log('PASS one chat drawer and Escape close in teacher, student and admin layouts');
+
+    stage = 'teacher opens chat with own enrolled student and sends one message';
+    await teacher.bringToFront();
+    const teacherDialog = await open(teacher);
+    await teacherDialog.getByRole('button', {name:'联系人',exact:true}).click();
+    await teacherDialog.getByRole('button', {name:'合成学生, "课堂测试"',exact:true}).click();
+    const message = 'Fixture: classroom chat still works from the single drawer.';
+    await teacherDialog.locator('textarea').fill(message);
+    const sendPath = '/api/chat/messages';
+    const before = observed.filter(r=>r[0]==='POST'&&r[1]===sendPath).length;
+    const [sent] = await Promise.all([
+      teacher.waitForResponse(r=>is(r,'POST',sendPath)),
+      teacherDialog.getByRole('button',{name:'发送',exact:true}).click()
+    ]);
+    await good(sent);
+    await teacherDialog.getByText(message,{exact:true}).first().waitFor();
+    await close(teacher);
+    assert.equal(observed.filter(r=>r[0]==='POST'&&r[1]===sendPath).length,before+1);
+
+    stage = 'student reloads and reads the message in the normal conversation';
+    await student.bringToFront();
+    await student.reload({waitUntil:'domcontentloaded'});
+    const studentDialog = await open(student);
+    await studentDialog.getByRole('button',{name:/fixtureteacher/}).first().click();
+    await studentDialog.getByText(message,{exact:true}).last().waitFor();
+    await close(student);
+    console.log('PASS teacher sent one message; student reloaded, reopened and read it');
+    return;
+  }
   if (process.argv.includes('--report-only')) {
     await verifyBrowserReport(await login('teacher',9));
     return;
