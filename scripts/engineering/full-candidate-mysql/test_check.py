@@ -1,0 +1,99 @@
+"""Deterministic guards; mocked Docker here is not a MySQL acceptance run."""
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from contextlib import redirect_stdout
+import zipfile
+
+import check
+
+
+class Preflight(unittest.TestCase):
+    def artifact(self, root, *, omit=None, unsafe=False):
+        jar = root / "candidate.jar"
+        with zipfile.ZipFile(jar, "w") as z:
+            for entry in check.REQUIRED_CLASSES:
+                if entry != omit:
+                    z.writestr(check.PREFIX + entry, "stand-in")
+            z.writestr("BOOT-INF/lib/mysql-connector-j-8.jar", "stand-in")
+            ddl = "\n".join(f"create table {check.DB}.{name} (id bigint);" for name in check.REQUIRED_TABLES)
+            if unsafe:
+                ddl += "\ndrop table users;"
+            z.writestr(check.PREFIX + "schema.sql", ddl)
+        return jar
+
+    def test_pinned_artifact_and_missing_or_unsafe_contents(self):
+        with tempfile.TemporaryDirectory() as t, redirect_stdout(io.StringIO()):
+            root = Path(t)
+            valid = self.artifact(root)
+            self.assertEqual(check.preflight(valid, check.digest(valid))[1], len(check.REQUIRED_TABLES))
+            with self.assertRaisesRegex(check.CheckError, "SHA-256 mismatch"):
+                check.preflight(valid, "0" * 64)
+            partial = self.artifact(root, omit=check.REQUIRED_CLASSES[1])
+            with self.assertRaisesRegex(check.CheckError, "Not a complete candidate"):
+                check.preflight(partial, check.digest(partial))
+            unsafe = self.artifact(root, unsafe=True)
+            with self.assertRaisesRegex(check.CheckError, "Unexpected statement"):
+                check.preflight(unsafe, check.digest(unsafe))
+
+
+class DockerGuards(unittest.TestCase):
+    def scoped(self, root):
+        with patch.object(check.shutil, "which", return_value="/usr/bin/docker"):
+            return check.DisposableMySql(root, "sha256:" + "a" * 64)
+
+    def test_create_checks_label_and_binds_loopback_without_pull(self):
+        with tempfile.TemporaryDirectory() as t:
+            m = self.scoped(Path(t))
+            cid = "d" * 64
+            with patch.object(m, "docker", side_effect=[m.image, cid, m.tag, cid, "127.0.0.1:34060"]) as call:
+                self.assertEqual(m.create(), 34060)
+            self.assertEqual(m.cli[1:], ["--host", "unix:///var/run/docker.sock"])
+            creation = call.call_args_list[1].args
+            self.assertIn("--pull=never", creation)
+            self.assertIn("127.0.0.1::3306", creation)
+            self.assertNotIn(m.app_pass, creation)
+            self.assertEqual(call.call_args_list[3].args, ("start", cid))
+
+    def test_no_start_sql_or_cleanup_without_matching_owner(self):
+        with tempfile.TemporaryDirectory() as t:
+            cid = "d" * 64
+            m = self.scoped(Path(t))
+            with patch.object(m, "docker", side_effect=[m.image, cid, "wrong-owner"]) as call:
+                with self.assertRaisesRegex(check.CheckError, "ownership"):
+                    m.create()
+                self.assertEqual([c.args[0] for c in call.call_args_list], ["image", "create", "inspect"])
+            with patch.object(m, "docker", return_value="wrong-owner") as call:
+                with self.assertRaisesRegex(check.CheckError, "ownership"):
+                    m.sql(b"SELECT 1")
+                self.assertEqual([c.args[0] for c in call.call_args_list], ["inspect"])
+            with patch.object(m, "docker", return_value="wrong-owner") as call:
+                with self.assertRaisesRegex(check.CheckError, "ownership"):
+                    m.close()
+                self.assertEqual([c.args[0] for c in call.call_args_list], ["inspect"])
+
+    def test_refuses_external_listener_and_nonempty_or_wrong_version(self):
+        with tempfile.TemporaryDirectory() as t:
+            m = self.scoped(Path(t))
+            cid = "d" * 64
+            with patch.object(m, "docker", side_effect=[m.image, cid, m.tag, cid, "0.0.0.0:34060"]):
+                with self.assertRaisesRegex(check.CheckError, "exclusive loopback"):
+                    m.create()
+            for meta in ("8.4.13\tMySQL Community Server\tstudent_assessment_system\t1",
+                         "11.3\tMariaDB Server\tstudent_assessment_system\t0"):
+                with patch.object(m, "sql", return_value=meta) as call:
+                    with self.assertRaisesRegex(check.CheckError, "fresh MySQL 8.4"):
+                        check.initialize(m, b"never executed", 45)
+                    self.assertEqual(call.call_count, 1)
+
+    def test_does_not_inherit_provider_or_database_environment(self):
+        with patch.dict(check.os.environ, {"DOCKER_HOST": "tcp://nonlocal.invalid", "SPRING_PROFILES_ACTIVE": "prod",
+                                        "VOLCENGINE_ARK_API_KEY": "not-a-real-key"}, clear=False):
+            env = check.clean_environment(Path("/tmp"))
+        self.assertEqual(set(env), {"HOME", "PATH", "LANG", "TZ"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,35 @@
+# 完整候选 MySQL 验收（仅临时合成环境）
+
+用**已打包的完整重建 JAR**和其内建的原生 `schema.sql`，而不是历史恢复 JAR 的局部源码叠加。脚本不改产品、DDL 或配置，不访问生产库，不发真实 AI 请求。不要把 H2 或离线预检查记作真实 MySQL 通过。
+
+## 1. 先校验候选包
+
+从指定三个草稿的固定提交重建候选，并用 JDK 17 干净构建。先在构建出处记录组合 Git 树和 JAR SHA-256。下面的 SHA 是那个独立记录值；不要为了让不同包通过而改预期值。
+
+```sh
+python3 scripts/engineering/full-candidate-mysql/check.py /path/to/candidate.jar \
+  --expected-sha256 '<build SHA-256>'
+```
+
+默认只检查散列、重建类、MySQL 驱动及包内原生 DDL，不访问 Docker、JDBC 或 HTTP。
+
+## 2. 在获准的本地 MySQL 运行时验收
+
+需要 Python 3、JDK 17、本机标准 Unix socket 上的 Docker，以及**已经加载且可信**的 MySQL 8.4 镜像。使用已验证镜像的完整本地 `sha256:...` ID：
+
+```sh
+python3 scripts/engineering/full-candidate-mysql/check.py /path/to/candidate.jar \
+  --expected-sha256 '<build SHA-256>' \
+  --mysql-image 'sha256:<local image ID>' \
+  --java /path/to/jdk17/bin/java
+```
+
+脚本不拉镜像、不用远程 Docker context、不接受外部数据库地址。它创建并标记一个随机命名的容器，只发布本机回环端口，确认确实是 MySQL 8.4 且应用库为空，才用临时普通账号加载 JAR 原生 DDL 和合成种子。即使 DDL 使用产品默认 schema 名，实际目标也是新容器。应用和文件存储在临时目录，AI 和邮件指向禁用的本地端口。只清理带本次唯一标记的容器及其临时卷。运行账户需要既有本地 Docker 授权，遇到环境拒绝应停止，不改权限。
+
+验证范围：正常学生、教师与管理员登录；合成作业提交；教师下载同一附件；草稿不算入已发布均分，发分后学生读回原分数和评语；按师生和使用场景读取模型目录；数据库内的提交、成绩及附件关联与 HTTP 结果一致。只在看到 `PASS complete candidate on disposable MySQL` 且退出码为 0 时记这一层验证通过。保留组合树、JAR SHA、镜像 ID、MySQL 版本及结果；账号、令牌、真实数据不写报告。它不覆盖生产网关、完整授权矩阵、真实流量或备份回滚，也不是部署批准。
+
+```sh
+python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'test_*.py' -v
+```
+
+上面的单测只验证脚本保护条件和模拟 Docker 交互，不是 MySQL 实跑。

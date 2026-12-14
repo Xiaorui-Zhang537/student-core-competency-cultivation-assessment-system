@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Preflight or run a pinned Spring Boot artifact against a NEW, local MySQL 8.4 container."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+from journey import run as classroom
+
+DB = "student_assessment_system"
+LABEL = "org.stucore.disposable-mysql-check"
+ROOT = Path(__file__).resolve().parent
+PREFIX = "BOOT-INF/classes/"
+REQUIRED_CLASSES = (
+    "com/noncore/assessment/AssessmentApplication.class",
+    "com/noncore/assessment/service/AiModelRegistryService.class",
+    "com/noncore/assessment/realtime/ai/live/LiveVoiceSession.class",
+    "com/noncore/assessment/realtime/ai/live/VolcRealtimeVoiceSession.class",
+)
+REQUIRED_TABLES = {
+    "users", "courses", "enrollments", "assignments", "submissions", "grades",
+    "file_records", "ai_model_visibility",
+}
+
+
+class CheckError(RuntimeError):
+    pass
+
+
+def require(ok, problem):
+    if not ok:
+        raise CheckError(problem)
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def preflight(jar, expected_sha):
+    require(re.fullmatch(r"[a-f0-9]{64}", expected_sha), "Expected SHA-256 must be 64 lowercase hex digits.")
+    require(digest(jar) == expected_sha, "JAR SHA-256 mismatch; refusing to run.")
+    with zipfile.ZipFile(jar) as package:
+        names = package.namelist()
+        require(all(names.count(PREFIX + name) == 1 for name in REQUIRED_CLASSES),
+                "Not a complete candidate: one or more required Boot classes missing or duplicated.")
+        require(sum(name.startswith("BOOT-INF/lib/mysql-connector-j-") for name in names) == 1,
+                "Expected one packaged MySQL driver.")
+        schema_name = PREFIX + "schema.sql"
+        require(names.count(schema_name) == 1, "Candidate does not contain exactly one native schema.")
+        schema = package.read(schema_name)
+    ddl = schema.decode("utf-8")
+    tables = set(re.findall(rf"(?im)^\s*create table(?: if not exists)? {DB}\.(\w+)", ddl))
+    require(REQUIRED_TABLES <= tables, "Native schema is missing a classroom/catalog table.")
+    require(not re.search(r"(?im)^\s*(?:drop|truncate|use|grant|revoke|insert|update|delete|replace|source|\\!)\s", ddl),
+            "Unexpected statement in packaged DDL; review it separately before executing.")
+    print(f"PASS offline preflight: verified JAR {expected_sha}; packaged native DDL has {len(tables)} table names")
+    return schema, len(tables)
+
+
+def clean_environment(root):
+    # No inherited account, Spring profile, proxy, provider key, or Docker context.
+    return {"HOME": str(root), "PATH": os.defpath, "LANG": "C.UTF-8", "TZ": "Asia/Hong_Kong"}
+
+
+class DisposableMySql:
+    def __init__(self, root, image):
+        require(re.fullmatch(r"sha256:[a-f0-9]{64}", image),
+                "Pass the exact image ID of an already local, trusted MySQL 8.4 image.")
+        docker_path = shutil.which("docker")
+        require(docker_path is not None, "Local Docker CLI not available; MySQL was not run.")
+        self.cli = [docker_path, "--host", "unix:///var/run/docker.sock"]
+        self.root = root
+        self.image = image
+        self.tag = secrets.token_hex(16)
+        self.name = f"stucore-mysql-check-{self.tag}"
+        self.root_pass = secrets.token_hex(24)
+        self.app_pass = secrets.token_hex(24)
+        self.cid = None
+
+    def docker(self, *args, env=None, input_data=None, timeout=60):
+        opts = clean_environment(self.root)
+        opts.update(env or {})
+        call = subprocess.run([*self.cli, *args], env=opts, input=input_data,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=False)
+        # Do not print the child environment or SQL on failure.
+        if call.returncode:
+            raise CheckError(f"Local Docker {args[0]} failed (exit {call.returncode}).")
+        return call.stdout.decode("utf-8").strip()
+
+    def verify_owner(self, target):
+        tag = self.docker("inspect", "--format", '{{ index .Config.Labels "' + LABEL + '" }}', target)
+        require(tag == self.tag, "Container ownership check failed. No SQL or cleanup attempted on it.")
+
+    def create(self):
+        require(self.docker("image", "inspect", "--format", "{{.Id}}", self.image) == self.image,
+                "Local image ID did not match the selected artifact.")
+        env = {"MYSQL_ROOT_PASSWORD": self.root_pass, "MYSQL_DATABASE": DB,
+               "MYSQL_USER": "stucore_fixture", "MYSQL_PASSWORD": self.app_pass}
+        create_args = [item for name in env for item in ("-e", name)]
+        cid = self.docker("create", "--pull=never", "--name", self.name, "--label", f"{LABEL}={self.tag}",
+                          "--publish", "127.0.0.1::3306", *create_args, self.image, env=env)
+        require(re.fullmatch(r"[a-f0-9]{64}", cid), "Docker did not return an exact container ID.")
+        self.cid = cid
+        self.verify_owner(self.cid)
+        self.docker("start", self.cid)
+        listeners = self.docker("port", self.cid, "3306/tcp")
+        match = re.fullmatch(r"127\.0\.0\.1:([0-9]{1,5})", listeners)
+        require(match and 0 < int(match[1]) < 65536, "Expected an exclusive loopback MySQL listener.")
+        return int(match[1])
+
+    def sql(self, statement, *, timeout=15):
+        require(self.cid is not None, "No owned container is running.")
+        self.verify_owner(self.cid)
+        return self.docker("exec", "-i", "-e", "MYSQL_PWD", self.cid, "mysql", "--protocol=TCP",
+                           "-h", "127.0.0.1", "--connect-timeout=3", "--default-character-set=utf8mb4",
+                           "--batch", "--skip-column-names", "--database", DB, "-u", "stucore_fixture",
+                           env={"MYSQL_PWD": self.app_pass}, input_data=statement, timeout=timeout)
+
+    def close(self):
+        # If Docker create timed out, remove only a container proving our nonce label by our fresh name.
+        target = self.cid or self.name
+        try:
+            self.verify_owner(target)
+        except (CheckError, subprocess.TimeoutExpired):
+            if self.cid:
+                raise CheckError("Could not verify fixture ownership during cleanup; verify the disposable container locally.") from None
+            return
+        self.docker("rm", "-f", "-v", target)
+
+
+def initialize(mysql, schema, table_count):
+    deadline = time.monotonic() + 100
+    metadata = None
+    while time.monotonic() < deadline:
+        try:
+            # TCP excludes the image's short-lived Unix-only bootstrap server; app account must also work.
+            metadata = mysql.sql(
+                f"SELECT @@version, @@version_comment, DATABASE(), "
+                f"(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{DB}');".encode()
+            ).split("\t")
+            break
+        except CheckError:
+            time.sleep(2)
+    require(metadata is not None, "Local MySQL did not reach readiness.")
+    require(len(metadata) == 4 and metadata[0].startswith("8.4.") and "mysql" in metadata[1].lower()
+            and metadata[2:] == [DB, "0"], "Expected a fresh MySQL 8.4 schema with zero tables.")
+    print(f"PASS isolated server: MySQL {metadata[0]}, empty app schema")
+    mysql.sql(schema, timeout=90)
+    actual = mysql.sql(
+        f"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{DB}';".encode()
+    )
+    require(actual == str(table_count), "Packaged native schema table count did not match.")
+    mysql.sql((ROOT / "seed.sql").read_bytes())
+    require(mysql.sql(b"SELECT (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM ai_model_visibility);") == "3\t6", "Synthetic seed count mismatch.")
+    print("PASS packaged native MySQL schema and synthetic role seed")
+
+
+def app_options(root):
+    uploads, temp = root / "uploads", root / "java-tmp"
+    uploads.mkdir()
+    temp.mkdir()
+    cfg = ["--spring.config.location=classpath:/application.yml",
+           "--server.address=127.0.0.1", "--server.port=0",
+           "--spring.mail.host=127.0.0.1", "--spring.mail.port=1",
+           "--ai.proxy.enabled=false", "--ai.voice.api-key=", "--ai.voice.app-key=",
+           "--ai.voice.ws-base-url=ws://127.0.0.1:1", f"--file.upload-dir={uploads}",
+           f"--logging.file.name={root / 'spring.log'}",
+           "--mybatis.configuration.log-impl=org.apache.ibatis.logging.nologging.NoLoggingImpl",
+           "--logging.level.root=INFO"]
+    for provider in ("glm", "google", "deepseek", "volc"):
+        cfg.extend((f"--ai.providers.{provider}.base-url=http://127.0.0.1:1",
+                    f"--ai.providers.{provider}.api-key="))
+    return temp, cfg
+
+
+@contextmanager
+def application(java, java_args, env, root):
+    with (root / "app.log").open("wb") as output:
+        process = subprocess.Popen([java, *java_args], stdout=output, stderr=subprocess.STDOUT, cwd=root, env=env)
+        try:
+            until = time.monotonic() + 120
+            while time.monotonic() < until:
+                require(process.poll() is None, "Spring Boot exited before startup; no HTTP result.")
+                current = (root / "app.log").read_text(errors="replace")
+                port = re.search(r"Tomcat started on port ([1-9][0-9]*)", current)
+                if port and "Started AssessmentApplication" in current:
+                    yield int(port[1])
+                    return
+                time.sleep(0.5)
+            raise CheckError("Timed out waiting for complete Spring Boot startup.")
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+
+
+def persisted(mysql, seen):
+    # Numeric identifiers are produced by the observed normal fixture calls, not SQL input from a user.
+    sub, gr, file = (int(seen[key]) for key in ("submission", "grade", "file"))
+    expected = {
+        "SELECT COUNT(*) FROM submissions WHERE assignment_id=1058 AND student_id=2001": "1",
+        "SELECT COUNT(*) FROM grades WHERE assignment_id=1058 AND student_id=2001": "1",
+        f"SELECT COUNT(*) FROM submissions WHERE id={sub} AND assignment_id=1058 AND student_id=2001 AND status='graded'": "1",
+        f"SELECT COUNT(*) FROM grades WHERE id={gr} AND submission_id={sub} AND grader_id=9 AND assignment_id=1058 AND student_id=2001 AND status='published' AND score=88": "1",
+        f"SELECT COUNT(*) FROM file_records WHERE id={file} AND uploader_id=2001 AND related_id={sub} AND related_type='submission'": "1",
+    }
+    for sql, count in expected.items():
+        require(mysql.sql(sql.encode()) == count, "Persisted classroom record did not match HTTP result.")
+    print("PASS database readback: one synthetic graded submission, published score and attachment row")
+
+
+def execute(args):
+    candidate = args.jar.resolve(strict=True)
+    if args.mysql_image is None:
+        preflight(candidate, args.expected_sha256)
+        print("PREFLIGHT ONLY: no Docker, JDBC, MySQL, or app requests executed")
+        return
+    require(__debug__, "Don't run acceptance with python -O; classroom checks need asserts enabled.")
+    java = shutil.which(args.java)
+    require(java is not None, "JDK 17 java not found.")
+    with tempfile.TemporaryDirectory(prefix="stucore-full-mysql-") as raw:
+        root = Path(raw)
+        pinned = root / "candidate.jar"
+        shutil.copyfile(candidate, pinned)
+        schema, table_count = preflight(pinned, args.expected_sha256)
+        env = clean_environment(root)
+        version = subprocess.run([java, "-version"], env=env, capture_output=True, text=True, timeout=15, check=False)
+        require(version.returncode == 0 and re.search(r'version "17[."]', version.stderr),
+                "Use the same JDK 17 major version as the application baseline.")
+        mysql = DisposableMySql(root, args.mysql_image)
+        try:
+            port = mysql.create()
+            initialize(mysql, schema, table_count)
+            temp, cfg = app_options(root)
+            env.update({
+                "JWT_SECRET": secrets.token_hex(48),
+                "SPRING_DATASOURCE_URL": f"jdbc:mysql://127.0.0.1:{port}/{DB}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Hong_Kong",
+                "SPRING_DATASOURCE_USERNAME": "stucore_fixture",
+                "SPRING_DATASOURCE_PASSWORD": mysql.app_pass,
+            })
+            cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
+                    "--spring.datasource.hikari.connection-timeout=5000"]
+            with application(java, [f"-Djava.io.tmpdir={temp}", "-jar", str(pinned), *cfg], env, root) as app_port:
+                seen = classroom(app_port)
+                persisted(mysql, seen)
+        finally:
+            mysql.close()
+        print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("jar", type=Path, help="Complete candidate's packaged Boot JAR")
+    parser.add_argument("--expected-sha256", required=True, help="SHA-256 of the pinned build")
+    parser.add_argument("--mysql-image", help="Opt in to launch a disposable local container by exact local image ID")
+    parser.add_argument("--java", default="java", help="Java 17 executable, if not on PATH")
+    args = parser.parse_args()
+    # SIGTERM from an outer budget must run the same scoped finally blocks.
+    def stop(_signum, _frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
+    try:
+        execute(args)
+    except (CheckError, OSError, ValueError, subprocess.TimeoutExpired, zipfile.BadZipFile, AssertionError) as error:
+        print(f"NOT PASSED: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("ABORTED: no acceptance result", file=sys.stderr)
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
