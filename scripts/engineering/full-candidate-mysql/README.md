@@ -81,3 +81,5 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 [真实任课教师对照 CI 通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49317315360)，job `151750750249`，测试树 `b4dbc4a06b0b163df21024855744073aefbbbfb7`。#5 `e06641986c849edb01577347a478acfc094feba2` 只对已选中的学生按课时活动原字段聚合“完成课时数／最近学习时间”，不回传笔记正文，不改变课程完成率、周学习时长、雷达或权限。保留 JDBC 的旧布尔转换、空进度和空时间回退、状态为已删的历史行，以及报表课时计数与绑定作业贡献的区别。
 
 在同一隔离 MySQL 8.4.13 的 200 人合成课中，教师分页、完整 CSV、按学生筛选 CSV 的结果逐项一致，各比上一候选少 199 次 SELECT（**2,013→1,814**）。前一轮 200 人形状原始实现 2,212 次；本次夹具另覆盖了旧布尔值、空时间、时间来源优先级和口径差异。单元测试及对照不等同生产表现，尚无延迟或并发结论。
+
+[完整候选通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49317905439/attempts/2)，job `151754920481`；首次 CI 因 Maven Central HTTP 429 未进入测试，第二次同源重跑成功。测试树 `e8925a6aa6532308ff045cf2273751cbc46db508`，组合树 `0946acc3a4a7b9d751b8110d94f86b62259521e3`，JAR SHA-256 `297b6a1d1e0af95c3a639b401c3cf0a90e3d9f4053c99b2252bc70d3632a59e2` 与 MySQL 对照候选相同。32 项 Java 测试、11 项脚本保护检查、隔离 MySQL 8.4.13 冷恢复及跨版本读回、Chrome 158 作业/附件/课程/材料、成绩 88→89 与报表对账通过。此结果不是生产授权或上线批准。
