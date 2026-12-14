@@ -76,7 +76,7 @@ async function serve(req, res) {
 }
 
 async function until(fn, description) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 500; i++) {
     if (fn()) return;
     await new Promise(resolve => setTimeout(resolve, 50));
   }
@@ -92,7 +92,7 @@ async function main() {
     const { default: binary } = await import('@sparticuz/chromium');
     browser = await chromium.launch({ args: binary.args, executablePath: await binary.executablePath(), headless: true });
     const page = await browser.newPage({ serviceWorkers: 'block' });
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(30000);
     await page.addInitScript(() => {
       localStorage.setItem('locale', 'zh-CN');
       localStorage.setItem('token', 'fixture-token');

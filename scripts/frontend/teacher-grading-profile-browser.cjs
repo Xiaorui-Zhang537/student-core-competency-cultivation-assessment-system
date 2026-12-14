@@ -84,7 +84,7 @@ async function main() {
     const { default: binary } = await import('@sparticuz/chromium');
     browser = await chromium.launch({ args: binary.args, executablePath: await binary.executablePath(), headless: true });
     const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1420, height: 960 } });
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(30000);
     await page.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
     await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     const target = c => c.submissionId

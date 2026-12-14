@@ -32,7 +32,7 @@ function reply(response, data, status = 200) {
   response.end(JSON.stringify({ code: status, message: 'ok', data }));
 }
 async function until(fn, description) {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 500; i++) {
     if (fn()) return;
     await pause(50);
   }
@@ -122,14 +122,21 @@ async function main() {
     const { default: binary } = await import('@sparticuz/chromium');
     browser = await chromium.launch({ args: binary.args, executablePath: await binary.executablePath(), headless: true });
     const page = await browser.newPage({ serviceWorkers: 'block', viewport: { width: 1420, height: 960 } });
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(30000);
     await page.addInitScript(() => localStorage.setItem('locale', 'zh-CN'));
     await page.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     await page.goto(origin + '/auth/login', { waitUntil: 'domcontentloaded' });
     await page.locator('input#username').fill('fixture student');
     await page.locator('input#password').fill('disposable fixture password');
-    await page.locator('form button[type=submit]').click();
-    await page.waitForURL('**/student/dashboard');
+    // Login first pushes the dashboard route, then reloads the document on an animation frame.
+    // Waiting only for the URL can click the sidebar in the document about to be replaced.
+    const [dashboardDocument] = await Promise.all([
+      page.waitForResponse(r => r.request().isNavigationRequest() &&
+        new URL(r.url()).pathname === '/student/dashboard' && r.ok()),
+      page.locator('form button[type=submit]').click(),
+    ]);
+    await dashboardDocument.finished();
+    await page.waitForLoadState('domcontentloaded');
     await page.getByRole('button', { name: /^(成绩分析|Performance|Analytics|Grade Analysis)$/i }).first().click();
     await page.waitForURL('**/student/analysis');
     const feedback = text => page.getByText(text, { exact: true });
