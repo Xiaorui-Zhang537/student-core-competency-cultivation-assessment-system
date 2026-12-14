@@ -3,6 +3,7 @@ package com.noncore.assessment.mapper;
 import com.noncore.assessment.entity.LessonProgress;
 import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
 import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
+import com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -130,6 +131,9 @@ public interface LessonProgressMapper {
     int deleteByCourseId(@Param("courseId") Long courseId);
 
     Long calculateWeeklyStudyTime(@Param("studentId") Long studentId);
+
+    /** 批量读取报表中按全课程统计的近七天观看时长。 */
+    List<StudentWeeklyWatchTime> selectWeeklyWatchTime(@Param("studentIds") List<Long> studentIds);
 
     Double getAverageRatingByTeacher(@Param("teacherId") Long teacherId);
 

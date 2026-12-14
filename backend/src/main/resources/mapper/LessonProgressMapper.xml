@@ -33,6 +33,14 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="StudentWeeklyWatchTimeMap"
+               type="com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime">
+        <constructor>
+            <arg column="student_id" javaType="java.lang.Long"/>
+            <arg column="watch_time" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
     <!-- 基础字段 -->
     <sql id="Base_Column_List">
         id, student_id, lesson_id, course_id, progress, completed, watch_time,
@@ -299,6 +307,15 @@
         FROM lesson_progress
         WHERE student_id = #{studentId}
           AND updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+    </select>
+
+    <select id="selectWeeklyWatchTime" resultMap="StudentWeeklyWatchTimeMap">
+        SELECT student_id, COALESCE(SUM(watch_time), 0) AS watch_time
+        FROM lesson_progress
+        WHERE updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+          AND student_id IN
+          <foreach collection="studentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY student_id
     </select>
 
     <!-- 教师所有课程的平均评分 -->
