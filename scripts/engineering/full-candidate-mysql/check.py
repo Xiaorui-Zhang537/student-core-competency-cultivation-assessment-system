@@ -15,7 +15,7 @@ import tempfile
 import time
 import zipfile
 
-from journey import run as classroom, verify_restored
+from journey import run as classroom, verify_restored, verify_revision
 
 DB = "student_assessment_system"
 LABEL = "org.stucore.disposable-mysql-check"
@@ -247,14 +247,14 @@ def application(java, java_args, env, root):
                     process.wait(timeout=5)
 
 
-def persisted(mysql, seen):
+def persisted(mysql, seen, score=88, attempts=1):
     # Numeric identifiers are produced by the observed normal fixture calls, not SQL input from a user.
     sub, gr, file = (int(seen[key]) for key in ("submission", "grade", "file"))
     expected = {
         "SELECT COUNT(*) FROM submissions WHERE assignment_id=1058 AND student_id=2001": "1",
         "SELECT COUNT(*) FROM grades WHERE assignment_id=1058 AND student_id=2001": "1",
-        f"SELECT COUNT(*) FROM submissions WHERE id={sub} AND assignment_id=1058 AND student_id=2001 AND status='graded'": "1",
-        f"SELECT COUNT(*) FROM grades WHERE id={gr} AND submission_id={sub} AND grader_id=9 AND assignment_id=1058 AND student_id=2001 AND status='published' AND score=88": "1",
+        f"SELECT COUNT(*) FROM submissions WHERE id={sub} AND assignment_id=1058 AND student_id=2001 AND status='graded' AND submission_count={attempts}": "1",
+        f"SELECT COUNT(*) FROM grades WHERE id={gr} AND submission_id={sub} AND grader_id=9 AND assignment_id=1058 AND student_id=2001 AND status='published' AND score={score}": "1",
         f"SELECT COUNT(*) FROM file_records WHERE id={file} AND uploader_id=2001 AND related_id={sub} AND related_type='submission'": "1",
     }
     for sql, count in expected.items():
@@ -272,7 +272,7 @@ def attachment_manifest(folder):
     return summary
 
 
-def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None):
+def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False):
     # Reached only after the source app exits; there are no concurrent writes.
     began = time.monotonic()
     before = source.sql(b"SELECT @@server_uuid;")
@@ -329,6 +329,10 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                     persisted(target, observed)
                 require(attachment_manifest(active) == files, "Persisted synthetic attachment bytes changed.")
                 print(f"PASS {label}: preserved submission, grade, feedback and attachment")
+        if revision:
+            with application(java, cfg, database_environment(env, port, target.app_pass), root) as app_port:
+                revised = verify_revision(app_port, observed)
+                persisted(target, revised, score=89, attempts=2)
     finally:
         target.close()
 
@@ -355,6 +359,8 @@ def execute(args):
             "Specify both the rollback JAR and its expected SHA-256.")
     require(not args.rollback_jar or (args.verify_restore and args.mysql_image),
             "Rollback needs the explicit disposable MySQL restore option.")
+    require(not args.verify_revision or (args.verify_restore and args.mysql_image),
+            "Revision needs the explicit disposable MySQL restore option.")
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
         require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
@@ -392,7 +398,7 @@ def execute(args):
                 seen = classroom(app_port)
                 persisted(mysql, seen)
             if args.verify_restore:
-                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older)
+                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision)
         finally:
             mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
@@ -404,6 +410,8 @@ def main():
     parser.add_argument("--expected-sha256", required=True, help="SHA-256 of the pinned build")
     parser.add_argument("--mysql-image", help="Opt in to launch a disposable local container by exact local image ID")
     parser.add_argument("--verify-restore", action="store_true", help="Stop the fixture app, back up and restore into another disposable MySQL instance")
+    parser.add_argument("--verify-revision", action="store_true",
+                        help="Return, resubmit and grade the restored fixture only in the latest JAR")
     parser.add_argument("--rollback-jar", type=Path, help="Earlier complete JAR; its DDL is never imported")
     parser.add_argument("--rollback-sha256", help="Expected SHA-256 of the earlier JAR")
     parser.add_argument("--java", default="java", help="Java 17 executable, if not on PATH")

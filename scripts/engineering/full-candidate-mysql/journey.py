@@ -115,3 +115,65 @@ def verify_restored(port, observed):
     status, body = call(f"/files/{observed['file']}/download", teacher)
     assert status == 200 and body == b"Synthetic only: full candidate attachment bytes\n"
     print("PASS restored app normal logins, submission, exact grade/feedback and teacher attachment bytes")
+
+
+def verify_revision(port, observed):
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    global BASE
+    BASE = f"http://127.0.0.1:{port}/api"
+    student = login("fixturestudent", 2001, "student")
+    teacher = login("fixtureteacher", 9, "teacher")
+    assignment = "/assignments/1058"
+    grade, submission = observed["grade"], observed["submission"]
+    grade_path = "/grades/student/2001/assignment/1058"
+    extension = (datetime.now(ZoneInfo("Asia/Hong_Kong")) + timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")
+    api(f"/grades/{grade}/return", teacher,
+        dict(reason="Please add another observation", resubmitUntil=extension))
+    returned = api(assignment + "/submission", student)
+    assert returned["id"] == submission and returned["status"] == "returned"
+    assert returned["submissionCount"] == 1
+    grade_return = api(grade_path, student)
+    assert grade_return["status"] == "returned"
+    assert grade_return["resubmitUntil"].replace("T", " ")[:16] == extension[:16]
+    print("PASS normal teacher returned the same attempt with a new deadline")
+
+    attachment = b"Second attempt, synthetic revision attachment only.\n"
+    boundary = "stucore-synthetic-revision"
+    upload = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="purpose"\r\n\r\nsubmission\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="relatedId"\r\n\r\n1058\r\n'
+        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="revision.txt"\r\n'
+        'Content-Type: text/plain\r\n\r\n'
+    ).encode() + attachment + f"\r\n--{boundary}--\r\n".encode()
+    status, body = call("/files/upload", student, upload, "multipart/form-data; boundary=" + boundary)
+    uploaded = json.loads(body)
+    assert status == 200 and uploaded["code"] == 200
+    new_file = int(uploaded["data"]["id"])
+    assert new_file > 0 and new_file != observed["file"]
+
+    revision = "Synthetic revised student submission"
+    live = api(assignment + "/submit", student, dict(content=revision, fileIds=[new_file]))
+    assert live["id"] == submission and live["submissionCount"] == 2 and live["status"] == "submitted"
+    detail = api(f"/submissions/{submission}", teacher)
+    assert detail["content"] == revision and detail["status"] == "submitted"
+    related = api(f"/files/related?purpose=submission&relatedId={submission}", teacher)
+    assert any(int(item["id"]) == new_file and item["originalName"] == "revision.txt" for item in related)
+    status, body = call(f"/files/{new_file}/download", teacher)
+    assert status == 200 and body == attachment
+    print("PASS teacher reads revised text and exact second attachment bytes")
+
+    feedback = "Synthetic revised feedback"
+    draft = api("/grades", teacher, dict(studentId=2001, assignmentId=1058, submissionId=submission,
+                                         score=89, maxScore=100, status="draft", feedback=feedback))
+    assert draft["id"] == grade and draft["status"] == "draft"
+    api(f"/grades/{grade}/publish", teacher, {})
+    published = api(grade_path, student)
+    assert published["id"] == grade and published["submissionId"] == submission
+    assert published["status"] == "published" and published["score"] == 89 and published["feedback"] == feedback
+    own = api(assignment + "/submission", student)
+    assert own["id"] == submission and own["submissionCount"] == 2 and own["status"] == "graded"
+    assert api(assignment, teacher)["submissionCount"] == 1
+    print("PASS teacher republishes same grade ID; student reads updated score and feedback")
+    return {"submission": submission, "grade": grade, "file": new_file}
