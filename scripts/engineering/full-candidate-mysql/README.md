@@ -41,3 +41,5 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 还可传入 `--verify-revision`（需要 `--verify-restore`）。在恢复及任何跨版本读回之后，仅在当前版本正常登录、退回作业、换附件重交并重新发布成绩。核对 MySQL 内唯一提交和成绩、新附件关联及提交次数。它不是浏览器端验收。
 
 可用 `--browser-dist`、`--browser-chrome`、`--browser-driver` 一起替代 `--verify-revision`，仍需要 `--verify-restore`。分别给出生产前端 dist、已安装且启用沙箱的 Chrome、用该目录锁文件安装的 playwright-core。测试服务仅绑定回环地址，保留真实同源 Host；生产 Vue 前端的 API 请求直达隔离应用，外部页面资源被拦截。此流程检查浏览器正常师生操作、原卡片下载、新旧附件 ZIP、学生读分以及真实数据库对应关系，不测线上。
+
+班级能力统计的 `compare_class_stats.py` 是独立基准：需传入两份完整 JAR 及其 SHA-256、本地可信 MySQL 镜像 ID、JDK 17。它在独立空库导入新版 DDL 和合成数据，用两版正常教师登录，在同一库对照已预热的串行请求与实际结果。它不覆盖并发流量、超过 1,000 名学生的后备路径或生产数据库。
