@@ -27,7 +27,7 @@ jobs:
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
           submission=56d8d304fc351a2e8465aa26683777d818019d18
-          tool=381e7298c5e8835cd250002d541b7bca6b982c88
+          tool=da3e07708b9d3862194795bd4bc2dead54564c91
           expected_tree=86f37099c02d5eaffe51aeaa39ff383c20d3c9e5
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$tool"
@@ -56,7 +56,7 @@ jobs:
           python3 -m unittest discover -s "$kit" -p 'test_*.py' -v
           python3 "$kit/check.py" "$jar" --expected-sha256 "$sha"
 
-      - name: Run normal classroom workflow against fresh MySQL 8.4.13
+      - name: Run classroom and cold restore on disposable MySQL 8.4.13
         shell: bash
         run: |
           set -euo pipefail
@@ -68,4 +68,4 @@ jobs:
           echo "Pinned MySQL manifest: $image_ref; local ID: $image_id"
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/check.py" \
             "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
-            --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java"
+            --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java" --verify-restore
