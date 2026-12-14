@@ -26,10 +26,10 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=7b060d7d7648a196440c9a1f67755095d13cbb98
+          submission=a9c084f550d448c7d14ba6fffa817bf057b75c28
           earlier=6f6982d1f7fab06a2830ab3f71e767ab4a394103
           earlier_tree=88a83e91e8631f217e3374cf122fc6cef16abc1d
-          expected_tree=0264224c07e235404f93cb172831ce3e9efbdce1
+          expected_tree=ca5d69b2f35cf000a70493f80d5d48b23ecd914c
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
