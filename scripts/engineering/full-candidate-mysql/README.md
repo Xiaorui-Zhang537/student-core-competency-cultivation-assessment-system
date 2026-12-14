@@ -55,3 +55,7 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 `--verify-lesson-materials` 需启用原生 MySQL 和冷恢复。在备份前，用正常教师账号把一份 PDF 和一份 TXT 上传至自己的合成课程，再关联到课时；已选课的合成学生通过正常登录读取清单，逐字节核对 PDF 预览和 TXT 下载。数据库同时对账两个文件 ID、所属课程、上传教师与课时关联。独立库恢复后，旧版读回和新版重启都重复这些断言。启用浏览器参数时，另查真实课时页面的 PDF iframe 收到 inline PDF，以及点击 TXT 下载取得完整文件；浏览器不测试 PDF 工具栏的渲染和打印，也没有用浏览器执行教师上传。
 
 **2026-12-14 验收：** [CI 第二次尝试通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49272418108/attempts/2)，job `151595309190`；测试树 `1e9f78c6ece098ac72c7e35c33775d1ef0147b8f`，未修改产品代码。组合树 `88a83e91e8631f217e3374cf122fc6cef16abc1d`，JAR SHA-256 `b8b5e6f6d74de495d6e8eb2f9816007031c549ee728f7172f38065bc9890809b`，MySQL 8.4.13、Chrome 158.0.8127.88。31 项 JDK 17 单测、11 项脚本保护检查，以及隔离教学、课时材料、恢复与跨版本读回全部通过。只验证合成账号和正常已选课读取，不把它记为完整角色授权、真实数据恢复或生产发布验收。
+
+`--verify-course-report` 在同一浏览器恢复场景加验教师课程表现 CSV。教师正常登录后，通过 HTTP 读取自己课程的分页列表和真实 CSV 下载响应；用原生 MySQL 已发布成绩对账学生 ID 和均分，并核对 CSV 的五个维度分数/评级与列表一致。验证带逗号、双引号的合成中文姓名可以正确解析，搜索命中和零结果均正确。首次发布 88 分、真实浏览器退回重交后重新发 89 分，两次均通过；没有在浏览器里点击 CSV 按钮，也没有验证未发布成绩的导出行为。
+
+**2026-12-14 成绩报表验收：** [CI 49280711206](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49280711206)，job `151622495584`，测试树 `308f4bf0faef805ee5e1b120e350b6ba319cb6ea`。仍为同一组合树 `88a83e91e8631f217e3374cf122fc6cef16abc1d`、隔离 MySQL 8.4.13；仅加验收，不变更成绩或报表规则，不涉及生产数据或发布批准。
