@@ -165,6 +165,63 @@ let stage='startup', browser, contexts=[];
   await student.getByText(feedback,{exact:true}).waitFor();
   await student.getByText('89.0',{exact:true}).first().waitFor();
   console.log('PASS student sees 89.0 and exact published feedback');
+
+  if (process.argv.includes('--course-card')) {
+    const courseUrl = origin + '/student/courses';
+    const title = 'Synthetic browser course';
+    const store = student.locator('.modal-shell').filter({has:student.getByRole('heading',{name:'课程商店',exact:true})});
+    const listing = store.locator('.course-store-card').filter({has:student.getByRole('heading',{name:title,exact:true})});
+    const card = student.locator('.overflow-hidden.cursor-pointer.group.rounded-2xl')
+      .filter({has:student.getByRole('heading',{name:title,exact:true})});
+    const browse = () => student.getByRole('button',{name:'浏览课程',exact:true}).click();
+    const close = () => store.locator('.modal-footer-glass').getByRole('button',{name:'关闭',exact:true}).click();
+    stage='enroll in a synthetic course through the catalog';
+    await student.goto(courseUrl,{waitUntil:'domcontentloaded'});
+    await browse();
+    const [enrolled] = await Promise.all([student.waitForResponse(r=>is(r,'POST','/api/courses/8/enroll')),
+      listing.getByRole('button',{name:'加入课程',exact:true}).click()]);
+    await good(enrolled);
+    await listing.getByRole('button',{name:'退课',exact:true}).waitFor();
+    await close();
+    await card.getByText('0%',{exact:true}).waitFor();
+    console.log('PASS student enrolls in catalog and observes the zero-progress card');
+
+    // Explicit undo isn't exposed as a current frontend control. Exercise the
+    // existing student API using this real login, then read the genuine Vue card.
+    async function progressAction(id, action) {
+      assert([8101,8102].includes(id) && ['complete','incomplete'].includes(action));
+      const result = await student.evaluate(async ({id, action})=>{
+        const token = localStorage.getItem('token');
+        if(!token) throw new Error('Expected the active synthetic student session');
+        const reply = await fetch('/api/students/lessons/'+id+'/'+action,{
+          method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:'{}'
+        });
+        const body = await reply.json();
+        return [reply.status, body.code];
+      }, {id,action});
+      assert.deepEqual(result,[200,200]);
+    }
+    stage='render latest complete/undo values in the enrolled course card';
+    await progressAction(8101,'complete');
+    await progressAction(8102,'complete');
+    await student.reload({waitUntil:'domcontentloaded'});
+    await card.getByText('100%',{exact:true}).waitFor();
+    await progressAction(8101,'incomplete');
+    await student.reload({waitUntil:'domcontentloaded'});
+    await card.getByText('50%',{exact:true}).waitFor();
+    console.log('PASS genuine Vue course card renders 100% then 50% after normal student API undo');
+
+    stage='withdraw from the same enrolled course through the catalog';
+    await browse();
+    student.once('dialog',dialog=>dialog.accept());
+    const [withdrawn] = await Promise.all([student.waitForResponse(r=>is(r,'DELETE','/api/courses/8/enroll')),
+      listing.getByRole('button',{name:'退课',exact:true}).click()]);
+    await good(withdrawn);
+    await listing.getByRole('button',{name:'加入课程',exact:true}).waitFor();
+    await close();
+    await card.waitFor({state:'detached'});
+    console.log('PASS browser withdrawal removes the course card');
+  }
   console.log(`BROWSER_FILE_ID=${Number(fi.id)}`);
 })().catch(error=>{
   process.exitCode=1; console.error('FAIL stage:',stage,error.stack);

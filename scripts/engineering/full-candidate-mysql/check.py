@@ -272,7 +272,7 @@ def attachment_manifest(folder):
     return summary
 
 
-def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None):
+def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False):
     # Reached only after the source app exits; there are no concurrent writes.
     began = time.monotonic()
     before = source.sql(b"SELECT @@server_uuid;")
@@ -334,9 +334,25 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                 revised = verify_revision(app_port, observed)
                 persisted(target, revised, score=89, attempts=2)
         if browser:
+            if browser_course:
+                target.sql(b"""
+                  INSERT INTO courses(id,title,teacher_id,status,enrollment_count)
+                  VALUES (8,'Synthetic browser course',9,'published',0);
+                  INSERT INTO lessons(id,course_id,title,order_index,weight)
+                  VALUES (8101,8,'Synthetic browser lesson one',1,1),
+                         (8102,8,'Synthetic browser lesson two',2,1);
+                """)
             with application(java, cfg, database_environment(env, port, target.app_pass), root) as app_port:
-                revised = browser_revision(browser, app_port, observed, root)
+                revised = browser_revision(browser, app_port, observed, root, browser_course)
                 persisted(target, revised, score=89, attempts=2)
+                if browser_course:
+                    require(target.sql(b"""SELECT
+                      (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),
+                      (SELECT enrollment_count FROM courses WHERE id=8),
+                      (SELECT COUNT(*) FROM lesson_progress WHERE student_id=2001 AND lesson_id=8101
+                        AND progress=0 AND completed=0 AND completed_at IS NULL);""") == "0\t0\t1",
+                        "Browser withdrawal and retained manual progress record differ from fixture expectations.")
+                    print("PASS native course withdrawal and cleared progress row match browser.")
     finally:
         target.close()
 
@@ -358,14 +374,17 @@ def distinct_implementation(candidate, older):
                 "Earlier candidate must differ in assignment implementation bytecode.")
 
 
-def browser_revision(browser, port, original, root):
+def browser_revision(browser, port, original, root, browser_course=False):
     dist, executable, driver = browser
     node = shutil.which("node")
     require(node is not None, "Node.js is required for the browser fixture.")
     env = clean_environment(root)
     cmd = [node, str(ROOT / "browser-journey.cjs"), str(dist), str(port), str(executable),
            str(driver), str(original["submission"]), str(original["grade"])]
-    call = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, timeout=180, check=False)
+    if browser_course:
+        cmd.append("--course-card")
+    call = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True,
+                          timeout=240 if browser_course else 180, check=False)
     print(call.stdout, end="")
     if call.returncode:
         print(call.stderr[-5000:], file=sys.stderr, end="")
@@ -388,6 +407,8 @@ def execute(args):
                                  and not args.verify_revision),
             "Browser needs all three paths and isolated restore; it replaces the HTTP revision.")
     browser = tuple(p.resolve(strict=True) for p in browser) if all(browser) else None
+    require(not args.browser_course_progress or browser,
+            "Course card verification needs the isolated browser restore options.")
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
         require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
@@ -425,7 +446,7 @@ def execute(args):
                 seen = classroom(app_port)
                 persisted(mysql, seen)
             if args.verify_restore:
-                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision, browser)
+                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision, browser, args.browser_course_progress)
         finally:
             mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
@@ -437,6 +458,7 @@ def main():
     parser.add_argument("--expected-sha256", required=True, help="SHA-256 of the pinned build")
     parser.add_argument("--mysql-image", help="Opt in to launch a disposable local container by exact local image ID")
     parser.add_argument("--verify-restore", action="store_true", help="Stop the fixture app, back up and restore into another disposable MySQL instance")
+    parser.add_argument("--browser-course-progress", action="store_true")
     parser.add_argument("--browser-dist", type=Path)
     parser.add_argument("--browser-chrome", type=Path)
     parser.add_argument("--browser-driver", type=Path, help="Verified playwright-core module directory")
