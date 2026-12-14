@@ -16,6 +16,7 @@ import time
 import zipfile
 
 from journey import run as classroom, verify_restored, verify_revision
+import lesson_materials
 
 DB = "student_assessment_system"
 LABEL = "org.stucore.disposable-mysql-check"
@@ -272,7 +273,7 @@ def attachment_manifest(folder):
     return summary
 
 
-def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False):
+def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False, materials=None):
     # Reached only after the source app exits; there are no concurrent writes.
     began = time.monotonic()
     before = source.sql(b"SELECT @@server_uuid;")
@@ -314,6 +315,9 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
         with application(java, [*cfg], restored_env, root) as app_port:
             verify_restored(app_port, observed)
             persisted(target, observed)
+            if materials:
+                lesson_materials.verify(app_port, materials)
+                lesson_materials.persisted(target, materials)
         print(f"PASS disposable MySQL cold restore in {time.monotonic() - began:.1f}s including bootstrap")
         if older is not None:
             # Select the old binary only. Keep the same restored database, bytes and
@@ -327,6 +331,9 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                 with application(java, options, fresh_env, root) as app_port:
                     verify_restored(app_port, observed)
                     persisted(target, observed)
+                    if materials:
+                        lesson_materials.verify(app_port, materials)
+                        lesson_materials.persisted(target, materials)
                 require(attachment_manifest(active) == files, "Persisted synthetic attachment bytes changed.")
                 print(f"PASS {label}: preserved submission, grade, feedback and attachment")
         if revision:
@@ -343,7 +350,7 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                          (8102,8,'Synthetic browser lesson two',2,1);
                 """)
             with application(java, cfg, database_environment(env, port, target.app_pass), root) as app_port:
-                revised = browser_revision(browser, app_port, observed, root, browser_course)
+                revised = browser_revision(browser, app_port, observed, root, browser_course, materials)
                 persisted(target, revised, score=89, attempts=2)
                 if browser_course:
                     require(target.sql(b"""SELECT
@@ -374,7 +381,7 @@ def distinct_implementation(candidate, older):
                 "Earlier candidate must differ in assignment implementation bytecode.")
 
 
-def browser_revision(browser, port, original, root, browser_course=False):
+def browser_revision(browser, port, original, root, browser_course=False, materials=None):
     dist, executable, driver = browser
     node = shutil.which("node")
     require(node is not None, "Node.js is required for the browser fixture.")
@@ -383,8 +390,10 @@ def browser_revision(browser, port, original, root, browser_course=False):
            str(driver), str(original["submission"]), str(original["grade"])]
     if browser_course:
         cmd.append("--course-card")
+    if materials:
+        cmd.extend(("--lesson-materials", str(materials["pdf"]), str(materials["text"])))
     call = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True,
-                          timeout=240 if browser_course else 180, check=False)
+                          timeout=240 if browser_course or materials else 180, check=False)
     print(call.stdout, end="")
     if call.returncode:
         print(call.stderr[-5000:], file=sys.stderr, end="")
@@ -409,6 +418,8 @@ def execute(args):
     browser = tuple(p.resolve(strict=True) for p in browser) if all(browser) else None
     require(not args.browser_course_progress or browser,
             "Course card verification needs the isolated browser restore options.")
+    require(not args.verify_lesson_materials or (args.verify_restore and args.mysql_image),
+            "Lesson materials verification needs the owned MySQL restore options.")
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
         require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
@@ -437,6 +448,10 @@ def execute(args):
         try:
             port = mysql.create()
             initialize(mysql, schema, table_count)
+            if args.verify_lesson_materials:
+                mysql.sql(b"""INSERT INTO lessons(id,course_id,title,order_index,weight,status)
+                    VALUES (7001,7,'Synthetic lesson materials',1,1,'published');""")
+            materials = None
             temp, cfg = app_options(root)
             app_env = database_environment(env, port, mysql.app_pass)
             cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
@@ -445,8 +460,13 @@ def execute(args):
             with application(java, java_args, app_env, root) as app_port:
                 seen = classroom(app_port)
                 persisted(mysql, seen)
+                if args.verify_lesson_materials:
+                    materials = lesson_materials.create(app_port)
+                    lesson_materials.verify(app_port, materials)
+                    lesson_materials.persisted(mysql, materials)
             if args.verify_restore:
-                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision, browser, args.browser_course_progress)
+                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision,
+                              browser, args.browser_course_progress, materials)
         finally:
             mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
@@ -459,6 +479,8 @@ def main():
     parser.add_argument("--mysql-image", help="Opt in to launch a disposable local container by exact local image ID")
     parser.add_argument("--verify-restore", action="store_true", help="Stop the fixture app, back up and restore into another disposable MySQL instance")
     parser.add_argument("--browser-course-progress", action="store_true")
+    parser.add_argument("--verify-lesson-materials", action="store_true",
+                        help="Upload teacher materials, read as enrolled student, and verify after restore")
     parser.add_argument("--browser-dist", type=Path)
     parser.add_argument("--browser-chrome", type=Path)
     parser.add_argument("--browser-driver", type=Path, help="Verified playwright-core module directory")

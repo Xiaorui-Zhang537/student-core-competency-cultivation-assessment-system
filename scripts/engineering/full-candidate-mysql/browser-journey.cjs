@@ -222,6 +222,28 @@ let stage='startup', browser, contexts=[];
     await card.waitFor({state:'detached'});
     console.log('PASS browser withdrawal removes the course card');
   }
+  const materialsFlag = process.argv.indexOf('--lesson-materials');
+  if (materialsFlag !== -1) {
+    stage = 'open restored lesson as its enrolled student';
+    const [pdfId, textId] = process.argv.slice(materialsFlag + 1, materialsFlag + 3).map(Number);
+    assert.ok([pdfId, textId].every(id => Number.isSafeInteger(id) && id > 0) && pdfId !== textId);
+    const lessonUrl = origin + '/student/lessons/7001';
+    const pdfPath = `/api/files/${pdfId}/preview`;
+    const pdf = student.waitForResponse(r => is(r, 'GET', pdfPath));
+    await student.goto(lessonUrl, {waitUntil:'domcontentloaded'});
+    const preview = await pdf;
+    assert.equal(preview.status(), 200);
+    assert.match(await preview.headerValue('content-type') ?? '', /^application\/pdf\b/);
+    assert.match(await preview.headerValue('content-disposition') ?? '', /^inline\b/);
+    await student.locator(`iframe[src^="${pdfPath}"]`).waitFor();
+    stage = 'save the linked text notes through the browser';
+    const link = student.locator('a[download="fixture-lesson-notes.txt"]');
+    const [download] = await Promise.all([student.waitForEvent('download'), link.click()]);
+    assert.equal(download.suggestedFilename(), 'fixture-lesson-notes.txt');
+    assert.deepEqual(await fs.readFile(await download.path()),
+      Buffer.from('Synthetic lesson notes; download bytes match before and after restore.\n'));
+    console.log('PASS restored lesson Vue PDF iframe fetched inline bytes and real link downloaded exact text notes');
+  }
   console.log(`BROWSER_FILE_ID=${Number(fi.id)}`);
 })().catch(error=>{
   process.exitCode=1; console.error('FAIL stage:',stage,error.stack);
