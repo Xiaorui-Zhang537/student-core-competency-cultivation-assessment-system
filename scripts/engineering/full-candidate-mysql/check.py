@@ -350,12 +350,13 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                   VALUES (8101,8,'Synthetic browser lesson one',1,1),
                          (8102,8,'Synthetic browser lesson two',2,1);
                 """)
-            if report:
-                course_report.add_pagination_roster(target)
             with application(java, cfg, database_environment(env, port, target.app_pass), root) as app_port:
-                revised = browser_revision(browser, app_port, observed, root, browser_course, materials, report)
+                revised = browser_revision(browser, app_port, observed, root, browser_course, materials)
                 persisted(target, revised, score=89, attempts=2)
                 if report:
+                    # Keep the grading flow's original roster; expand only for the separate report UI.
+                    course_report.add_pagination_roster(target)
+                    run_browser(browser, app_port, revised, root, ["--report-only"], 150)
                     course_report.verify(app_port, target, 89, roster_size=11)
                 if browser_course:
                     require(target.sql(b"""SELECT
@@ -386,26 +387,28 @@ def distinct_implementation(candidate, older):
                 "Earlier candidate must differ in assignment implementation bytecode.")
 
 
-def browser_revision(browser, port, original, root, browser_course=False, materials=None, report=False):
+def run_browser(browser, port, original, root, options, timeout):
     dist, executable, driver = browser
     node = shutil.which("node")
     require(node is not None, "Node.js is required for the browser fixture.")
-    env = clean_environment(root)
     cmd = [node, str(ROOT / "browser-journey.cjs"), str(dist), str(port), str(executable),
-           str(driver), str(original["submission"]), str(original["grade"])]
-    if browser_course:
-        cmd.append("--course-card")
-    if materials:
-        cmd.extend(("--lesson-materials", str(materials["pdf"]), str(materials["text"])))
-    if report:
-        cmd.append("--course-report")
-    call = subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True,
-                          timeout=240 if browser_course or materials or report else 180, check=False)
+           str(driver), str(original["submission"]), str(original["grade"]), *options]
+    call = subprocess.run(cmd, cwd=root, env=clean_environment(root), capture_output=True,
+                          text=True, timeout=timeout, check=False)
     print(call.stdout, end="")
     if call.returncode:
         print(call.stderr[-5000:], file=sys.stderr, end="")
-        raise CheckError("Chromium teaching journey did not pass.")
-    files = re.findall(r"(?m)^BROWSER_FILE_ID=([1-9][0-9]*)$", call.stdout)
+        raise CheckError("Chromium classroom or course reporting journey did not pass.")
+    return call.stdout
+
+
+def browser_revision(browser, port, original, root, browser_course=False, materials=None):
+    options = ["--course-card"] if browser_course else []
+    if materials:
+        options.extend(("--lesson-materials", str(materials["pdf"]), str(materials["text"])))
+    output = run_browser(browser, port, original, root, options,
+                         240 if browser_course or materials else 180)
+    files = re.findall(r"(?m)^BROWSER_FILE_ID=([1-9][0-9]*)$", output)
     require(len(files) == 1 and int(files[0]) != original["file"],
             "Browser did not report a distinct second attachment.")
     return {**original, "file": int(files[0])}
