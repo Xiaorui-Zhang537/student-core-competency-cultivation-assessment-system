@@ -198,9 +198,7 @@
         WHERE student_id = #{studentId}
     </select>
 
-<!-- 计算课程完成率 -->
-<select id="calculateCourseCompletionRate" resultType="java.math.BigDecimal">
-  SELECT
+<sql id="courseCompletionRateExpression">
     IF(
       COUNT(*) = 0, 0,
       SUM(
@@ -220,13 +218,38 @@
           ELSE 0
         END
       ) * 100.0 / COUNT(*)
-    ) AS completion_rate
+    )
+</sql>
+
+<!-- 计算课程完成率 -->
+<select id="calculateCourseCompletionRate" resultType="java.math.BigDecimal">
+  SELECT
+    <include refid="courseCompletionRateExpression"/> AS completion_rate
   FROM lesson_progress lp
   JOIN lessons l ON lp.lesson_id = l.id
   WHERE
     lp.student_id = #{studentId}
     AND l.course_id = #{courseId}
 </select>
+
+    <resultMap id="studentCourseCompletionMap" type="com.noncore.assessment.mapper.projection.StudentCourseCompletion">
+        <constructor>
+            <idArg column="student_id" javaType="java.lang.Long"/>
+            <arg column="completion_rate" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectCourseCompletionRates" resultMap="studentCourseCompletionMap">
+        SELECT lp.student_id, <include refid="courseCompletionRateExpression"/> AS completion_rate
+        FROM lesson_progress lp
+        JOIN lessons l ON lp.lesson_id = l.id
+        WHERE l.course_id = #{courseId}
+          AND lp.student_id IN
+            <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">
+                #{studentId}
+            </foreach>
+        GROUP BY lp.student_id
+    </select>
 
     <!-- 学习热力图数据 -->
     <select id="getStudyHeatmapData" resultType="map">

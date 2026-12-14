@@ -15,6 +15,7 @@ import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
+import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
 import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
 import com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime;
 import com.noncore.assessment.service.AbilityAnalyticsService;
@@ -222,6 +223,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
         Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
         Map<Long, Long> weeklyWatchTime = collectWeeklyWatchTime(students);
+        Map<Long, Integer> completionRates = collectCompletionRates(courseId, students);
 
         // 构建条目并计算平均分（基于该课程的作业）
         List<CourseStudentPerformanceItem> items = new ArrayList<>();
@@ -291,8 +293,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     .studentName(resolveDisplayName(s))
                     .studentNo(resolveStudentIdentifier(s))
                     .avatar(s.getAvatar())
-                    .progress(lessonProgressMapper.calculateCourseCompletionRate(s.getId(), courseId) != null ?
-                            lessonProgressMapper.calculateCourseCompletionRate(s.getId(), courseId).intValue() : 0)
+                    .progress(completionRates.getOrDefault(s.getId(), 0))
                     .completedLessons(completedLessons)
                     .totalLessons(totalLessons)
                     .averageGrade(averageScore)
@@ -438,6 +439,18 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             }
         }
         return activity;
+    }
+
+    private Map<Long, Integer> collectCompletionRates(Long courseId, List<User> students) {
+        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+        Map<Long, Integer> rates = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
+            for (StudentCourseCompletion row : lessonProgressMapper.selectCourseCompletionRates(batch, courseId)) {
+                rates.put(row.studentId(), row.completionRate().intValue());
+            }
+        }
+        return rates;
     }
 
     private Map<Long, Long> collectWeeklyWatchTime(List<User> students) {

@@ -2,6 +2,7 @@ package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.LessonProgress;
 import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
+import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
 import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
 import com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime;
 import org.apache.ibatis.annotations.Mapper;
@@ -87,6 +88,10 @@ public interface LessonProgressMapper {
      */
     java.math.BigDecimal calculateCourseCompletionRate(@Param("studentId") Long studentId, 
                                                       @Param("courseId") Long courseId);
+
+    /** 批量读取课程报表完成率，只返回有进度记录的学生。 */
+    List<StudentCourseCompletion> selectCourseCompletionRates(@Param("studentIds") List<Long> studentIds,
+                                                               @Param("courseId") Long courseId);
 
     /**
      * 获取学习热力图数据
