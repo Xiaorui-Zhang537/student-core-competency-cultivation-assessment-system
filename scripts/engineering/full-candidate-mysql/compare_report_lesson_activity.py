@@ -4,6 +4,7 @@ from pathlib import Path
 import check
 import course_report
 import journey
+import report_batch_boundary
 from report_scale import ROUTE, fixture as scale_fixture, select_count
 
 
@@ -66,10 +67,66 @@ def observe(port, db):
     return results, counts
 
 
+def large_fixture(db):
+    report_batch_boundary.fixture(db)
+    db.sql(b"""
+        INSERT INTO lessons(id,course_id,title,order_index) VALUES
+        (7101,7,'First exercise',1),(7102,7,'Second exercise',2),
+        (7103,7,'Third exercise',3),(7104,7,'Fourth exercise',4),
+        (9101,9,'Lesson with no assignment',1);
+        INSERT INTO lesson_progress(lesson_id,student_id,course_id,completed,status,last_studied_at) VALUES
+        (7101,2001,7,-1,'completed','2026-01-01 12:00:00'),
+        (7102,2001,7,2,'completed','2026-01-02 12:00:00'),
+        (7103,2001,7,-2,'not_started','2026-01-03 12:00:00'),
+        (7104,2001,7,NULL,'deleted','2027-03-01 12:00:00'),
+        (7101,2002,7,NULL,'not_started','2026-12-01 12:00:00'),
+        (7101,2501,7,1,'completed','2027-02-15 12:00:00'),
+        (9101,2002,9,1,'completed','2028-01-01 12:00:00');
+    """)
+
+
+def observe_large(port, db):
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    token = journey.login("fixtureteacher", 9, "teacher")
+    reads = {
+        "page": lambda: journey.api(ROUTE + "?page=1&size=20&sortBy=lastActive", token),
+        "all_csv": lambda: course_report.download(ROUTE + "/export?sortBy=lastActive", token),
+        "filtered": lambda: course_report.download(ROUTE + "/export?search=boundary-2501", token),
+        "empty": lambda: journey.api(report_batch_boundary.EMPTY_ROSTER, token),
+        "no_assignments": lambda: journey.api(report_batch_boundary.EMPTY_ASSIGNMENTS + "?sortBy=lastActive", token),
+    }
+    results, counts = {}, {}
+    for name, operation in reads.items():
+        first = operation()
+        before = select_count(db)
+        results[name] = operation()
+        counts[name] = select_count(db) - before
+        assert first == results[name], name
+    rows = {int(row["studentId"]): row for row in results["all_csv"]}
+    assert set(rows) == set(report_batch_boundary.STUDENTS)
+    assert len(results["all_csv"]) == results["page"]["total"] == 501
+    assert [int(row["studentId"]) for row in results["all_csv"][:20]] == [
+        row["studentId"] for row in results["page"]["items"]]
+    assert [int(row["studentId"]) for row in results["all_csv"][:3]] == [2001, 2501, 2002]
+    for sid, (completed, progress, last) in {
+        2001: (2, 0, "2027-03-01T12:00"),
+        2002: (0, 0, "2026-12-01T12:00"),
+        2003: (0, 0, "2026-01-01T00:00:03"),
+        2501: (1, 100, "2027-02-15T12:00"),
+    }.items():
+        row = rows[sid]
+        assert (int(row["completedLessons"]), int(row["progress"]), row["lastActiveAt"]) == (
+            completed, progress, last), sid
+    assert results["filtered"] == [rows[2501]]
+    assert results["empty"]["total"] == 0 and results["empty"]["items"] == []
+    assert [(r["studentId"], r.get("lastActiveAt")) for r in results["no_assignments"]["items"]] == [
+        (2002, "2028-01-01T12:00"), (2001, "2026-01-10T12:00")]
+    return results, counts
+
+
 def main():
     import argparse
     import shutil
-    import signal
     import tempfile
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -78,6 +135,7 @@ def main():
         parser.add_argument(f"--{name}-sha", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--java", required=True)
+    parser.add_argument("--large", action="store_true", help="Check 501 enrolled students with boundary states.")
     args = parser.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-report-activity-") as tmp:
@@ -93,7 +151,7 @@ def main():
         try:
             jdbc = db.create()
             check.initialize(db, *schemas["after"])
-            fixture(db)
+            (large_fixture if args.large else fixture)(db)
             java_tmp, cfg = check.app_options(root)
             cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
             db_env = check.database_environment(env, jdbc, db.app_pass)
@@ -101,13 +159,18 @@ def main():
             for name, jar in jars.items():
                 cmd = [f"-Djava.io.tmpdir={java_tmp}", "-jar", str(jar), *cfg]
                 with check.application(args.java, cmd, db_env, root) as http:
-                    results[name] = observe(http, db)
+                    results[name] = (observe_large if args.large else observe)(http, db)
             prior, counts = results["before"]
             candidate, new_counts = results["after"]
             assert prior == candidate, "Lesson projection changed the actual teacher output."
             print(f"Native Com_select {counts} -> {new_counts}")
-            assert all(counts[key] - new_counts[key] == 199 for key in counts)
-            print("PASS exact lesson activity/report parity, with 199 fewer SELECTs per shape")
+            delta = {key: counts[key] - new_counts[key] for key in counts}
+            if args.large:
+                assert delta == {"page": 499, "all_csv": 499, "filtered": 499, "empty": 0, "no_assignments": 1}, delta
+                print("PASS 501-person lesson activity parity across the roster boundary and empty courses")
+            else:
+                assert all(value == 199 for value in delta.values()), delta
+                print("PASS exact lesson activity/report parity, with 199 fewer SELECTs per shape")
         finally:
             db.close()
 
