@@ -88,6 +88,13 @@ class DockerGuards(unittest.TestCase):
                         check.initialize(m, b"never executed", 45)
                     self.assertEqual(call.call_count, 1)
 
+    def test_sql_errors_report_location_without_echoing_literals(self):
+        e = check.command_error("exec", 1, b"ERROR 1064 (42000) at line 73: synthetic-private-value")
+        self.assertEqual(str(e), "MySQL SQL error 1064 (SQLSTATE 42000, input line 73).")
+        self.assertNotIn("private-value", str(e))
+        other = check.command_error("exec", 1, b"daemon error with synthetic-private-value")
+        self.assertEqual(str(other), "Local Docker exec failed (exit 1).")
+
     def test_does_not_inherit_provider_or_database_environment(self):
         with patch.dict(check.os.environ, {"DOCKER_HOST": "tcp://nonlocal.invalid", "SPRING_PROFILES_ACTIVE": "prod",
                                         "VOLCENGINE_ARK_API_KEY": "not-a-real-key"}, clear=False):

@@ -37,6 +37,17 @@ class CheckError(RuntimeError):
     pass
 
 
+def command_error(operation, returncode, stderr):
+    # MySQL prints useful code, SQLSTATE and line before the message. The message
+    # itself can include a literal, so it is deliberately omitted from CI output.
+    header = re.search(rb"(?m)^ERROR ([0-9]{4,5}) \(([0-9A-Z]{5})\)(?: at line ([0-9]+))?:", stderr)
+    if operation == "exec" and header:
+        sql_code, state = (part.decode("ascii") for part in header.groups()[:2])
+        column = f", input line {int(header[3])}" if header[3] else ""
+        return CheckError(f"MySQL SQL error {sql_code} (SQLSTATE {state}{column}).")
+    return CheckError(f"Local Docker {operation} failed (exit {returncode}).")
+
+
 def require(ok, problem):
     if not ok:
         raise CheckError(problem)
@@ -98,7 +109,7 @@ class DisposableMySql:
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=False)
         # Do not print the child environment or SQL on failure.
         if call.returncode:
-            raise CheckError(f"Local Docker {args[0]} failed (exit {call.returncode}).")
+            raise command_error(args[0], call.returncode, call.stderr)
         return call.stdout.decode("utf-8").strip()
 
     def verify_owner(self, target):
@@ -159,12 +170,19 @@ def initialize(mysql, schema, table_count):
     require(len(metadata) == 4 and metadata[0].startswith("8.4.") and "mysql" in metadata[1].lower()
             and metadata[2:] == [DB, "0"], "Expected a fresh MySQL 8.4 schema with zero tables.")
     print(f"PASS isolated server: MySQL {metadata[0]}, empty app schema")
-    mysql.sql(schema, timeout=90)
+    try:
+        mysql.sql(schema, timeout=90)
+    except CheckError as error:
+        raise CheckError(f"Native DDL import failed: {error}") from None
     actual = mysql.sql(
         f"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='{DB}';".encode()
     )
     require(actual == str(table_count), "Packaged native schema table count did not match.")
-    mysql.sql((ROOT / "seed.sql").read_bytes())
+    print(f"PASS native MySQL DDL loaded: {actual} tables")
+    try:
+        mysql.sql((ROOT / "seed.sql").read_bytes())
+    except CheckError as error:
+        raise CheckError(f"Synthetic seed import failed: {error}") from None
     require(mysql.sql(b"SELECT (SELECT COUNT(*) FROM users), (SELECT COUNT(*) FROM ai_model_visibility);") == "3\t6", "Synthetic seed count mismatch.")
     print("PASS packaged native MySQL schema and synthetic role seed")
 
