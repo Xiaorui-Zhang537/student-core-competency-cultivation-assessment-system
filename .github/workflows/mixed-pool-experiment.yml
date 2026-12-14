@@ -52,7 +52,8 @@ jobs:
           [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "Pinned MySQL image: $image_ref; local ID $image_id"
           jar="$root/current/backend/target/student-assessment-system-1.0.5.jar"
-          for ceiling in 10 16; do
+          # Reverse the independently completed baseline order to check order sensitivity.
+          for ceiling in 16 10; do
             python3 -u "$root/verify/scripts/engineering/full-candidate-mysql/mixed_classroom.py" \
               --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --profile-waits --compare-layout --test-pool-size "$ceiling" \
               --jar "$jar" --sha "$(sha256sum "$jar" | cut -d ' ' -f1)"
