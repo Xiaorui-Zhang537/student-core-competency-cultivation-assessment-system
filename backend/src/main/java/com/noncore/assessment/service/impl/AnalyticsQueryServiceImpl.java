@@ -9,11 +9,11 @@ import com.noncore.assessment.dto.response.CourseStudentPerformanceItem;
 import com.noncore.assessment.dto.response.CourseStudentPerformanceResponse;
 import com.noncore.assessment.entity.Assignment;
 import com.noncore.assessment.entity.Course;
-import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.*;
+import com.noncore.assessment.mapper.projection.ReportGradeTotals;
 import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
 import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
 import com.noncore.assessment.mapper.projection.StudentEnrollmentAccess;
@@ -36,7 +36,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -226,17 +225,14 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         Map<Long, Long> weeklyWatchTime = collectWeeklyWatchTime(students);
         Map<Long, Integer> completionRates = collectCompletionRates(courseId, students);
         Map<Long, LocalDateTime> accessTimes = collectEnrollmentAccess(courseId, students);
+        Map<Long, ReportGradeTotals> fallbackTotals = collectFallbackGrades(students, courseAssignmentIds);
 
         // 构建条目并计算平均分（基于该课程的作业）
         List<CourseStudentPerformanceItem> items = new ArrayList<>();
         for (User s : students) {
-            List<Grade> grades = gradeMapper.selectByStudentId(s.getId());
-            grades = grades.stream().filter(g -> courseAssignmentIds.contains(g.getAssignmentId())).toList();
-            BigDecimal avg = grades.stream()
-                    .map(Grade::getScore)
-                    .filter(Objects::nonNull)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            double averageScore = grades.isEmpty() ? 0.0 : avg.divide(new BigDecimal(grades.size()), 2, RoundingMode.HALF_UP).doubleValue();
+            ReportGradeTotals totals = fallbackTotals.get(s.getId());
+            double averageScore = totals == null ? 0.0 : totals.scoreSum()
+                    .divide(BigDecimal.valueOf(totals.rowCount()), 2, RoundingMode.HALF_UP).doubleValue();
 
             // 进度与活跃度（简化聚合示例）
             int weekly = weeklyWatchTime.getOrDefault(s.getId(), 0L).intValue();
@@ -437,6 +433,26 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             }
         }
         return activity;
+    }
+
+    private Map<Long, ReportGradeTotals> collectFallbackGrades(List<User> students, Set<Long> assignmentIds) {
+        if (students.isEmpty() || assignmentIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+        List<Long> assignments = new ArrayList<>(assignmentIds);
+        Map<Long, ReportGradeTotals> totals = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> studentBatch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
+            for (int j = 0; j < assignments.size(); j += REPORT_BATCH_SIZE) {
+                List<Long> assignmentBatch = assignments.subList(j, Math.min(j + REPORT_BATCH_SIZE, assignments.size()));
+                for (ReportGradeTotals row : gradeMapper.selectReportGradeTotals(studentBatch, assignmentBatch)) {
+                    totals.merge(row.studentId(), row, (left, right) -> new ReportGradeTotals(left.studentId(),
+                            left.scoreSum().add(right.scoreSum()), left.rowCount() + right.rowCount()));
+                }
+            }
+        }
+        return totals;
     }
 
     private Map<Long, LocalDateTime> collectEnrollmentAccess(Long courseId, List<User> students) {
