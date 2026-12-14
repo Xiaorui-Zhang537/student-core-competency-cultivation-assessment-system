@@ -37,7 +37,7 @@ let stage='startup', browser, contexts=[];
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launch({executablePath,headless:true,chromiumSandbox:true,args:['--disable-background-networking']});
-  async function login(role,id,destination) {
+  async function login(role,id,destination,username='fixture'+role) {
     const frontDoor=destination||"/"+role+"/dashboard";
     stage='login '+role;
     const ctx=await browser.newContext({serviceWorkers:'block',reducedMotion:'reduce',acceptDownloads:true,viewport:{width:1440,height:1050}});
@@ -48,7 +48,7 @@ let stage='startup', browser, contexts=[];
     const logged=page.waitForResponse(r=>is(r,'POST','/api/auth/login'));
     await page.goto(origin+(destination || '/auth/login'),{waitUntil:'domcontentloaded'});
     await page.waitForURL(u=>u.pathname==='/auth/login');
-    await page.locator('input#username').fill('fixture'+role);
+    await page.locator('input#username').fill(username);
     await page.locator('input#password').fill(pw);
     const generation=await page.evaluate(()=>Number(sessionStorage.getItem('__fixtureReload')));
     await page.locator('form button[type=submit]').click();
@@ -120,6 +120,57 @@ let stage='startup', browser, contexts=[];
     assert.equal(graded.studentName, '合成学生, "课堂测试"');
     assert.equal(Number(graded.averageGrade), 89);
     console.log('PASS actual analytics ranking ten plus one and browser whole-class CSV from page two; UTF-8 name and revised 89 preserved');
+  }
+  if (process.argv.includes('--reminder-only')) {
+    const student = await login('student',2002,undefined,'reportfixture2002');
+    const teacher = await login('teacher',9,'/teacher/assignments/1058/submissions');
+    const bell = student.getByRole('button',{name:'通知中心',exact:true});
+    const badge = student.locator('.notification-bell .glass-badge');
+    const message = '作业《Synthetic full app run》提醒：请尽快提交。';
+    assert.equal(await badge.count(),0);
+    stage = 'established student notification stream before teacher reminder';
+    assert.ok(observed.some(r=>r[0]==='GET'&&r[1]==='/api/notifications/stream'&&r[2]===200));
+    await teacher.bringToFront();
+    stage = 'teacher uses the assignment reminder button';
+    const [sent] = await Promise.all([
+      teacher.waitForResponse(r=>is(r,'POST','/api/assignments/1058/remind-unsubmitted')),
+      teacher.getByRole('button',{name:'提醒未提交',exact:true}).click()
+    ]);
+    const result = await good(sent);
+    assert.equal(result.successCount,10);
+    assert.equal(result.failCount,0);
+    await student.bringToFront();
+    stage = 'student receives notification toast and unread badge without a reload';
+    await student.getByText(message,{exact:true}).first().waitFor();
+    await badge.filter({hasText:/^1$/}).waitFor();
+    await bell.click();
+
+    stage = 'student clicks the unread bell item and marks the correct notification as read';
+    const entry = student.locator('.notification-dropdown .notification-item')
+      .filter({has:student.getByText(message,{exact:true})});
+    await entry.locator('.glass-dot').waitFor();
+    const [read] = await Promise.all([
+      student.waitForResponse(r=>is(r,'PUT',/^\/api\/notifications\/\d+\/read$/)),
+      entry.click()
+    ]);
+    await good(read);
+    const id = new URL(read.url()).pathname.split('/')[3];
+    await student.waitForURL(u=>u.pathname==='/student/notifications/'+id);
+    await student.getByText(message,{exact:true}).first().waitFor();
+    await badge.waitFor({state:'detached'});
+    await student.reload({waitUntil:'domcontentloaded'});
+    await student.getByRole('heading',{name:'作业提醒',exact:true}).waitFor();
+    await bell.click();
+    await entry.waitFor();
+    assert.equal(await entry.locator('.glass-dot').count(),0);
+    await badge.waitFor({state:'detached'});
+    await bell.click();
+    stage = 'student follows the persisted reminder link to the matching assignment';
+    await student.getByRole('button',{name:'查看详情',exact:true}).click();
+    await student.waitForURL(u=>u.pathname==='/student/assignments/1058/submit');
+    await student.getByRole('heading',{name:'Synthetic full app run',exact:true}).waitFor();
+    console.log('PASS teacher reminded ten students; student got live toast and badge, read persisted after reload and linked to assignment');
+    return;
   }
   if (process.argv.includes('--chat-only')) {
     const dialogs = page => page.locator('[role=dialog][aria-labelledby=chatDrawerTitle]');

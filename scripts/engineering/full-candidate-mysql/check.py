@@ -364,6 +364,17 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                         AND content='Fixture: classroom chat still works from the single drawer.';""") == "1",
                         "Expected exactly one durable teacher-to-student message.")
                     print("PASS exactly one intended chat message row in restored MySQL.")
+                    # Allow exactly one of the already seeded novice fixture students to log in.
+                    target.sql(b"""UPDATE users u JOIN users s ON s.id=2001
+                        SET u.password=s.password,u.email_verified=TRUE WHERE u.id=2002;""")
+                    run_browser(browser, app_port, revised, root, ["--reminder-only"], 150)
+                    reminders = target.sql("""SELECT user_id,is_read FROM notifications
+                        WHERE sender_id=9 AND type='assignment' AND related_type='assignment'
+                        AND related_id=1058 AND title='作业提醒' AND deleted=FALSE
+                        ORDER BY user_id;""".encode()).splitlines()
+                    require(reminders == ["2002\t1", *[f"{i}\t0" for i in range(2003, 2012)]],
+                            "Reminder recipients or their independent native read states differ.")
+                    print("PASS native reminder recipients: ten unsubmitted students, only the reader marked read.")
                 if browser_course:
                     require(target.sql(b"""SELECT
                       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),
