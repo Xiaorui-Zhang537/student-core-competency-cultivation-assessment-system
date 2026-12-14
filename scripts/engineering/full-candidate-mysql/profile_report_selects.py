@@ -15,21 +15,31 @@ import journey
 import report_scale
 
 
+def observe_sql(db, sql):
+    db.verify_owner(db.cid)
+    return db.docker(
+        "exec", "-i", "-e", "MYSQL_PWD", db.cid, "mysql", "--protocol=socket",
+        "--batch", "--skip-column-names", "-u", "root",
+        env={"MYSQL_PWD": db.root_pass}, input_data=sql.encode(), timeout=20,
+    )
+
+
+def select_count(db):
+    key, value = observe_sql(db, "SHOW GLOBAL STATUS LIKE 'Com_select';").split("\t")
+    assert key == "Com_select"
+    return int(value)
+
+
 def snapshot(db):
     # The fixture's root account is only used for this read-only server statistic.
     # No default app schema for the observer; its own SELECT is excluded.
-    db.verify_owner(db.cid)
     sql = (
         "SELECT DIGEST, HEX(DIGEST_TEXT), COUNT_STAR, SUM_TIMER_WAIT, "
         "SUM_ROWS_EXAMINED, SUM_ROWS_SENT "
         "FROM performance_schema.events_statements_summary_by_digest "
         f"WHERE SCHEMA_NAME='{check.DB}' AND DIGEST_TEXT LIKE 'SELECT %';"
     )
-    raw = db.docker(
-        "exec", "-i", "-e", "MYSQL_PWD", db.cid, "mysql", "--protocol=socket",
-        "--batch", "--skip-column-names", "-u", "root",
-        env={"MYSQL_PWD": db.root_pass}, input_data=sql.encode(), timeout=20,
-    )
+    raw = observe_sql(db, sql)
     rows = {}
     for line in raw.splitlines():
         digest, query_hex, *counts = line.split("\t")
@@ -58,12 +68,12 @@ def measure(db, read, name):
         before = snapshot(db)
         # The observer's first SELECT ran before the start counter and its
         # second SELECT runs after the end counter. SHOW is not Com_select.
-        prior = report_scale.select_count(db)
+        prior = select_count(db)
         assert read() == expected, f"{name} response changed between identical reads"
-        count = report_scale.select_count(db) - prior
+        count = select_count(db) - prior
         changes = difference(before, snapshot(db))
         captured = sum(row[1][0] for row in changes.values())
-        assert captured == count and count > 0, (name, captured, count)
+        assert captured == count and count > 0, (name, captured, count, [sql[:90] for sql, vals in changes.values() if vals[0] == 1])
         for sql, vals in changes.values():
             merged[sql].append(vals)
     assert all(len(vals) == 3 for vals in merged.values())
