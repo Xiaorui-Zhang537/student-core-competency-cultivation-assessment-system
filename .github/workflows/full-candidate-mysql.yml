@@ -22,24 +22,29 @@ jobs:
           test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
           test "$GITHUB_EVENT_NAME" = push
           root="$RUNNER_TEMP/stucore-full-mysql"
-          mkdir -p "$root/git" "$root/app" "$root/verify"
+          mkdir -p "$root/git" "$root/app" "$root/old" "$root/verify"
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
           submission=56d8d304fc351a2e8465aa26683777d818019d18
-          tool=da3e07708b9d3862194795bd4bc2dead54564c91
+          earlier=151cde61d42a1d76ec80c0236183e348452d1344
+          earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
           expected_tree=86f37099c02d5eaffe51aeaa39ff383c20d3c9e5
           git -C "$root/git" init -q
-          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$tool"
+          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
           combined=$(printf '%s\n' 'Ephemeral candidate merge' | git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$x" -p "$reconstruction" -p "$grading")
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
           git -C "$root/git" archive "$tree" backend | tar -x -C "$root/app"
-          git -C "$root/git" archive "$tool" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
+          old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
+          test "$old" = "$earlier_tree"
+          echo "Verified earlier combined source tree: $old"
+          git -C "$root/git" archive "$old" backend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
 
-      - name: Build and preflight the complete Spring Boot JAR
+      - name: Build and preflight both complete Spring Boot JARs
         shell: bash
         run: |
           set -euo pipefail
@@ -49,6 +54,8 @@ jobs:
           test -x "$JAVA_HOME/bin/java"
           java -version
           mvn -B -ntp -f "$root/app/backend/pom.xml" clean verify
+          mvn -B -ntp -f "$root/old/backend/pom.xml" clean verify
+          sha256sum "$root/old/backend/target/student-assessment-system-1.0.5.jar" | cut -d ' ' -f1 > "$root/old.sha256"
           jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
           sha=$(sha256sum "$jar" | cut -d ' ' -f1)
           printf '%s\n' "$sha" > "$root/jar.sha256"
@@ -56,7 +63,7 @@ jobs:
           python3 -m unittest discover -s "$kit" -p 'test_*.py' -v
           python3 "$kit/check.py" "$jar" --expected-sha256 "$sha"
 
-      - name: Run classroom and cold restore on disposable MySQL 8.4.13
+      - name: Run classroom, cold restore and version rollback on disposable MySQL 8.4.13
         shell: bash
         run: |
           set -euo pipefail
@@ -68,4 +75,6 @@ jobs:
           echo "Pinned MySQL manifest: $image_ref; local ID: $image_id"
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/check.py" \
             "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
-            --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java" --verify-restore
+            --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java" --verify-restore \
+            --rollback-jar "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
+            --rollback-sha256 "$(cat "$root/old.sha256")"

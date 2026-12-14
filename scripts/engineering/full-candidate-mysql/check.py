@@ -272,7 +272,7 @@ def attachment_manifest(folder):
     return summary
 
 
-def after_restore(java, root, env, cfg, image, source, observed, table_count):
+def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None):
     # Reached only after the source app exits; there are no concurrent writes.
     began = time.monotonic()
     before = source.sql(b"SELECT @@server_uuid;")
@@ -315,6 +315,20 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count):
             verify_restored(app_port, observed)
             persisted(target, observed)
         print(f"PASS disposable MySQL cold restore in {time.monotonic() - began:.1f}s including bootstrap")
+        if older is not None:
+            # Select the old binary only. Keep the same restored database, bytes and
+            # initialization-disabled options, but issue fresh credentials per app.
+            previous_cfg = list(cfg)
+            jar_option = previous_cfg.index("-jar")
+            previous_cfg[jar_option + 1] = str(older)
+            for label, options in (("older rollback", previous_cfg), ("current restart", cfg)):
+                print(f"Checking {label} on the same restored synthetic dataset")
+                fresh_env = database_environment(env, port, target.app_pass)
+                with application(java, options, fresh_env, root) as app_port:
+                    verify_restored(app_port, observed)
+                    persisted(target, observed)
+                require(attachment_manifest(active) == files, "Persisted synthetic attachment bytes changed.")
+                print(f"PASS {label}: preserved submission, grade, feedback and attachment")
     finally:
         target.close()
 
@@ -326,7 +340,21 @@ def database_environment(env, port, password):
             "SPRING_DATASOURCE_USERNAME": "stucore_fixture",
             "SPRING_DATASOURCE_PASSWORD": password}
 
+def distinct_implementation(candidate, older):
+    # A build timestamp, pom or schema-only change is not rollback evidence.
+    entry = PREFIX + "com/noncore/assessment/service/impl/AssignmentServiceImpl.class"
+    with zipfile.ZipFile(candidate) as current, zipfile.ZipFile(older) as previous:
+        require(current.namelist().count(entry) == previous.namelist().count(entry) == 1,
+                "Both versions must include the assignment implementation.")
+        require(current.read(entry) != previous.read(entry),
+                "Earlier candidate must differ in assignment implementation bytecode.")
+
+
 def execute(args):
+    require(bool(args.rollback_jar) == bool(args.rollback_sha256),
+            "Specify both the rollback JAR and its expected SHA-256.")
+    require(not args.rollback_jar or (args.verify_restore and args.mysql_image),
+            "Rollback needs the explicit disposable MySQL restore option.")
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
         require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
@@ -341,6 +369,12 @@ def execute(args):
         pinned = root / "candidate.jar"
         shutil.copyfile(candidate, pinned)
         schema, table_count = preflight(pinned, args.expected_sha256)
+        older = None
+        if args.rollback_jar:
+            older = root / "earlier.jar"
+            shutil.copyfile(args.rollback_jar.resolve(strict=True), older)
+            preflight(older, args.rollback_sha256)
+            distinct_implementation(pinned, older)
         env = clean_environment(root)
         version = subprocess.run([java, "-version"], env=env, capture_output=True, text=True, timeout=15, check=False)
         require(version.returncode == 0 and re.search(r'version "17[."]', version.stderr),
@@ -358,7 +392,7 @@ def execute(args):
                 seen = classroom(app_port)
                 persisted(mysql, seen)
             if args.verify_restore:
-                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count)
+                after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older)
         finally:
             mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
@@ -370,6 +404,8 @@ def main():
     parser.add_argument("--expected-sha256", required=True, help="SHA-256 of the pinned build")
     parser.add_argument("--mysql-image", help="Opt in to launch a disposable local container by exact local image ID")
     parser.add_argument("--verify-restore", action="store_true", help="Stop the fixture app, back up and restore into another disposable MySQL instance")
+    parser.add_argument("--rollback-jar", type=Path, help="Earlier complete JAR; its DDL is never imported")
+    parser.add_argument("--rollback-sha256", help="Expected SHA-256 of the earlier JAR")
     parser.add_argument("--java", default="java", help="Java 17 executable, if not on PATH")
     args = parser.parse_args()
     # SIGTERM from an outer budget must run the same scoped finally blocks.

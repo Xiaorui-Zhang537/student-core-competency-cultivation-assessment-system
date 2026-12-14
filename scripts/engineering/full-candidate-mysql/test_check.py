@@ -10,6 +10,23 @@ import zipfile
 import check
 
 
+class VersionGuards(unittest.TestCase):
+    def test_requires_difference_in_packaged_assignment_implementation(self):
+        entry = check.PREFIX + "com/noncore/assessment/service/impl/AssignmentServiceImpl.class"
+        with tempfile.TemporaryDirectory() as tmp:
+            current, earlier = (Path(tmp) / name for name in ("current.jar", "earlier.jar"))
+            with zipfile.ZipFile(current, "w") as jar:
+                jar.writestr(entry, b"current")
+            with zipfile.ZipFile(earlier, "w") as jar:
+                jar.writestr(entry, b"current")
+                jar.writestr(check.PREFIX + "schema.sql", b"different ddl")
+            with self.assertRaisesRegex(check.CheckError, "implementation bytecode"):
+                check.distinct_implementation(current, earlier)
+            with zipfile.ZipFile(earlier, "w") as jar:
+                jar.writestr(entry, b"earlier")
+            check.distinct_implementation(current, earlier)
+
+
 class Preflight(unittest.TestCase):
     def artifact(self, root, *, omit=None, unsafe=False):
         jar = root / "candidate.jar"
