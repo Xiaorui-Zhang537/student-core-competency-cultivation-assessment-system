@@ -449,8 +449,8 @@ def execute(args):
             port = mysql.create()
             initialize(mysql, schema, table_count)
             if args.verify_lesson_materials:
-                mysql.sql(b"""INSERT INTO lessons(id,course_id,title,order_index,weight,status)
-                    VALUES (7001,7,'Synthetic lesson materials',1,1,'published');""")
+                mysql.sql(b"""INSERT INTO lessons(id,course_id,title,order_index,weight)
+                    VALUES (7001,7,'Synthetic lesson materials',1,1);""")
             materials = None
             temp, cfg = app_options(root)
             app_env = database_environment(env, port, mysql.app_pass)
