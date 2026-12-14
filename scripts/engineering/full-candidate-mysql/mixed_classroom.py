@@ -18,9 +18,9 @@ import check
 import journey
 
 READERS = tuple(range(30001, 30021))
-WRITERS = tuple(range(31001, 31121))
+WRITERS = tuple(range(31001, 31271))
 GRADE_ASSIGNMENT = 2400
-WRITE_ASSIGNMENTS = tuple((2411 + 10 * i,) for i in range(4))
+WRITE_ASSIGNMENTS = tuple((2411 + 10 * i,) for i in range(9))
 FEEDBACK = "Synthetic published grade for mixed classroom comparison"
 CONTENT = "Synthetic first submission"
 PACE = .010
@@ -28,9 +28,9 @@ COUNT = 100
 WRITES = 30
 
 
-def fixture(mysql, layout):
+def fixture(mysql, layout, writers):
     # Copy only the existing disposable student's seeded test hash, not any production record.
-    for cohort in (READERS, WRITERS):
+    for cohort in (READERS, writers):
         sql = " UNION ALL ".join(
             f"SELECT {i},'mixed-fixture-{i}','mixed-{i}@example.test',password,'student','active',TRUE FROM users WHERE id=2001"
             for i in cohort)
@@ -133,7 +133,7 @@ def main():
     p.add_argument("--sha", required=True)
     p.add_argument("--image", required=True)
     p.add_argument("--java", type=Path, required=True)
-    p.add_argument("--compare-layout", action="store_true", help="Four matched bursts; vary only write assignment grouping")
+    p.add_argument("--compare-layout", action="store_true", help="One warmup and eight matched bursts; vary write assignment grouping")
     args = p.parse_args()
     check.require(__debug__, "Do not run with Python assertions disabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-native-") as raw:
@@ -150,18 +150,23 @@ def main():
             port = mysql.create()
             check.initialize(mysql, schema, count)
             profiles = ("burst", "paced", "paced", "burst")
-            layout = WRITE_ASSIGNMENTS
+            layout = WRITE_ASSIGNMENTS[:len(profiles)]
             if args.compare_layout:
-                profiles = ("single-assignment", "five-assignments", "five-assignments", "single-assignment")
+                # Exclude the first mixed burst from comparison. Counterbalance both
+                # orderings after warmup so connection/JIT warm state is less directional.
+                profiles = ("warmup", "single-assignment", "five-assignments", "five-assignments",
+                            "single-assignment", "five-assignments", "single-assignment",
+                            "single-assignment", "five-assignments")
                 layout = tuple(tuple(r[0] + x for x in range(5)) if profile == "five-assignments" else r
-                               for r, profile in zip(layout, profiles, strict=True))
-            fixture(mysql, layout)
+                               for r, profile in zip(WRITE_ASSIGNMENTS, profiles, strict=True))
+            writers = WRITERS[:len(layout) * WRITES]
+            fixture(mysql, layout, writers)
             temp, opts = check.app_options(root)
             opts += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
             cfg = [f"-Djava.io.tmpdir={temp}", "-jar", str(jar), *opts]
             with check.application(java, cfg, check.database_environment(env, port, mysql.app_pass), root) as app_port:
                 journey.BASE = f"http://127.0.0.1:{app_port}/api"
-                users = (*READERS, *WRITERS)
+                users = (*READERS, *writers)
                 # Ordinary login, intentionally outside timed waves.
                 with ThreadPoolExecutor(max_workers=4) as auth:
                     tokens = dict(zip(users, auth.map(login, users), strict=True))
@@ -176,7 +181,10 @@ def main():
                     time.sleep(.25)
                 final = mysql.sql(f"SELECT COUNT(*) FROM grades WHERE assignment_id={GRADE_ASSIGNMENT} AND status='published' AND score=88;".encode())
                 check.require(final == str(len(READERS)), "Published grade fixture changed unexpectedly.")
-                print("PASS 400 normal mixed HTTP requests, 120 uniquely persisted first submissions, original grades unchanged.")
+                total = COUNT * len(layout)
+                warmup = COUNT if args.compare_layout else 0
+                print(f"PASS {total} normal mixed HTTP requests ({warmup} warmup), "
+                      f"{WRITES * len(layout)} uniquely persisted first submissions, original grades unchanged.")
         finally:
             mysql.close()
 
