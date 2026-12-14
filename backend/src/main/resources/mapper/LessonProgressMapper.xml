@@ -23,6 +23,16 @@
         <result column="last_studied_at" property="lastStudiedAt"/>
     </resultMap>
 
+    <resultMap id="StudentLessonActivityGroupMap"
+               type="com.noncore.assessment.mapper.projection.StudentLessonActivityGroup">
+        <constructor>
+            <arg column="student_id" javaType="java.lang.Long"/>
+            <arg column="completed" javaType="java.lang.Boolean"/>
+            <arg column="row_count" javaType="java.lang.Long"/>
+            <arg column="last_studied_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
     <!-- 基础字段 -->
     <sql id="Base_Column_List">
         id, student_id, lesson_id, course_id, progress, completed, watch_time,
@@ -87,6 +97,15 @@
         FROM lesson_progress
         WHERE student_id = #{studentId} AND course_id = #{courseId}
         ORDER BY lesson_id
+    </select>
+
+    <select id="selectLessonActivityGroups" resultMap="StudentLessonActivityGroupMap">
+        SELECT student_id, completed, COUNT(*) AS row_count, MAX(last_studied_at) AS last_studied_at
+        FROM lesson_progress
+        WHERE course_id = #{courseId}
+          AND student_id IN
+          <foreach collection="studentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY student_id, completed
     </select>
 
     <!-- 最近学习章节列表 -->

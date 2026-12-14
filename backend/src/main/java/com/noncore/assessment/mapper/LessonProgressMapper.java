@@ -2,6 +2,7 @@ package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.LessonProgress;
 import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
+import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -49,6 +50,10 @@ public interface LessonProgressMapper {
      */
     List<LessonProgress> selectByStudentAndCourse(@Param("studentId") Long studentId, 
                                                  @Param("courseId") Long courseId);
+
+    /** 批量汇总课程报表的进度记录，不读取笔记正文。 */
+    List<StudentLessonActivityGroup> selectLessonActivityGroups(@Param("studentIds") List<Long> studentIds,
+                                                                 @Param("courseId") Long courseId);
 
     /**
      * 获取最近学习的章节

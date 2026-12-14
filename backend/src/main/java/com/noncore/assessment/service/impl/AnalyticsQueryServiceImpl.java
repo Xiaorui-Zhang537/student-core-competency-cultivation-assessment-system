@@ -15,6 +15,7 @@ import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
+import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
 import com.noncore.assessment.service.AbilityAnalyticsService;
 import com.noncore.assessment.service.AnalyticsQueryService;
 import org.slf4j.Logger;
@@ -218,6 +219,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         final Set<Long> courseAssignmentIds = assignments.stream().map(Assignment::getId).collect(Collectors.toSet());
 
         Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
+        Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
 
         // 构建条目并计算平均分（基于该课程的作业）
         List<CourseStudentPerformanceItem> items = new ArrayList<>();
@@ -236,18 +238,9 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             String activity = weekly >= 300 ? "high" : (weekly >= 120 ? "medium" : (weekly > 0 ? "low" : "inactive"));
 
             Integer totalLessons = lessonMapper.countLessonsByCourse(courseId);
-            // 统计完成章节数
-            List<com.noncore.assessment.entity.LessonProgress> lpList = lessonProgressMapper.selectByStudentAndCourse(s.getId(), courseId);
-            Integer completedLessons = 0;
-            java.time.LocalDateTime lpLastStudiedAt = null;
-            if (lpList != null && !lpList.isEmpty()) {
-                completedLessons = (int) lpList.stream().filter(p -> Boolean.TRUE.equals(p.getCompleted())).count();
-                lpLastStudiedAt = lpList.stream()
-                        .map(com.noncore.assessment.entity.LessonProgress::getLastStudiedAt)
-                        .filter(Objects::nonNull)
-                        .max(java.time.LocalDateTime::compareTo)
-                        .orElse(null);
-            }
+            ReportLessonActivity activityRow = lessonActivity.getOrDefault(s.getId(), EMPTY_LESSON_ACTIVITY);
+            int completedLessons = activityRow.completedCount();
+            LocalDateTime lpLastStudiedAt = activityRow.lastStudiedAt();
 
             LocalDateTime lastSubmissionAt = lastSubmissions.get(s.getId());
 
@@ -419,6 +412,31 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                 .activeStudents(activeCount)
                 .passRate(passRate)
                 .build();
+    }
+
+    private static final ReportLessonActivity EMPTY_LESSON_ACTIVITY = new ReportLessonActivity(0, null);
+
+    private record ReportLessonActivity(int completedCount, LocalDateTime lastStudiedAt) {
+        ReportLessonActivity merge(ReportLessonActivity other) {
+            LocalDateTime latest = lastStudiedAt == null
+                    || (other.lastStudiedAt != null && other.lastStudiedAt.isAfter(lastStudiedAt))
+                    ? other.lastStudiedAt : lastStudiedAt;
+            return new ReportLessonActivity(completedCount + other.completedCount, latest);
+        }
+    }
+
+    private Map<Long, ReportLessonActivity> collectLessonActivity(Long courseId, List<User> students) {
+        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+        Map<Long, ReportLessonActivity> activity = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
+            for (StudentLessonActivityGroup group : lessonProgressMapper.selectLessonActivityGroups(batch, courseId)) {
+                int completed = Boolean.TRUE.equals(group.completed()) ? group.rowCount().intValue() : 0;
+                activity.merge(group.studentId(), new ReportLessonActivity(completed, group.lastStudiedAt()),
+                        ReportLessonActivity::merge);
+            }
+        }
+        return activity;
     }
 
     private Map<Long, LocalDateTime> latestSubmissions(List<User> students, Set<Long> assignmentIds) {
