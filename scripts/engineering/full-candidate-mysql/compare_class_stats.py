@@ -58,6 +58,16 @@ def p95(samples):
     return sorted(samples)[math.ceil(.95 * len(samples)) - 1]
 
 
+def normalize_numbers(x):
+    if isinstance(x, float) and x.is_integer():
+        return int(x)
+    if isinstance(x, list):
+        return [normalize_numbers(value) for value in x]
+    if isinstance(x, dict):
+        return {key: normalize_numbers(value) for key, value in x.items()}
+    return x
+
+
 def observe(port):
     journey.BASE = f"http://127.0.0.1:{port}/api"
     teacher = journey.login("fixtureteacher", 9, "teacher")
@@ -85,7 +95,7 @@ def observe(port):
                            for i, level in enumerate(labels)}
         check.require({part["level"]: part["count"] for part in row["distributions"]} == expected_levels,
                       "Independent level distribution differs.")
-    data = json.dumps([full, one, empty], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    data = [full, one, empty]
     samples = []
     for i in range(WARMUP + SAMPLES):
         start = time.perf_counter_ns()
@@ -147,10 +157,23 @@ def main():
                     print("Diagnostic exception classes:", ", ".join(kinds) or "(none found)")
                     raise
                 reference = data if reference is None else reference
-                check.require(data == reference, "Semantic difference across versions or phases.")
+                if data != reference:
+                    for shape, new, old in zip(("all", "filtered", "empty"), data, reference, strict=True):
+                        if new != old:
+                            for i, (new_row, old_row) in enumerate(zip(new, old)):
+                                keys = [key for key in new_row.keys() | old_row.keys() if new_row.get(key) != old_row.get(key)]
+                                if keys:
+                                    print("Semantic fields differ", shape, i, sorted(keys))
+                    raise check.CheckError("Semantic difference across versions or phases.")
+                for shape, new, old in zip(("all", "filtered", "empty"), data, reference, strict=True):
+                    differences = [(r["dimensionId"], key, repr(r[key]), repr(old_row[key]))
+                                   for r, old_row in zip(new, old, strict=True) for key in r if repr(r[key]) != repr(old_row[key])]
+                    if differences:
+                        print("Equivalent JSON number representation differences", shape, differences)
                 combined[key].extend(batch)
                 print(f"block={block} version={key} n={len(batch)} median_ms={statistics.median(batch):.2f} p95_ms={p95(batch):.2f}", flush=True)
-            print("Canonical comparison SHA-256:", hashlib.sha256(reference.encode()).hexdigest())
+            stable = json.dumps(normalize_numbers(reference), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            print("Canonical comparison SHA-256:", hashlib.sha256(stable.encode()).hexdigest())
             for key, samples in combined.items():
                 print(f"pooled version={key} n={len(samples)} median_ms={statistics.median(samples):.2f} p95_ms={p95(samples):.2f}")
             print("PASS actual teacher endpoint equivalence and isolated serial latency sample")
