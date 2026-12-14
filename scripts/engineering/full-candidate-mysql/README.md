@@ -91,3 +91,5 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 [501 人教师报表对照通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49330638357)，job `151798512824`，测试树 `d2d18a0916fd0efa21ae0b4e767f88a47e892a05`。#5 `1f978f12d1601b785a173724dbe959d5ef39f460` 将原有逐学生近七天观看时长查询改成限制在当前名单、每批最多 500 人的聚合；仍按数据库时间与 `updated_at` 计算近七天，并统计学生的所有课程，不改变秒数阈值、显示的整分钟、空值回退、课程/评分或权限口径。
 
 实际 MySQL 8.4.13 中分页、完整 CSV 与筛选 CSV 逐项一致，原生 SELECT 都从 **4,527 降至 4,028**；空班 6→6，无作业班 31→30。检验跨课程累加、两侧七天边界、活动阈值、空值及空数据和第 501 人。候选 JAR SHA-256 `035cfcaf60f27e70b057fa7ff67c6533dba3d537e81904dc80259a8af0d2edc4`；未测试生产流量或页面延迟。
+
+[完整候选通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49331272447)，job `151800796077`，测试树 `30df9c1c3ecdd56328425cffc0616532baec8bfa`。组合树 `6be897f9a0a539b982bd13af58401725e7d39411` 与 MySQL 对照的候选 JAR SHA-256 `035cfcaf60f27e70b057fa7ff67c6533dba3d537e81904dc80259a8af0d2edc4` 一致；32 项 Java 测试、11 项脚本保护检查、隔离 MySQL 8.4.13 冷恢复与前后版本读回，以及 Chrome 158 师生作业、课时材料、课程与成绩 88→89 对账通过。生产尚未验收或上线。
