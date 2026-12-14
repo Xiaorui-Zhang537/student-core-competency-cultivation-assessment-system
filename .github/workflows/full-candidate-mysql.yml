@@ -1,0 +1,71 @@
+name: Full candidate MySQL acceptance (isolated)
+
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/full-candidate-mysql.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  classroom:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Reassemble exact draft candidate without an old overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          mkdir -p "$root/git" "$root/app" "$root/verify"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          submission=54e9896da9641e709b3eda2af7e51a5bd96fa5d0
+          tool=a61671bfae8ad620078fdb1e835a23573b25df92
+          expected_tree=b1c2b4146f92ab1f3b886f7b21f0f7e03c3ba274
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$tool"
+          x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
+          combined=$(printf '%s\n' 'Ephemeral candidate merge' | git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$x" -p "$reconstruction" -p "$grading")
+          tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
+          test "$tree" = "$expected_tree"
+          echo "Verified combined source tree: $tree"
+          git -C "$root/git" archive "$tree" backend | tar -x -C "$root/app"
+          git -C "$root/git" archive "$tool" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
+
+      - name: Build and preflight the complete Spring Boot JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test -x "$JAVA_HOME/bin/java"
+          java -version
+          mvn -B -ntp -f "$root/app/backend/pom.xml" clean verify
+          jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
+          sha=$(sha256sum "$jar" | cut -d ' ' -f1)
+          printf '%s\n' "$sha" > "$root/jar.sha256"
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          python3 -m unittest discover -s "$kit" -p 'test_*.py' -v
+          python3 "$kit/check.py" "$jar" --expected-sha256 "$sha"
+
+      - name: Run normal classroom workflow against fresh MySQL 8.4.13
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Pinned MySQL manifest: $image_ref; local ID: $image_id"
+          python3 "$root/verify/scripts/engineering/full-candidate-mysql/check.py" \
+            "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
+            --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java"
