@@ -101,3 +101,13 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 [501 人批量完成率对照通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49343009468)，job `151843190113`，测试树 `50bd224e9b565fbc2e32a1303a8ceb7de34bab9a`。#5 `b7a9727a57f6cd9a19e2e6108f53c41f6e72c58e` 按已选中名单每批最多 500 人读取课程完成率。批量和单人 SQL 共享原公式，按进度行实际关联的课时课程计入分母，保留软删除课时历史数据、空进度归零、整数截断、旧标记的原始 `completed=1` 判断，以及绑定作业已提交或已评分贡献。它不等同于按进度行自身课程字段统计的“完成课时数”。正常教师分页、全量 CSV、筛选 CSV 逐项相同，原生 SELECT 各为 **4,028→3,529**；空班 **6→6**，无作业班 **30→29**。不与不同夹具的历史查询数直接相减，不推断生产页面加速或并发容量。
 
 [完整候选复验通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49343655502)，job `151845471521`，测试树 `54f21ba06ace103f35db85790d52ac0cc482f85e`。组合树 `44ec629af325aefe724c357aa4a89594f127a356`，与对照同一 JAR SHA-256 `4636668711bc49611f51cc3697f71872bc9aa1dff54579336e2121d42c0549ea`。32 项 Java 测试、11 项脚本保护检查、隔离 MySQL 8.4.13 冷恢复、旧版读回及新版重启，Chrome 158 师生作业、课程、备份前后教材和成绩 88→89 CSV 对账均通过。未改数据库结构、评分、权限、模型接入或生产配置，未上线。
+
+### 课程报表的选课访问时间批量读取
+
+[501 人任课报告对照通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49355117661)，job `151886698657`，测试树 `15c6219dde899a2a6e714aa61f9f232e40401ef3`。#5 `7b060d7d7648a196440c9a1f67755095d13cbb98` 从原本逐个查选课整行及三个关联表，改为读取当前课程且当前名单的最近访问时间，每批最多 500 人。原生 DDL 的 `uk_student_course` 保证单课程学生选课行唯一。保留已完成选课、其他课程隔离、已退课不进名单、空时间回退，以及和最近课时/提交时间取最大；授权、数据结构、状态规则均未改。
+
+MySQL 8.4.13 下，列表、完整 CSV、按学生筛选的 CSV 逐项相同，原生 SELECT 各由 **3,529 降至 3,030**；空班 **6→6**，无作业班 **29→28**。覆盖第 501 名学生和数据库时间秒数、访问晚于提交、课时或提交晚于访问等情况。不将查询数差异换算成页面时延或生产容量。
+
+[相同数据的累计对照通过](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49355695726)，job `151888782946`，测试树 `db8b6a1ccce9be113411fd6de9c7a13d222f44d2`。早期组合树 `88a83e91e8631f217e3374cf122fc6cef16abc1d`（JAR `b8b5e6f6d74de495d6e8eb2f9816007031c549ee728f7172f38065bc9890809b`）与候选 `0264224c07e235404f93cb172831ce3e9efbdce1`（JAR `949fe259f744d867a4d69db8a0b37722a119311b0d8a37ebd88288d51114d3dc`）分别在同一份数据上对照。501 人边界夹具的分页、全量 CSV、筛选 CSV 各为 **5,523→3,030**，空班 6→6，无作业班 34→28。200 人已发布成绩、800 条课时进度的独立夹具三种请求为 **2,212→1,217**；两组的完整结果均相同，查询数减少约 **45%**。两组分别按旧→新和新→旧顺序复测，预热后计数；不把查询数当成端到端提速、生产吞吐或授权证据。
+
+[完整教学与恢复复验通过（第 2 次）](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49355695623/attempts/2)，job `151890233013`，同一测试树 `db8b6a1ccce9be113411fd6de9c7a13d222f44d2`。首次因 Maven Central 未能解析已经在其他构建使用的父 POM，未进入测试；未换源，普通重跑通过。组合树 `0264224c07e235404f93cb172831ce3e9efbdce1`、JAR `949fe259f744d867a4d69db8a0b37722a119311b0d8a37ebd88288d51114d3dc` 与报表对照一致；32 项 Java 测试、11 项脚本保护检查、Chrome 师生业务、隔离 MySQL 8.4.13 冷恢复和旧版读回、新版重启、材料及评分 88→89 对账均通过。主分支和生产环境未改，仍未上线。
