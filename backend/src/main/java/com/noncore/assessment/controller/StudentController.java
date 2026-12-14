@@ -75,7 +75,7 @@ public class StudentController extends BaseController {
     @Operation(summary = "取消课节完成（将进度置0）")
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<ApiResponse<Void>> incompleteLesson(@PathVariable Long lessonId) {
-        lessonService.updateStudentProgress(getCurrentUserId(), lessonId, java.math.BigDecimal.ZERO, 0, null);
+        lessonService.markLessonIncomplete(getCurrentUserId(), lessonId);
         return ResponseEntity.ok(ApiResponse.success());
     }
 
