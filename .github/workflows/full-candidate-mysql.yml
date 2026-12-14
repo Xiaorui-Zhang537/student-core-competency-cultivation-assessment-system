@@ -85,7 +85,7 @@ jobs:
           cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Run classroom, restore, rollback and Chromium on disposable MySQL 8.4.13
+      - name: Run classroom, restore, rollback and Chromium ZIP export on disposable MySQL 8.4.13
         shell: bash
         run: |
           set -euo pipefail

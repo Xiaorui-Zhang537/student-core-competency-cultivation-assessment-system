@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict'), fs=require('node:fs/promises'), http=require('node:http'), path=require('node:path');
+const { execFileSync } = require('node:child_process');
 const { chromium } = require(path.resolve(process.argv[5]));
 const dist=path.resolve(process.argv[2]), port=Number(process.argv[3]), executablePath=path.resolve(process.argv[4]);
 const [submissionId, gradeId] = process.argv.slice(6).map(Number);
@@ -95,6 +96,7 @@ let stage='startup', browser, contexts=[];
   await student.getByRole('heading',{name:'Synthetic full app run',exact:true}).waitFor();
   await student.getByText('已退回',{exact:true}).first().waitFor();
   stage='upload and submit via student UI';
+  await student.getByText('fixture.txt',{exact:true}).first().waitFor();
   const uploaded=student.waitForResponse(r=>is(r,'POST','/api/files/upload'));
   await student.locator('input[type=file]').first().setInputFiles({name:filename,mimeType:'text/plain',buffer:file});
   const fi=await good(await uploaded);
@@ -126,13 +128,28 @@ let stage='startup', browser, contexts=[];
   await teacher.waitForURL(u=>u.pathname===gradeRoute);
   stage='render teacher grading page after resubmission';
   await teacher.getByText(answer,{exact:true}).waitFor();
-  await teacher.getByText(filename,{exact:true}).first().waitFor();
-  stage='download real attachment from grading view';
-  const row=teacher.getByText(filename,{exact:true}).first().locator('../../..');
+  // This is an additive revision: the student retained fixture.txt as the
+  // first attachment. The single-file card shows it; export must include both.
+  assert.equal(serverSubmission.fileName,'fixture.txt');
+  stage='download the original file from the grading card';
+  const originalName='fixture.txt', original=Buffer.from('Synthetic only: full candidate attachment bytes\n');
+  const row=teacher.getByText(originalName,{exact:true}).first().locator('../../..');
   const [savedFile]=await Promise.all([teacher.waitForEvent('download'),activate(row.getByRole('button').last())]);
-  assert.equal(savedFile.suggestedFilename(),filename);
-  assert.deepEqual(await fs.readFile(await savedFile.path()),file);
-  console.log('PASS grader fetched exact uploaded bytes via UI');
+  assert.equal(savedFile.suggestedFilename(),originalName);
+  assert.deepEqual(await fs.readFile(await savedFile.path()),original);
+  console.log('PASS grader downloaded the displayed original file from its card');
+  stage='export the marked submission with both attachments';
+  const [savedZip]=await Promise.all([teacher.waitForEvent('download'),teacher.getByRole('button',{name:'导出提交',exact:true}).click()]);
+  assert.equal(savedZip.suggestedFilename(),`submission_${submissionId}.zip`);
+  const zipEntries=JSON.parse(execFileSync('python3',['-c',
+    'import base64,json,sys,zipfile\nwith zipfile.ZipFile(sys.argv[1]) as z:\n print(json.dumps([[i.filename,base64.b64encode(z.read(i)).decode()] for i in z.infolist() if not i.is_dir()]))',
+    await savedZip.path()],{encoding:'utf8',timeout:5000}));
+  for (const [name,expected] of [[originalName,original],[filename,file],['submission.txt',Buffer.from(answer)]]) {
+    const matches=zipEntries.filter(([entry])=>entry.split('/').at(-1)===name);
+    assert.equal(matches.length,1,name);
+    assert.deepEqual(Buffer.from(matches[0][1],'base64'),expected);
+  }
+  console.log('PASS grader ZIP includes exact revised text and both original and added files');
   stage='grade and publish via teacher UI';
   await teacher.locator('form input[type=number]').first().fill('89');
   await teacher.getByPlaceholder('请提供详细的反馈意见，帮助学生改进...').fill(feedback);
