@@ -16,6 +16,7 @@ import time
 
 import check
 import journey
+import mixed_waits
 
 READERS = tuple(range(30001, 30021))
 WRITERS = tuple(range(31001, 31271))
@@ -113,7 +114,7 @@ def wave(tokens, number, profile, assignments):
     for kind in ("read", "write"):
         times = [(end - start) * 1000 for k, start, end in rows if k == kind]
         print(f"profile={profile} wave={number+1} kind={kind} n={len(times)} p50_ms={statistics.median(times):.1f} p95_ms={p95(times):.1f}")
-    return targets
+    return targets, first, first + wall
 
 
 def persisted(mysql, assignment, writers):
@@ -133,6 +134,7 @@ def main():
     p.add_argument("--sha", required=True)
     p.add_argument("--image", required=True)
     p.add_argument("--java", type=Path, required=True)
+    p.add_argument("--profile-waits", action="store_true", help="Add scoped fixture-only wait counters and JDK recording")
     p.add_argument("--compare-layout", action="store_true", help="One warmup and eight matched bursts; vary write assignment grouping")
     args = p.parse_args()
     check.require(__debug__, "Do not run with Python assertions disabled.")
@@ -164,6 +166,12 @@ def main():
             temp, opts = check.app_options(root)
             opts += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
             cfg = [f"-Djava.io.tmpdir={temp}", "-jar", str(jar), *opts]
+            windows = []
+            if args.profile_waits:
+                opt, recording = mixed_waits.configure(root)
+                cfg.insert(0, opt)
+                jfr = java.with_name("jfr")
+                check.require(jfr.is_file(), "Use a JDK 17 distribution with jfr.")
             with check.application(java, cfg, check.database_environment(env, port, mysql.app_pass), root) as app_port:
                 journey.BASE = f"http://127.0.0.1:{app_port}/api"
                 users = (*READERS, *writers)
@@ -186,7 +194,14 @@ def main():
                 first = journey.login("fixturestudent", 2001, "student")
                 write(2001, first, 1058)
                 for number, profile in enumerate(profiles):
-                    targets = wave(tokens, number, profile, layout[number])
+                    before = mixed_waits.mysql_locks(mysql) if args.profile_waits else None
+                    offset = time.time() - time.perf_counter()
+                    targets, first, finish = wave(tokens, number, profile, layout[number])
+                    if before is not None:
+                        after = mixed_waits.mysql_locks(mysql)
+                        delta = tuple(y - x for x, y in zip(before, after, strict=True))
+                        check.require(min(delta) >= 0, "Native lock counters reset within a wave.")
+                        windows.append((number + 1, profile, first + offset, finish + offset, delta))
                     for assignment, writers in targets.items():
                         persisted(mysql, assignment, writers)
                     time.sleep(.25)
@@ -196,6 +211,8 @@ def main():
                 warmup = COUNT if args.compare_layout else 0
                 print(f"PASS {total} normal mixed HTTP requests ({warmup} warmup), "
                       f"{WRITES * len(layout)} uniquely persisted first submissions, original grades unchanged.")
+            if args.profile_waits:
+                mixed_waits.report(jfr, recording, windows, env)
         finally:
             mysql.close()
 
