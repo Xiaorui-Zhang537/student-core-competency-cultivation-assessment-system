@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Build fixed candidate and count teacher-report SQL preparations
+      - name: Measure default SQL execution and compare isolated MyBatis cache scopes
         shell: bash
         run: |
           set -euo pipefail

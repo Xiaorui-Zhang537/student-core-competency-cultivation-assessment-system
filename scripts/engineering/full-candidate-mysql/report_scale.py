@@ -101,7 +101,7 @@ def observe(port, mysql, mode, logfile):
     return (initial, csv), counts
 
 
-def timings(port):
+def timings(port, mysql):
     journey.BASE = f"http://127.0.0.1:{port}/api"
     teacher = journey.login("fixtureteacher", 9, "teacher")
     for kind, fn in (("page20", lambda: journey.api(ROUTE + "?page=1&size=20", teacher)),
@@ -117,7 +117,11 @@ def timings(port):
                 assert result["total"] == 200 and len(result["items"]) == 20
             if i >= 3:
                 samples.append(elapsed)
-        print(f"default {kind} n=8 median_ms={statistics.median(samples):.2f} max_ms={max(samples):.2f}")
+        before = select_count(mysql)
+        fn()
+        count = select_count(mysql) - before
+        print(f"default {kind} n=8 median_ms={statistics.median(samples):.2f} max_ms={max(samples):.2f}"
+              f" native_select={count}")
 
 
 def main():
@@ -144,16 +148,19 @@ def main():
             boot = [f"-Djava.io.tmpdir={temp}", "-jar", str(jar)]
             db = check.database_environment(env, jdbc, mysql.app_pass)
             with check.application(args.java, [*boot, *cfg], db, root) as http:
-                timings(http)
+                timings(http, mysql)
             quiet = [opt for opt in cfg if not opt.startswith("--mybatis.configuration.log-impl=")]
-            logged = ["--mybatis.configuration.log-impl=org.apache.ibatis.logging.stdout.StdOutImpl"]
+            # SIMPLE makes every logged preparation correspond to a real execution.
+            # Default REUSE measurements are above; their preparations are not execution counts.
+            logged = ["--mybatis.configuration.log-impl=org.apache.ibatis.logging.stdout.StdOutImpl",
+                      "--mybatis.configuration.default-executor-type=SIMPLE"]
             with check.application(args.java, [*boot, *quiet,
                                                *logged], db, root) as http:
-                original, session = observe(http, mysql, "session", root / "app.log")
+                original, session = observe(http, mysql, "diagnostic-simple-session", root / "app.log")
             # Deliberate test-only control; packaged/production config is unchanged.
             with check.application(args.java, [*boot, *quiet, *logged,
                                                "--mybatis.configuration.local-cache-scope=STATEMENT"], db, root) as http:
-                control, statement = observe(http, mysql, "statement", root / "app.log")
+                control, statement = observe(http, mysql, "diagnostic-simple-statement", root / "app.log")
             assert original == control, "Report output changed across read-only control profiles."
             assert session[1][1]["countLessonsByCourse"] == 1
             assert session[1][1]["calculateCourseCompletionRate"] == 200
