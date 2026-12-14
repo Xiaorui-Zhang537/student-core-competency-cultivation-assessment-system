@@ -43,3 +43,5 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 可用 `--browser-dist`、`--browser-chrome`、`--browser-driver` 一起替代 `--verify-revision`，仍需要 `--verify-restore`。分别给出生产前端 dist、已安装且启用沙箱的 Chrome、用该目录锁文件安装的 playwright-core。测试服务仅绑定回环地址，保留真实同源 Host；生产 Vue 前端的 API 请求直达隔离应用，外部页面资源被拦截。此流程检查浏览器正常师生操作、原卡片下载、新旧附件 ZIP、学生读分以及真实数据库对应关系，不测线上。
 
 班级能力统计的 `compare_class_stats.py` 是独立基准：需传入两份完整 JAR 及其 SHA-256、本地可信 MySQL 镜像 ID、JDK 17。它在独立空库导入新版 DDL 和合成数据，用两版正常教师登录，在同一库对照已预热的串行请求与实际结果。它不覆盖并发流量、超过 1,000 名学生的后备路径或生产数据库。
+
+`mixed_classroom.py` 是固定完整候选的混合读写验证。传入 JDK 17、完整 JAR 与其 SHA-256、已安装的可信 MySQL 镜像 ID；只对脚本自己的全新回环容器执行。默认四波各 100 个请求，比对集中发车和 10ms 错峰；`--compare-layout` 则在独立一次性库预热一波，再用八波比较同一作业和五项作业的写入布局。每波必须通过 HTTP 响应和持久记录核验。读的是已发布的合成成绩，写的是无附件的首次作业。波次不是长时间持续流量，指标不用于承诺生产容量。
