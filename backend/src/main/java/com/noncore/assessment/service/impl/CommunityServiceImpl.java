@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
 /**
@@ -21,6 +22,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class CommunityServiceImpl implements CommunityService {
+
+    private static final int LIKE_LOOKUP_BATCH_SIZE = 500;
 
     private final PostMapper postMapper;
     private final PostCommentMapper postCommentMapper;
@@ -171,6 +174,8 @@ public class CommunityServiceImpl implements CommunityService {
 
         List<Post> posts = postMapper.selectDetailList(params);
 
+        Set<Long> likedPostIds = userId == null ? Set.of()
+                : findLikedIds(posts.stream().map(Post::getId).toList(), userId, postLikeMapper::selectLikedPostIds);
         // 设置标签和点赞状态
         for (Post post : posts) {
             // 获取标签
@@ -179,8 +184,7 @@ public class CommunityServiceImpl implements CommunityService {
 
             // 检查用户是否已点赞
             if (userId != null) {
-                PostLike like = postLikeMapper.selectByPostIdAndUserId(post.getId(), userId);
-                post.setLiked(like != null);
+                post.setLiked(likedPostIds.contains(post.getId()));
             }
 
             // 获取最后回复
@@ -273,15 +277,24 @@ public class CommunityServiceImpl implements CommunityService {
 
         // 标记当前用户是否点赞过该评论，避免前端状态与后端不一致导致首次点击出现相反增减
         if (userId != null && comments != null && !comments.isEmpty()) {
-            for (PostComment c : comments) {
-                Integer likedCount = commentLikeMapper.selectByCommentIdAndUserId(c.getId(), userId);
-                boolean liked = likedCount != null && likedCount > 0;
-                c.setLiked(liked);
-            }
+            Set<Long> likedCommentIds = findLikedIds(comments.stream().map(PostComment::getId).toList(),
+                    userId, commentLikeMapper::selectLikedCommentIds);
+            comments.forEach(comment -> comment.setLiked(likedCommentIds.contains(comment.getId())));
         }
 
         PageInfo<PostComment> pageInfo = new PageInfo<>(comments);
         return PageResult.of(comments, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
+    }
+
+    private static Set<Long> findLikedIds(List<Long> ids, Long userId,
+                                          BiFunction<List<Long>, Long, List<Long>> lookup) {
+        var pageIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        Set<Long> liked = new HashSet<>();
+        for (int start = 0; start < pageIds.size(); start += LIKE_LOOKUP_BATCH_SIZE) {
+            int end = Math.min(start + LIKE_LOOKUP_BATCH_SIZE, pageIds.size());
+            liked.addAll(lookup.apply(pageIds.subList(start, end), userId));
+        }
+        return liked;
     }
 
     @Override

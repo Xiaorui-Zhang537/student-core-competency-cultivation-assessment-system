@@ -25,6 +25,16 @@
         WHERE comment_id = #{commentId} AND user_id = #{userId}
     </select>
 
+    <select id="selectLikedCommentIds" resultType="long">
+        SELECT comment_id
+        FROM comment_likes
+        WHERE user_id = #{userId}
+        AND comment_id IN
+        <foreach collection="commentIds" item="commentId" open="(" separator="," close=")">
+            #{commentId}
+        </foreach>
+    </select>
+
     <!-- 统计评论的点赞总数 -->
     <select id="countByCommentId" resultType="int">
         SELECT COUNT(*) FROM comment_likes
