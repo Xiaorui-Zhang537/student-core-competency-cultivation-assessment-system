@@ -290,6 +290,12 @@ npm --workspaces=false run build
 - [上限 10→16](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49240607759) 与 [反序 16→10](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49241181991)：同一 JAR 和合成数据形状，临时命令行覆盖，使用两套新建数据库且各自丢弃首波预热；两次分别完成 1,800 个正常请求（含两次预热），各 540 条首次提交正确落库。原生实例最大同时连接数 11 vs 17（含观察连接）。在同一作业集中交作业时，每波借连接 park 次数区间由 386–430 降至 327–350，**但每波累计行锁等待由 77–222 ms 升至 392–1,151 ms**。正序比较的波次提交 P95 中值约 319→320 ms，反序约 404→394 ms，未测出稳定的实质性端到端收益。**不提高默认池上限**；如再优化，先分解事务内的作业计数和附件关联耗时，再验证任何锁顺序调整。
 - 方法参考 [JDK 17 Flight Recorder](https://docs.oracle.com/en/java/javase/17/jfapi/flight-recorder-configurations.html) 和 [MySQL 8.4 原生状态计数](https://dev.mysql.com/doc/refman/8.4/en/server-status-variables.html)。
 
+### 2026-12-14 取消课节完成后的课程进度一致性
+
+- [真实 MySQL 8.4.13 前后对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49250188326)：旧组合树 `86f37099c02d5eaffe51aeaa39ff383c20d3c9e5` 在两节课里取消一节完成后，课程详情接口 50%，课程卡片数据接口仍为 100%；数据库课节进度已为 0，但完成标志和时间保留。普通选课、退课、两个教师查看各自课程的名单均通过。
+- #5 的 `6f6982d1f7fab06a2830ab3f71e767ab4a394103` 只把显式取消动作接到独立服务入口，在原有事务流程里同时保存进度 0、完成 false、完成时间空。普通播放进度写入仍沿用原规则，不变更课程权重、作业提交状态、评分、权限或数据库结构。固定组合树 `88a83e91e8631f217e3374cf122fc6cef16abc1d`、JAR SHA-256 `b8b5e6f6d74de495d6e8eb2f9816007031c549ee728f7172f38065bc9890809b`；31 项 Java 测试通过。
+- 修复后详情与卡片数据接口同时回到 50%；重复取消不改变结果，再次完成均回 100%。原有绑定作业的提交 ID 保持，已提交作业按原规则仍计进度。两名合成学生和两名教师的普通流程、未涉及课程的进度，以及既有隔离作业上传/发分/查分验收均通过。这是接口和数据库验证，不是网页交互、完整角色矩阵或生产批准。
+
 ### 接续队列与上线门槛
 
 | 优先级／状态 | 接续 | 证据与完成条件 |

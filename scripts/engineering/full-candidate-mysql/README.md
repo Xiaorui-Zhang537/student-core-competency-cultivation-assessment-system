@@ -47,3 +47,5 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 `mixed_classroom.py` 是固定完整候选的混合读写验证。传入 JDK 17、完整 JAR 与其 SHA-256、已安装的可信 MySQL 镜像 ID；只对脚本自己的全新回环容器执行。默认四波各 100 个请求，比对集中发车和 10ms 错峰；`--compare-layout` 则在独立一次性库预热一波，再用八波比较同一作业和五项作业的写入布局。每波必须通过 HTTP 响应和持久记录核验。读的是已发布的合成成绩，写的是无附件的首次作业。波次不是长时间持续流量，指标不用于承诺生产容量。
 
 `mixed_classroom.py --profile-waits` 在上述同一回环测试中启用 JDK 17 JFR（HTTP 线程的 Hikari 借连接堆栈，park 至少 1ms），同时读取目标容器专属实例每波前后的 InnoDB 全局行锁计数。只有合计会写到日志，不上传原始记录。这不是逐请求分摊或数据库查询响应时间。仅在此选项和 `--compare-layout` 同时开启时，`--test-pool-size` 才允许临时选择 10 或 16 作为试验上限；它不会写回产品配置，严禁用在生产环境。
+
+`course_progress.py` 使用同样的全新隔离 MySQL 保护，覆盖正常选课、两门课各自教师名单、手动课节完成/取消/再次完成、普通退课及保留绑定作业提交贡献。需传入完整已验证 JAR 与 SHA-256、Java 17 路径、可信本地 MySQL 镜像 ID。`--baseline-witness` 只用于固定旧版本确认已知差异，不视为新版本验收通过。
