@@ -7,9 +7,12 @@ if (![port, submissionId, gradeId].every(Number.isSafeInteger) || port < 1 || po
 const MIME={'.js':'application/javascript','.html':'text/html','.css':'text/css','.svg':'image/svg+xml','.json':'application/json','.png':'image/png','.woff2':'font/woff2'};
 const observed=[];
 const server=http.createServer(async(req,res)=>{
- const pathname=new URL(req.url,'http://127.0.0.1').pathname;
+ // Preserve the browser-facing authority as a normal same-origin reverse proxy.
+ const authority='127.0.0.1:'+server.address().port;
+ if(req.headers.host!==authority)return res.writeHead(400).end();
+ const pathname=new URL(req.url,'http://'+authority).pathname;
  if(pathname.startsWith('/api/')){
-  const upstream=http.request({hostname:'127.0.0.1',port,method:req.method,path:req.url,headers:{...req.headers,host:'127.0.0.1:'+port}},r=>{
+  const upstream=http.request({hostname:'127.0.0.1',port,method:req.method,path:req.url,headers:{...req.headers,host:authority}},r=>{
    observed.push([req.method,pathname,r.statusCode]);
    res.writeHead(r.statusCode,r.headers);
    r.pipe(res);
@@ -60,8 +63,8 @@ let stage='startup', browser, contexts=[];
     const u=new URL(r.url());return u.origin===origin&&r.request().method()===method&&(typeof route==='string'?u.pathname===route:route.test(u.pathname));
   }
   async function good(response) {
+    assert.equal(response.status(),200,JSON.stringify({path:new URL(response.url()).pathname,http:response.status()}));
     const j=await response.json();
-    assert.equal(response.status(),200,JSON.stringify({path:new URL(response.url()).pathname,http:response.status(),code:j.code,message:'fixture response'}));
     assert.equal(j.code,200,JSON.stringify({path:new URL(response.url()).pathname,code:j.code,message:j.message}));
     return j.data;
   }
