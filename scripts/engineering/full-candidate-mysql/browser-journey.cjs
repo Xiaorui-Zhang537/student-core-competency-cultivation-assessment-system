@@ -85,7 +85,7 @@ let stage='startup', browser, contexts=[];
   const picker=teacher.locator('.popover-glass').filter({has:teacher.locator('.btn-confirm')});
   await picker.getByRole('button',{name:'›',exact:true}).waitFor();
   await picker.getByRole('button',{name:'›',exact:true}).click({timeout:8000});
-  await picker.getByRole('button',{name:'15',exact:true}).click({timeout:8000});
+  await picker.getByRole('button',{name:'15',exact:true}).and(picker.locator('button.day-btn')).click({timeout:8000});
   await picker.locator('.btn-confirm').click({timeout:8000});
   const [returned]=await Promise.all([teacher.waitForResponse(r=>is(r,'POST',`/api/grades/${gradeId}/return`)),modal.getByRole('button',{name:'确定',exact:true}).click()]);
   await good(returned);
