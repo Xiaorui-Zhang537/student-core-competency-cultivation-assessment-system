@@ -1,0 +1,85 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
+index d910749..03c3630 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
+@@ -5,2 +5,3 @@ import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse
+ import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
++import com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime;
+ import org.apache.ibatis.annotations.Mapper;
+@@ -133,2 +134,5 @@ public interface LessonProgressMapper {
+
++    /** 批量读取报表中按全课程统计的近七天观看时长。 */
++    List<StudentWeeklyWatchTime> selectWeeklyWatchTime(@Param("studentIds") List<Long> studentIds);
++
+     Double getAverageRatingByTeacher(@Param("teacherId") Long teacherId);
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentWeeklyWatchTime.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentWeeklyWatchTime.java
+new file mode 100644
+index 0000000..29f8678
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentWeeklyWatchTime.java
+@@ -0,0 +1,5 @@
++package com.noncore.assessment.mapper.projection;
++
++/** Aggregate watch time in seconds across all courses for one student. */
++public record StudentWeeklyWatchTime(Long studentId, Long watchTime) {
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
+index 5dedb71..1f8f8f4 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
+@@ -18,2 +18,3 @@ import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
+ import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
++import com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime;
+ import com.noncore.assessment.service.AbilityAnalyticsService;
+@@ -222,2 +223,3 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+         Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
++        Map<Long, Long> weeklyWatchTime = collectWeeklyWatchTime(students);
+
+@@ -235,4 +237,3 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+             // 进度与活跃度（简化聚合示例）
+-            Long weeklyVal = lessonProgressMapper.calculateWeeklyStudyTime(s.getId());
+-            int weekly = weeklyVal == null ? 0 : weeklyVal.intValue();
++            int weekly = weeklyWatchTime.getOrDefault(s.getId(), 0L).intValue();
+             String activity = weekly >= 300 ? "high" : (weekly >= 120 ? "medium" : (weekly > 0 ? "low" : "inactive"));
+@@ -441,2 +442,14 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+
++    private Map<Long, Long> collectWeeklyWatchTime(List<User> students) {
++        List<Long> ids = students.stream().map(User::getId).distinct().toList();
++        Map<Long, Long> watchTime = new HashMap<>();
++        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
++            List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
++            for (StudentWeeklyWatchTime row : lessonProgressMapper.selectWeeklyWatchTime(batch)) {
++                watchTime.put(row.studentId(), row.watchTime());
++            }
++        }
++        return watchTime;
++    }
++
+     private Map<Long, LocalDateTime> latestSubmissions(List<User> students, Set<Long> assignmentIds) {
+diff --git a/backend/src/main/resources/mapper/LessonProgressMapper.xml b/backend/src/main/resources/mapper/LessonProgressMapper.xml
+index 5b56e4e..511238f 100644
+--- a/backend/src/main/resources/mapper/LessonProgressMapper.xml
++++ b/backend/src/main/resources/mapper/LessonProgressMapper.xml
+@@ -35,2 +35,10 @@
+
++    <resultMap id="StudentWeeklyWatchTimeMap"
++               type="com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime">
++        <constructor>
++            <arg column="student_id" javaType="java.lang.Long"/>
++            <arg column="watch_time" javaType="java.lang.Long"/>
++        </constructor>
++    </resultMap>
++
+     <!-- 基础字段 -->
+@@ -303,2 +311,11 @@
+
++    <select id="selectWeeklyWatchTime" resultMap="StudentWeeklyWatchTimeMap">
++        SELECT student_id, COALESCE(SUM(watch_time), 0) AS watch_time
++        FROM lesson_progress
++        WHERE updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
++          AND student_id IN
++          <foreach collection="studentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
++        GROUP BY student_id
++    </select>
++
+     <!-- 教师所有课程的平均评分 -->
