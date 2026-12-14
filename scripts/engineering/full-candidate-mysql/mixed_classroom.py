@@ -134,10 +134,14 @@ def main():
     p.add_argument("--sha", required=True)
     p.add_argument("--image", required=True)
     p.add_argument("--java", type=Path, required=True)
+    p.add_argument("--test-pool-size", choices=(10, 16), type=int,
+                   help="Opt-in local diagnostic override; never persists to the application configuration")
     p.add_argument("--profile-waits", action="store_true", help="Add scoped fixture-only wait counters and JDK recording")
     p.add_argument("--compare-layout", action="store_true", help="One warmup and eight matched bursts; vary write assignment grouping")
     args = p.parse_args()
     check.require(__debug__, "Do not run with Python assertions disabled.")
+    check.require(args.test_pool_size is None or args.profile_waits and args.compare_layout,
+                  "The pool override is only for disposable profiled assignment-layout comparisons.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-native-") as raw:
         root = Path(raw)
         jar = root / "candidate.jar"
@@ -165,6 +169,9 @@ def main():
             fixture(mysql, layout, writers)
             temp, opts = check.app_options(root)
             opts += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
+            if args.test_pool_size is not None:
+                opts.append(f"--spring.datasource.hikari.maximum-pool-size={args.test_pool_size}")
+                print(f"Isolated CLI Hikari maximum-pool-size={args.test_pool_size}; no saved config edited")
             cfg = [f"-Djava.io.tmpdir={temp}", "-jar", str(jar), *opts]
             windows = []
             if args.profile_waits:
@@ -213,6 +220,9 @@ def main():
                       f"{WRITES * len(layout)} uniquely persisted first submissions, original grades unchanged.")
             if args.profile_waits:
                 mixed_waits.report(jfr, recording, windows, env)
+                if args.test_pool_size is not None:
+                    peak_connections = mysql.sql(b"SHOW GLOBAL STATUS LIKE 'Max_used_connections';")
+                    print("Native server peak simultaneous connections (includes fixture observers):", peak_connections)
         finally:
             mysql.close()
 

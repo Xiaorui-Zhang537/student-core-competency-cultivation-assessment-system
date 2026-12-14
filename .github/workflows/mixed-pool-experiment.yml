@@ -1,0 +1,59 @@
+name: Compare temporary pool ceilings on disposable MySQL
+
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/mixed-pool-experiment.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Build exact full candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/stucore-mixed-mysql"
+          mkdir -p "$root/git" "$root/current" "$root/verify"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          R=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          G=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          N=56d8d304fc351a2e8465aa26683777d818019d18
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "$remote" "$R" "$G" "$N" "$GITHUB_SHA"
+          t=$(git -C "$root/git" merge-tree --write-tree "$R" "$G")
+          prefix=$(git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$t" -p "$R" -p "$G" -m 'Temporary app composition')
+          tree=$(git -C "$root/git" merge-tree --write-tree "$prefix" "$N")
+          test "$tree" = 86f37099c02d5eaffe51aeaa39ff383c20d3c9e5
+          echo "Exact application source tree $tree"
+          git -C "$root/git" archive "$tree" backend | tar -x -C "$root/current"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -f "$root/current/backend/pom.xml" clean verify
+          python3 -m unittest discover -s "$root/verify/scripts/engineering/full-candidate-mysql" -p 'test_*.py' -v
+
+      - name: Compare isolated Hikari 10 and 16 with identical code and warmed workload
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-mixed-mysql"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Pinned MySQL image: $image_ref; local ID $image_id"
+          jar="$root/current/backend/target/student-assessment-system-1.0.5.jar"
+          for ceiling in 10 16; do
+            python3 -u "$root/verify/scripts/engineering/full-candidate-mysql/mixed_classroom.py" \
+              --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --profile-waits --compare-layout --test-pool-size "$ceiling" \
+              --jar "$jar" --sha "$(sha256sum "$jar" | cut -d ' ' -f1)"
+          done
