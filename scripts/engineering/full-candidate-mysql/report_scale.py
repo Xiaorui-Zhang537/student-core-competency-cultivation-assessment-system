@@ -81,9 +81,18 @@ def observe(port, mysql, mode, logfile):
             result = fn()
             chunk = log.read().decode(errors="replace")
         count = select_count(mysql) - before
-        methods = Counter(re.findall(r"(?m)\.([\w]+)\s*:\s*==>\s+Preparing:", chunk))
+        sql = [" ".join(line.partition("Preparing:")[2].lower().split())
+               for line in chunk.splitlines() if "Preparing:" in line]
+        methods = Counter({
+            "countLessonsByCourse": sum(bool(re.match(
+                r"select count\(\*\) from lessons where course_id = \? and deleted = false\b", line)) for line in sql),
+            "calculateCourseCompletionRate": sum("as completion_rate from lesson_progress lp join lessons l"
+                                                 in line for line in sql),
+            "other": 0,
+        })
+        methods["other"] = len(sql) - sum(methods.values())
         for name in ("countLessonsByCourse", "calculateCourseCompletionRate"):
-            assert methods[name] > 0, (name, sorted(methods))
+            assert methods[name] > 0, (name, len(sql), count)
         counts.append((count, methods))
         print(f"{mode} {path} native_select={count} total_logged={sum(methods.values())} "
               f"count_lessons={methods['countLessonsByCourse']} completion={methods['calculateCourseCompletionRate']}")
@@ -137,8 +146,7 @@ def main():
             with check.application(args.java, [*boot, *cfg], db, root) as http:
                 timings(http)
             quiet = [opt for opt in cfg if not opt.startswith("--mybatis.configuration.log-impl=")]
-            logged = ["--mybatis.configuration.log-impl=org.apache.ibatis.logging.slf4j.Slf4jImpl",
-                      "--logging.level.com.noncore.assessment.mapper=DEBUG"]
+            logged = ["--mybatis.configuration.log-impl=org.apache.ibatis.logging.stdout.StdOutImpl"]
             with check.application(args.java, [*boot, *quiet,
                                                *logged], db, root) as http:
                 original, session = observe(http, mysql, "session", root / "app.log")

@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Build fixed complete candidate and measure ordinary teacher report
+      - name: Build fixed candidate and count teacher-report SQL preparations
         shell: bash
         run: |
           set -euo pipefail
