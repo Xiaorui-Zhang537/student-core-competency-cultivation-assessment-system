@@ -281,6 +281,15 @@ npm --workspaces=false run build
 - 独立的作业布局对照先预热一个混合波次，再交叉轮换测八波。仅将 30 个提交请求由同一作业改为五项作业各 6 个，同批 70 次查分、实际发车跨度和最大在途请求接近。两组单波提交 P95：同一作业 402.9–508.8 ms，五项 351.1–489.6 ms，范围重叠，尚不能判定收益稳定或归因于数据库行锁。没有实测连接等待／锁等待，故不调连接池或改作业计数。
 - 最终 CI 两套实验共成功处理 1,300 个正常请求（其中 100 个预热），核对 390 条唯一首次提交，原有已发成绩未改。该结果不代表生产 SLA、持续 100 RPS 或真实线上压测。不访问生产或火山，不改变 No-Go。
 
+### 2026-12-14 混合读写的借连接与行锁等待
+
+- [原生 MySQL 性能观测](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49240044889) 复用固定组合树 `86f37099c02d5eaffe51aeaa39ff383c20d3c9e5`、JAR `cb5f410464d253cfc783d60bd85c15ab25d3cc328abe89a9c0339a76ff3849eb` 和 MySQL 8.4.13。只记录 Web 线程在 Hikari `ConcurrentBag.borrow` 堆栈中的 JFR park（至少 1ms），并在每个负载波次前后读取该一次性容器的 InnoDB 全局行锁等待次数/累计时间；原始 JVM 记录不会上传。不把 park 次数当成请求数，也不把两类等待简单相加。
+- 默认池上限 10，100 个正常查分/首次交作业的各两轮中：集中发送每波有 421–436 个借连接 park、20–24 次 InnoDB 行锁等待；约一秒内错峰发出，两轮均没有记录到达到 1ms 的借连接 park，原生行锁等待为零。独立预热后的布局对照，把 30 次提交从同一项分到五项，行锁等待从每波 17–19 次降到 0–3 次，借连接 park 仍有每波约 400 个且提交 P95 重叠。两种等待同时出现，不能把全部尾延迟归给某一种。
+- 此次所有 1,300 个 HTTP 结果与 390 条首次提交的持久数据均按预期。指标只反映测试期间、该独立实例和本地请求，没有验证生产容量，不能据此改线上配置。
+
+- [上限 10→16](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49240607759) 与 [反序 16→10](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49241181991)：同一 JAR 和合成数据形状，临时命令行覆盖，使用两套新建数据库且各自丢弃首波预热；两次分别完成 1,800 个正常请求（含两次预热），各 540 条首次提交正确落库。原生实例最大同时连接数 11 vs 17（含观察连接）。在同一作业集中交作业时，每波借连接 park 次数区间由 386–430 降至 327–350，**但每波累计行锁等待由 77–222 ms 升至 392–1,151 ms**。正序比较的波次提交 P95 中值约 319→320 ms，反序约 404→394 ms，未测出稳定的实质性端到端收益。**不提高默认池上限**；如再优化，先分解事务内的作业计数和附件关联耗时，再验证任何锁顺序调整。
+- 方法参考 [JDK 17 Flight Recorder](https://docs.oracle.com/en/java/javase/17/jfapi/flight-recorder-configurations.html) 和 [MySQL 8.4 原生状态计数](https://dev.mysql.com/doc/refman/8.4/en/server-status-variables.html)。
+
 ### 接续队列与上线门槛
 
 | 优先级／状态 | 接续 | 证据与完成条件 |

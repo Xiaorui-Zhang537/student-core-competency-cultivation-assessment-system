@@ -45,3 +45,5 @@ python3 -m unittest discover -s scripts/engineering/full-candidate-mysql -p 'tes
 班级能力统计的 `compare_class_stats.py` 是独立基准：需传入两份完整 JAR 及其 SHA-256、本地可信 MySQL 镜像 ID、JDK 17。它在独立空库导入新版 DDL 和合成数据，用两版正常教师登录，在同一库对照已预热的串行请求与实际结果。它不覆盖并发流量、超过 1,000 名学生的后备路径或生产数据库。
 
 `mixed_classroom.py` 是固定完整候选的混合读写验证。传入 JDK 17、完整 JAR 与其 SHA-256、已安装的可信 MySQL 镜像 ID；只对脚本自己的全新回环容器执行。默认四波各 100 个请求，比对集中发车和 10ms 错峰；`--compare-layout` 则在独立一次性库预热一波，再用八波比较同一作业和五项作业的写入布局。每波必须通过 HTTP 响应和持久记录核验。读的是已发布的合成成绩，写的是无附件的首次作业。波次不是长时间持续流量，指标不用于承诺生产容量。
+
+`mixed_classroom.py --profile-waits` 在上述同一回环测试中启用 JDK 17 JFR（HTTP 线程的 Hikari 借连接堆栈，park 至少 1ms），同时读取目标容器专属实例每波前后的 InnoDB 全局行锁计数。只有合计会写到日志，不上传原始记录。这不是逐请求分摊或数据库查询响应时间。仅在此选项和 `--compare-layout` 同时开启时，`--test-pool-size` 才允许临时选择 10 或 16 作为试验上限；它不会写回产品配置，严禁用在生产环境。
