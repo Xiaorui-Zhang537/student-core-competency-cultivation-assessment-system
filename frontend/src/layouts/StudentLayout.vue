@@ -117,14 +117,6 @@
         </div>
       </main>
 
-      <!-- 全局聊天抽屉（如学生端也需要，可保留；否则可后续移除） -->
-      <chat-drawer
-        :open="chat.isOpen"
-        :peer-id="chat.peerId as any"
-        :peer-name="chat.peerName as any"
-        :course-id="chat.courseId as any"
-        @close="chat.closeChat()"
-      />
     </div>
 
     <dock-bar
@@ -329,7 +321,6 @@
 import { computed } from 'vue'
 import Button from '@/components/ui/Button.vue'
 import NotificationBell from '@/components/notifications/NotificationBell.vue'
-import ChatDrawer from '@/features/teacher/components/ChatDrawer.vue'
 import LiquidGlass from '@/components/ui/LiquidGlass.vue'
 import DockBar from '@/components/ui/DockBar.vue'
 import Dock from '@/components/ui/inspira/Dock.vue'
