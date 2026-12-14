@@ -167,9 +167,20 @@ def main():
             with check.application(java, cfg, check.database_environment(env, port, mysql.app_pass), root) as app_port:
                 journey.BASE = f"http://127.0.0.1:{app_port}/api"
                 users = (*READERS, *writers)
-                # Ordinary login, intentionally outside timed waves.
-                with ThreadPoolExecutor(max_workers=4) as auth:
-                    tokens = dict(zip(users, auth.map(login, users), strict=True))
+                # Sequence setup logins: the release question is read/write latency,
+                # not concurrent bcrypt/session creation, and auth is outside the measurements.
+                ids = ",".join(map(str, users))
+                account_count = mysql.sql(f"SELECT COUNT(*) FROM users WHERE id IN ({ids}) AND role='student' AND status='active';".encode())
+                check.require(account_count == str(len(users)), "Synthetic user fixture count differs.")
+                print(f"Preparing {len(users)} ordinary fixture sessions; layout={args.compare_layout}")
+                tokens = {}
+                for at, uid in enumerate(users, 1):
+                    try:
+                        tokens[uid] = login(uid)
+                    except AssertionError as error:
+                        print(f"Ordinary login failure at fixture position {at} of {len(users)}")
+                        raise error
+                print("PASS ordinary fixture sessions before timing")
                 for uid in READERS:
                     read(uid, tokens[uid])
                 first = journey.login("fixturestudent", 2001, "student")
