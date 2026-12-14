@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Profile native SELECTs without an app-schema observer
+      - name: Profile native SELECTs and reconcile statement attribution
         shell: bash
         run: |
           set -euo pipefail

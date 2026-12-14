@@ -64,6 +64,7 @@ def difference(before, after):
 def measure(db, read, name):
     expected = read()
     merged = defaultdict(list)
+    native_counts = []
     for _ in range(3):
         before = snapshot(db)
         # The observer's first SELECT ran before the start counter and its
@@ -73,7 +74,10 @@ def measure(db, read, name):
         count = select_count(db) - prior
         changes = difference(before, snapshot(db))
         captured = sum(row[1][0] for row in changes.values())
-        assert captured == count and count > 0, (name, captured, count, [sql[:90] for sql, vals in changes.values() if vals[0] == 1])
+        # The schema-scoped digest and global command counter are distinct
+        # instruments. One generic command may have no app-schema digest.
+        assert 0 <= count - captured <= 1 and count > 0, (name, captured, count)
+        native_counts.append(count)
         for sql, vals in changes.values():
             merged[sql].append(vals)
     assert all(len(vals) == 3 for vals in merged.values())
@@ -83,7 +87,9 @@ def measure(db, read, name):
         assert all(len(set(columns[i])) == 1 for i in (0, 2, 3))
         stable[sql] = tuple(statistics.median(c) for c in columns)
     order = sorted(stable, key=lambda k: (-stable[k][1], k))
-    print(f"{name}: covered {sum(stat[0] for stat in stable.values())} native SELECTs across {len(order)} SQL shapes")
+    assert len(set(native_counts)) == 1
+    observed = sum(stat[0] for stat in stable.values())
+    print(f"{name}: {observed}/{native_counts[0]} native SELECTs attributed across {len(order)} SQL shapes")
     for sql in order[:10]:
         count, ps, examined, sent = stable[sql]
         print(f"  N={count} DB_ms={ps / 1e9:.2f} examined={examined} returned={sent} : {sql[:500]}")

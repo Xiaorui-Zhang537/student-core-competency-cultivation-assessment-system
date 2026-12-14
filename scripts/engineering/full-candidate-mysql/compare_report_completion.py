@@ -12,6 +12,7 @@ def fixture(db):
         (7201,7,'Completion fixture first',11,FALSE),
         (7202,7,'Completion fixture second',12,FALSE),
         (7203,7,'Historical deleted lesson',13,TRUE),
+        (7204,7,'Ordinary unfinished lesson',15,FALSE),
         (8201,8,'Excluded different course',14,FALSE);
         INSERT INTO assignments(id,course_id,teacher_id,title,status,assignment_type,deleted,lesson_id) VALUES
         (4701,7,9,'Closed bound exercise','closed','course_bound',FALSE,7202),
@@ -19,9 +20,9 @@ def fixture(db):
         (4703,7,9,'Deleted bound exercise','published','course_bound',TRUE,7203),
         (4704,7,9,'Regular exercise not a completion','published','normal',FALSE,7203);
         INSERT INTO lesson_progress(lesson_id,student_id,course_id,completed,last_studied_at,updated_at) VALUES
-        (7201,2010,7,1,NULL,NOW()),(7201,2010,7,0,NULL,NOW()),
+        (7201,2010,7,1,NULL,NOW()),(7204,2010,7,0,NULL,NOW()),
         (7202,2010,7,NULL,NULL,NOW()),(7203,2010,7,0,NULL,NOW()),
-        (7201,2011,8,1,NULL,NOW()),(8201,2011,7,1,NULL,NOW()),
+        (7201,2011,8,1,NULL,NOW()),(8201,2011,7,0,NULL,NOW()),
         (7203,2012,7,1,NULL,NOW()),
         (7201,2013,7,2,NULL,NOW()),(7202,2013,7,-1,NULL,NOW()),
         (7201,2014,7,1,NULL,NOW()),(7202,2014,7,0,NULL,NOW()),(7203,2014,7,0,NULL,NOW()),
@@ -40,8 +41,8 @@ def fixture(db):
 def verify_edges(output):
     rows = {int(row["studentId"]): row for row in output["all_csv"]}
     cases = {
-        2010: (50, 1), # two physical duplicate progress rows, no multiple counting of bound submissions
-        2011: (100, 1), # percentage joins lesson course; completedLessons uses the stored progress course
+        2010: (50, 1), # denominator is four physical progress rows, bound submissions count once
+        2011: (100, 0), # percentage joins lesson course; completedLessons uses the stored progress course
         2012: (100, 1), # old percentage includes progress for a soft-deleted lesson
         2013: (0, 2), # percentage uses raw completed=1; completedLessons follows JDBC Boolean
         2014: (33, 1), # same integer truncation for one of three

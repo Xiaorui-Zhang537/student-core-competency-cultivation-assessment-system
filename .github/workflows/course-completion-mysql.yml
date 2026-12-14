@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Compare completion rate on the real teacher report
+      - name: Compare completion rate on the native teacher report and CSV
         shell: bash
         run: |
           set -euo pipefail
