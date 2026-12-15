@@ -1,0 +1,30 @@
+# 试点发布证据与待办
+
+更新：2026-12-15，香港时间。**No-Go：不合并、不部署。** 只使用隔离合成数据；未修改生产环境、模型配置和评分规则。
+
+## 先确认是哪一版
+
+| 版本 | 源码固定值与证据 | 不能据此放行的事项 |
+| --- | --- | --- |
+| 主分支 | `103fda81101cc4c3b1543ac7f760fdd2d96a57b5`。缺失的三份原始 Java 文件不在主分支，候选使用独立重建实现。 | 主分支可构建或线上就是该版本。 |
+| 最新候选 | 重建 `b06ba5dd45fe8605108dfb3ab7191b81334a4e19` + #3 `3d45db03d71f807fd276974c0ae39dad9feea7ae` + #5 `55bae1fb74c33a8f35fabd8c585b75a4672ebabf`；组合树 `ce138a6f52ccc9fb06cb47a1db87475b8f7d9e8e`。实际 Spring Boot/H2 + Chromium：旧版切到空课程仍会被迟到的响应改成 11 人；新版保持 0 人。JDK 17 的 36 个测试和两个固定前端版本的生产构建通过。 | [完整 MySQL 回归](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49526071962/attempts/3) 在下载 Maven 依赖时遭遇 429，未进入浏览器和 MySQL 阶段。 |
+| 最近完整通过版 | 同一重建和 #3，#5 为 `0bdeb3d3e04729d04749a022bb590ff59dfe0f49`；组合树 `08525c4a1e4763b9c2941e00ff5a33e9d154b775`，Hosted JAR SHA-256 `7d9618f28c708ee9e8bf2e13c6c0d7e181c70e904ee082387ff6861cdee5ee4f`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49513689537)（MySQL 8.4.13、Chrome 158）：师生教学/评分、附件、通知、管理员报表、冷恢复、旧版回退读回、历史雷达通过。 | 教师切课补丁之后的完整回归、真实账号与数据、真实备份恢复时间和生产容量。 |
+
+两版后端源码树相同（`bbf7a3efef5e662db4c3d32689e1be8933e3942b`），最新改动为前端；完整验收仍需将新前端和固定后端一起验证。H2 本地包的散列不等于 Hosted JAR 散列。
+
+## 实测范围
+
+- **课程报表筛选**：500 人以上的合成课按学号导出单条结果时，MySQL SELECT 从 2,533 次降为 25 次；按高活跃度筛选的 200 人合成课，从 1,018 次降为 23 次。JSON 和解析后的 CSV 行一致，未筛选的全量导出不变。[姓名/学号对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49476048634) · [活跃度/进度对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49503213351)
+- **历史雷达**：保留旧作业和提交关联、快照优先、补缺、非百分制成绩及滚动历史；教师与管理员结果一致。对于含两份 50 KB 合成长评语的课，首次报表读取中教师路径 MySQL 发送量 318,833→99,496 字节，查询次数和结果不变。[传输量对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49513689415) 这不是 API 响应大小、生产时延或容量。
+- **运行配置**：在隔离写入负载中，连接池从 10 扩至 16 未稳定改善尾延迟，部分等待转为同作业行锁。候选未更改线上池大小。测试也没有授权改火山供应商、提示词、评分逻辑或生产配置。
+
+## 放行时逐项签认
+
+| 尚未完成 | 需要留下的证据 | 不通过就怎么处理 |
+| --- | --- | --- |
+| 最新候选完整回归 | 同一组合树、构建散列、原生 MySQL 8.4、真实浏览器全过程都对应最新前端与后端；记录失败页面或步骤。 | 依赖限流、构建失败或断言失败都不能判绿；用历史通过版作证据对照，不代替本版复验，也不自动部署历史版。 |
+| 角色与数据范围 | 按批准的测试课程核对学生、授课教师、管理员各自应看到的名单、成绩、附件、导出与通知；用合成身份，记录操作者与预期范围。 | 有错课、错人、越界数据或记录写错就停止试点。 |
+| 备份、存储和回退 | 由获准环境的维护人核对 DB 和附件的可恢复备份、文件关联及散列、恢复时长、旧版读回，并记录执行人与回退批准人。 | 未确认恢复件、挂载路径或处置人，不发布。 |
+| 试点批准与监控 | 负责人确认试点范围、使用日期、网关与凭据来源，明确观测错误率、提交一致性、P95 及连接和行锁等待；阈值按获准试点负载另定。 | 未明确授权不启动。出现错写、丢写或错权限立即停写复核；按签认方案决定回退。 |
+
+这里的签认清单不是对生产执行的授权。历史版本与过程记录见 [工程路线图](engineering-roadmap.md)；复验入口见 [隔离 MySQL 验收说明](../scripts/engineering/full-candidate-mysql/README.md)。
