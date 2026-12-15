@@ -364,9 +364,9 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                         AND content='Fixture: classroom chat still works from the single drawer.';""") == "1",
                         "Expected exactly one durable teacher-to-student message.")
                     print("PASS exactly one intended chat message row in restored MySQL.")
-                    # Allow exactly one of the already seeded novice fixture students to log in.
+                    # Allow two previously seeded novice fixture students to log in.
                     target.sql(b"""UPDATE users u JOIN users s ON s.id=2001
-                        SET u.password=s.password,u.email_verified=TRUE WHERE u.id=2002;""")
+                        SET u.password=s.password,u.email_verified=TRUE WHERE u.id IN (2002,2003);""")
                     run_browser(browser, app_port, revised, root, ["--reminder-only"], 150)
                     reminders = target.sql("""SELECT user_id,is_read FROM notifications
                         WHERE sender_id=9 AND type='assignment' AND related_type='assignment'

@@ -26,11 +26,11 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=c29401c2ea5ba24b7b94871236fadb0119d94aeb
+          submission=a336b0f66b851c7bfac6d4378655f0628a35d667
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=1daf3c76f3c901eed53bd1009c58487a047790a2
+          expected_tree=16800c81a8231388822afd01375c96cf7af59110
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -43,7 +43,8 @@ jobs:
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
           test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:frontend")" = ecc64ea30d3aca6b0e03e6017ba9eb703b94d031
-          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:backend")" = "$(git -C "$root/git" rev-parse "$tree:backend")"
+          # Both administrator bundles use the same running candidate backend.
+          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:backend")" = 3e810ce019ee29cb80b2318901b8ddeb2ff82ee7
           git -C "$root/git" archive "$frontend_baseline_tree" frontend | tar -x -C "$root/front-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
@@ -98,7 +99,7 @@ jobs:
           cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Verify classroom then role chat, reminders and ordered administrator search and open-notification baseline after restore and rollback on disposable MySQL 8.4.13
+      - name: Verify classroom then role chat, reminders and ordered administrator search and live open-notification lists after restore and rollback on disposable MySQL 8.4.13
         shell: bash
         run: |
           set -euo pipefail

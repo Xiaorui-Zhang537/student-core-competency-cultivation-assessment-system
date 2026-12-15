@@ -256,22 +256,33 @@ let stage='startup', browser, contexts=[];
   }
   if (process.argv.includes('--reminder-only')) {
     const student = await login('student',2002,undefined,'reportfixture2002');
+    const other = await login('student',2003,undefined,'reportfixture2003');
     const teacher = await login('teacher',9,'/teacher/assignments/1058/submissions');
     const bell = student.getByRole('button',{name:'通知中心',exact:true});
     const badge = student.locator('.notification-bell .glass-badge');
     const message = '作业《Synthetic full app run》提醒：请尽快提交。';
     assert.equal(await badge.count(),0);
-    stage = 'established student notification stream before teacher reminder';
-    assert.ok(observed.some(r=>r[0]==='GET'&&r[1]==='/api/notifications/stream'&&r[2]===200));
-    stage = 'student opens the notification list before the teacher reminder';
-    const [initial] = await Promise.all([
-      student.waitForResponse(r=>is(r,'GET','/api/notifications/my')),
-      bell.click()
-    ]);
-    assert.equal((await good(initial)).items.length,0);
-    const dropdown = student.locator('.notification-dropdown');
-    await dropdown.waitFor();
-    await dropdown.locator('.loading-state').waitFor({state:'detached'});
+    async function openBeforeSend(page) {
+      let listRequests = 0;
+      page.on('request',r=>{
+        if (r.method()==='GET' && new URL(r.url()).pathname==='/api/notifications/my') ++listRequests;
+      });
+      const [initial] = await Promise.all([
+        page.waitForResponse(r=>is(r,'GET','/api/notifications/my')),
+        page.getByRole('button',{name:'通知中心',exact:true}).click()
+      ]);
+      assert.equal((await good(initial)).items.length,0);
+      const menu = page.locator('.notification-dropdown');
+      await menu.waitFor();
+      await menu.locator('.loading-state').waitFor({state:'detached'});
+      assert.equal(listRequests,1);
+      return {entry:menu.locator('.notification-item').filter({has:page.getByText(message,{exact:true})}),
+        listRequests:()=>listRequests};
+    }
+    stage = 'both students open empty notification lists before teacher sends';
+    const studentList = await openBeforeSend(student);
+    const otherList = await openBeforeSend(other);
+    assert.ok(observed.filter(r=>r[0]==='GET'&&r[1]==='/api/notifications/stream'&&r[2]===200).length>=2);
     await teacher.bringToFront();
     stage = 'teacher uses the assignment reminder button';
     const [sent] = await Promise.all([
@@ -285,20 +296,14 @@ let stage='startup', browser, contexts=[];
     stage = 'student receives notification toast and unread badge without a reload';
     await student.getByText(message,{exact:true}).first().waitFor();
     await badge.filter({hasText:/^1$/}).waitFor();
-    const entry = dropdown.locator('.notification-item')
-      .filter({has:student.getByText(message,{exact:true})});
-    stage = 'baseline shows toast and unread count but open notification list is stale';
-    await dropdown.waitFor();
-    await entry.waitFor({state:'visible',timeout:2500}).then(
-      ()=>{ throw new Error('Baseline already updates the open notification list.'); },
-      err=>{ if (err.name !== 'TimeoutError') throw err; }
-    );
-    assert.equal(await dropdown.isVisible(),true);
-    await bell.click();
-    await dropdown.waitFor({state:'hidden'});
-    await bell.click();
-    await entry.waitFor();
-    console.log('PASS baseline: open notification list stayed stale after live toast and badge; reopening displayed durable reminder');
+    const entry = studentList.entry;
+    stage = 'both already-open lists receive the persisted reminder without refetching';
+    await Promise.all([entry.locator('.glass-dot').waitFor(),otherList.entry.locator('.glass-dot').waitFor()]);
+    assert.equal(await entry.count(),1);
+    assert.equal(await otherList.entry.count(),1);
+    assert.equal(studentList.listRequests(),1);
+    assert.equal(otherList.listRequests(),1);
+    console.log('PASS two already-open notification lists received one live reminder each without another list request');
 
     stage = 'student clicks the unread bell item and marks the correct notification as read';
     await entry.locator('.glass-dot').waitFor();
@@ -322,7 +327,8 @@ let stage='startup', browser, contexts=[];
     await student.getByRole('button',{name:'查看详情',exact:true}).click();
     await student.waitForURL(u=>u.pathname==='/student/assignments/1058/submit');
     await student.getByRole('heading',{name:'Synthetic full app run',exact:true}).waitFor();
-    console.log('PASS teacher reminded ten students; student got live toast and badge, read persisted after reload and linked to assignment');
+    assert.equal(await otherList.entry.locator('.glass-dot').count(),1);
+    console.log('PASS teacher reminded ten students; live toast and badge, first read persisted and linked to the assignment, second still unread');
     return;
   }
   if (process.argv.includes('--chat-only')) {
