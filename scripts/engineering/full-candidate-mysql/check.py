@@ -404,6 +404,9 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                                 "Normal administrator roster response changed across identical data.")
                         print("PASS old/new administrator browser first loads each use one request with identical responses; only new keeps latest search under reversed response order.")
                     course_report.verify(app_port, target, 89, roster_size=11)
+                    dashboard_radar.observe_prior(app_port, target, root / "candidate.jar", CheckError, root, "restored")
+                    dashboard_radar.seed_history(target)
+                    dashboard_radar.observe_prior(app_port, target, root / "candidate.jar", CheckError, root, "populated")
                 if browser_course:
                     require(target.sql(b"""SELECT
                       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),
@@ -524,7 +527,7 @@ def execute(args):
                     "--spring.datasource.hikari.connection-timeout=5000"]
             java_args = [f"-Djava.io.tmpdir={temp}", "-jar", str(pinned), *cfg]
             with application(java, java_args, app_env, root) as app_port:
-                dashboard_radar.observe_prior(app_port, mysql, pinned, CheckError)
+                dashboard_radar.observe_prior(app_port, mysql, pinned, CheckError, root, "empty")
                 seen = classroom(app_port)
                 persisted(mysql, seen)
                 if args.verify_course_report:
