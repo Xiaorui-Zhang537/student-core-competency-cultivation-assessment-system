@@ -177,3 +177,10 @@ MySQL 8.4.13 下，列表、完整 CSV、按学生筛选的 CSV 逐项相同，�
 - [旧版原生 MySQL / Chrome 验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49452127252/attempts/2)，job `152229064100`、测试树 `bf4b01a6b5f8b0034dc00b3c7d9395d1fb3bacea`。学生已打开通知列表，教师点击正常作业提醒后，学生收到弹出提示和未读角标，但列表仍空；关闭重开才看到已存通知。第一次运行遇到 Maven Central HTTP 429，未执行业务场景；同源码重跑通过基线观察。
 - [当前原生 MySQL 8.4.13 / Chrome 158.0.8127.88 验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49452706005)，job `152229882106`、测试树 `1ddd7d1ced9b18ca9f6bd97398d5e3e876311476`。草稿 #5 `a336b0f66b851c7bfac6d4378655f0628a35d667`、组合树 `16800c81a8231388822afd01375c96cf7af59110`、前端子树仍为 `f1996b09171a7ff91be50bfcc29c7f4d8e888b76`，JAR SHA-256 `84d0b62dce6198ce8b8423b08939af35114374bd55d36b3190ed3aa46688f806`。保持原批量插入，读取数据库生成编号，提交成功后清理未读缓存并推送，复用现有前端更新逻辑；不新增轮询、列表请求或改表。
 - 两名合成学生在教师发送前已打开空列表，均即时看到一条提醒，列表各仍只有打开时发出的 1 次查询。第一人点选后实际标为已读，刷新仍可打开正确作业，第二人仍未读。SQL 对账确认仅 10 名未提交者有记录，只有第一名学生已读。36 项 Java 测试、11 项脚本保护检查、教学、进度、资料、报表、聊天、管理员名单及冷恢复／旧版读回同轮通过。不涉及真实账号、模型或线上发布。
+
+
+### 管理员课程概览复用学生总数（2026-12-15 香港时间）
+
+[完整 MySQL / Chrome 对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49460331091)，job `152255513564`、测试树 `2b840ac265bdc76fcbe54da9543c9bcd4761147e`，草稿 #5 `3a04be70eeec5c8743992256264c4365d4caf69f`。候选组合 `f2c3510049312e1d86d594210d9906c7dca20ebd`、前端 `febd130769571839577e5253058db1f589287c03`，同一后端 JAR `84d0b62dce6198ce8b8423b08939af35114374bd55d36b3190ed3aa46688f806`。
+
+旧版概览为人数发出每页一人的学生表现请求，即使分页只返回一人，后端仍算全班。新版从原本就获取的课程分析复用同口径总人数，学生页面仍使用自身筛选及名单结果。课程有在读、已修完、已退课和已删除合成行，导航 3 人、独立在读数 2 不变；空课仍显示占位。两版真实浏览器跳转中，内容和空课报告页的名单请求 1→0，学生页 2→1；列表、筛选与导出原规保持。本次只测请求次数，并非生产耗时或高并发结论；整套教学、通知、管理员名单、隔离恢复与旧版读回通过，未合并或上线。
