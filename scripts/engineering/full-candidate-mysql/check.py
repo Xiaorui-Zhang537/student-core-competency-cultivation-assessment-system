@@ -375,6 +375,19 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                     require(reminders == ["2002\t1", *[f"{i}\t0" for i in range(2003, 2012)]],
                             "Reminder recipients or their independent native read states differ.")
                     print("PASS native reminder recipients: ten unsubmitted students, only the reader marked read.")
+                    # Separate fixtures: completed enrollment contributes to the roster navigation total;
+                    # dropped and soft-deleted rows do not. Preserve the independent active-enrollment KPI.
+                    target.sql(b"""INSERT INTO courses(id,title,teacher_id,status)
+                        VALUES (18,'Overview count fixture',9,'published'),(19,'Empty overview fixture',9,'published');
+                        INSERT INTO users(id,username,email,password,role,status,deleted)
+                        VALUES (2012,'overview_deleted','overview-deleted@example.test','unused','student','active',TRUE);
+                        INSERT INTO enrollments(course_id,student_id,status)
+                        VALUES (18,2001,'active'),(18,2002,'completed'),(18,2003,'completed'),
+                               (18,2004,'dropped'),(18,2012,'active');""")
+                    if admin_baseline:
+                        run_browser((admin_baseline, *browser[1:]), app_port, revised,
+                                    root, ["--admin-overview-only", "--admin-roster-baseline"], 150)
+                    run_browser(browser, app_port, revised, root, ["--admin-overview-only"], 150)
                     if admin_baseline:
                         old_admin = run_browser((admin_baseline, *browser[1:]), app_port, revised,
                                                 root, ["--admin-roster-only", "--admin-roster-baseline"], 150)

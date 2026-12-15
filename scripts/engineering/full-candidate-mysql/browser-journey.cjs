@@ -122,6 +122,52 @@ let stage='startup', browser, contexts=[];
     assert.equal(Number(graded.averageGrade), 89);
     console.log('PASS actual analytics ranking ten plus one and browser whole-class CSV from page two; UTF-8 name and revised 89 preserved');
   }
+  if (process.argv.includes('--admin-overview-only')) {
+    const admin = await login('admin',101);
+    const old = process.argv.includes('--admin-roster-baseline');
+    async function visit(id,tab,expectedTotal,expectedActive) {
+      stage = 'administrator overview count for course '+id+' and '+tab;
+      const detailPath = '/api/admin/courses/'+id;
+      const statsPath = '/api/teachers/analytics/course/'+id;
+      const rosterPath = statsPath+'/students';
+      const sizes=[];
+      const track = req=>{
+        const u = new URL(req.url());
+        if (u.origin===origin && u.pathname===rosterPath && req.method()==='GET') sizes.push(u.searchParams.get('size'));
+      };
+      admin.on('request',track);
+      try {
+        const wait = route=>admin.waitForResponse(r=>is(r,'GET',route));
+        const pageOf = size=>admin.waitForResponse(r=>is(r,'GET',rosterPath) && new URL(r.url()).searchParams.get('size')===size);
+        const detail = wait(detailPath), summary = wait(statsPath);
+        const tiny = old ? pageOf('1') : null;
+        const full = tab === 'students' ? pageOf('20') : null;
+        await admin.goto(origin+'/admin/courses/'+id+'?tab='+tab,{waitUntil:'domcontentloaded'});
+        assert.equal((await good(await detail)).activeEnrollments,expectedActive);
+        assert.equal((await good(await summary)).totalStudents,expectedTotal);
+        if (tiny) assert.equal((await good(await tiny)).total,expectedTotal);
+        if (full) {
+          const rows = await good(await full);
+          assert.equal(rows.total,expectedTotal);
+          assert.deepEqual(rows.items.map(r=>r.studentId).sort((a,b)=>a-b),[2001,2002,2003]);
+        }
+        const studentTab=admin.getByRole('button').filter({has:admin.getByText('学生',{exact:true})});
+        await studentTab.getByText(expectedTotal?String(expectedTotal):'--',{exact:true}).waitFor();
+        assert.equal(await studentTab.getAttribute('aria-pressed'),String(tab==='students'));
+        await admin.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        assert.equal(sizes.filter(x=>x==='1').length,old?1:0);
+        assert.equal(sizes.filter(x=>x==='20').length,full?1:0);
+        return JSON.stringify([id,tab,expectedTotal,expectedActive,sizes.length]);
+      } finally {
+        admin.off('request',track);
+      }
+    }
+    const records = [];
+    for (const [id,tab,total,active] of [[18,'content',3,2],[18,'students',3,2],[19,'reports',0,0]])
+      records.push(await visit(id,tab,total,active));
+    console.log('PASS administrator overview tabs and active/completed/dropped/deleted distinctions: '+records.join(' '));
+    return;
+  }
   if (process.argv.includes('--admin-roster-only')) {
     const admin = await login('admin',101,'/admin/courses');
     const courseTitle = 'Synthetic test course';
