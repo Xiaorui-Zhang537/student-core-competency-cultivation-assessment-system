@@ -328,9 +328,14 @@ const selectedStudentId = ref<string | null>(null)
 // Compare mode states
 const compareEnabled = ref<boolean>(false)
 const includeClassAvg = ref<'none'|'A'|'B'|'both'>('both')
-const { assignmentOptions, loadAssignments } = useCourseAssignmentsOptions(selectedCourseId, compareEnabled)
+const { assignmentOptions } = useCourseAssignmentsOptions(selectedCourseId, compareEnabled)
 const assignmentIdsA = ref<string[]>([])
 const assignmentIdsB = ref<string[]>([])
+watch(selectedCourseId, () => {
+  // A/B 作业集只对选中它们的课程有效。
+  assignmentIdsA.value = []
+  assignmentIdsB.value = []
+}, { flush: 'sync' })
 const insightsItems = ref<any[]>([])
 // 权重设置已废弃：保留后端接口但本页不再使用
 const radarIndicators = ref<{ name: string; max: number }[]>([])
@@ -624,10 +629,6 @@ const onCourseChange = async () => {
     initCharts()
     loadRadar()
   })
-  // 若开启对比，切课时同步加载作业列表，避免选项为空
-  if (compareEnabled.value && selectedCourseId.value) {
-    loadAssignments()
-  }
 }
 
 watch([selectedCourseId, rankingPage, rankingPageSize], ([courseId, newPage, newSize], [oldCourseId, oldPage, oldSize]) => {
@@ -669,9 +670,6 @@ watch(selectedStudentId, () => {
 })
 
 watch(compareEnabled, () => {
-  if (compareEnabled.value) {
-    if (selectedCourseId.value) loadAssignments()
-  }
   scheduleRadarAndInsights()
 })
 
