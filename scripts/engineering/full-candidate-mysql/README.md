@@ -195,3 +195,16 @@ MySQL 8.4.13 下，列表、完整 CSV、按学生筛选的 CSV 逐项相同，�
 ### 课程学生报表：先搜索，再计算
 
 在已经鉴权的课程名单上按原展示姓名/学号匹配，再执行进度、成绩和雷达计算；没有搜索时仍处理全部名单，不改变筛选、排序、评分与汇总。对照 MySQL 8.4.13 原生 `Com_select`：200 人搜索一人（列表及 CSV）1018→23，无匹配 1018→6；501 人搜索一人（CSV）2533→25。未搜索的分页和全量导出查询数不变，配对 JSON 与解析后的 CSV 行一致。见 [配对验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49476048634)。这些是合成课堂中的数据库查询次数，不是生产延迟或上线许可。
+
+### Teacher course and comparison selection
+
+Add `--verify-teacher-selection` to a full isolated restore run that already
+uses `--verify-course-report` and all three browser paths. This seeds one
+additional course in the owned restored database after the other classroom
+checks. The browser verifies manual course changes, same-course selection,
+explicit student deep links, and delayed assignment lists from the real
+authenticated assignment API. It also verifies that course-specific A/B
+selection is absent from the next compare body, and that in-flight and cached
+assignment lists do not cause another request. Ranking, radar, compare, and
+insight bodies in these two targeted checks are controlled synthetic browser
+fixtures; the regular classroom suite independently tests real data paths.

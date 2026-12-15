@@ -521,6 +521,166 @@ let stage='startup', browser, contexts=[];
     return;
   }
 
+  if (process.argv.includes('--analytics-student-scope')) {
+    const old=process.argv.includes('--scope-baseline');
+    const teacher=await login('teacher',9,'/teacher/dashboard');
+    const radar='/api/teachers/ability/radar', insights='/api/teachers/ability/dimension-insights';
+    const matches=(u,p)=>u.origin===origin&&u.pathname===p;
+    const respond=(route,data)=>route.fulfill({status:200,json:{code:200,data}});
+    const requests=[];
+    await teacher.route(u=>matches(u,radar),route=>{
+      const q=new URL(route.request().url()).searchParams;
+      requests.push({type:'radar',course:q.get('courseId'),student:q.get('studentId')});
+      return respond(route,{dimensions:[]});
+    });
+    await teacher.route(u=>matches(u,insights),route=>{
+      const body=route.request().postDataJSON();
+      requests.push({type:'insights',course:String(body.courseId),student:String(body.studentId)});
+      return respond(route,{items:[]});
+    });
+    await teacher.route(u=>u.origin===origin&&/\/api\/teachers\/analytics\/course\/(7|20)\/students$/.test(u.pathname),route=>{
+      const second=new URL(route.request().url()).pathname.includes('/20/');
+      return respond(route,{total:1,items:[{studentId:second?2995:2001,studentName:second?'Synthetic Second Learner':'Synthetic First Learner',dimensionScores:{},radarArea:0,radarClassification:'D'}]});
+    });
+    const req=(course,student,type='radar')=>teacher.waitForRequest(r=>{
+      const u=new URL(r.url());
+      if(type==='insights') {
+        if(!matches(u,insights))return false;
+        const body=r.postDataJSON(); return String(body.courseId)===course&&String(body.studentId)===student;
+      }
+      return matches(u,radar)&&u.searchParams.get('courseId')===course&&u.searchParams.get('studentId')===student;
+    });
+    const choose=async label=>{
+      await teacher.locator('.ui-pill--select').first().click();
+      await teacher.getByRole('button',{name:label,exact:true}).last().click();
+    };
+    stage='choose a learner in course 7';
+    await teacher.goto(origin+'/teacher/analytics?courseId=7',{waitUntil:'domcontentloaded'});
+    const first=req('7','2001','insights');
+    await teacher.getByRole('button',{name:'选为分析对象',exact:true}).first().click();
+    await first;
+    await teacher.waitForURL(u=>u.searchParams.get('studentId')==='2001');
+    stage='switch course through the picker';
+    const second=req('20',old?'2001':null);
+    await choose('Second analytics fixture');
+    await second;
+    await teacher.waitForURL(u=>u.searchParams.get('courseId')==='20'&&(old?u.searchParams.get('studentId')==='2001':!u.searchParams.has('studentId')));
+    if(old){
+      console.log('PASS baseline: manual course switch retained first course learner in URL and outgoing synthetic radar request');
+      return;
+    }
+    await teacher.getByText('Synthetic Second Learner',{exact:true}).first().waitFor();
+    await teacher.locator('.ui-pill--select').filter({hasText:/^请选择学生$/}).waitFor();
+    assert.ok(requests.filter(r=>r.course==='20').every(r=>r.student===null));
+    stage='select second course learner and reselect the same course';
+    const chosen=req('20','2995','insights');
+    await teacher.getByRole('button',{name:'选为分析对象',exact:true}).first().click();
+    await chosen;
+    await teacher.waitForURL(u=>u.searchParams.get('studentId')==='2995');
+    await choose('Second analytics fixture');
+    assert.equal(new URL(teacher.url()).searchParams.get('studentId'),'2995');
+    stage='open an explicit course-and-student deep link';
+    const linked=req('7','2001','insights');
+    await teacher.goto(origin+'/teacher/analytics?courseId=7&studentId=2001',{waitUntil:'domcontentloaded'});
+    await linked;
+    await teacher.getByRole('button',{name:'已选为分析对象',exact:true}).first().waitFor();
+    assert.equal(new URL(teacher.url()).searchParams.get('studentId'),'2001');
+    console.log('PASS candidate: manual course switch cleared old learner; same-course choice and valid deep link stayed selected');
+    return;
+  }
+
+  if (process.argv.includes('--analytics-compare-assignments')) {
+    const baseline=process.argv.includes('--assignment-baseline');
+    const teacher=await login('teacher',9,'/teacher/dashboard');
+    const match=(u,p)=>u.origin===origin&&u.pathname===p;
+    const isAssignments=(u,id)=>match(u,'/api/assignments')&&u.searchParams.get('courseId')===String(id)&&u.searchParams.get('size')==='1000';
+    const uiA=teacher.getByText('A（该生作业集）',{exact:true}).locator('..').getByRole('button').first();
+    const option=name=>teacher.locator('.ui-popover-menu label').filter({hasText:name});
+    const oldLabel='Synthetic full app run', recentLabel='Second course assignment';
+    const chooses=async name=>{
+      await teacher.locator('.ui-pill--select').first().click();
+      await teacher.getByRole('button',{name,exact:true}).last().click();
+    };
+    const send=(route,data)=>route.fulfill({status:200,json:{code:200,data}});
+    await teacher.route(u=>match(u,'/api/teachers/ability/radar'),route=>send(route,{dimensions:[]}));
+    await teacher.route(u=>match(u,'/api/teachers/ability/radar/compare'),route=>send(route,{dimensions:[]}));
+    await teacher.route(u=>match(u,'/api/teachers/ability/dimension-insights'),route=>send(route,{items:[]}));
+    await teacher.route(u=>u.origin===origin&&/\/api\/teachers\/analytics\/course\/(7|20)\/students$/.test(u.pathname),route=>
+      send(route,{total:1,items:[{studentId:new URL(route.request().url()).pathname.includes('/20/')?2995:2001,studentName:'Synthetic Compare Learner',dimensionScores:{},radarClassification:'D',radarArea:0}]}));
+    const made=[];
+    teacher.on('request',r=>{const u=new URL(r.url());if(isAssignments(u,7)||isAssignments(u,20))made.push(Number(u.searchParams.get('courseId')));});
+    stage='start compare in first course and hold real assignments';
+    await teacher.goto(origin+'/teacher/analytics?courseId=7',{waitUntil:'domcontentloaded'});
+    const toggle=teacher.locator('button[aria-pressed].glass-interactive').first();
+    let release,ready;
+    const gate=new Promise(r=>release=r), reached=new Promise(r=>ready=r);
+    const pause=async route=>{
+      const real=await route.fetch({timeout:15000});
+      ready();
+      await gate;
+      await route.fulfill({response:real});
+    };
+    const earlier=u=>isAssignments(u,7);
+    await teacher.route(earlier,pause);
+    try {
+      const held=teacher.waitForResponse(r=>isAssignments(new URL(r.url()),7));
+      await toggle.click();
+      await Promise.race([reached,new Promise((_,reject)=>{
+        const t=setTimeout(()=>reject(Error('First course assignment request did not arrive')),15000);t.unref();
+      })]);
+      if (!baseline) {
+        await toggle.click();
+        assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+        await toggle.click();
+        assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+      }
+      stage='switch to second course and show second assignment';
+      const latest=teacher.waitForResponse(r=>isAssignments(new URL(r.url()),20));
+      await chooses('Second analytics fixture');
+      await good(await latest);
+      await uiA.click();
+      await option(recentLabel).waitFor();
+      release();
+      await good(await held);
+      if (baseline) {
+        await option(oldLabel).waitFor();
+        assert.equal(await option(recentLabel).count(),0);
+        console.log('PASS baseline: first course assignment replaced the second course options');
+        return;
+      }
+      await teacher.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      assert.equal(await option(oldLabel).count(),0);
+      await option(recentLabel).waitFor();
+      await option(recentLabel).click();
+      await uiA.locator('.ui-chip').getByText(recentLabel,{exact:true}).waitFor();
+      await teacher.keyboard.press('Escape');
+      stage='select same enrolled student, verify A-set and clear it on course switch';
+      const compareBody=(courseId)=>teacher.waitForRequest(r=>match(new URL(r.url()),'/api/teachers/ability/radar/compare')&&Number(r.postDataJSON().courseId)===courseId);
+      const current=compareBody(20);
+      await teacher.getByRole('button',{name:'选为分析对象',exact:true}).first().click();
+      const body=(await current).postDataJSON();
+      assert.deepEqual(body.assignmentIdsA.map(Number),[2010]);
+      assert.equal(Number(body.studentId),2995);
+      const after=compareBody(7);
+      await chooses('Synthetic test course');
+      await teacher.getByRole('button',{name:'选为分析对象',exact:true}).first().click();
+      const fresh=(await after).postDataJSON();
+      assert.equal(Number(fresh.studentId),2001);
+      assert.equal(fresh.assignmentIdsA,undefined);
+      assert.equal(fresh.assignmentIdsB,undefined);
+      assert.equal(await uiA.locator('.ui-chip').count(),0);
+      await uiA.click();
+      await option(oldLabel).waitFor();
+      assert.equal(await option(recentLabel).count(),0);
+      assert.deepEqual(made,[7,20]);
+      console.log('PASS candidate: real course options stayed current; old A/B assignment IDs cleared; return reused course cache');
+    } finally {
+      release();
+      await teacher.unroute(earlier,pause);
+    }
+    return;
+  }
+
   if (process.argv.includes('--teacher-course-switch')) {
     const teacher = await login('teacher',9,'/teacher/dashboard');
     const old = process.argv.includes('--teacher-switch-baseline');

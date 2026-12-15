@@ -277,7 +277,7 @@ def attachment_manifest(folder):
     return summary
 
 
-def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False, materials=None, report=False, admin_baseline=None, teacher_baseline=None):
+def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False, materials=None, report=False, admin_baseline=None, teacher_baseline=None, teacher_selection=False):
     # Reached only after the source app exits; there are no concurrent writes.
     began = time.monotonic()
     before = source.sql(b"SELECT @@server_uuid;")
@@ -411,6 +411,10 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                     course_report.verify(app_port, target, 89, roster_size=11)
                     dashboard_radar.read_radar(app_port, 0)
                     print("PASS administrator radar uses the already restored classroom dataset")
+                    if teacher_selection:
+                        target.sql(Path(__file__).with_name("teacher_selection_seed.sql").read_bytes())
+                        run_browser(browser, app_port, revised, root, ["--analytics-student-scope"], 125)
+                        run_browser(browser, app_port, revised, root, ["--analytics-compare-assignments"], 125)
                 if browser_course:
                     require(target.sql(b"""SELECT
                       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),
@@ -485,6 +489,8 @@ def execute(args):
             "Lesson materials verification needs the owned MySQL restore options.")
     require(not args.verify_course_report or browser,
             "Course report needs the native before/after browser restore fixture.")
+    require(not args.verify_teacher_selection or (browser and args.verify_course_report),
+            "Teacher selection checks need the owned course report browser fixture.")
     require(not args.browser_admin_baseline_dist or (browser and args.verify_course_report),
             "Administrator A/B needs the complete course report browser fixture.")
     admin_baseline = (args.browser_admin_baseline_dist.resolve(strict=True)
@@ -548,7 +554,8 @@ def execute(args):
                     lesson_materials.persisted(mysql, materials)
             if args.verify_restore:
                 after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision,
-                              browser, args.browser_course_progress, materials, args.verify_course_report, admin_baseline, teacher_baseline)
+                              browser, args.browser_course_progress, materials, args.verify_course_report, admin_baseline, teacher_baseline,
+                              teacher_selection=args.verify_teacher_selection)
         finally:
             mysql.close()
         if browser and args.verify_course_report:
@@ -587,6 +594,8 @@ def main():
                         help="Upload teacher materials, read as enrolled student, and verify after restore")
     parser.add_argument("--verify-course-report", action="store_true",
                         help="Compare normal teacher CSV, list and DB after original/revised publishes")
+    parser.add_argument("--verify-teacher-selection", action="store_true",
+                        help="Check course/student selection and delayed assignment options in the restored browser fixture")
     parser.add_argument("--browser-dist", type=Path)
     parser.add_argument("--browser-admin-baseline-dist", type=Path)
     parser.add_argument("--browser-teacher-baseline-dist", type=Path)
