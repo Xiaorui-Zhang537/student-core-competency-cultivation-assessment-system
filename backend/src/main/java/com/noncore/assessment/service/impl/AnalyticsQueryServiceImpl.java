@@ -249,6 +249,9 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         Map<Long, LocalDateTime> accessTimes = collectEnrollmentAccess(courseId, students);
         Map<Long, ReportGradeTotals> fallbackTotals = collectFallbackGrades(students, courseAssignmentIds);
 
+        // 课时总数属于课程，非空报表只查一次。
+        Integer totalLessons = students.isEmpty() ? null : lessonMapper.countLessonsByCourse(courseId);
+
         // 构建条目并计算平均分（基于该课程的作业）
         List<CourseStudentPerformanceItem> items = new ArrayList<>();
         for (User s : students) {
@@ -260,7 +263,6 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             int weekly = weeklyWatchTime.getOrDefault(s.getId(), 0L).intValue();
             String activity = reportActivity(weekly);
 
-            Integer totalLessons = lessonMapper.countLessonsByCourse(courseId);
             ReportLessonActivity activityRow = lessonActivity.getOrDefault(s.getId(), EMPTY_LESSON_ACTIVITY);
             int completedLessons = activityRow.completedCount();
             LocalDateTime lpLastStudiedAt = activityRow.lastStudiedAt();

@@ -34,6 +34,7 @@ class ReportGradeFallbackTest {
         var courses = stub(CourseMapper.class, (name, args) -> course);
         var assignments = stub(AssignmentMapper.class, (name, args) -> LongStream.rangeClosed(1, 501)
                 .mapToObj(id -> { var a = new Assignment(); a.setId(id); return a; }).toList());
+        var lessonCountCalls = new AtomicInteger();
         var gradeCalls = new AtomicInteger();
         var grades = stub(GradeMapper.class, (name, args) -> {
             assertEquals("selectReportGradeTotals", name);
@@ -50,7 +51,12 @@ class ReportGradeFallbackTest {
                     : null);
         var service = new AnalyticsQueryServiceImpl(users, courses, assignments, grades,
                 stub(LessonProgressMapper.class, (name, args) -> List.of()),
-                stub(LessonMapper.class, (name, args) -> 0),
+                stub(LessonMapper.class, (name, args) -> {
+                    assertEquals("countLessonsByCourse", name);
+                    assertEquals(7L, args[0]);
+                    lessonCountCalls.incrementAndGet();
+                    return 4;
+                }),
                 stub(EnrollmentMapper.class, (name, args) -> List.of()),
                 stub(SubmissionMapper.class, (name, args) -> List.of()), radar);
 
@@ -60,7 +66,15 @@ class ReportGradeFallbackTest {
         assertEquals(33.33, result.get(1L));
         assertEquals(73.8, result.get(2L));
         assertEquals(0.0, result.get(3L));
+        assertEquals(List.of(4, 4, 4), report.getItems().stream()
+                .map(CourseStudentPerformanceItem::getTotalLessons).toList());
         assertEquals(2, gradeCalls.get());
+        assertEquals(1, lessonCountCalls.get());
+
+        var emptyReport = service.getCourseStudentPerformance(9L, 7L, 1, 20,
+                "no-such-learner", null, null, null, null);
+        assertEquals(0, emptyReport.getTotal());
+        assertEquals(1, lessonCountCalls.get());
     }
 
     private static <T> T stub(Class<T> type, BiFunction<String, Object[], Object> body) {
