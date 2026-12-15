@@ -309,6 +309,8 @@ const rankingPage = ref(1)
 const rankingPageSize = ref(10)
 const rankingTotal = ref(0)
 const rankingLoading = ref(false)
+let rankingRequest = 0
+let courseChange = 0
 const rankingPageOptions = [
   { label: '10', value: 10 },
   { label: '20', value: 20 },
@@ -395,23 +397,25 @@ const pickStudent = (studentId: string) => {
 }
 
 const loadStudentRanking = async () => {
-  if (!selectedCourseId.value) {
+  const courseId = selectedCourseId.value
+  if (!courseId) {
     topStudents.value = []
     rankingTotal.value = 0
     return
   }
+  const request = ++rankingRequest
+  const requestPage = rankingPage.value
+  const requestSize = rankingPageSize.value
+  const isCurrent = () => request === rankingRequest && selectedCourseId.value === courseId &&
+    rankingPage.value === requestPage && rankingPageSize.value === requestSize
   rankingLoading.value = true
   try {
-    const requestPage = rankingPage.value
-    const requestSize = rankingPageSize.value
-    const payload: any = await teacherApi.getCourseStudentPerformance(selectedCourseId.value, {
+    const payload: any = await teacherApi.getCourseStudentPerformance(courseId, {
       page: requestPage,
       size: requestSize,
       sortBy: 'radar'
     } as any)
-    if (rankingPage.value !== requestPage || rankingPageSize.value !== requestSize) {
-      return
-    }
+    if (!isCurrent()) return
     const items = normalizePerformanceItems(payload?.items ?? [])
     let resolvedTotal = items.length ?? 0
     if (Number.isFinite(Number(payload?.total))) {
@@ -426,6 +430,7 @@ const loadStudentRanking = async () => {
     }
     topStudents.value = items
   } catch (e: any) {
+    if (!isCurrent()) return
     topStudents.value = []
     rankingTotal.value = 0
     uiStore.showNotification({
@@ -434,28 +439,25 @@ const loadStudentRanking = async () => {
       message: e?.message || t('teacher.analytics.messages.refreshFailedMsg')
     })
   } finally {
-    rankingLoading.value = false
+    if (request === rankingRequest) rankingLoading.value = false
   }
 }
 
-const loadRadarStudentPool = async () => {
-  if (!selectedCourseId.value) {
-    radarStudentPool.value = []
-    return
-  }
+const loadRadarStudentPool = async (courseId: string, isCurrent: () => boolean) => {
   try {
-    const payload: any = await teacherApi.getCourseStudentPerformance(selectedCourseId.value, {
+    const payload: any = await teacherApi.getCourseStudentPerformance(courseId, {
       page: 1,
       size: 1000,
       sortBy: 'radar'
     } as any)
+    if (!isCurrent()) return
     radarStudentPool.value = normalizePerformanceItems(payload?.items ?? [])
     if (!rankingTotal.value && Number.isFinite(Number(payload?.total))) {
       rankingTotal.value = Number(payload?.total)
       studentTotal.value = Number(payload?.total)
     }
   } catch {
-    radarStudentPool.value = []
+    if (isCurrent()) radarStudentPool.value = []
   }
 }
 
@@ -593,7 +595,10 @@ function scheduleReinitScoreDistribution() {
 // 删除课程表现图，保留接口位置以便后续启用
 
 const onCourseChange = async () => {
-  if (!selectedCourseId.value) return
+  const courseId = selectedCourseId.value
+  if (!courseId) return
+  const change = ++courseChange
+  const isCurrent = () => change === courseChange && selectedCourseId.value === courseId
   // 切换课程时重置本地总学生兜底值，避免显示上一个课程数据
   studentTotal.value = 0
   rankingTotal.value = 0
@@ -602,15 +607,18 @@ const onCourseChange = async () => {
   radarStudentPool.value = []
   // 同步URL query，统一入口 /teacher/analytics?courseId=
   router.replace({ name: 'TeacherAnalytics', query: { courseId: selectedCourseId.value, studentId: selectedStudentId.value || undefined } })
-  void teacherStore.fetchCourseOverview(selectedCourseId.value)
+  void teacherStore.fetchCourseOverview(courseId)
   // 权重设置已废弃：不再初始化权重
   await loadStudentRanking()
-  await loadRadarStudentPool()
+  if (!isCurrent()) return
+  await loadRadarStudentPool(courseId, isCurrent)
+  if (!isCurrent()) return
   const routeStudentId: any = (route.query as any)?.studentId || null
   if (routeStudentId) {
     selectedStudentId.value = String(routeStudentId)
   }
-  nextTick(() => { 
+  nextTick(() => {
+    if (!isCurrent()) return
     initCharts()
     loadRadar()
   })
@@ -620,16 +628,17 @@ const onCourseChange = async () => {
   }
 }
 
-watch([rankingPage, rankingPageSize], ([newPage, newSize], [oldPage, oldSize]) => {
-  if (!selectedCourseId.value) return
+watch([selectedCourseId, rankingPage, rankingPageSize], ([courseId, newPage, newSize], [oldCourseId, oldPage, oldSize]) => {
+  // 切课入口已加载第一页；仅处理当前课程内的翻页。
+  if (!courseId || courseId !== oldCourseId) return
   if (newPage === oldPage && newSize === oldSize) return
   loadStudentRanking()
 })
 
 // 当路由中的 courseId 改变（例如从其它页面跳转）时，自动同步当前课程并刷新数据
 // 添加防重复触发：若 courseId 未实际改变则跳过
-watch(() => route.query.courseId, (cid, oldCid) => {
-  if (cid && String(cid) !== String(oldCid || '')) {
+watch(() => route.query.courseId, (cid) => {
+  if (cid && String(cid) !== selectedCourseId.value) {
     selectedCourseId.value = String(cid)
     onCourseChange()
   }
@@ -715,6 +724,8 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  ++courseChange
+  ++rankingRequest
   scoreDistributionChart?.dispose()
   window.removeEventListener('resize', resizeCharts)
   if (darkObserver) { try { darkObserver.disconnect() } catch {}; darkObserver = null }
