@@ -311,6 +311,7 @@ const rankingTotal = ref(0)
 const rankingLoading = ref(false)
 let rankingRequest = 0
 let courseChange = 0
+let radarRequest = 0
 const rankingPageOptions = [
   { label: '10', value: 10 },
   { label: '20', value: 20 },
@@ -726,6 +727,7 @@ onMounted(async () => {
 onUnmounted(() => {
   ++courseChange
   ++rankingRequest
+  ++radarRequest
   scoreDistributionChart?.dispose()
   window.removeEventListener('resize', resizeCharts)
   if (darkObserver) { try { darkObserver.disconnect() } catch {}; darkObserver = null }
@@ -776,8 +778,9 @@ function buildRadarSingleParams(): any {
   return params
 }
 
-async function loadRadarSingle() {
+async function loadRadarSingle(isCurrent: () => boolean) {
   const r: any = await teacherApi.getAbilityRadar(buildRadarSingleParams())
+  if (!isCurrent()) return
   const data: any = r?.data?.data ?? r?.data ?? r
   setRadarDimensions(data?.dimensions || [])
   const student = normalizeScores(data?.studentScores)
@@ -798,7 +801,7 @@ function buildRadarCompareBody(): any {
   }
 }
 
-async function loadRadarCompare() {
+async function loadRadarCompare(isCurrent: () => boolean) {
   if (!selectedStudentId.value) {
     uiStore.showNotification({
       type: 'warning',
@@ -808,6 +811,7 @@ async function loadRadarCompare() {
     return
   }
   const r: any = await teacherApi.postAbilityRadarCompare(buildRadarCompareBody())
+  if (!isCurrent()) return
   const data: any = r?.data?.data ?? r?.data ?? r
   setRadarDimensions(data?.dimensions || [])
 
@@ -823,15 +827,27 @@ async function loadRadarCompare() {
   radarSeries.value = series
 }
 
+// 一旦选择发生变化，即使下一次加载尚在防抖等待，也不再显示或接受之前的雷达图。
+watch(() => JSON.stringify(compareEnabled.value
+  ? ['compare', buildRadarCompareBody()]
+  : ['single', buildRadarSingleParams()]), () => {
+  ++radarRequest
+  setRadarDimensions([])
+  radarSeries.value = []
+}, { flush: 'sync' })
+
 const loadRadar = async () => {
+  if (!selectedCourseId.value) return
+  const request = ++radarRequest
+  const isCurrent = () => request === radarRequest
   try {
-    if (!selectedCourseId.value) return
     if (!compareEnabled.value) {
-      await loadRadarSingle()
+      await loadRadarSingle(isCurrent)
     } else {
-      await loadRadarCompare()
+      await loadRadarCompare(isCurrent)
     }
   } catch (e: any) {
+    if (!isCurrent()) return
     uiStore.showNotification({ type: 'error', title: t('teacher.analytics.messages.refreshFailed'), message: e?.message || t('teacher.analytics.messages.refreshFailedMsg') })
   }
 }
