@@ -263,6 +263,15 @@ let stage='startup', browser, contexts=[];
     assert.equal(await badge.count(),0);
     stage = 'established student notification stream before teacher reminder';
     assert.ok(observed.some(r=>r[0]==='GET'&&r[1]==='/api/notifications/stream'&&r[2]===200));
+    stage = 'student opens the notification list before the teacher reminder';
+    const [initial] = await Promise.all([
+      student.waitForResponse(r=>is(r,'GET','/api/notifications/my')),
+      bell.click()
+    ]);
+    assert.equal((await good(initial)).items.length,0);
+    const dropdown = student.locator('.notification-dropdown');
+    await dropdown.waitFor();
+    await dropdown.locator('.loading-state').waitFor({state:'detached'});
     await teacher.bringToFront();
     stage = 'teacher uses the assignment reminder button';
     const [sent] = await Promise.all([
@@ -276,11 +285,22 @@ let stage='startup', browser, contexts=[];
     stage = 'student receives notification toast and unread badge without a reload';
     await student.getByText(message,{exact:true}).first().waitFor();
     await badge.filter({hasText:/^1$/}).waitFor();
+    const entry = dropdown.locator('.notification-item')
+      .filter({has:student.getByText(message,{exact:true})});
+    stage = 'baseline shows toast and unread count but open notification list is stale';
+    await dropdown.waitFor();
+    await entry.waitFor({state:'visible',timeout:2500}).then(
+      ()=>{ throw new Error('Baseline already updates the open notification list.'); },
+      err=>{ if (err.name !== 'TimeoutError') throw err; }
+    );
+    assert.equal(await dropdown.isVisible(),true);
     await bell.click();
+    await dropdown.waitFor({state:'hidden'});
+    await bell.click();
+    await entry.waitFor();
+    console.log('PASS baseline: open notification list stayed stale after live toast and badge; reopening displayed durable reminder');
 
     stage = 'student clicks the unread bell item and marks the correct notification as read';
-    const entry = student.locator('.notification-dropdown .notification-item')
-      .filter({has:student.getByText(message,{exact:true})});
     await entry.locator('.glass-dot').waitFor();
     const [read] = await Promise.all([
       student.waitForResponse(r=>is(r,'PUT',/^\/api\/notifications\/\d+\/read$/)),
