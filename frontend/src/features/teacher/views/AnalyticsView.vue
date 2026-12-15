@@ -312,6 +312,7 @@ const rankingLoading = ref(false)
 let rankingRequest = 0
 let courseChange = 0
 let radarRequest = 0
+let insightsRequest = 0
 const rankingPageOptions = [
   { label: '10', value: 10 },
   { label: '20', value: 20 },
@@ -728,6 +729,7 @@ onUnmounted(() => {
   ++courseChange
   ++rankingRequest
   ++radarRequest
+  ++insightsRequest
   scoreDistributionChart?.dispose()
   window.removeEventListener('resize', resizeCharts)
   if (darkObserver) { try { darkObserver.disconnect() } catch {}; darkObserver = null }
@@ -895,13 +897,21 @@ function buildInsightsBody(): any {
   return base
 }
 
+// 切换分析对象时立即清空旧解析，不等待下一次防抖请求。
+watch(() => JSON.stringify([compareEnabled.value, buildInsightsBody()]), () => {
+  ++insightsRequest
+  insightsItems.value = []
+}, { flush: 'sync' })
+
 const loadInsights = async () => {
+  if (!selectedCourseId.value || !selectedStudentId.value) return
+  const request = ++insightsRequest
   try {
-    if (!selectedCourseId.value || !selectedStudentId.value) return
     const r: any = await teacherApi.postAbilityDimensionInsights(buildInsightsBody())
+    if (request !== insightsRequest) return
     insightsItems.value = (r?.data?.data?.items ?? r?.data?.items ?? r?.items ?? []) as any[]
   } catch {
-    insightsItems.value = []
+    if (request === insightsRequest) insightsItems.value = []
   }
 }
 
