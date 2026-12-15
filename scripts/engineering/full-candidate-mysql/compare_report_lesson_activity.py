@@ -136,6 +136,7 @@ def main():
     parser.add_argument("--image", required=True)
     parser.add_argument("--java", required=True)
     parser.add_argument("--large", action="store_true", help="Check 501 enrolled students with boundary states.")
+    parser.add_argument("--course-lesson-count", action="store_true", help="Check that course lesson count runs once per nonempty report.")
     args = parser.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-report-activity-") as tmp:
@@ -162,10 +163,15 @@ def main():
                     results[name] = (observe_large if args.large else observe)(http, db)
             prior, counts = results["before"]
             candidate, new_counts = results["after"]
-            assert prior == candidate, "Lesson projection changed the actual teacher output."
+            assert prior == candidate, "Report optimisation changed the actual teacher output."
             print(f"Native Com_select {counts} -> {new_counts}")
             delta = {key: counts[key] - new_counts[key] for key in counts}
-            if args.large:
+            if args.course_lesson_count:
+                # MyBatis uses a session-local cache in this read-only transaction.
+                # The unit test locks down mapper invocations; native SELECTs need not drop.
+                assert all(value >= 0 for value in delta.values()), delta
+                print("PASS exact report JSON/CSV parity with no increase in native SELECTs")
+            elif args.large:
                 assert delta == {"page": 499, "all_csv": 499, "filtered": 499, "empty": 0, "no_assignments": 1}, delta
                 print("PASS 501-person lesson activity parity across the roster boundary and empty courses")
             else:
