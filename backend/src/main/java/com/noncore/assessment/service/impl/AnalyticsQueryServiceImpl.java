@@ -217,6 +217,14 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         }
 
         List<User> students = userMapper.selectStudentsByCourseId(courseId);
+        // 仅按展示姓名和学号预筛选，保留原顺序及匹配语义。
+        if (search != null && !search.isBlank()) {
+            String query = search.toLowerCase();
+            students = students.stream()
+                    .filter(student -> matchesReportSearch(resolveDisplayName(student), query)
+                            || matchesReportSearch(resolveStudentIdentifier(student), query))
+                    .toList();
+        }
         List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
         final Set<Long> courseAssignmentIds = assignments.stream().map(Assignment::getId).collect(Collectors.toSet());
 
@@ -299,15 +307,6 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     .radarClassification(radarClassification)
                     .build();
             items.add(item);
-        }
-
-        // 搜索过滤
-        if (search != null && !search.isBlank()) {
-            String q = search.toLowerCase();
-            items = items.stream().filter(i ->
-                    (i.getStudentName() != null && i.getStudentName().toLowerCase().contains(q)) ||
-                    (i.getStudentNo() != null && i.getStudentNo().toLowerCase().contains(q))
-            ).toList();
         }
 
         // 服务器端筛选
@@ -408,6 +407,10 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                 .activeStudents(activeCount)
                 .passRate(passRate)
                 .build();
+    }
+
+    private static boolean matchesReportSearch(String text, String query) {
+        return text != null && text.toLowerCase().contains(query);
     }
 
     private static final ReportLessonActivity EMPTY_LESSON_ACTIVITY = new ReportLessonActivity(0, null);
