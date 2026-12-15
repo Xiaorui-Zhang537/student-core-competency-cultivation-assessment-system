@@ -26,11 +26,11 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
-          frontend_before=648c301a08066322ae79cfc03b406d2b6e80449a
+          submission=c29401c2ea5ba24b7b94871236fadb0119d94aeb
+          frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=a2c3880f283934582765430b32d17dbf4105550d
+          expected_tree=1daf3c76f3c901eed53bd1009c58487a047790a2
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -38,11 +38,11 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = ecc64ea30d3aca6b0e03e6017ba9eb703b94d031
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = f1996b09171a7ff91be50bfcc29c7f4d8e888b76
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
-          test "$frontend_baseline_tree" = e38f666cd336fe8253606a03110f2bf5e27bbd44
-          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:frontend")" = c3e9b5c87400885388679c262d636228e42c8dad
+          test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
+          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:frontend")" = ecc64ea30d3aca6b0e03e6017ba9eb703b94d031
           test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:backend")" = "$(git -C "$root/git" rev-parse "$tree:backend")"
           git -C "$root/git" archive "$frontend_baseline_tree" frontend | tar -x -C "$root/front-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
@@ -98,7 +98,7 @@ jobs:
           cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Verify classroom then role chat, reminders and administrator roster after restore and rollback on disposable MySQL 8.4.13
+      - name: Verify classroom then role chat, reminders and ordered administrator search after restore and rollback on disposable MySQL 8.4.13
         shell: bash
         run: |
           set -euo pipefail

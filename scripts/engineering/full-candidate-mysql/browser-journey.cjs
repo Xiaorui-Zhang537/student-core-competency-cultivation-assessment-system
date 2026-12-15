@@ -163,7 +163,7 @@ let stage='startup', browser, contexts=[];
     await studentRow(2001).getByRole('cell',{name:'89.0',exact:true}).waitFor();
     admin.off('request',trackInitialRoster);
     const old = process.argv.includes('--admin-roster-baseline');
-    assert.equal(initialRequests.length,old ? 4 : 1, 'initial page-size-20 roster requests');
+    assert.equal(initialRequests.length,1, 'initial page-size-20 roster requests');
     assert.equal(new Set(initialRequests).size,1,'initial calls must have identical query parameters');
     console.log('ADMIN_ROSTER_REQUESTS='+initialRequests.length);
     console.log('ADMIN_ROSTER_RESPONSE='+createHash('sha256').update(JSON.stringify(all)).digest('hex'));
@@ -204,6 +204,54 @@ let stage='startup', browser, contexts=[];
     await admin.getByText('无内容',{exact:true}).first().waitFor();
     await studentRow(2001).waitFor({state:'detached'});
     console.log('PASS administrator browser searched catalog, viewed all eleven students, filtered CSV to one matching grade and saw an empty roster');
+
+    stage = 'hold the earlier ordinary search until the newer result is visible';
+    const nextTerm = 'reportfixture2002';
+    // Keep the actual loopback API response intact; control only delivery order.
+    const slowFilter = u=>u.origin===origin && u.pathname===studentsPath &&
+      u.searchParams.get('search')===keyword;
+    let release;
+    let reached;
+    const gate = new Promise(resolve=>{release=resolve});
+    const holding = new Promise(resolve=>{reached=resolve});
+    const hold = async route => {
+      const real = await route.fetch({timeout:15000});
+      reached(real.status());
+      await gate;
+      await route.fulfill({response:real});
+    };
+    await admin.route(slowFilter,hold);
+    try {
+      const delayed = forSearch(studentsPath,'search',keyword);
+      await search.fill(keyword);
+      const guard = setTimeout(()=>reached(null),20000);
+      let status;
+      try { status = await holding; } finally { clearTimeout(guard); }
+      assert.equal(status,200,'real earlier search reached relay before the new search');
+      const [latest] = await Promise.all([forSearch(studentsPath,'search',nextTerm),search.fill(nextTerm)]);
+      const latestData = await good(latest);
+      assert.deepEqual(latestData.items.map(row=>Number(row.studentId)),[2002]);
+      await studentRow(2002).waitFor();
+      stage = 'release the real earlier response and check which row remains';
+      release();
+      const earlier = await good(await delayed);
+      assert.deepEqual(earlier.items.map(row=>Number(row.studentId)),[2001]);
+      if (old) {
+        await studentRow(2001).waitFor();
+        await studentRow(2002).waitFor({state:'detached'});
+        console.log('PASS baseline: earlier response replaced the visible result of the newer search');
+      } else {
+        // Allow Axios resolution, Vue rendering and a completed browser frame after reading the body.
+        await admin.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await studentRow(2002).waitFor();
+        assert.equal(await studentRow(2001).count(),0);
+        console.log('PASS candidate: earlier response did not replace the newer visible search result');
+      }
+      assert.equal(await search.inputValue(),nextTerm);
+    } finally {
+      release();
+      await admin.unroute(slowFilter,hold);
+    }
     return;
   }
   if (process.argv.includes('--reminder-only')) {
