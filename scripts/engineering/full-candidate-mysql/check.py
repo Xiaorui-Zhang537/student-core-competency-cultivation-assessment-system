@@ -274,7 +274,7 @@ def attachment_manifest(folder):
     return summary
 
 
-def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False, materials=None, report=False):
+def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False, materials=None, report=False, admin_baseline=None):
     # Reached only after the source app exits; there are no concurrent writes.
     began = time.monotonic()
     before = source.sql(b"SELECT @@server_uuid;")
@@ -375,7 +375,18 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                     require(reminders == ["2002\t1", *[f"{i}\t0" for i in range(2003, 2012)]],
                             "Reminder recipients or their independent native read states differ.")
                     print("PASS native reminder recipients: ten unsubmitted students, only the reader marked read.")
-                    run_browser(browser, app_port, revised, root, ["--admin-roster-only"], 150)
+                    if admin_baseline:
+                        old_admin = run_browser((admin_baseline, *browser[1:]), app_port, revised,
+                                                root, ["--admin-roster-only", "--admin-roster-baseline"], 150)
+                    current_admin = run_browser(browser, app_port, revised, root, ["--admin-roster-only"], 150)
+                    if admin_baseline:
+                        def signature(output):
+                            hashes = re.findall(r"(?m)^ADMIN_ROSTER_RESPONSE=([a-f0-9]{64})$", output)
+                            require(len(hashes) == 1, "Missing distinct administrator roster response digest.")
+                            return hashes[0]
+                        require(signature(old_admin) == signature(current_admin),
+                                "Normal administrator roster response changed across identical data.")
+                        print("PASS old/new administrator browser roster requests 2 to 1, exact same API response.")
                     course_report.verify(app_port, target, 89, roster_size=11)
                 if browser_course:
                     require(target.sql(b"""SELECT
@@ -451,6 +462,12 @@ def execute(args):
             "Lesson materials verification needs the owned MySQL restore options.")
     require(not args.verify_course_report or browser,
             "Course report needs the native before/after browser restore fixture.")
+    require(not args.browser_admin_baseline_dist or (browser and args.verify_course_report),
+            "Administrator A/B needs the complete course report browser fixture.")
+    admin_baseline = (args.browser_admin_baseline_dist.resolve(strict=True)
+                      if args.browser_admin_baseline_dist else None)
+    if admin_baseline is not None:
+        require(admin_baseline != browser[0], "Use different baseline and candidate frontend directories.")
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
         require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
@@ -501,7 +518,7 @@ def execute(args):
                     lesson_materials.persisted(mysql, materials)
             if args.verify_restore:
                 after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision,
-                              browser, args.browser_course_progress, materials, args.verify_course_report)
+                              browser, args.browser_course_progress, materials, args.verify_course_report, admin_baseline)
         finally:
             mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
@@ -519,6 +536,7 @@ def main():
     parser.add_argument("--verify-course-report", action="store_true",
                         help="Compare normal teacher CSV, list and DB after original/revised publishes")
     parser.add_argument("--browser-dist", type=Path)
+    parser.add_argument("--browser-admin-baseline-dist", type=Path)
     parser.add_argument("--browser-chrome", type=Path)
     parser.add_argument("--browser-driver", type=Path, help="Verified playwright-core module directory")
     parser.add_argument("--verify-revision", action="store_true",

@@ -22,23 +22,29 @@ jobs:
           test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
           test "$GITHUB_EVENT_NAME" = push
           root="$RUNNER_TEMP/stucore-full-mysql"
-          mkdir -p "$root/git" "$root/app" "$root/old" "$root/verify"
+          mkdir -p "$root/git" "$root/app" "$root/old" "$root/verify" "$root/front-before"
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=648c301a08066322ae79cfc03b406d2b6e80449a
+          submission=cb76c16a9641494ddae703ba92c314e85ebb1448
+          frontend_before=648c301a08066322ae79cfc03b406d2b6e80449a
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=e38f666cd336fe8253606a03110f2bf5e27bbd44
+          expected_tree=889f4623e0435d2b6381d974c80cf7c990abd7dc
           git -C "$root/git" init -q
-          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$earlier" "$GITHUB_SHA"
+          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
           combined=$(printf '%s\n' 'Ephemeral candidate merge' | git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$x" -p "$reconstruction" -p "$grading")
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = c3e9b5c87400885388679c262d636228e42c8dad
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = c418677262d50d9358813b1d0a2558a3d75c9881
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
+          frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
+          test "$frontend_baseline_tree" = e38f666cd336fe8253606a03110f2bf5e27bbd44
+          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:frontend")" = c3e9b5c87400885388679c262d636228e42c8dad
+          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:backend")" = "$(git -C "$root/git" rev-parse "$tree:backend")"
+          git -C "$root/git" archive "$frontend_baseline_tree" frontend | tar -x -C "$root/front-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
           echo "Verified earlier combined source tree: $old"
@@ -75,6 +81,8 @@ jobs:
           "$chrome" --version
           printf '%s\n' "$chrome" > "$root/chrome.path"
           cd "$root/app/frontend"
+          cmp package-lock.json "$root/front-before/frontend/package-lock.json"
+          cmp package.json "$root/front-before/frontend/package.json"
           # Switch only the download host in the throwaway lock copy; preserve pins and SRI.
           node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
           npm ci --no-audit --no-fund
@@ -82,6 +90,11 @@ jobs:
           (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend.sha256"
           wc -l "$root/frontend.sha256"
           sha256sum "$root/frontend.sha256"
+          cd "$root/front-before/frontend"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          VITE_API_BASE_URL=/api npm run build
+          (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend-before.sha256"
+          sha256sum "$root/frontend-before.sha256"
           cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
 
@@ -101,4 +114,5 @@ jobs:
             --rollback-jar "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
             --rollback-sha256 "$(cat "$root/old.sha256")" \
             --verify-course-report --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
+            --browser-admin-baseline-dist "$root/front-before/frontend/dist" \
             --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"

@@ -1,5 +1,6 @@
 const assert=require('node:assert/strict'), fs=require('node:fs/promises'), http=require('node:http'), path=require('node:path');
 const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
 const { chromium } = require(path.resolve(process.argv[5]));
 const dist=path.resolve(process.argv[2]), port=Number(process.argv[3]), executablePath=path.resolve(process.argv[4]);
 const [submissionId, gradeId] = process.argv.slice(6).map(Number);
@@ -139,6 +140,14 @@ let stage='startup', browser, contexts=[];
     const course = admin.getByRole('row').filter({has:admin.getByText(courseTitle,{exact:true})});
     await course.getByRole('cell',{name:'11',exact:true}).waitFor();
 
+    const initialRequests = [];
+    function trackInitialRoster(request) {
+      const u = new URL(request.url());
+      if (u.origin===origin && request.method()==='GET' && u.pathname===studentsPath &&
+          u.searchParams.get('page')==='1' && u.searchParams.get('size')==='20' &&
+          !u.searchParams.has('search')) initialRequests.push(u.search);
+    }
+    admin.on('request',trackInitialRoster);
     stage = 'administrator opens the enrolled-student panel of the chosen course';
     const [roster] = await Promise.all([
       admin.waitForResponse(r=>is(r,'GET',studentsPath) && new URL(r.url()).searchParams.get('size')==='20'),
@@ -152,6 +161,12 @@ let stage='startup', browser, contexts=[];
     const studentRow = number => admin.getByRole('row').filter({has:admin.getByRole('cell',{name:String(number),exact:true})});
     for (const id of ids) await studentRow(id).waitFor();
     await studentRow(2001).getByRole('cell',{name:'89.0',exact:true}).waitFor();
+    admin.off('request',trackInitialRoster);
+    const old = process.argv.includes('--admin-roster-baseline');
+    assert.equal(initialRequests.length,old ? 2 : 1, 'initial page-size-20 roster requests');
+    assert.equal(new Set(initialRequests).size,1,'initial calls must have identical query parameters');
+    console.log('ADMIN_ROSTER_REQUESTS='+initialRequests.length);
+    console.log('ADMIN_ROSTER_RESPONSE='+createHash('sha256').update(JSON.stringify(all)).digest('hex'));
 
     stage = 'administrator filters the roster and exports only the matching student';
     const keyword = '合成学生';
