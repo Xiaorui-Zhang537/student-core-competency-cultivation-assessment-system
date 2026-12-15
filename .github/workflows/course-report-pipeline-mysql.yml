@@ -1,4 +1,4 @@
-name: Course report activity and progress query comparison (isolated)
+name: Course report radar payload comparison (isolated)
 
 on:
   push:
@@ -26,10 +26,10 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=5f26cb795a6484aac5b811d2706fb4b37dcf71b6
-          earlier=86888a0723aa3d35b53a11c12335a7cb3101fc9a
-          earlier_tree=13200d6f6550925b029459dedfeb223987eeab4f
-          expected_tree=8c0b3162a8d7ce6b31c3fa44e58a75bd1d4b1bee
+          submission=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
+          earlier=5f26cb795a6484aac5b811d2706fb4b37dcf71b6
+          earlier_tree=8c0b3162a8d7ce6b31c3fa44e58a75bd1d4b1bee
+          expected_tree=08525c4a1e4763b9c2941e00ff5a33e9d154b775
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -62,7 +62,7 @@ jobs:
           old="$root/old/backend/target/student-assessment-system-1.0.5.jar"
           current="$root/app/backend/target/student-assessment-system-1.0.5.jar"
           python3 -m unittest discover -s "$kit" -p 'test_*.py' -q
-          python3 -u "$kit/compare_report_filters.py" \
+          python3 -u "$kit/compare_radar_payload.py" \
             --old "$old" --old-sha "$(sha256sum "$old" | cut -d ' ' -f1)" \
             --current "$current" --current-sha "$(sha256sum "$current" | cut -d ' ' -f1)" \
             --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"

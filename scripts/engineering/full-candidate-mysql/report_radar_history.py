@@ -70,10 +70,13 @@ def verify(port, db):
         return value, select_count(db) - prior
 
     by_role = []
+    metrics = {}
     for login, uid, role in [("fixtureteacher", 9, "teacher"), ("fixtureadmin", 101, "admin")]:
         tok = journey.login(login, uid, role)
         page = lambda: journey.api(route + "?sortBy=radar&size=20", tok)
+        prior_bytes = sent_bytes(db)
         first, cold = measure(page)
+        delta_bytes = sent_bytes(db) - prior_bytes
         warm_result, warm = measure(page)
         csv = course_report.download(route + "/export?sortBy=radar", tok)
         assert first == warm_result and first["total"] == len(csv) == 11
@@ -87,8 +90,16 @@ def verify(port, db):
             assert tuple(float(line[f"{code}_score"]) for code in codes) == want
             assert item["averageGrade"] == float(line["averageGrade"]) == want[-1]
         by_role.append((first, csv))
+        metrics[role] = (cold, warm, delta_bytes)
         print(f"PASS {role}: native cold/warm SELECT {cold}/{warm}; API, CSV and seven history cases match")
     assert by_role[0] == by_role[1], "Teacher and administrator report outputs differ"
+    return by_role[0], metrics
+
+
+def sent_bytes(db):
+    key, value = db.sql(b"SHOW GLOBAL STATUS LIKE 'Bytes_sent';").split("\t")
+    assert key == "Bytes_sent"
+    return int(value)
 
 
 def main():
