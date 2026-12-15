@@ -85,7 +85,7 @@ jobs:
           cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Verify classroom then report, role chat and assignment reminders after restore and rollback on disposable MySQL 8.4.13
+      - name: Verify classroom then role chat, reminders and administrator roster after restore and rollback on disposable MySQL 8.4.13
         shell: bash
         run: |
           set -euo pipefail

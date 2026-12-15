@@ -375,6 +375,8 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                     require(reminders == ["2002\t1", *[f"{i}\t0" for i in range(2003, 2012)]],
                             "Reminder recipients or their independent native read states differ.")
                     print("PASS native reminder recipients: ten unsubmitted students, only the reader marked read.")
+                    run_browser(browser, app_port, revised, root, ["--admin-roster-only"], 150)
+                    course_report.verify(app_port, target, 89, roster_size=11)
                 if browser_course:
                     require(target.sql(b"""SELECT
                       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),

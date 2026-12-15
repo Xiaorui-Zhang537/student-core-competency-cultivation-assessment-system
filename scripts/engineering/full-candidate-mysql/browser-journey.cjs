@@ -121,6 +121,76 @@ let stage='startup', browser, contexts=[];
     assert.equal(Number(graded.averageGrade), 89);
     console.log('PASS actual analytics ranking ten plus one and browser whole-class CSV from page two; UTF-8 name and revised 89 preserved');
   }
+  if (process.argv.includes('--admin-roster-only')) {
+    const admin = await login('admin',101,'/admin/courses');
+    const courseTitle = 'Synthetic test course';
+    const coursesPath = '/api/admin/courses';
+    const studentsPath = '/api/teachers/analytics/course/7/students';
+    const forSearch = (endpoint, key, value) => admin.waitForResponse(r=>
+      is(r,'GET',endpoint) && new URL(r.url()).searchParams.get(key)===value);
+    stage = 'administrator searches the course catalog through the browser';
+    const [catalog] = await Promise.all([
+      forSearch(coursesPath,'query',courseTitle),
+      admin.getByPlaceholder('搜索',{exact:true}).fill(courseTitle)
+    ]);
+    const courses = await good(catalog);
+    assert.equal(courses.total,1);
+    assert.equal(Number(courses.items[0].id),7);
+    const course = admin.getByRole('row').filter({has:admin.getByText(courseTitle,{exact:true})});
+    await course.getByRole('cell',{name:'11',exact:true}).waitFor();
+
+    stage = 'administrator opens the enrolled-student panel of the chosen course';
+    const [roster] = await Promise.all([
+      admin.waitForResponse(r=>is(r,'GET',studentsPath) && new URL(r.url()).searchParams.get('size')==='20'),
+      course.getByRole('button',{name:'查看',exact:true}).click()
+    ]);
+    await admin.waitForURL(u=>u.pathname==='/admin/courses/7');
+    const all = await good(roster);
+    assert.equal(all.total,11);
+    const ids = all.items.map(row=>Number(row.studentId)).sort((a,b)=>a-b);
+    assert.deepEqual(ids,Array.from({length:11},(_,j)=>2001+j));
+    const studentRow = number => admin.getByRole('row').filter({has:admin.getByRole('cell',{name:String(number),exact:true})});
+    for (const id of ids) await studentRow(id).waitFor();
+    await studentRow(2001).getByRole('cell',{name:'89.0',exact:true}).waitFor();
+
+    stage = 'administrator filters the roster and exports only the matching student';
+    const keyword = '合成学生';
+    const search = admin.getByPlaceholder('搜索姓名/用户名/学号',{exact:true});
+    const [filtered] = await Promise.all([forSearch(studentsPath,'search',keyword),search.fill(keyword)]);
+    const one = await good(filtered);
+    assert.equal(one.total,1);
+    assert.equal(Number(one.items[0].studentId),2001);
+    await studentRow(2001).waitFor();
+    await studentRow(2002).waitFor({state:'detached'});
+    const [download,response] = await Promise.all([
+      admin.waitForEvent('download'),
+      forSearch(studentsPath+'/export','search',keyword),
+      admin.getByRole('button',{name:'导出CSV',exact:true}).click()
+    ]);
+    assert.equal(response.status(),200);
+    assert.match(await response.headerValue('content-type') ?? '',/^text\/csv\b/i);
+    assert.equal(download.suggestedFilename(),'course_7_students.csv');
+    const localPath = await download.path();
+    assert.deepEqual(await fs.readFile(localPath),await response.body());
+    const contents = JSON.parse(execFileSync('python3',['-c',
+      "import csv,json,sys\nwith open(sys.argv[1],encoding='utf-8',newline='') as f: print(json.dumps(list(csv.DictReader(f,strict=True))))",
+      localPath],{encoding:'utf8',timeout:5000}));
+    assert.equal(contents.length,1);
+    assert.equal(contents[0].studentId,'2001');
+    assert.equal(contents[0].studentName,'合成学生, "课堂测试"');
+    assert.equal(Number(contents[0].averageGrade),89);
+
+    stage = 'administrator sees an empty roster for a nonmatching ordinary search';
+    const absent = 'synthetic-roster-no-match';
+    const [empty] = await Promise.all([forSearch(studentsPath,'search',absent),search.fill(absent)]);
+    const none = await good(empty);
+    assert.equal(none.total,0);
+    assert.deepEqual(none.items,[]);
+    await admin.getByText('无内容',{exact:true}).first().waitFor();
+    await studentRow(2001).waitFor({state:'detached'});
+    console.log('PASS administrator browser searched catalog, viewed all eleven students, filtered CSV to one matching grade and saw an empty roster');
+    return;
+  }
   if (process.argv.includes('--reminder-only')) {
     const student = await login('student',2002,undefined,'reportfixture2002');
     const teacher = await login('teacher',9,'/teacher/assignments/1058/submissions');
