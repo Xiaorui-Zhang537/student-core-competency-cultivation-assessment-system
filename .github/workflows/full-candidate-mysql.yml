@@ -99,7 +99,7 @@ jobs:
           cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Verify classroom then role chat, reminders and administrator overview via course catalog and live open-notification lists after restore and rollback on disposable MySQL 8.4.13
+      - name: Observe administrator radar baseline and verify classroom regressions after restore and rollback on disposable MySQL 8.4.13
         shell: bash
         run: |
           set -euo pipefail

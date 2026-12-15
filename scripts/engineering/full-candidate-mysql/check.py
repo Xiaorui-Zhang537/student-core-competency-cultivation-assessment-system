@@ -39,6 +39,9 @@ class CheckError(RuntimeError):
     pass
 
 
+import dashboard_radar
+
+
 def command_error(operation, returncode, stderr):
     # MySQL prints useful code, SQLSTATE and line before the message. The message
     # itself can include a literal, so it is deliberately omitted from CI output.
@@ -521,6 +524,7 @@ def execute(args):
                     "--spring.datasource.hikari.connection-timeout=5000"]
             java_args = [f"-Djava.io.tmpdir={temp}", "-jar", str(pinned), *cfg]
             with application(java, java_args, app_env, root) as app_port:
+                dashboard_radar.observe_prior(app_port, mysql, pinned, CheckError)
                 seen = classroom(app_port)
                 persisted(mysql, seen)
                 if args.verify_course_report:
