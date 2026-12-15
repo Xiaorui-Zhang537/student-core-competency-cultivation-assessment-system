@@ -403,7 +403,7 @@ const pickStudent = (studentId: string) => {
   })
 }
 
-const loadStudentRanking = async () => {
+const loadStudentRanking = async (includeStudentPool = false) => {
   const courseId = selectedCourseId.value
   if (!courseId) {
     topStudents.value = []
@@ -413,20 +413,40 @@ const loadStudentRanking = async () => {
   const request = ++rankingRequest
   const requestPage = rankingPage.value
   const requestSize = rankingPageSize.value
-  const isCurrent = () => request === rankingRequest && selectedCourseId.value === courseId &&
+  const change = courseChange
+  const isCourseCurrent = () => change === courseChange && selectedCourseId.value === courseId
+  const isCurrent = () => request === rankingRequest && isCourseCurrent() &&
     rankingPage.value === requestPage && rankingPageSize.value === requestSize
   rankingLoading.value = true
   try {
-    const payload: any = await teacherApi.getCourseStudentPerformance(courseId, {
-      page: requestPage,
-      size: requestSize,
-      sortBy: 'radar'
-    } as any)
+    let items: CourseStudentPerformanceItem[] | undefined
+    let resolvedTotal = 0
+    // 首次进入用同一份雷达排序结果填下拉框和首页；正常翻页仍走服务端。
+    if (includeStudentPool && requestPage === 1) {
+      try {
+        const pool = await teacherApi.getCourseStudentPerformance(courseId, {
+          page: 1, size: 1000, sortBy: 'radar'
+        })
+        if (!isCourseCurrent()) return
+        const total = pool?.total
+        if (Array.isArray(pool?.items) && Number.isFinite(total) && total >= 0 &&
+          pool.items.length >= Math.min(total, requestSize)) {
+          radarStudentPool.value = normalizePerformanceItems(pool.items)
+          items = radarStudentPool.value.slice(0, requestSize)
+          resolvedTotal = total
+        }
+      } catch {
+        // 大列表失败时，仍尝试加载通常的排行首页。
+      }
+    }
     if (!isCurrent()) return
-    const items = normalizePerformanceItems(payload?.items ?? [])
-    let resolvedTotal = items.length ?? 0
-    if (Number.isFinite(Number(payload?.total))) {
-      resolvedTotal = Number(payload?.total)
+    if (!items) {
+      const payload = await teacherApi.getCourseStudentPerformance(courseId, {
+        page: requestPage, size: requestSize, sortBy: 'radar'
+      })
+      if (!isCurrent()) return
+      items = normalizePerformanceItems(payload?.items ?? [])
+      resolvedTotal = Number.isFinite(Number(payload?.total)) ? Number(payload.total) : items.length
     }
     rankingTotal.value = Math.max(0, resolvedTotal)
     studentTotal.value = rankingTotal.value
@@ -447,24 +467,6 @@ const loadStudentRanking = async () => {
     })
   } finally {
     if (request === rankingRequest) rankingLoading.value = false
-  }
-}
-
-const loadRadarStudentPool = async (courseId: string, isCurrent: () => boolean) => {
-  try {
-    const payload: any = await teacherApi.getCourseStudentPerformance(courseId, {
-      page: 1,
-      size: 1000,
-      sortBy: 'radar'
-    } as any)
-    if (!isCurrent()) return
-    radarStudentPool.value = normalizePerformanceItems(payload?.items ?? [])
-    if (!rankingTotal.value && Number.isFinite(Number(payload?.total))) {
-      rankingTotal.value = Number(payload?.total)
-      studentTotal.value = Number(payload?.total)
-    }
-  } catch {
-    if (isCurrent()) radarStudentPool.value = []
   }
 }
 
@@ -614,9 +616,7 @@ const onCourseChange = async () => {
   radarStudentPool.value = []
   void teacherStore.fetchCourseOverview(courseId)
   // 权重设置已废弃：不再初始化权重
-  await loadStudentRanking()
-  if (!isCurrent()) return
-  await loadRadarStudentPool(courseId, isCurrent)
+  await loadStudentRanking(true)
   if (!isCurrent()) return
   nextTick(() => {
     if (!isCurrent()) return
