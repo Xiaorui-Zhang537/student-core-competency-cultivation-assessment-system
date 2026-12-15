@@ -250,7 +250,7 @@ function onPickTab(v: string) {
   activeTab.value = v
 }
 
-const courseLoading = ref(false)
+const courseLoading = ref(true)
 const courseError = ref<string | null>(null)
 const course = ref<any>(null)
 const activeEnrollments = ref<number | null>(null)
