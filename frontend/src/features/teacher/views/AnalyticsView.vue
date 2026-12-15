@@ -7,13 +7,13 @@
             {{ t('teacher.analytics.courseSelector.label') || '选择课程' }}
           </span>
           <glass-popover-select
-            v-model="selectedCourseId"
+            :model-value="selectedCourseId"
             :options="courseSelectOptions"
             :placeholder="t('teacher.analytics.selectCourse') as string"
             size="md"
             width="260px"
             :fullWidth="false"
-            @change="onCourseChange"
+            @change="onCourseSelection"
           />
           <div class="flex items-center gap-3">
             <Button variant="primary" class="whitespace-nowrap" :disabled="!selectedCourseId" @click="askAiForAnalytics">
@@ -612,23 +612,27 @@ const onCourseChange = async () => {
   if (rankingPage.value !== 1) rankingPage.value = 1
   topStudents.value = []
   radarStudentPool.value = []
-  // 同步URL query，统一入口 /teacher/analytics?courseId=
-  router.replace({ name: 'TeacherAnalytics', query: { courseId: selectedCourseId.value, studentId: selectedStudentId.value || undefined } })
   void teacherStore.fetchCourseOverview(courseId)
   // 权重设置已废弃：不再初始化权重
   await loadStudentRanking()
   if (!isCurrent()) return
   await loadRadarStudentPool(courseId, isCurrent)
   if (!isCurrent()) return
-  const routeStudentId: any = (route.query as any)?.studentId || null
-  if (routeStudentId) {
-    selectedStudentId.value = String(routeStudentId)
-  }
   nextTick(() => {
     if (!isCurrent()) return
     initCharts()
     loadRadar()
   })
+}
+
+// 手动切课从班级开始，不将上一门课的学生带入新课程。
+const onCourseSelection = (value: string | number | boolean) => {
+  const courseId = String(value || '')
+  if (!courseId || courseId === selectedCourseId.value) return
+  selectedStudentId.value = null
+  selectedCourseId.value = courseId
+  void router.replace({ name: 'TeacherAnalytics', query: { ...route.query, courseId, studentId: undefined } })
+  void onCourseChange()
 }
 
 watch([selectedCourseId, rankingPage, rankingPageSize], ([courseId, newPage, newSize], [oldCourseId, oldPage, oldSize]) => {
@@ -642,14 +646,15 @@ watch([selectedCourseId, rankingPage, rankingPageSize], ([courseId, newPage, new
 // 添加防重复触发：若 courseId 未实际改变则跳过
 watch(() => route.query.courseId, (cid) => {
   if (cid && String(cid) !== selectedCourseId.value) {
+    selectedStudentId.value = typeof route.query.studentId === 'string' ? route.query.studentId : null
     selectedCourseId.value = String(cid)
-    onCourseChange()
+    void onCourseChange()
   }
 })
 
 // 当路由中的 studentId 改变时，自动选中该学生并刷新雷达图
 watch(() => route.query.studentId, (sid) => {
-  selectedStudentId.value = sid ? String(sid) : null
+  selectedStudentId.value = typeof sid === 'string' ? sid : null
   if (selectedCourseId.value) {
     scheduleRadarAndInsights()
   }
@@ -702,16 +707,20 @@ onMounted(async () => {
   }
   await courseStore.fetchCourses({ page: 1, size: 100 })
   const routeCourseId = (route.query as any)?.courseId || (route.params as any)?.id || null
-  const routeStudentId = (route.query as any)?.studentId || null
+  const routeStudentId = typeof route.query.studentId === 'string' ? route.query.studentId : null
   if (routeCourseId) {
     selectedCourseId.value = String(routeCourseId)
   } else if (teacherCourses.value.length) {
     selectedCourseId.value = String(teacherCourses.value[0].id)
   }
-  if (routeStudentId) {
-    selectedStudentId.value = String(routeStudentId)
+  selectedStudentId.value = routeStudentId
+  if (selectedCourseId.value && !route.query.courseId) {
+    void router.replace({
+      name: 'TeacherAnalytics',
+      query: { ...route.query, courseId: selectedCourseId.value, studentId: routeStudentId || undefined }
+    })
   }
-  onCourseChange()
+  void onCourseChange()
   window.addEventListener('resize', resizeCharts)
   // 监听浅/深色切换，自动重建饼图以应用主题色
   // 使用全局主题事件，避免每个页面/组件都创建 MutationObserver 造成抖动
