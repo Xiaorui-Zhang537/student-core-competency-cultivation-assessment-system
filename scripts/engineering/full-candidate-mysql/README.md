@@ -170,3 +170,10 @@ MySQL 8.4.13 下，列表、完整 CSV、按学生筛选的 CSV 逐项相同，�
 [同库两版 Chrome 对照 49443068764](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49443068764)，job `152197157045`，测试树 `a0820c16cbe97ebb087e0d20daa92e388c3767ab`。基线 `a2c3880f283934582765430b32d17dbf4105550d`、候选 `1daf3c76f3c901eed53bd1009c58487a047790a2`，后端 JAR SHA-256 仍为 `cdbcf3837b00280354d49e420808c413255c15635dc5951c3bd6c10ff533c36d`，原生 MySQL 8.4.13、Chrome 158.0.8127.88。
 
 同一个管理员先查合成中文姓名、再查另一个账号。测试仅延后第一条真实成功响应的送达，第二个结果先正常渲染；释放旧响应后，旧版在新关键词下错误显示第一个学生，候选仍显示新结果。产品只允许当前请求更新名单、统计和错误／加载状态，条件变更或离开面板时旧响应失效，不变更服务器数据或接口。两版首屏仍各 1 次请求，未筛选的完整 API 响应 SHA-256 一致；真实筛选 CSV、教学、聊天、通知及备份恢复同轮通过。该场景不代表生产流量或并发容量。
+
+
+### 已打开的通知列表即时更新（2026-12-15 香港时间）
+
+- [旧版原生 MySQL / Chrome 验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49452127252/attempts/2)，job `152229064100`、测试树 `bf4b01a6b5f8b0034dc00b3c7d9395d1fb3bacea`。学生已打开通知列表，教师点击正常作业提醒后，学生收到弹出提示和未读角标，但列表仍空；关闭重开才看到已存通知。第一次运行遇到 Maven Central HTTP 429，未执行业务场景；同源码重跑通过基线观察。
+- [当前原生 MySQL 8.4.13 / Chrome 158.0.8127.88 验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49452706005)，job `152229882106`、测试树 `1ddd7d1ced9b18ca9f6bd97398d5e3e876311476`。草稿 #5 `a336b0f66b851c7bfac6d4378655f0628a35d667`、组合树 `16800c81a8231388822afd01375c96cf7af59110`、前端子树仍为 `f1996b09171a7ff91be50bfcc29c7f4d8e888b76`，JAR SHA-256 `84d0b62dce6198ce8b8423b08939af35114374bd55d36b3190ed3aa46688f806`。保持原批量插入，读取数据库生成编号，提交成功后清理未读缓存并推送，复用现有前端更新逻辑；不新增轮询、列表请求或改表。
+- 两名合成学生在教师发送前已打开空列表，均即时看到一条提醒，列表各仍只有打开时发出的 1 次查询。第一人点选后实际标为已读，刷新仍可打开正确作业，第二人仍未读。SQL 对账确认仅 10 名未提交者有记录，只有第一名学生已读。36 项 Java 测试、11 项脚本保护检查、教学、进度、资料、报表、聊天、管理员名单及冷恢复／旧版读回同轮通过。不涉及真实账号、模型或线上发布。
