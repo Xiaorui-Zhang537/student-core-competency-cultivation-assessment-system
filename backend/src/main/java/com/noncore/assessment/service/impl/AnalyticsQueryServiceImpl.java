@@ -225,13 +225,27 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                             || matchesReportSearch(resolveStudentIdentifier(student), query))
                     .toList();
         }
-        List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
-        final Set<Long> courseAssignmentIds = assignments.stream().map(Assignment::getId).collect(Collectors.toSet());
-
-        Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
-        Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
         Map<Long, Long> weeklyWatchTime = collectWeeklyWatchTime(students);
         Map<Long, Integer> completionRates = collectCompletionRates(courseId, students);
+        // 活跃度与进度不依赖雷达或成绩，可在构建报表前筛选。
+        if (activityFilter != null && !activityFilter.isBlank()) {
+            String activity = activityFilter.toLowerCase();
+            students = students.stream()
+                    .filter(student -> activity.equals(reportActivity(
+                            weeklyWatchTime.getOrDefault(student.getId(), 0L).intValue())))
+                    .toList();
+        }
+        if (progressFilter != null && !progressFilter.isBlank()) {
+            String progress = progressFilter.toLowerCase();
+            students = students.stream()
+                    .filter(student -> matchesReportProgress(completionRates.getOrDefault(student.getId(), 0), progress))
+                    .toList();
+        }
+
+        List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
+        final Set<Long> courseAssignmentIds = assignments.stream().map(Assignment::getId).collect(Collectors.toSet());
+        Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
+        Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
         Map<Long, LocalDateTime> accessTimes = collectEnrollmentAccess(courseId, students);
         Map<Long, ReportGradeTotals> fallbackTotals = collectFallbackGrades(students, courseAssignmentIds);
 
@@ -244,7 +258,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
             // 进度与活跃度（简化聚合示例）
             int weekly = weeklyWatchTime.getOrDefault(s.getId(), 0L).intValue();
-            String activity = weekly >= 300 ? "high" : (weekly >= 120 ? "medium" : (weekly > 0 ? "low" : "inactive"));
+            String activity = reportActivity(weekly);
 
             Integer totalLessons = lessonMapper.countLessonsByCourse(courseId);
             ReportLessonActivity activityRow = lessonActivity.getOrDefault(s.getId(), EMPTY_LESSON_ACTIVITY);
@@ -309,11 +323,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             items.add(item);
         }
 
-        // 服务器端筛选
-        if (activityFilter != null && !activityFilter.isBlank()) {
-            String af = activityFilter.toLowerCase();
-            items = items.stream().filter(i -> af.equals(String.valueOf(i.getActivityLevel()).toLowerCase())).toList();
-        }
+        // 成绩筛选保留在雷达成绩确定之后。
         if (gradeFilter != null && !gradeFilter.isBlank()) {
             String gf = gradeFilter.toLowerCase();
             items = items.stream().filter(i -> {
@@ -323,18 +333,6 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     case "good" -> g >= 80.0 && g < 90.0;
                     case "average" -> g >= 70.0 && g < 80.0;
                     case "below" -> g < 70.0;
-                    default -> true;
-                };
-            }).toList();
-        }
-        if (progressFilter != null && !progressFilter.isBlank()) {
-            String pf = progressFilter.toLowerCase();
-            items = items.stream().filter(i -> {
-                int p = i.getProgress() == null ? 0 : i.getProgress();
-                return switch (pf) {
-                    case "not-started" -> p == 0;
-                    case "in-progress" -> p > 0 && p < 100;
-                    case "completed" -> p >= 100;
                     default -> true;
                 };
             }).toList();
@@ -411,6 +409,19 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
     private static boolean matchesReportSearch(String text, String query) {
         return text != null && text.toLowerCase().contains(query);
+    }
+
+    private static String reportActivity(int weekly) {
+        return weekly >= 300 ? "high" : (weekly >= 120 ? "medium" : (weekly > 0 ? "low" : "inactive"));
+    }
+
+    private static boolean matchesReportProgress(int progress, String filter) {
+        return switch (filter) {
+            case "not-started" -> progress == 0;
+            case "in-progress" -> progress > 0 && progress < 100;
+            case "completed" -> progress >= 100;
+            default -> true;
+        };
     }
 
     private static final ReportLessonActivity EMPTY_LESSON_ACTIVITY = new ReportLessonActivity(0, null);
