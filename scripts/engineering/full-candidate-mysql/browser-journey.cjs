@@ -123,7 +123,7 @@ let stage='startup', browser, contexts=[];
     console.log('PASS actual analytics ranking ten plus one and browser whole-class CSV from page two; UTF-8 name and revised 89 preserved');
   }
   if (process.argv.includes('--admin-overview-only')) {
-    const admin = await login('admin',101);
+    const admin = await login('admin',101,'/admin/courses');
     const old = process.argv.includes('--admin-roster-baseline');
     async function visit(id,tab,expectedTotal,expectedActive) {
       stage = 'administrator overview count for course '+id+' and '+tab;
