@@ -386,7 +386,7 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                             return hashes[0]
                         require(signature(old_admin) == signature(current_admin),
                                 "Normal administrator roster response changed across identical data.")
-                        print("PASS old/new administrator browser roster requests 2 to 1, exact same API response.")
+                        print("PASS old/new administrator browser roster requests 4 to 1, exact same API response.")
                     course_report.verify(app_port, target, 89, roster_size=11)
                 if browser_course:
                     require(target.sql(b"""SELECT

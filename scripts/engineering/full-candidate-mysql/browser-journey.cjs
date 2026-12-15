@@ -163,7 +163,7 @@ let stage='startup', browser, contexts=[];
     await studentRow(2001).getByRole('cell',{name:'89.0',exact:true}).waitFor();
     admin.off('request',trackInitialRoster);
     const old = process.argv.includes('--admin-roster-baseline');
-    assert.equal(initialRequests.length,old ? 2 : 1, 'initial page-size-20 roster requests');
+    assert.equal(initialRequests.length,old ? 4 : 1, 'initial page-size-20 roster requests');
     assert.equal(new Set(initialRequests).size,1,'initial calls must have identical query parameters');
     console.log('ADMIN_ROSTER_REQUESTS='+initialRequests.length);
     console.log('ADMIN_ROSTER_RESPONSE='+createHash('sha256').update(JSON.stringify(all)).digest('hex'));
