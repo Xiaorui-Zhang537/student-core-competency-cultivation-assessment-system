@@ -407,6 +407,7 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                         run_browser((teacher_baseline, *browser[1:]), app_port, revised,
                                     root, ["--teacher-course-switch", "--teacher-switch-baseline"], 125)
                         run_browser(browser, app_port, revised, root, ["--teacher-course-switch"], 125)
+                    run_browser(browser, app_port, revised, root, ["--analytics-ranking-switch"], 125)
                     course_report.verify(app_port, target, 89, roster_size=11)
                     dashboard_radar.read_radar(app_port, 0)
                     print("PASS administrator radar uses the already restored classroom dataset")

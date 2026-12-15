@@ -446,6 +446,81 @@ let stage='startup', browser, contexts=[];
     console.log('PASS teacher sent one message; student reloaded, reopened and read it');
     return;
   }
+  if (process.argv.includes('--analytics-ranking-switch')) {
+    const teacher=await login('teacher',9,'/teacher/dashboard');
+    const empty=teacher.getByText('暂无学生排行数据',{exact:true});
+    const pick=teacher.getByRole('button',{name:'选为分析对象',exact:true});
+    const choose=async label=>{
+      await teacher.locator('.ui-pill--select').first().click();
+      await teacher.getByRole('button',{name:label,exact:true}).last().click();
+    };
+    const hit=(url,id,size,page=1)=>{
+      const u=new URL(url);
+      return u.origin===origin && u.pathname==='/api/teachers/analytics/course/'+id+'/students' &&
+        u.searchParams.get('size')===String(size) && u.searchParams.get('page')===String(page) &&
+        u.searchParams.get('sortBy')==='radar';
+    };
+    const response=(id,size,page)=>teacher.waitForResponse(r=>hit(r.url(),id,size,page));
+    const made=[];
+    teacher.on('request',r=>made.push(r.url()));
+    stage='open empty analytics directly';
+    const initial=response(19,1000);
+    await teacher.goto(origin+'/teacher/analytics?courseId=19',{waitUntil:'domcontentloaded'});
+    assert.equal((await good(await initial)).total,0);
+    await empty.waitFor();
+    stage='hold older real ranking responses and switch course';
+    let release,ready;
+    const gate=new Promise(r=>release=r), reached=new Promise(r=>ready=r);
+    const routeOlder=u=>hit(u,7,10);
+    const paused=async route=>{
+      const result=await route.fetch({timeout:15000});
+      assert.equal(result.status(),200);
+      ready();
+      await gate;
+      await route.fulfill({response:result});
+    };
+    await teacher.route(routeOlder,paused);
+    try {
+      const earlier=response(7,10);
+      await choose('Synthetic test course');
+      await Promise.race([reached, new Promise((_,r)=>{const t=setTimeout(()=>r(Error('older request not observed')),15000);t.unref()})]);
+      await teacher.waitForURL(u=>u.searchParams.get('courseId')==='7');
+      const next=response(19,1000);
+      await choose('Empty overview fixture');
+      await teacher.waitForURL(u=>u.searchParams.get('courseId')==='19');
+      assert.equal((await good(await next)).total,0);
+      await empty.waitFor();
+      release();
+      assert.equal((await good(await earlier)).total,11);
+      await teacher.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+      assert.equal(await pick.count(),0);
+      await empty.waitFor();
+      assert.equal(await teacher.locator('.ui-pill--select').first().innerText(),'Empty overview fixture');
+      assert.equal(made.filter(u=>hit(u,7,10)).length,1);
+    } finally {
+      release();
+      await teacher.unroute(routeOlder,paused);
+    }
+    stage='normal pagination then switch from page two';
+    const pool=response(7,1000);
+    await choose('Synthetic test course');
+    assert.equal((await good(await pool)).total,11);
+    assert.equal(await pick.count(),10);
+    const [p2]=await Promise.all([response(7,10,2),teacher.getByRole('button',{name:'下一页',exact:true}).click()]);
+    const pg2=await good(p2);
+    assert.equal(pg2.items.length,1);
+    await teacher.getByText(pg2.items[0].studentName,{exact:true}).first().waitFor();
+    assert.equal(await pick.count(),1);
+    const existing=made.filter(u=>hit(u,19,10)).length;
+    const finalPool=response(19,1000);
+    await choose('Empty overview fixture');
+    assert.equal((await good(await finalPool)).total,0);
+    await empty.waitFor();
+    assert.equal(made.filter(u=>hit(u,19,10)).length-existing,1);
+    console.log('PASS actual MySQL analytics ranking: delayed prior rows ignored; pagination and switch from page 2 passed with one first-page request');
+    return;
+  }
+
   if (process.argv.includes('--teacher-course-switch')) {
     const teacher = await login('teacher',9,'/teacher/dashboard');
     const old = process.argv.includes('--teacher-switch-baseline');
