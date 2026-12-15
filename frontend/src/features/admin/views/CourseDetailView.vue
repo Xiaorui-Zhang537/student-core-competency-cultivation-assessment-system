@@ -185,14 +185,10 @@ type TabOption = {
 }
 const activeTab = ref<TabKey>('students')
 
-const studentsCounts = ref<{ total: number; averageProgress: number | null; averageGrade: number | null; activeStudents: number | null }>({
-  total: 0,
-  averageProgress: null,
-  averageGrade: null,
-  activeStudents: null,
-})
-function onStudentStats(v: { total: number; averageProgress: number | null; averageGrade: number | null; activeStudents: number | null }) {
-  studentsCounts.value = { ...studentsCounts.value, ...(v || {}) }
+const overviewStudentTotal = ref(0)
+const rosterStudentTotal = ref<number | null>(null)
+function onStudentStats(v: { total: number }) {
+  rosterStudentTotal.value = v.total
 }
 
 const gradesCounts = ref<{ totalAssignments: number; totalStudents: number }>({ totalAssignments: 0, totalStudents: 0 })
@@ -220,7 +216,7 @@ const tabOptions = computed<TabOption[]>(() => {
       label: String(t('admin.courses.tabs.students') || '学生'),
       description: String(t('admin.courses.tabs.studentsDesc') || '表现与画像'),
       icon: UsersIcon,
-      count: studentsCounts.value.total || null,
+      count: (rosterStudentTotal.value ?? overviewStudentTotal.value) || null,
       tone: 'blue',
     },
     {
@@ -290,7 +286,6 @@ function onContentCounts(v: { lessonCount: number; chapterCount: number; materia
 async function preloadTabCounts() {
   const results = await Promise.allSettled([
     lessonApi.getLessonsByCourse(courseId),
-    teacherApi.getCourseStudentPerformance(courseId, { page: 1, size: 1 }),
     teacherApi.getCourseAnalytics(courseId),
     adminApi.pageAbilityReports({ page: 1, size: 1, courseId: Number(courseId) }),
   ])
@@ -304,22 +299,18 @@ async function preloadTabCounts() {
     }
   }
 
-  const studentsRes = results[1]
-  if (studentsRes.status === 'fulfilled') {
-    const raw: any = studentsRes.value
-    const total = Number(raw?.total ?? 0)
-    if (Number.isFinite(total)) studentsCounts.value.total = total
-  }
-
-  const gradesRes = results[2]
+  const gradesRes = results[1]
   if (gradesRes.status === 'fulfilled') {
     const raw: any = gradesRes.value
     const data = raw?.data ?? raw
+    // 课程分析与未筛选的学生表现列表共用同一批选课学生。
+    const totalStudents = Number(data?.totalStudents ?? 0)
+    if (Number.isFinite(totalStudents)) overviewStudentTotal.value = totalStudents
     const totalAssignments = Number(data?.totalAssignments ?? data?.assignmentCount ?? 0)
     if (Number.isFinite(totalAssignments)) gradesCounts.value.totalAssignments = totalAssignments
   }
 
-  const reportsRes = results[3]
+  const reportsRes = results[2]
   if (reportsRes.status === 'fulfilled') {
     const raw: any = reportsRes.value
     const total = Number(raw?.total ?? 0)
