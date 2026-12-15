@@ -7,10 +7,11 @@
 | 版本 | 源码固定值与证据 | 不能据此放行的事项 |
 | --- | --- | --- |
 | 主分支 | `103fda81101cc4c3b1543ac7f760fdd2d96a57b5`。缺失的三份原始 Java 文件不在主分支，候选使用独立重建实现。 | 主分支可构建或线上就是该版本。 |
-| 最新候选 | 重建 `b06ba5dd45fe8605108dfb3ab7191b81334a4e19` + #3 `3d45db03d71f807fd276974c0ae39dad9feea7ae` + #5 `55bae1fb74c33a8f35fabd8c585b75a4672ebabf`；组合树 `ce138a6f52ccc9fb06cb47a1db87475b8f7d9e8e`。实际 Spring Boot/H2 + Chromium：旧版切到空课程仍会被迟到的响应改成 11 人；新版保持 0 人。JDK 17 的 36 个测试和两个固定前端版本的生产构建通过。 | [完整 MySQL 回归](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49526071962/attempts/3) 在下载 Maven 依赖时遭遇 429，未进入浏览器和 MySQL 阶段。 |
+| 最新候选 | 重建 `b06ba5dd45fe8605108dfb3ab7191b81334a4e19` + #3 `3d45db03d71f807fd276974c0ae39dad9feea7ae` + #5 `2651f26985adf5c3b5ad8de0e45b3bdc60c2f8c2`；组合树 `c2afb3d4bdd46d24ea99c0a8ce97fc4c504cc49a`。JDK 17 的 36 个测试和固定前端版本的生产构建通过。Chromium 用合成排行响应验明：切课时首屏排行请求 2→1，迟到的旧排行不覆盖当前课程，正常翻页。 | [本版完整 MySQL 回归](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49569481964) 固定源码校验通过，但 Maven Central 下载依赖返回 429，未进入浏览器和原生 MySQL 阶段。 |
+| 上一份待完整复验版 | #5 `55bae1fb74c33a8f35fabd8c585b75a4672ebabf`；组合树 `ce138a6f52ccc9fb06cb47a1db87475b8f7d9e8e`。实际 Spring Boot/H2 + Chromium 验证了工作台切课：旧版迟到响应显示 11 人，新版保持空课的 0 人。 | [本版完整 MySQL 回归](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49526071962/attempts/3) 同样在 Maven 下载阶段受限。 |
 | 最近完整通过版 | 同一重建和 #3，#5 为 `0bdeb3d3e04729d04749a022bb590ff59dfe0f49`；组合树 `08525c4a1e4763b9c2941e00ff5a33e9d154b775`，Hosted JAR SHA-256 `7d9618f28c708ee9e8bf2e13c6c0d7e181c70e904ee082387ff6861cdee5ee4f`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49513689537)（MySQL 8.4.13、Chrome 158）：师生教学/评分、附件、通知、管理员报表、冷恢复、旧版回退读回、历史雷达通过。 | 教师切课补丁之后的完整回归、真实账号与数据、真实备份恢复时间和生产容量。 |
 
-两版后端源码树相同（`bbf7a3efef5e662db4c3d32689e1be8933e3942b`），最新改动为前端；完整验收仍需将新前端和固定后端一起验证。H2 本地包的散列不等于 Hosted JAR 散列。
+以上三个候选版本的后端源码树相同（`bbf7a3efef5e662db4c3d32689e1be8933e3942b`），最新改动为前端；完整验收仍需将新前端和固定后端一起验证。H2 本地包的散列不等于 Hosted JAR 散列。
 
 ## 实测范围
 
