@@ -81,7 +81,7 @@
     </insert>
 
     <!-- 批量插入 -->
-    <insert id="batchInsertNotifications" parameterType="java.util.List">
+    <insert id="batchInsertNotifications" useGeneratedKeys="true" keyProperty="notifications.id" keyColumn="id">
         INSERT INTO notifications (
         user_id, sender_id, title, content, type, priority, is_read, related_type, related_id, expired_at, created_at, updated_at, deleted
         ) VALUES
