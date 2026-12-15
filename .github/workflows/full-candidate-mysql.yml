@@ -26,11 +26,11 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=3a04be70eeec5c8743992256264c4365d4caf69f
+          submission=7984a6778f5c7bd6465169aa576e87a3f9781041
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=f2c3510049312e1d86d594210d9906c7dca20ebd
+          expected_tree=f8cb82254df3e28e9e6f592c2b3933ab847638d9
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -99,7 +99,7 @@ jobs:
           cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Compare administrator radar on empty and populated synthetic data after restore and rollback on disposable MySQL 8.4.13
+      - name: Verify administrator radar and classroom regressions after restore and rollback on disposable MySQL 8.4.13
         shell: bash
         run: |
           set -euo pipefail

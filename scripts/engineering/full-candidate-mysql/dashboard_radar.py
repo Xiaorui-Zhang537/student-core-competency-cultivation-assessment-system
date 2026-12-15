@@ -1,46 +1,35 @@
-"""Normal synthetic administrator radar and exact packaged mapper diagnostics."""
-import re
-import xml.etree.ElementTree as ET
-import zipfile
-
+"""Reconcile the normal administrator dashboard API on disposable native data."""
 import journey
 
 ROUTE = "/admin/dashboard/ability-radar-overview"
 CODES = ["MORAL_COGNITION", "LEARNING_ATTITUDE", "LEARNING_ABILITY", "LEARNING_METHOD", "ACADEMIC_GRADE"]
+LABELS = ["道德认知", "学习态度", "学习能力", "学习方法", "学业成绩"]
 
 
-def mapper_query(jar, days):
-    with zipfile.ZipFile(jar) as bundle:
-        mapper = ET.fromstring(bundle.read("BOOT-INF/classes/mapper/AdminDashboardMapper.xml"))
-    statement = mapper.find("./select[@id='abilityRadarOverview']")
-    assert statement is not None and not list(statement)
-    return "".join(statement.itertext()).replace("#{days}", str(days)).strip().encode("utf-8")
-
-
-def observe_prior(port, mysql, jar, check_error, root, label):
+def read_radar(port, days):
     journey.BASE = f"http://127.0.0.1:{port}/api"
     admin = journey.login("fixtureadmin", 101, "admin")
-    for days in (0, 180):
-        status, _ = journey.call(f"{ROUTE}?days={days}", admin)
-        print(f"RADAR_HTTP {label} days={days} status={status}")
-        if status != 200:
-            # Print exception classes only, never stack traces, requests or data.
-            log = (root / "app.log").read_text(errors="replace")
-            causes = re.findall(r"(?m)(?:Caused by: |\b)([a-zA-Z.0-9_$]+(?:SQLException|DataAccessException|IllegalArgumentException|SQLSyntaxErrorException|InvalidDataAccessResourceUsageException)):", log)
-            print("RADAR_EXCEPTION_CLASSES", " ".join(sorted(set(causes))))
-        query = mapper_query(jar, days)
-        paths_quoted = re.sub(rb"'\$\.([^'\x00-\x7f]+)'", rb"""'$."\1"'""", query)
-        for key, statement in (("exact", query), ("quoted_paths", paths_quoted)):
-            try:
-                rows = mysql.sql(statement)
-            except check_error as error:
-                print(f"RADAR_SQL {label} days={days} {key}: {error}")
-            else:
-                assert [r.split("\t")[0] for r in rows.splitlines()] == CODES
-                print(f"RADAR_SQL {label} days={days} {key}: five dimensions")
+    radar = journey.api(f"{ROUTE}?days={days}", admin)
+    assert radar["days"] == days
+    dimensions = radar["dimensions"]
+    assert [row["code"] for row in dimensions] == CODES
+    assert [row["name"] for row in dimensions] == LABELS
+    return [(float(row["value"]), row["sampleSize"]) for row in dimensions]
+
+
+def verify_empty(port):
+    assert read_radar(port, 180) == [(0.0, 0)] * 5
+    print("PASS native administrator radar returns five ordered zero-sample dimensions on empty data")
 
 
 def seed_history(mysql):
+    mysql.sql(b"""INSERT INTO users(id,username,email,password,role,status,deleted) VALUES
+        (2002,'radar_two','radar-two@example.test','unused','student','active',FALSE),
+        (2003,'radar_three','radar-three@example.test','unused','student','active',FALSE),
+        (2004,'radar_four','radar-four@example.test','unused','student','active',FALSE),
+        (2012,'radar_deleted','radar-deleted@example.test','unused','student','active',TRUE);
+        INSERT INTO grades(student_id,assignment_id,score,max_score,status)
+        VALUES (2001,1058,89,100,'published');""")
     mysql.sql("""INSERT INTO ability_reports
         (student_id,report_type,title,overall_score,report_period_start,report_period_end,dimension_scores,created_at)
         VALUES
@@ -54,3 +43,10 @@ def seed_history(mysql):
           JSON_OBJECT('道德认知',100,'学习态度',100,'学习能力',100,'学习方法',100),NOW()),
         (2012,'ai','Synthetic excluded deleted-student radar',100,CURRENT_DATE,CURRENT_DATE,
           JSON_OBJECT('道德认知',100,'学习态度',100,'学习能力',100,'学习方法',100),NOW());""".encode())
+
+
+def verify_history(port):
+    assert read_radar(port, 180) == [(85, 2), (72.5, 2), (78, 2), (75, 2), (89, 1)]
+    # The dashboard currently asks for all dates (days=0).
+    assert read_radar(port, 0) == [(63.33, 3), (55, 3), (58.67, 3), (56.67, 3), (89, 1)]
+    print("PASS dashboard radar aliases, precedence, sample sizes, normalisation, time-window and academic native readback")

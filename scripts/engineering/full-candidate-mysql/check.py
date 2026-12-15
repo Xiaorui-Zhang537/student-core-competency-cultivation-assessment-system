@@ -404,9 +404,8 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                                 "Normal administrator roster response changed across identical data.")
                         print("PASS old/new administrator browser first loads each use one request with identical responses; only new keeps latest search under reversed response order.")
                     course_report.verify(app_port, target, 89, roster_size=11)
-                    dashboard_radar.observe_prior(app_port, target, root / "candidate.jar", CheckError, root, "restored")
-                    dashboard_radar.seed_history(target)
-                    dashboard_radar.observe_prior(app_port, target, root / "candidate.jar", CheckError, root, "populated")
+                    dashboard_radar.read_radar(app_port, 0)
+                    print("PASS administrator radar uses the already restored classroom dataset")
                 if browser_course:
                     require(target.sql(b"""SELECT
                       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),
@@ -527,7 +526,7 @@ def execute(args):
                     "--spring.datasource.hikari.connection-timeout=5000"]
             java_args = [f"-Djava.io.tmpdir={temp}", "-jar", str(pinned), *cfg]
             with application(java, java_args, app_env, root) as app_port:
-                dashboard_radar.observe_prior(app_port, mysql, pinned, CheckError, root, "empty")
+                dashboard_radar.verify_empty(app_port)
                 seen = classroom(app_port)
                 persisted(mysql, seen)
                 if args.verify_course_report:
@@ -541,6 +540,28 @@ def execute(args):
                               browser, args.browser_course_progress, materials, args.verify_course_report, admin_baseline)
         finally:
             mysql.close()
+        if browser and args.verify_course_report:
+            # New owned fixture, separate from the classroom and recovery datasets.
+            radar_root = root / "radar"
+            radar_root.mkdir()
+            radar_mysql = DisposableMySql(radar_root, args.mysql_image)
+            try:
+                radar_port = radar_mysql.create()
+                initialize(radar_mysql, schema, table_count)
+                radar_temp, radar_cfg = app_options(radar_root)
+                radar_env = database_environment(clean_environment(radar_root), radar_port, radar_mysql.app_pass)
+                radar_cfg += ["--spring.sql.init.mode=never",
+                              "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
+                              "--spring.datasource.hikari.connection-timeout=5000"]
+                radar_launch = [f"-Djava.io.tmpdir={radar_temp}", "-jar", str(pinned), *radar_cfg]
+                with application(java, radar_launch, radar_env, radar_root) as app_port:
+                    dashboard_radar.verify_empty(app_port)
+                    dashboard_radar.seed_history(radar_mysql)
+                    dashboard_radar.verify_history(app_port)
+                    run_browser(browser, app_port, {"submission": 1, "grade": 1},
+                                radar_root, ["--admin-radar-only"], 150)
+            finally:
+                radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
 
 

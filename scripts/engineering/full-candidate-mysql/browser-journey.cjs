@@ -122,6 +122,24 @@ let stage='startup', browser, contexts=[];
     assert.equal(Number(graded.averageGrade), 89);
     console.log('PASS actual analytics ranking ten plus one and browser whole-class CSV from page two; UTF-8 name and revised 89 preserved');
   }
+  if (process.argv.includes('--admin-radar-only')) {
+    const admin = await login('admin',101,'/admin/courses');
+    stage = 'administrator opens console and sees the populated all-date radar';
+    const response = admin.waitForResponse(r=>is(r,'GET','/api/admin/dashboard/ability-radar-overview') &&
+      new URL(r.url()).searchParams.get('days')==='0');
+    await admin.goto(origin+'/admin/console',{waitUntil:'domcontentloaded'});
+    const radar = await good(await response);
+    assert.equal(radar.days,0);
+    assert.deepEqual(radar.dimensions.map(x=>[Number(x.value),Number(x.sampleSize)]),
+      [[63.33,3],[55,3],[58.67,3],[56.67,3],[89,1]]);
+    const title = admin.getByText('整体五维能力雷达',{exact:true});
+    await title.waitFor();
+    const chart = title.locator('../..').locator('canvas');
+    await chart.first().waitFor({state:'visible'});
+    await admin.getByText('当前时间窗口暂无有效能力评估数据，已展示基础维度占位。',{exact:true}).waitFor({state:'detached'});
+    console.log('PASS real administrator console loaded populated radar and rendered its chart');
+    return;
+  }
   if (process.argv.includes('--admin-overview-only')) {
     const admin = await login('admin',101,'/admin/courses');
     const old = process.argv.includes('--admin-roster-baseline');
