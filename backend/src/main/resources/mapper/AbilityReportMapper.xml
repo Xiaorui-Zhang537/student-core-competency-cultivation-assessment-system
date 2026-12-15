@@ -70,9 +70,17 @@
         WHERE r.id = #{id}
     </select>
 
-    <!-- 雷达统计：按课程/学生/作业筛选 AI 报告 -->
-    <select id="selectReportsForRadar" resultMap="AbilityReportResultMap">
-        SELECT <include refid="abilityReportColumns"/>
+    <resultMap id="RadarReportPayloadMap" type="com.noncore.assessment.mapper.AbilityReportMapper$RadarReportPayload">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="dimension_scores" javaType="java.lang.String"/>
+            <arg column="trends_analysis" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 雷达聚合只需要维度 JSON；id 保留空 JSON 报告行的映射。 -->
+    <select id="selectReportsForRadar" resultMap="RadarReportPayloadMap">
+        SELECT r.id, r.dimension_scores, r.trends_analysis
         FROM ability_reports r
         <where>
             <if test="courseId != null">r.course_id = #{courseId}</if>
