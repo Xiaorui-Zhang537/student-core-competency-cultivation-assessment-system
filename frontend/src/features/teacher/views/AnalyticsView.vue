@@ -602,8 +602,7 @@ const onCourseChange = async () => {
   radarStudentPool.value = []
   // 同步URL query，统一入口 /teacher/analytics?courseId=
   router.replace({ name: 'TeacherAnalytics', query: { courseId: selectedCourseId.value, studentId: selectedStudentId.value || undefined } })
-  teacherStore.fetchCourseAnalytics(selectedCourseId.value)
-  teacherStore.fetchClassPerformance(selectedCourseId.value)
+  void teacherStore.fetchCourseOverview(selectedCourseId.value)
   // 权重设置已废弃：不再初始化权重
   await loadStudentRanking()
   await loadRadarStudentPool()

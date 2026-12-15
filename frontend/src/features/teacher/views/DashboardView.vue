@@ -40,7 +40,7 @@
       </div>
 
     <!-- Analytics Content -->
-    <div v-else-if="selectedCourseId && courseAnalytics" class="space-y-8">
+    <div v-else-if="selectedCourseId && teacherStore.overviewReady" class="space-y-8">
         <!-- Stats Cards -->
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
           <start-card :label="t('teacher.dashboard.cards.totalStudents') as string" :value="n(safeAnalytics.totalStudents, 'integer')" tone="blue" :icon="UserGroupIcon" />
@@ -101,6 +101,7 @@ let chart: echarts.ECharts | null = null
 let resizeBound = false
 let darkObserver: { disconnect: () => void } | null = null
 let reRenderScheduled = false
+let active = true
 const onResize = () => chart?.resize()
 
 function gradeDistributionKey(dist: any[]): string {
@@ -118,7 +119,6 @@ const teacherCourseOptions = computed(() =>
   teacherCourses.value.map((c: { id: string | number; title: string }) => ({ label: c.title, value: String(c.id) }))
 )
 
-const loading = teacherStore.loading
 const courseAnalytics = computed(() => teacherStore.courseAnalytics)
 const classPerformance = computed(() => teacherStore.classPerformance)
 
@@ -130,15 +130,12 @@ const safeAnalytics = computed(() => ({
 }))
 
 const onCourseSelect = async () => {
-  if (!selectedCourseId.value) return
-  try {
-    await Promise.all([
-      teacherStore.fetchCourseAnalytics(selectedCourseId.value),
-      teacherStore.fetchClassPerformance(selectedCourseId.value),
-    ])
-  } catch { /* errors are handled in store */ }
+  const courseId = selectedCourseId.value
+  if (!courseId || !active || !(await teacherStore.fetchCourseOverview(courseId))) return
+  if (!active || courseId !== selectedCourseId.value) return
   // 关键：即便数据“看起来没变”（key 相同），切回页面后也要确保图表会 init/setOption
   await nextTick()
+  if (!active || courseId !== selectedCourseId.value) return
   initChart()
   chart?.resize()
 }
@@ -267,14 +264,18 @@ onMounted(async () => {
   if (!authStore.user) {
     await authStore.fetchUser()
   }
+  if (!active) return
   await courseStore.fetchCourses({ page: 1, size: 100 })
+  if (!active) return
   // 5. 使用过滤后的列表
   if (teacherCourses.value.length) {
     selectedCourseId.value = String(teacherCourses.value[0].id)
     await onCourseSelect()
   }
   // 预加载教师端命名空间
+  if (!active) return
   await loadLocaleMessages(locale.value as 'zh-CN' | 'en-US', ['teacher'])
+  if (!active) return
   if (!resizeBound) {
     window.addEventListener('resize', onResize)
     resizeBound = true
@@ -288,6 +289,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  active = false
   if (resizeBound) {
     window.removeEventListener('resize', onResize)
     resizeBound = false
