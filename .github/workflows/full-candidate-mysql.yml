@@ -22,23 +22,24 @@ jobs:
           test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
           test "$GITHUB_EVENT_NAME" = push
           root="$RUNNER_TEMP/stucore-full-mysql"
-          mkdir -p "$root/git" "$root/app" "$root/old" "$root/verify" "$root/front-before"
+          mkdir -p "$root/git" "$root/app" "$root/old" "$root/verify" "$root/front-before" "$root/teacher-before"
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
+          submission=55bae1fb74c33a8f35fabd8c585b75a4672ebabf
+          teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=08525c4a1e4763b9c2941e00ff5a33e9d154b775
+          expected_tree=ce138a6f52ccc9fb06cb47a1db87475b8f7d9e8e
           git -C "$root/git" init -q
-          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$frontend_before" "$earlier" "$GITHUB_SHA"
+          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
           combined=$(printf '%s\n' 'Ephemeral candidate merge' | git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$x" -p "$reconstruction" -p "$grading")
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = febd130769571839577e5253058db1f589287c03
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 710c21634f279f0a83e559fb780a4af1eb3f5ba1
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -46,6 +47,10 @@ jobs:
           # Both administrator bundles use the same running candidate backend.
           test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:backend")" = 3e810ce019ee29cb80b2318901b8ddeb2ff82ee7
           git -C "$root/git" archive "$frontend_baseline_tree" frontend | tar -x -C "$root/front-before"
+          teacher_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$teacher_before")
+          test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
+          test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = "$(git -C "$root/git" rev-parse "$tree:backend")"
+          git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
           echo "Verified earlier combined source tree: $old"
@@ -96,6 +101,11 @@ jobs:
           VITE_API_BASE_URL=/api npm run build
           (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend-before.sha256"
           sha256sum "$root/frontend-before.sha256"
+          cd "$root/teacher-before/frontend"
+          cmp package-lock.json <(git -C "$root/git" show ce138a6f52ccc9fb06cb47a1db87475b8f7d9e8e:frontend/package-lock.json)
+          cmp package.json "$root/app/frontend/package.json"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          VITE_API_BASE_URL=/api npm run build
           cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
 
@@ -115,7 +125,7 @@ jobs:
             --rollback-jar "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
             --rollback-sha256 "$(cat "$root/old.sha256")" \
             --verify-course-report --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
-            --browser-admin-baseline-dist "$root/front-before/frontend/dist" \
+            --browser-admin-baseline-dist "$root/front-before/frontend/dist" --browser-teacher-baseline-dist "$root/teacher-before/frontend/dist" \
             --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"
           kit="$root/verify/scripts/engineering/full-candidate-mysql"
           python3 -u "$kit/report_radar_history.py" "$root/app/backend/target/student-assessment-system-1.0.5.jar" \

@@ -446,6 +446,65 @@ let stage='startup', browser, contexts=[];
     console.log('PASS teacher sent one message; student reloaded, reopened and read it');
     return;
   }
+  if (process.argv.includes('--teacher-course-switch')) {
+    const teacher = await login('teacher',9,'/teacher/dashboard');
+    const old = process.argv.includes('--teacher-switch-baseline');
+    const older = 'Synthetic test course', newer = 'Empty overview fixture';
+    const card = teacher.getByText('总学生数',{exact:true}).locator('../../..');
+    const num = n => card.getByText(String(n),{exact:true});
+    const paths = id => ['/api/teachers/analytics/course/'+id, '/api/teachers/analytics/class-performance/'+id];
+    async function choose(label) {
+      await teacher.locator('.ui-pill--select').first().click();
+      await teacher.getByRole('button',{name:label,exact:true}).last().click();
+    }
+    await card.waitFor();
+    await choose(newer);
+    await num(0).waitFor();
+    stage = 'hold both real responses of an earlier teacher course';
+    let release, reached;
+    const gate = new Promise(r=>{release=r});
+    const ready = new Promise(r=>{reached=r});
+    const olderPaths = paths(7), newerPaths = paths(19);
+    const slow = u=>u.origin===origin && olderPaths.includes(u.pathname);
+    const seen = new Set();
+    const pause = async route => {
+      const actual = await route.fetch({timeout:15000});
+      assert.equal(actual.status(),200);
+      seen.add(new URL(route.request().url()).pathname);
+      if (seen.size===2) reached(true);
+      await gate;
+      await route.fulfill({response:actual});
+    };
+    await teacher.route(slow,pause);
+    try {
+      const held = olderPaths.map(p=>teacher.waitForResponse(r=>is(r,'GET',p)));
+      await choose(older);
+      const timer=setTimeout(()=>reached(false),20000);
+      try { assert.equal(await ready,true); } finally { clearTimeout(timer); }
+      const latest = newerPaths.map(p=>teacher.waitForResponse(r=>is(r,'GET',p)));
+      await choose(newer);
+      const latestData = await Promise.all(latest.map(async r=>good(await r)));
+      assert.deepEqual(latestData.map(x=>[x.course.id,x.totalStudents]),[[19,0],[19,0]]);
+      await num(0).waitFor();
+      stage = 'release the older teacher response pair after newer course has rendered';
+      release();
+      const heldData = await Promise.all(held.map(async r=>good(await r)));
+      assert.deepEqual(heldData.map(x=>[x.course.id,x.totalStudents]),[[7,11],[7,11]]);
+      if (old) {
+        await num(11).waitFor();
+      } else {
+        await teacher.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        await num(0).waitFor();
+        assert.equal(await num(11).count(),0);
+      }
+      assert.equal(await teacher.locator('.ui-pill--select').first().innerText(),newer);
+      console.log('PASS teacher dashboard rapid course switch '+(old?'baseline displayed stale 11':'candidate kept current 0'));
+    } finally {
+      release();
+      await teacher.unroute(slow,pause);
+    }
+    return;
+  }
   if (process.argv.includes('--report-only')) {
     await verifyBrowserReport(await login('teacher',9));
     return;

@@ -277,7 +277,7 @@ def attachment_manifest(folder):
     return summary
 
 
-def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False, materials=None, report=False, admin_baseline=None):
+def after_restore(java, root, env, cfg, image, source, observed, table_count, older=None, revision=False, browser=None, browser_course=False, materials=None, report=False, admin_baseline=None, teacher_baseline=None):
     # Reached only after the source app exits; there are no concurrent writes.
     began = time.monotonic()
     before = source.sql(b"SELECT @@server_uuid;")
@@ -403,6 +403,10 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                         require(signature(old_admin) == signature(current_admin),
                                 "Normal administrator roster response changed across identical data.")
                         print("PASS old/new administrator browser first loads each use one request with identical responses; only new keeps latest search under reversed response order.")
+                    if teacher_baseline:
+                        run_browser((teacher_baseline, *browser[1:]), app_port, revised,
+                                    root, ["--teacher-course-switch", "--teacher-switch-baseline"], 125)
+                        run_browser(browser, app_port, revised, root, ["--teacher-course-switch"], 125)
                     course_report.verify(app_port, target, 89, roster_size=11)
                     dashboard_radar.read_radar(app_port, 0)
                     print("PASS administrator radar uses the already restored classroom dataset")
@@ -486,6 +490,12 @@ def execute(args):
                       if args.browser_admin_baseline_dist else None)
     if admin_baseline is not None:
         require(admin_baseline != browser[0], "Use different baseline and candidate frontend directories.")
+    require(not args.browser_teacher_baseline_dist or (browser and args.verify_course_report),
+            "Teacher A/B needs the complete course report browser fixture.")
+    teacher_baseline = (args.browser_teacher_baseline_dist.resolve(strict=True)
+                        if args.browser_teacher_baseline_dist else None)
+    if teacher_baseline is not None:
+        require(teacher_baseline != browser[0], "Use different teacher baseline and candidate directories.")
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
         require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
@@ -537,7 +547,7 @@ def execute(args):
                     lesson_materials.persisted(mysql, materials)
             if args.verify_restore:
                 after_restore(java, root, env, java_args, args.mysql_image, mysql, seen, table_count, older, args.verify_revision,
-                              browser, args.browser_course_progress, materials, args.verify_course_report, admin_baseline)
+                              browser, args.browser_course_progress, materials, args.verify_course_report, admin_baseline, teacher_baseline)
         finally:
             mysql.close()
         if browser and args.verify_course_report:
@@ -578,6 +588,7 @@ def main():
                         help="Compare normal teacher CSV, list and DB after original/revised publishes")
     parser.add_argument("--browser-dist", type=Path)
     parser.add_argument("--browser-admin-baseline-dist", type=Path)
+    parser.add_argument("--browser-teacher-baseline-dist", type=Path)
     parser.add_argument("--browser-chrome", type=Path)
     parser.add_argument("--browser-driver", type=Path, help="Verified playwright-core module directory")
     parser.add_argument("--verify-revision", action="store_true",
