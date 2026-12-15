@@ -26,12 +26,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=2651f26985adf5c3b5ad8de0e45b3bdc60c2f8c2
+          submission=7b02f462032d4afaa159dd5e7d75cbf851260652
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=c2afb3d4bdd46d24ea99c0a8ce97fc4c504cc49a
+          expected_tree=e70957f1d30b2143ae696ae073c14409b014749e
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -39,7 +39,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = a2c10b9c7478d5b6ca7f33a5477c0f5b742764c6
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = ed148fb425a19247be598207dff47cfec65ce8c7
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -102,7 +102,7 @@ jobs:
           (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend-before.sha256"
           sha256sum "$root/frontend-before.sha256"
           cd "$root/teacher-before/frontend"
-          cmp package-lock.json <(git -C "$root/git" show c2afb3d4bdd46d24ea99c0a8ce97fc4c504cc49a:frontend/package-lock.json)
+          cmp package-lock.json <(git -C "$root/git" show e70957f1d30b2143ae696ae073c14409b014749e:frontend/package-lock.json)
           cmp package.json "$root/app/frontend/package.json"
           ln -s "$root/app/frontend/node_modules" node_modules
           VITE_API_BASE_URL=/api npm run build
@@ -124,7 +124,7 @@ jobs:
             --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java" --verify-restore \
             --rollback-jar "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
             --rollback-sha256 "$(cat "$root/old.sha256")" \
-            --verify-course-report --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
+            --verify-course-report --verify-teacher-selection --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
             --browser-admin-baseline-dist "$root/front-before/frontend/dist" --browser-teacher-baseline-dist "$root/teacher-before/frontend/dist" \
             --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"
           kit="$root/verify/scripts/engineering/full-candidate-mysql"
