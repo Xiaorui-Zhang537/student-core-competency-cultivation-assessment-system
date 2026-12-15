@@ -7,12 +7,13 @@
 | 版本 | 源码固定值与证据 | 不能据此放行的事项 |
 | --- | --- | --- |
 | 主分支 | `103fda81101cc4c3b1543ac7f760fdd2d96a57b5`。缺失的三份原始 Java 文件不在主分支，候选使用独立重建实现。 | 主分支可构建或线上就是该版本。 |
-| 最新候选（隔离验收通过） | 重建 `b06ba5dd45fe8605108dfb3ab7191b81334a4e19` + #3 `3d45db03d71f807fd276974c0ae39dad9feea7ae` + #5 `7b02f462032d4afaa159dd5e7d75cbf851260652`；组合树 `e70957f1d30b2143ae696ae073c14409b014749e`；Hosted JAR SHA-256 `7d9618f28c708ee9e8bf2e13c6c0d7e181c70e904ee082387ff6861cdee5ee4f`；前端文件清单 SHA-256 `d81ed4425abbf5222ac1293971968703ac61d5aefd3175980507c74fa2492ef5`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49646470926) 使用 MySQL 8.4.13 和 Chrome 158，通过 36 项 Java 测试、11 项脚本测试、教学与报表浏览器流程、冷恢复及回滚。新回归覆盖工作台和排行的迟到响应、真实选课与作业选项、手动切课清除旧学生及 A/B 作业、有效直达链接与缓存。 | 部分图表和维度解析响应为模拟；没有生产账号、真实数据和真实模型调用证据。 |
+| 最新候选（完整隔离验收通过） | #5 `f5d03eb062d8c34e1c51173ab92848a58abb6e59`；组合树 `ed8bb9ffafb20a0d723e4f085b049e132af4a620`，后端树 `39fa96b1bb92bd6f578f211538687bf6eee69b5a`，Hosted JAR SHA-256 `c3b63a9dc6801f21c1360f7f6a0aa950a8c27752cca8cdc908daa8fa1fa31919`。[专项 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49658717299) 对照同一批 200/501 名合成学生、空课和无作业课，报表 JSON/CSV 完全一致。总课时每次报表只调用一次 mapper；MyBatis 会话缓存已消除重复数据库读取，原生 SELECT 数不变。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49659234581) 在同一组合树通过浏览器、MySQL 8.4.13、36 项 Java 与 11 项脚本测试，含教师选课、教学/评分/附件、合成备份冷恢复与旧版回滚。 | 不把 mapper 调用减少说成数据库或延迟收益；仍无生产数据、真实模型和试点批准证据。 |
+| 上一完整候选（隔离验收通过） | 重建 `b06ba5dd45fe8605108dfb3ab7191b81334a4e19` + #3 `3d45db03d71f807fd276974c0ae39dad9feea7ae` + #5 `7b02f462032d4afaa159dd5e7d75cbf851260652`；组合树 `e70957f1d30b2143ae696ae073c14409b014749e`；Hosted JAR SHA-256 `7d9618f28c708ee9e8bf2e13c6c0d7e181c70e904ee082387ff6861cdee5ee4f`；前端文件清单 SHA-256 `d81ed4425abbf5222ac1293971968703ac61d5aefd3175980507c74fa2492ef5`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49646470926) 使用 MySQL 8.4.13 和 Chrome 158，通过 36 项 Java 测试、11 项脚本测试、教学与报表浏览器流程、冷恢复及回滚。新回归覆盖工作台和排行的迟到响应、真实选课与作业选项、手动切课清除旧学生及 A/B 作业、有效直达链接与缓存。 | 部分图表和维度解析响应为模拟；没有生产账号、真实数据和真实模型调用证据。 |
 | 此前待验版（Maven 限流） | 重建 `b06ba5dd45fe8605108dfb3ab7191b81334a4e19` + #3 `3d45db03d71f807fd276974c0ae39dad9feea7ae` + #5 `2651f26985adf5c3b5ad8de0e45b3bdc60c2f8c2`；组合树 `c2afb3d4bdd46d24ea99c0a8ce97fc4c504cc49a`。JDK 17 的 36 个测试和固定前端版本的生产构建通过。Chromium 用合成排行响应验明：切课时首屏排行请求 2→1，迟到的旧排行不覆盖当前课程，正常翻页。 | [本版完整 MySQL 回归](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49569481964) 固定源码校验通过，但 Maven Central 下载依赖返回 429，未进入浏览器和原生 MySQL 阶段。 |
 | 上一份待完整复验版 | #5 `55bae1fb74c33a8f35fabd8c585b75a4672ebabf`；组合树 `ce138a6f52ccc9fb06cb47a1db87475b8f7d9e8e`。实际 Spring Boot/H2 + Chromium 验证了工作台切课：旧版迟到响应显示 11 人，新版保持空课的 0 人。 | [本版完整 MySQL 回归](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49526071962/attempts/3) 同样在 Maven 下载阶段受限。 |
 | 此前完整通过版 | 同一重建和 #3，#5 为 `0bdeb3d3e04729d04749a022bb590ff59dfe0f49`；组合树 `08525c4a1e4763b9c2941e00ff5a33e9d154b775`，Hosted JAR SHA-256 `7d9618f28c708ee9e8bf2e13c6c0d7e181c70e904ee082387ff6861cdee5ee4f`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49513689537)（MySQL 8.4.13、Chrome 158）：师生教学/评分、附件、通知、管理员报表、冷恢复、旧版回退读回、历史雷达通过。 | 教师切课补丁之后的完整回归、真实账号与数据、真实备份恢复时间和生产容量。 |
 
-以上候选版本的后端源码树相同（`bbf7a3efef5e662db4c3d32689e1be8933e3942b`），最新改动为前端；本轮完整 CI 已一起验证最新前端和固定后端。H2 本地包的散列不等于 Hosted JAR 散列。
+截至 `e70957f1` 的候选使用后端树 `bbf7a3efef5e662db4c3d32689e1be8933e3942b`；最新 `ed8bb9ff` 保持前端不变，并包含报表课时重构。H2 本地包的散列不等于 Hosted JAR 散列。
 
 ## 实测范围
 
@@ -24,7 +25,7 @@
 
 | 尚未完成 | 需要留下的证据 | 不通过就怎么处理 |
 | --- | --- | --- |
-| 后续候选变更后的完整回归 | 上述通过记录只适用于 `e70957f1d30b2143ae696ae073c14409b014749e`。如继续修改，重新固定组合树及构建散列，复验原生 MySQL 和浏览器流程。 | 不借用旧版结果为新候选放行，也不自动部署历史版。 |
+| 后续候选变更后的完整回归 | 最新通过记录对应 `ed8bb9ffafb20a0d723e4f085b049e132af4a620`。如继续修改，重新固定组合树及构建散列，复验原生 MySQL 和浏览器流程。 | 不借用旧版结果为新候选放行，也不自动部署历史版。 |
 | 角色与数据范围 | 按批准的测试课程核对学生、授课教师、管理员各自应看到的名单、成绩、附件、导出与通知；用合成身份，记录操作者与预期范围。 | 有错课、错人、越界数据或记录写错就停止试点。 |
 | 备份、存储和回退 | 由获准环境的维护人核对 DB 和附件的可恢复备份、文件关联及散列、恢复时长、旧版读回，并记录执行人与回退批准人。 | 未确认恢复件、挂载路径或处置人，不发布。 |
 | 试点批准与监控 | 负责人确认试点范围、使用日期、网关与凭据来源，明确观测错误率、提交一致性、P95 及连接和行锁等待；阈值按获准试点负载另定。 | 未明确授权不启动。出现错写、丢写或错权限立即停写复核；按签认方案决定回退。 |
