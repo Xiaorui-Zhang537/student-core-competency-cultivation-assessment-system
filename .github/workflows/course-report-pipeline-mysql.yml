@@ -1,4 +1,4 @@
-name: Course report cumulative query comparison (isolated)
+name: Course report search query comparison (isolated)
 
 on:
   push:
@@ -26,10 +26,10 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=a9c084f550d448c7d14ba6fffa817bf057b75c28
-          earlier=6f6982d1f7fab06a2830ab3f71e767ab4a394103
-          earlier_tree=88a83e91e8631f217e3374cf122fc6cef16abc1d
-          expected_tree=ca5d69b2f35cf000a70493f80d5d48b23ecd914c
+          submission=86888a0723aa3d35b53a11c12335a7cb3101fc9a
+          earlier=7984a6778f5c7bd6465169aa576e87a3f9781041
+          earlier_tree=f8cb82254df3e28e9e6f592c2b3933ab847638d9
+          expected_tree=13200d6f6550925b029459dedfeb223987eeab4f
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -37,7 +37,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 834cd653cc6d61a684856395cc683e2540ed7eb5
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = febd130769571839577e5253058db1f589287c03
           git -C "$root/git" archive "$tree" backend | tar -x -C "$root/app"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
@@ -62,7 +62,7 @@ jobs:
           old="$root/old/backend/target/student-assessment-system-1.0.5.jar"
           current="$root/app/backend/target/student-assessment-system-1.0.5.jar"
           python3 -m unittest discover -s "$kit" -p 'test_*.py' -q
-          python3 -u "$kit/compare_report_pipeline.py" \
+          python3 -u "$kit/compare_report_search.py" \
             --old "$old" --old-sha "$(sha256sum "$old" | cut -d ' ' -f1)" \
             --current "$current" --current-sha "$(sha256sum "$current" | cut -d ' ' -f1)" \
             --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
