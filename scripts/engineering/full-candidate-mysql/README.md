@@ -191,3 +191,7 @@ MySQL 8.4.13 下，列表、完整 CSV、按学生筛选的 CSV 逐项相同，�
 - [原候选对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49468288437)，job `152282020098`、测试树 `52ff9d2f5f90bd0f9251684b8d385125aa78249c`。空库的正常管理员请求成功；冷恢复后有课堂数据、以及加上合成历史报告数据后，两种时间窗口均返回 HTTP 500。原包 SQL 在 MySQL 8.4.13 报 3143；只引用四个中文 JSON 字段名的对照在同一数据上返回五维。
 - [完整修复验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49469165464)，job `152284907993`、测试树 `482f88815d47c34884b36a139378675a1c5a4f68`。草稿 #5 `7984a6778f5c7bd6465169aa576e87a3f9781041`，组合树 `f8cb82254df3e28e9e6f592c2b3933ab847638d9`，前端子树仍为 `febd130769571839577e5253058db1f589287c03`，JAR SHA-256 `4b0031ee38d876ddc74c2e2f51256189a86327e24f499ec03c74981fb774eb68`。产品差异仅四个中文 JSON 字段的路径引号，不改旧字段优先顺序、分值换算、时间窗口、成绩汇总、权限或 DDL。
 - 正常管理员 API 验证空数据返回有序五维和零样本，恢复后的课堂数据可读。独立合成库验证 180 天和全时段的数值与样本数，含英文别名优先、中文回退、5 分制换算、月报／已删除账号排除和学业成绩对账。Chrome 验证管理员控制台实际读取全时段五维结果并渲染雷达图。既有教学、通知、报表和隔离冷恢复/旧版读回通过。无真实学生、生产部署或模型变动。
+
+### 课程学生报表：先搜索，再计算
+
+在已经鉴权的课程名单上按原展示姓名/学号匹配，再执行进度、成绩和雷达计算；没有搜索时仍处理全部名单，不改变筛选、排序、评分与汇总。对照 MySQL 8.4.13 原生 `Com_select`：200 人搜索一人（列表及 CSV）1018→23，无匹配 1018→6；501 人搜索一人（CSV）2533→25。未搜索的分页和全量导出查询数不变，配对 JSON 与解析后的 CSV 行一致。见 [配对验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49476048634)。这些是合成课堂中的数据库查询次数，不是生产延迟或上线许可。
