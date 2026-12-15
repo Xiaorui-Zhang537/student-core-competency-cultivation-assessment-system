@@ -72,29 +72,30 @@ let stage='startup', browser, contexts=[];
   }
   async function verifyBrowserReport(teacher) {
     const reportPath = '/api/teachers/analytics/course/7/students';
-    const rankingResponse = (page) => teacher.waitForResponse(r => {
+    const rankingResponse = (page, size=10) => teacher.waitForResponse(r => {
       const params = new URL(r.url()).searchParams;
       return is(r, 'GET', reportPath) && params.get('page') === String(page) &&
-        params.get('size') === '10' && params.get('sortBy') === 'radar';
+        params.get('size') === String(size) && params.get('sortBy') === 'radar';
     });
     const pick = teacher.getByRole('button', {name:'选为分析对象', exact:true});
     const rankingRows = teacher.locator('li').filter({has:pick});
-    async function assertRanking(response, page, count) {
+    async function assertRanking(response, page, count, batch=count) {
       const data = await good(response);
       assert.equal(data.total, 11);
-      assert.equal(data.items.length, count);
+      assert.equal(data.items.length, batch);
+      const visible = data.items.slice(0,count);
       await teacher.locator('.pg-current').filter({hasText:new RegExp('^'+page+'$')}).waitFor();
-      for (const [index, item] of data.items.entries()) {
+      for (const [index, item] of visible.entries()) {
         await rankingRows.nth(index).getByText(item.studentName, {exact:true}).waitFor();
       }
       assert.equal(await rankingRows.count(), count);
-      return data.items.map(item => Number(item.studentId));
+      return visible.map(item => Number(item.studentId));
     }
     stage = 'open classroom analytics and verify the first ranking page';
-    const pageOne = rankingResponse(1);
+    const pageOne = rankingResponse(1,1000);
     await teacher.goto(origin + '/teacher/analytics?courseId=7', {waitUntil:'domcontentloaded'});
     await teacher.getByRole('heading', {name:'学生表现排行', exact:true}).waitFor();
-    const ids = await assertRanking(await pageOne, 1, 10);
+    const ids = await assertRanking(await pageOne, 1, 10, 11);
 
     stage = 'click next in the ranking and verify the second page';
     const [pageTwo] = await Promise.all([rankingResponse(2), teacher.getByRole('button', {name:'下一页', exact:true}).click()]);
@@ -471,7 +472,7 @@ let stage='startup', browser, contexts=[];
     stage='hold older real ranking responses and switch course';
     let release,ready;
     const gate=new Promise(r=>release=r), reached=new Promise(r=>ready=r);
-    const routeOlder=u=>hit(u,7,10);
+    const routeOlder=u=>hit(u,7,1000);
     const paused=async route=>{
       const result=await route.fetch({timeout:15000});
       assert.equal(result.status(),200);
@@ -481,7 +482,7 @@ let stage='startup', browser, contexts=[];
     };
     await teacher.route(routeOlder,paused);
     try {
-      const earlier=response(7,10);
+      const earlier=response(7,1000);
       await choose('Synthetic test course');
       await Promise.race([reached, new Promise((_,r)=>{const t=setTimeout(()=>r(Error('older request not observed')),15000);t.unref()})]);
       await teacher.waitForURL(u=>u.searchParams.get('courseId')==='7');
@@ -496,7 +497,8 @@ let stage='startup', browser, contexts=[];
       assert.equal(await pick.count(),0);
       await empty.waitFor();
       assert.equal(await teacher.locator('.ui-pill--select').first().innerText(),'Empty overview fixture');
-      assert.equal(made.filter(u=>hit(u,7,10)).length,1);
+      assert.equal(made.filter(u=>hit(u,7,1000)).length,1);
+      assert.equal(made.filter(u=>hit(u,7,10)).length,0);
     } finally {
       release();
       await teacher.unroute(routeOlder,paused);
@@ -504,20 +506,45 @@ let stage='startup', browser, contexts=[];
     stage='normal pagination then switch from page two';
     const pool=response(7,1000);
     await choose('Synthetic test course');
-    assert.equal((await good(await pool)).total,11);
+    const full=await good(await pool);
+    assert.equal(full.total,11);
+    await pick.nth(9).waitFor();
     assert.equal(await pick.count(),10);
+    for (const [i,item] of full.items.slice(0,10).entries()) {
+      await teacher.locator('li').filter({has:pick}).nth(i)
+        .getByText(item.studentName,{exact:true}).waitFor();
+    }
     const [p2]=await Promise.all([response(7,10,2),teacher.getByRole('button',{name:'下一页',exact:true}).click()]);
     const pg2=await good(p2);
     assert.equal(pg2.items.length,1);
     await teacher.getByText(pg2.items[0].studentName,{exact:true}).first().waitFor();
     assert.equal(await pick.count(),1);
-    const existing=made.filter(u=>hit(u,19,10)).length;
+    const existing=made.filter(u=>hit(u,19,1000)).length;
     const finalPool=response(19,1000);
     await choose('Empty overview fixture');
     assert.equal((await good(await finalPool)).total,0);
     await empty.waitFor();
-    assert.equal(made.filter(u=>hit(u,19,10)).length-existing,1);
-    console.log('PASS actual MySQL analytics ranking: delayed prior rows ignored; pagination and switch from page 2 passed with one first-page request');
+    assert.equal(made.filter(u=>hit(u,19,1000)).length-existing,1);
+    assert.equal(made.filter(u=>hit(u,19,10)).length,0);
+    const failure=u=>hit(u,7,1000);
+    const failPool=route=>route.fulfill({
+      status: 200, contentType: 'application/json',
+      body: JSON.stringify({code:200,data:{items:[],total:11}})
+    });
+    await teacher.route(failure,failPool);
+    try {
+      const fallback=response(7,10);
+      await choose('Synthetic test course');
+      const data=await good(await fallback);
+      assert.equal(data.total,11);
+      assert.deepEqual(data.items,full.items.slice(0,10));
+      await pick.nth(9).waitFor();
+      assert.equal(await pick.count(),10);
+      assert.equal(made.filter(u=>hit(u,7,10)).length,1);
+    } finally {
+      await teacher.unroute(failure,failPool);
+    }
+    console.log('PASS actual MySQL analytics ranking: one initial pool request, identical order, stale switching guarded, native pagination and partial-pool fallback');
     return;
   }
 
