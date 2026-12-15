@@ -49,3 +49,5 @@ jobs:
           [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
           python3 -u "$kit/profile_report_selects.py" "$jar" --sha "$(sha256sum "$jar" | cut -d ' ' -f1)" \
             --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
+          python3 -u "$kit/report_radar_history.py" "$jar" --sha "$(sha256sum "$jar" | cut -d ' ' -f1)" \
+            --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
