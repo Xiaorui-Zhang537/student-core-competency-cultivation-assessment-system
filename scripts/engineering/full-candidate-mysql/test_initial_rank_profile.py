@@ -41,5 +41,36 @@ class InitialRankProfileTest(unittest.TestCase):
         self.assertEqual(len(summary["samples"]["after"]), 8)
 
 
+    def test_projection_keeps_roster_order_and_only_reduces_bytes(self):
+        items = [{"studentId": sid, "studentName": f"合成学生 {sid}", "dimensionScores": {"A": 70}, "progress": 50}
+                 for sid in range(2001, 2201)]
+        sql = 0
+
+        def count(_db):
+            nonlocal sql
+            sql += 1
+            return sql
+
+        def fetch(route, _token):
+            nonlocal sql
+            sql += 1017
+            size = 10 if "&size=10&" in route else 1000
+            data = {"total": len(items), "items": items[:size], "averageProgress": 50,
+                    "averageGrade": 70.0, "activeStudents": 0, "passRate": 100.0}
+            if "&includeStudentOptions=true" in route:
+                data["studentOptions"] = [{k: row[k] for k in ("studentId", "studentName")} for row in items]
+            return 200, json.dumps({"code": 200, "data": data}, ensure_ascii=False).encode()
+
+        log = io.StringIO()
+        with patch.object(profile.journey, "login", return_value="fixture-only"), patch.object(
+                profile.journey, "call", side_effect=fetch), patch.object(profile.journey, "BASE", None), patch.object(
+                profile.report_scale, "select_count", side_effect=count), contextlib.redirect_stdout(log):
+            profile.measure_projection(12345, object(), len(items))
+        report = json.loads(log.getvalue().splitlines()[0].split("=", 1)[1])
+        self.assertLess(report["median"]["projection"]["bytes"], report["median"]["legacy"]["bytes"])
+        self.assertEqual(report["median"]["projection"]["selects"], report["median"]["legacy"]["selects"])
+        self.assertEqual(len(report["samples"]["projection"]), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
