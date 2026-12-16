@@ -312,6 +312,12 @@ const keyword = ref('')
 const currentPeerId = computed(() => props.peerId ?? chat.peerId)
 const currentPeerName = computed(() => props.peerName ?? chat.peerName)
 const currentCourseId = computed(() => props.courseId ?? chat.courseId)
+// 列表点击和 peer 监听可能对应同一次选择。只让点击入口加载消息；外部打开仍走监听。
+type PeerPick = { id: string | number; courseId: string | number | null; watched: boolean }
+let activePick: PeerPick | undefined
+const isCurrentPick = (pick: PeerPick) =>
+  activePick === pick && props.open && currentPeerId.value === pick.id && currentCourseId.value === pick.courseId
+
 const hasActivePeer = computed(() => !!currentPeerId.value)
 const peerActiveId = computed(() => currentPeerId.value ? String(currentPeerId.value) : '')
 // 发送不再受角色或会话激活限制
@@ -407,10 +413,14 @@ const peerAvatarMap = ref<Record<string, string>>({})
 type AvatarRequests = Map<string, Promise<void>>
 let avatarRequests: AvatarRequests | null = new Map()
 watch([() => auth.user?.id, () => auth.userRole, () => auth.isAuthenticated], () => {
+  activePick = undefined
   avatarRequests = auth.isAuthenticated ? new Map() : null
   peerAvatarMap.value = {}
 }, { flush: 'sync' })
-onBeforeUnmount(() => { avatarRequests = null })
+onBeforeUnmount(() => {
+  activePick = undefined
+  avatarRequests = null
+})
 
 const getPeerAvatar = (pid: string | number | undefined | null): string => {
   if (!pid) return ''
@@ -696,12 +706,18 @@ async function markAllReadForCurrentPeer() {
   } catch {}
 }
 
-const load = async () => {
+const load = async (pick?: PeerPick) => {
   if (!currentPeerId.value) return
   loadingMessages.value = true
   const paramsBase: any = { page: page.value, size: size.value }
   const courseParam = currentCourseId.value ? Number(currentCourseId.value) : undefined
-  const res: any = await chatApi.getMessages(currentPeerId.value as any, { ...paramsBase, courseId: courseParam })
+  const request = () => chatApi.getMessages(currentPeerId.value as any, { ...paramsBase, courseId: courseParam })
+  const res: any = await request().catch(err => {
+    // 原来两个入口任一成功即可。只在合并过的首查失败、且仍是本次选择时补查一次。
+    const transient = err?.code === 0 || (err?.code >= 500 && err?.code < 600)
+    if (!transient || !pick?.watched || !isCurrentPick(pick)) throw err
+    return request()
+  })
   const list = (res?.items || []).map((n: any) => ({
     id: n.id,
     content: n.content,
@@ -914,17 +930,24 @@ const pickEmoji = async (e: string) => { await onEmoji(e) }
 const choosePeer = async (id: string | number, name?: string | null, cId?: string | number | null) => {
   // 仅设置会话，不强制切换标签，避免跳回“最近”
   const pickedAvatar = getContactAvatar(id) || getPeerAvatar(id) || ''
-  chat.setPeer(id, name ?? null, (cId ?? props.courseId) ?? null, pickedAvatar || null)
+  const pick = { id, courseId: (cId ?? props.courseId) ?? null, watched: false }
+  activePick = pick
+  chat.setPeer(id, name ?? null, pick.courseId, pickedAvatar || null)
   // 受控模式同步父组件
   try { emit('update:peerId', id) } catch {}
   try { emit('update:peerName', name ?? null) } catch {}
-  try { emit('update:courseId', (cId ?? props.courseId) ?? null) } catch {}
+  try { emit('update:courseId', pick.courseId) } catch {}
   await nextTick()
   try {
+    if (!isCurrentPick(pick)) return
     // 先清空本地消息，避免旧会话内容闪烁
     messages.value = []
-    await load()
-  } catch {}
+    await load(pick)
+  } catch {
+    if (isCurrentPick(pick)) loadingMessages.value = false
+  } finally {
+    if (activePick === pick) activePick = undefined
+  }
   try { await ensurePeerAvatar(String(id)) } catch {}
 }
 
@@ -1048,10 +1071,14 @@ watch(
   }
 )
 watch(() => [props.peerId, chat.peerId], async () => {
+  // 等待头像前记录来源；头像慢时，点击入口也能立即开始加载消息。
+  const pick = activePick && isCurrentPick(activePick) ? activePick : undefined
+  if (pick) pick.watched = true
+  else activePick = undefined
   if (currentPeerId.value) {
     try { await ensurePeerAvatar(String(currentPeerId.value)) } catch {}
   }
-  await load()
+  if (!pick) await load()
 })
 
 // 发送输入区键盘行为：Enter 发送，Shift+Enter 换行
