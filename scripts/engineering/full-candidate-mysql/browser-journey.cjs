@@ -457,7 +457,7 @@ let stage='startup', browser, contexts=[];
       await teacher.getByRole('button',{name:label,exact:true}).last().click();
     };
     const expectLastOption = async option => {
-      const studentMenu = teacher.locator('.ui-pill--select').nth(1);
+      const studentMenu = teacher.locator('.ui-pill--select').filter({hasText:/^请选择学生$/});
       await studentMenu.click();
       await teacher.locator('.ui-popover-menu').getByRole('button',{name:option.studentName,exact:true}).waitFor();
       await studentMenu.click();
