@@ -263,7 +263,7 @@ import { useCourseStore } from '@/stores/course'
 import { useAuthStore } from '@/stores/auth'
 import { useUIStore } from '@/stores/ui'
 import { teacherApi } from '@/api/teacher.api'
-import type { CourseStudentPerformanceItem } from '@/types/teacher'
+import type { CourseStudentOption, CourseStudentPerformanceItem } from '@/types/teacher'
 import Card from '@/components/ui/Card.vue'
 import StartCard from '@/components/ui/StartCard.vue'
 import Button from '@/components/ui/Button.vue'
@@ -303,7 +303,8 @@ const { t, n, locale } = useI18n()
 // 状态
 const selectedCourseId = ref<string | null>(null)
 const topStudents = ref<CourseStudentPerformanceItem[]>([])
-const radarStudentPool = ref<CourseStudentPerformanceItem[]>([])
+const radarStudentPool = ref<CourseStudentOption[]>([])
+const initialTopStudents = ref<CourseStudentPerformanceItem[]>([])
 const studentTotal = ref<number>(0)
 const rankingPage = ref(1)
 const rankingPageSize = ref(10)
@@ -421,22 +422,40 @@ const loadStudentRanking = async (includeStudentPool = false) => {
   try {
     let items: CourseStudentPerformanceItem[] | undefined
     let resolvedTotal = 0
-    // 首次进入用同一份雷达排序结果填下拉框和首页；正常翻页仍走服务端。
+    // 首页只取当前页完整数据；下拉名单与首页共用同一次排序。
     if (includeStudentPool && requestPage === 1) {
       try {
-        const pool = await teacherApi.getCourseStudentPerformance(courseId, {
-          page: 1, size: 1000, sortBy: 'radar'
+        const first = await teacherApi.getCourseStudentPerformance(courseId, {
+          page: 1, size: requestSize, sortBy: 'radar', includeStudentOptions: true
         })
         if (!isCourseCurrent()) return
-        const total = pool?.total
-        if (Array.isArray(pool?.items) && Number.isFinite(total) && total >= 0 &&
-          pool.items.length >= Math.min(total, requestSize)) {
-          radarStudentPool.value = normalizePerformanceItems(pool.items)
-          items = radarStudentPool.value.slice(0, requestSize)
+        const total = first?.total
+        if (Array.isArray(first?.items) && Number.isFinite(total) && total >= 0 &&
+          first.items.length === Math.min(total, requestSize)) {
+          items = normalizePerformanceItems(first.items)
           resolvedTotal = total
+          initialTopStudents.value = items.slice(0, 10)
+        }
+        if (Array.isArray(first?.studentOptions) && Number.isFinite(total) &&
+          first.studentOptions.length === Math.min(total, 1000)) {
+          radarStudentPool.value = first.studentOptions.map(option => ({
+            studentId: option.studentId,
+            studentName: resolveUserDisplayName(option) || `#${option.studentId}`
+          }))
+        } else {
+          // 后端回滚或名单不完整时，兼容旧版大列表；失败也保留已取到的首页。
+          const legacy = await teacherApi.getCourseStudentPerformance(courseId, {
+            page: 1, size: 1000, sortBy: 'radar'
+          })
+          if (!isCourseCurrent()) return
+          if (Array.isArray(legacy?.items) && legacy.items.length === Math.min(legacy.total, 1000)) {
+            const legacyItems = normalizePerformanceItems(legacy.items)
+            radarStudentPool.value = legacyItems.map(({ studentId, studentName }) => ({ studentId, studentName }))
+            initialTopStudents.value = legacyItems.slice(0, 10)
+          }
         }
       } catch {
-        // 大列表失败时，仍尝试加载通常的排行首页。
+        // 首次请求失败时，仍尝试通常的排行请求。
       }
     }
     if (!isCurrent()) return
@@ -486,15 +505,15 @@ const teacherCourses = computed(() => {
 const courseSelectOptions = computed(() => teacherCourses.value.map((c: any) => ({ label: String(c.title || ''), value: String(c.id) })))
 // 学生下拉选项：对 1000 条 map 做简单缓存，避免频繁重算造成卡顿
 const studentOptionsCache = ref<{ key: string; options: Array<{ label: string; value: any }> }>({ key: '', options: [] })
-function studentListKey(list: CourseStudentPerformanceItem[]): string {
+function studentListKey(list: CourseStudentOption[]): string {
   // 仅用 studentId 作为稳定 key，降低计算成本
   return (list || []).map(s => String(s?.studentId ?? '')).join('|')
 }
 const studentSelectOptions = computed(() => {
-  const base = (radarStudentPool.value.length ? radarStudentPool.value : topStudents.value) as CourseStudentPerformanceItem[]
+  const base = (radarStudentPool.value.length ? radarStudentPool.value : topStudents.value)
   const k = `${String(locale.value)}::${studentListKey(base)}`
   if (studentOptionsCache.value.key === k && studentOptionsCache.value.options.length) return studentOptionsCache.value.options
-  const options = [{ label: t('teacher.analytics.charts.selectStudent') as string, value: null as any }, ...base.map((s: CourseStudentPerformanceItem) => ({ label: s.studentName, value: String(s.studentId) }))]
+  const options = [{ label: t('teacher.analytics.charts.selectStudent') as string, value: null as any }, ...base.map(s => ({ label: s.studentName, value: String(s.studentId) }))]
   studentOptionsCache.value = { key: k, options }
   return options
 })
@@ -614,6 +633,7 @@ const onCourseChange = async () => {
   if (rankingPage.value !== 1) rankingPage.value = 1
   topStudents.value = []
   radarStudentPool.value = []
+  initialTopStudents.value = []
   void teacherStore.fetchCourseOverview(courseId)
   // 权重设置已废弃：不再初始化权重
   await loadStudentRanking(true)
@@ -748,7 +768,7 @@ const askAiForAnalytics = () => {
   if (!selectedCourseId.value) return
   const ca = safeCourseAnalytics.value
   const dist: any[] = (teacherStore.classPerformance as any)?.gradeDistribution || []
-  const rankingSource = radarStudentPool.value.length ? radarStudentPool.value : topStudents.value
+  const rankingSource = initialTopStudents.value.length ? initialTopStudents.value : topStudents.value
   const top = (rankingSource || []).slice(0, 10).map(s => ({
     studentId: s.studentId,
     studentName: s.studentName,

@@ -17,6 +17,12 @@ public interface AnalyticsQueryService {
 
     // Removed unused analytics placeholders to simplify API surface
 
+    default CourseStudentPerformanceResponse getCourseStudentPerformance(Long teacherId, Long courseId, Integer page, Integer size,
+                                                                        String search, String sortBy, String activityFilter, String gradeFilter, String progressFilter) {
+        return getCourseStudentPerformance(teacherId, courseId, page, size, search, sortBy, activityFilter, gradeFilter, progressFilter, false);
+    }
+
     CourseStudentPerformanceResponse getCourseStudentPerformance(Long teacherId, Long courseId, Integer page, Integer size,
-                                                                String search, String sortBy, String activityFilter, String gradeFilter, String progressFilter);
+                                                                String search, String sortBy, String activityFilter, String gradeFilter, String progressFilter,
+                                                                boolean includeStudentOptions);
 } 

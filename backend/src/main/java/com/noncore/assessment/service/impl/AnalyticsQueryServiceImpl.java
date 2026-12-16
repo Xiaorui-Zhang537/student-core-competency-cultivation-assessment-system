@@ -208,7 +208,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
     @Override
     public CourseStudentPerformanceResponse getCourseStudentPerformance(Long teacherId, Long courseId, Integer page, Integer size,
-                                                                        String search, String sortBy, String activityFilter, String gradeFilter, String progressFilter) {
+                                                                        String search, String sortBy, String activityFilter, String gradeFilter, String progressFilter,
+                                                                        boolean includeStudentOptions) {
         logger.info("获取课程学生表现列表，教师ID: {}, 课程ID: {}, page: {}, size: {}", teacherId, courseId, page, size);
         Course course = courseMapper.selectCourseById(courseId);
         boolean isAdmin = isAdminUser(teacherId);
@@ -402,6 +403,9 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                 .page(p)
                 .size(sz)
                 .items(pageItems)
+                .studentOptions(includeStudentOptions ? items.stream().limit(1000)
+                        .map(item -> new CourseStudentPerformanceResponse.StudentOption(item.getStudentId(), item.getStudentName()))
+                        .toList() : null)
                 .averageProgress(avgProgress)
                 .averageGrade(avgGrade)
                 .activeStudents(activeCount)

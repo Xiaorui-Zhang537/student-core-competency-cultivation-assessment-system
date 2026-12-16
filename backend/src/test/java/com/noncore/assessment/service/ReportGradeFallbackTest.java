@@ -1,5 +1,6 @@
 package com.noncore.assessment.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.dto.request.AbilityRadarQuery;
 import com.noncore.assessment.dto.response.AbilityRadarResponse;
 import com.noncore.assessment.dto.response.CourseStudentPerformanceItem;
@@ -19,7 +20,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 
 class ReportGradeFallbackTest {
     @Test
@@ -75,6 +76,49 @@ class ReportGradeFallbackTest {
                 "no-such-learner", null, null, null, null);
         assertEquals(0, emptyReport.getTotal());
         assertEquals(1, lessonCountCalls.get());
+    }
+
+    @Test
+    void projectsOnlyNamesAndIdsInExistingRankOrderWithLegacyLimit() {
+        var course = new Course();
+        course.setTeacherId(9L);
+        var roster = LongStream.iterate(1002, id -> id > 0, id -> id - 1)
+                .mapToObj(ReportGradeFallbackTest::student).toList();
+        var service = new AnalyticsQueryServiceImpl(
+                stub(UserMapper.class, (name, args) -> name.equals("selectUserById") ? null : roster),
+                stub(CourseMapper.class, (name, args) -> course),
+                stub(AssignmentMapper.class, (name, args) -> List.of()),
+                stub(GradeMapper.class, (name, args) -> List.of()),
+                stub(LessonProgressMapper.class, (name, args) -> List.of()),
+                stub(LessonMapper.class, (name, args) -> 4),
+                stub(EnrollmentMapper.class, (name, args) -> List.of()),
+                stub(SubmissionMapper.class, (name, args) -> List.of()),
+                stub(AbilityAnalyticsService.class, (name, args) -> null));
+        var legacy = service.getCourseStudentPerformance(9L, 7L, 1, 1000, null, "radar", null, null, null);
+        var first = service.getCourseStudentPerformance(9L, 7L, 1, 10, null, "radar", null, null, null, true);
+        assertEquals(1002, first.getTotal());
+        assertEquals(legacy.getItems().subList(0, 10), first.getItems());
+        assertEquals(legacy.getAverageProgress(), first.getAverageProgress());
+        assertEquals(legacy.getAverageGrade(), first.getAverageGrade());
+        assertEquals(legacy.getActiveStudents(), first.getActiveStudents());
+        assertEquals(legacy.getPassRate(), first.getPassRate());
+        assertEquals(1000, first.getStudentOptions().size());
+        for (int i = 0; i < 1000; i++) {
+            var row = legacy.getItems().get(i);
+            var option = first.getStudentOptions().get(i);
+            assertEquals(row.getStudentId(), option.studentId());
+            assertEquals(row.getStudentName(), option.studentName());
+        }
+
+        var mapper = new ObjectMapper();
+        var oldJson = mapper.valueToTree(legacy);
+        var newJson = mapper.valueToTree(first);
+        assertFalse(oldJson.has("studentOptions"));
+        assertEquals(2, newJson.path("studentOptions").get(0).size());
+        assertTrue(newJson.toString().length() < oldJson.toString().length());
+        var empty = service.getCourseStudentPerformance(9L, 7L, 1, 10, "no-such-learner", "radar", null, null, null, true);
+        assertEquals(0, empty.getTotal());
+        assertEquals(List.of(), empty.getStudentOptions());
     }
 
     private static <T> T stub(Class<T> type, BiFunction<String, Object[], Object> body) {
