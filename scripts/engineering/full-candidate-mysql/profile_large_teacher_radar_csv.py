@@ -9,6 +9,7 @@ import tempfile
 import check
 import course_report
 import journey
+import profile_report_selects as observer
 import profile_teacher_radar_csv as radar
 import report_radar_history as history
 
@@ -57,6 +58,28 @@ def reconcile(rank, raw_csv, size):
     return sha256(raw_csv).hexdigest()
 
 
+def observe_export(db, token, label):
+    # Same bracket as radar.observe; reuse its accounting without an extra observer SELECT.
+    before = observer.snapshot(db)
+    prior, start_bytes = radar.counters(db)
+    payload = radar.download(token, "all")
+    total, raw_bytes = radar.counters(db)
+    changes = observer.difference(before, observer.snapshot(db))
+    stats = radar.summarize(changes, total - prior)
+    # Sum integer Performance Schema statement times, not HTTP latency or CPU time.
+    # Retain only the existing family labels; never log digests, SQL or CSV content.
+    costs = {}
+    for sql, (_, ps, examined, sent) in changes.values():
+        cost = costs.setdefault(radar.family(sql), {"sum_timer_wait_ps": 0, "rows_examined": 0, "rows_sent": 0})
+        cost["sum_timer_wait_ps"] += ps
+        cost["rows_examined"] += examined
+        cost["rows_sent"] += sent
+    assert any(cost["sum_timer_wait_ps"] for cost in costs.values()), "No statement timings captured"
+    stats.update(label=label, raw_bytes_sent=raw_bytes - start_bytes, family_costs=costs)
+    print("TEACHER_RADAR_PROFILE=" + json.dumps(stats, sort_keys=True, separators=(",", ":")), flush=True)
+    return payload
+
+
 def profile(args, size):
     with tempfile.TemporaryDirectory(prefix=f"stucore-radar-{size}-") as directory:
         root = Path(directory)
@@ -79,8 +102,8 @@ def profile(args, size):
             with check.application(args.java, command, env, root) as port:
                 journey.BASE = f"http://127.0.0.1:{port}/api"
                 token = journey.login("fixtureteacher", 9, "teacher")
-                first, _ = radar.observe(db, f"large_all_{size}_first", lambda: radar.download(token, "all"))
-                repeat, _ = radar.observe(db, f"large_all_{size}_repeat", lambda: radar.download(token, "all"))
+                first = observe_export(db, token, f"large_all_{size}_first")
+                repeat = observe_export(db, token, f"large_all_{size}_repeat")
                 assert first == repeat
             return reconcile(rank, first, size)
         finally:

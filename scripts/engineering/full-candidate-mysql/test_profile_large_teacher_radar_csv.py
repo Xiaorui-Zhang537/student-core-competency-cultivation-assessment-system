@@ -1,6 +1,9 @@
+import contextlib
 import csv
 import io
+import json
 import unittest
+from unittest.mock import patch
 
 import profile_large_teacher_radar_csv as large
 
@@ -14,6 +17,30 @@ class FixtureLog:
 
 
 class RadarLargeProfileTest(unittest.TestCase):
+    def test_one_export_sums_only_digest_deltas_and_redacts_content(self):
+        shape = "SELECT aa.student_id FROM ability_assessments aa WHERE aa.course_id=?"
+        old = {"a": (shape, (100, 700, 800, 900))}
+        new = {"a": (shape, (102, 710, 820, 903)),
+               "b": (shape + " AND aa.id=?", (3, 40, 50, 6)),
+               "c": ("SELECT private_fixture_column FROM control", (1, 7, 8, 9))}
+        output = io.StringIO()
+        with patch.object(large.observer, "snapshot", side_effect=[old, new]), \
+                patch.object(large.radar, "counters", side_effect=[(30, 200), (37, 650)]), \
+                patch.object(large.radar, "download", return_value=b"private-csv") as download, \
+                contextlib.redirect_stdout(output):
+            self.assertEqual(large.observe_export(object(), "private-token", "fixture"), b"private-csv")
+        download.assert_called_once_with("private-token", "all")
+        raw = output.getvalue()
+        for marker in ("private", "SELECT", "ability_assessments"):
+            self.assertNotIn(marker, raw)
+        stats = json.loads(raw.removeprefix("TEACHER_RADAR_PROFILE="))
+        self.assertEqual((stats["com_select"], stats["schema_selects"], stats["raw_bytes_sent"]), (7, 6, 450))
+        self.assertEqual(stats["families"], {"class_assessments": 5, "other": 1})
+        self.assertEqual(stats["family_costs"], {
+            "class_assessments": {"sum_timer_wait_ps": 50, "rows_examined": 70, "rows_sent": 9},
+            "other": {"sum_timer_wait_ps": 7, "rows_examined": 8, "rows_sent": 9},
+        })
+
     def test_fixture_crosses_chunk_boundary_without_duplicate_users(self):
         db = FixtureLog()
         large.extend_fixture(db, 501)
