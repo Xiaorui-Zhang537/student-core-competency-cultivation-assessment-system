@@ -18,6 +18,8 @@
 
 ## 实测范围
 
+- **教师分析首屏 HTTP 对照（200 人，部分结果）**：同一固定候选的 8 组配对请求，旧序列先取 10 人再取完整下拉池，新序列只取下拉池。原生 MySQL SELECT 为 2,035→1,018；两个区域所需响应都收齐的中位耗时 775→386 ms，首个 HTTP 响应 384→386 ms。首包未压缩正文 4.4→83.8 KB，合计 88.2→83.8 KB。[原始日志](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49679804400) 的断言过严，误要求两个不同分页大小的查询数完全相同；数值来自已通过响应、排序和样本一致性检查的 200 人阶段，不算完整通过。修正版按两种分页分别计数，[本次复跑](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49680283564) 在 Maven 依赖下载处收到 HTTP 429，尚无 501 人结论。仅代表同机隔离 HTTP 测量，不代表浏览器首屏或线上时延。
+
 - **课程报表筛选**：500 人以上的合成课按学号导出单条结果时，MySQL SELECT 从 2,533 次降为 25 次；按高活跃度筛选的 200 人合成课，从 1,018 次降为 23 次。JSON 和解析后的 CSV 行一致，未筛选的全量导出不变。[姓名/学号对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49476048634) · [活跃度/进度对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49503213351)
 - **历史雷达**：保留旧作业和提交关联、快照优先、补缺、非百分制成绩及滚动历史；教师与管理员结果一致。对于含两份 50 KB 合成长评语的课，首次报表读取中教师路径 MySQL 发送量 318,833→99,496 字节，查询次数和结果不变。[传输量对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49513689415) 这不是 API 响应大小、生产时延或容量。
 - **运行配置**：在隔离写入负载中，连接池从 10 扩至 16 未稳定改善尾延迟，部分等待转为同作业行锁。候选未更改线上池大小。测试也没有授权改火山供应商、提示词、评分逻辑或生产配置。
