@@ -313,6 +313,7 @@ const rankingLoading = ref(false)
 let rankingRequest = 0
 let courseChange = 0
 let radarRequest = 0
+let radarRequested = false
 let insightsRequest = 0
 const rankingPageOptions = [
   { label: '10', value: 10 },
@@ -641,7 +642,7 @@ const onCourseChange = async () => {
   nextTick(() => {
     if (!isCurrent()) return
     initCharts()
-    loadRadar()
+    ensureRadar()
   })
 }
 
@@ -700,7 +701,7 @@ watch(compareEnabled, () => {
 
 const scheduleRadarAndInsights = debounce(() => {
   // 合并多处 watch 触发，避免同一次交互下重复请求
-  try { loadRadar() } catch {}
+  try { ensureRadar() } catch {}
   try { loadInsights() } catch {}
 }, 120)
 
@@ -862,12 +863,19 @@ watch(() => JSON.stringify(compareEnabled.value
   ? ['compare', buildRadarCompareBody()]
   : ['single', buildRadarSingleParams()]), () => {
   ++radarRequest
+  radarRequested = false
   setRadarDimensions([])
   radarSeries.value = []
 }, { flush: 'sync' })
 
+// 排行加载完成、防抖和下拉框可能触发同一轮选择。只合并自动加载，手动刷新仍直接请求。
+function ensureRadar() {
+  if (!radarRequested) void loadRadar()
+}
+
 const loadRadar = async () => {
   if (!selectedCourseId.value) return
+  radarRequested = true
   const request = ++radarRequest
   const isCurrent = () => request === radarRequest
   try {
@@ -878,6 +886,7 @@ const loadRadar = async () => {
     }
   } catch (e: any) {
     if (!isCurrent()) return
+    radarRequested = false
     uiStore.showNotification({ type: 'error', title: t('teacher.analytics.messages.refreshFailed'), message: e?.message || t('teacher.analytics.messages.refreshFailedMsg') })
   }
 }
