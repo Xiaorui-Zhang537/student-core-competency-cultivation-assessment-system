@@ -28,14 +28,14 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           R=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           G=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          N=aa823ea5206004858f7a3564b70a1c632027bd47
+          N=43fdf662486e2221aa32d5d70040c82a0093af2c
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$R" "$G" "$N" "$GITHUB_SHA"
           t=$(git -C "$root/git" merge-tree --write-tree "$R" "$G")
           prefix=$(git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$t" -p "$R" -p "$G" -m 'Temporary app composition')
           tree=$(git -C "$root/git" merge-tree --write-tree "$prefix" "$N")
-          test "$tree" = a3fefa50c3fa1e65de8de7471053fef67e94760b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 463fd28eafcc83d5f66e5fed92eb818c0bfd95b6
+          test "$tree" = 02234505690bdc841745181237f124ad18b13995
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 17a18279d55006610df82d855db24ab227c72045
           echo "Fixed candidate tree: $tree"
           git -C "$root/git" archive "$tree" backend | tar -x -C "$root/app"
           git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
@@ -51,4 +51,9 @@ jobs:
           [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "Pinned MySQL image: $image_ref; local ID $image_id"
           python3 -u "$kit/profile_teacher_radar_csv.py" "$jar" \
-            --sha "$(sha256sum "$jar" | cut -d ' ' -f1)" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --single-followup
+            --sha "$(sha256sum "$jar" | cut -d ' ' -f1)" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --single-followup | tee "$root/profile.log"
+          # Fixed synthetic baseline: run 49750756002, same retained fixture and CSV format tests.
+          [[ "$(grep -c '^RADAR_EXPORT_PARITY=' "$root/profile.log")" = 1 ]]
+          baseline='{"compare_all":"6dc7ae84e9447683bd7eefa936883bb40aabd3842c42607fb0e66ca5f7df2003","compare_single_10001":"16ebe7d144e852ac529c08fb0a6acfb4dfd5a5dce924dea0f19429bbee8c8e70","compare_single_2001":"77462a6f8de8cc326e6b35243466a834b614c9375d5bb1285887ca6139f554ee","compare_single_2003":"c24d42a0eb0baedc020796cc9fce1883e3ea7e0a862c65402b480d676d34034e","compare_single_2004":"6d789f3a4f8215ecba9e9e1badbd5276804c52c9df173b9371892772bc62b1e2","compare_single_2999":"16ebe7d144e852ac529c08fb0a6acfb4dfd5a5dce924dea0f19429bbee8c8e70","compare_single_None":"16ebe7d144e852ac529c08fb0a6acfb4dfd5a5dce924dea0f19429bbee8c8e70","radar_all":"777c1de62301f5ffa4471badb0492a88eb8cf9badbcace620893b502f9050b61","radar_single_10001":"4af1d56ea0ba41bbcf2afbdf76702bee408e344a1cf3fbe44582407a08dc5f69","radar_single_2001":"35351af3395c3a72a1ce60536493dcafec275907939b6f1c8af99514ba9c464b","radar_single_2003":"8ae47ff148621429e88f6007dddb4edf9e705d9bb08312fcf0572752a5d397f1","radar_single_2004":"4c265d6ffb0320cad1b5f9c52c1a0a8617074e938fa0c968d4232716cc4363a0","radar_single_2999":"4af1d56ea0ba41bbcf2afbdf76702bee408e344a1cf3fbe44582407a08dc5f69","radar_single_None":"4af1d56ea0ba41bbcf2afbdf76702bee408e344a1cf3fbe44582407a08dc5f69"}'
+          sed -n 's/^RADAR_EXPORT_PARITY=//p' "$root/profile.log" | jq -e --argjson baseline "$baseline" '. == $baseline' >/dev/null
+          echo "PASS baseline byte parity: all 14 ordinary and compare CSV cases"
