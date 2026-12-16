@@ -1,13 +1,14 @@
 # 试点发布证据与待办
 
-更新：2026-12-16，香港时间。**No-Go：不合并、不部署。** 只使用隔离合成数据；未修改生产环境、模型配置和评分规则。
+更新：2026-12-17，香港时间。**No-Go：不合并、不部署。** 只使用隔离合成数据；未修改生产环境、模型配置和评分规则。
 
 ## 先确认是哪一版
 
 | 版本 | 源码固定值与证据 | 不能据此放行的事项 |
 | --- | --- | --- |
 | 主分支 | `103fda81101cc4c3b1543ac7f760fdd2d96a57b5`。缺失的三份原始 Java 文件不在主分支，候选使用独立重建实现。 | 主分支可构建或线上就是该版本。 |
-| 最新候选（学生课程进度并行，完整隔离验收通过） | #5 `2bf8045611666aac75d86238aaf62b04406ac2fc`；组合树 `fc0676cd4f4f756b1864b65dc98319415edc6db4`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `b2c2f660254d6f8500eef3f9da88939255adceea`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `d17727dab67b4711f179cc8f4e5f6d5e474545b709b23dd75bcc3023adfbbae6`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49828580036)：44 项 Java、21 项 Python、MySQL 8.4.13、Chrome、合成冷恢复（含启动 15.4 秒）与旧版回滚通过。 | 不等于真实试点或生产放行。 |
+| 最新候选（学生课程切换隔离，完整验收通过） | #5 `7bcf7391164222d0b6cc1c7c945dcdd5ef983584`；组合树 `79127e66c0a52b9178c629a8cb661a46bdfc3c0f`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `4aa1cc730f32920ab08ca728a344b326e4506dda`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `8aba14843f097fd9a47d4ecbecd340d289d8f2cf44ab59590590c84a020e31d1`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49856357385)：44 项 Java、21 项 Python、隔离 MySQL 8.4.13 与 Chrome、合成冷恢复（含启动 14.9 秒）及旧版回滚通过。 | 不是生产验证，不批准发布。 |
+| 此前完整通过（学生课程进度并行） | #5 `2bf8045611666aac75d86238aaf62b04406ac2fc`；组合树 `fc0676cd4f4f756b1864b65dc98319415edc6db4`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `b2c2f660254d6f8500eef3f9da88939255adceea`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `d17727dab67b4711f179cc8f4e5f6d5e474545b709b23dd75bcc3023adfbbae6`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49828580036)：44 项 Java、21 项 Python、MySQL 8.4.13、Chrome、合成冷恢复（含启动 15.4 秒）与旧版回滚通过。 | 不等于真实试点或生产放行。 |
 | 此前完整通过（学生课程封面） | #5 `5cb401346367c3137ca75eade5d18a2605b50cd8`；组合树 `495763d5b42abf5181a8af4e663f550a82d97c51`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `8a034e83c87ed6cd21c933eaae1bc151e9d4b168`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `8c180bf2530a14ce154f51c0829d13d25753e0e279d63744e7a3baae9f2b2c03`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49814790553)：44 项 Java、21 项 Python、MySQL 8.4.13、Chrome、合成冷恢复（含启动 15.4 秒）与旧版回滚通过。 | 不等于真实试点或生产放行。 |
 | 此前完整通过（教师工作台图表） | #5 `968c9c6f56fb9d4d14b83170da3813afcab87f5b`；组合树 `f15cd35cd7b9e53821fd9b3538f18b27d39634bb`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `7ee335a1803f91c933766e9363dce0eeb546b7d7`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `fd0116cf1698496f5c2b83d666ac11812c2179df5e08b2d4b91af460f17ba4fb`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49804459882)：44 项 Java、21 项 Python、MySQL 8.4.13、Chrome、合成冷恢复（含启动 20.9 秒）与旧版回滚通过。 | 不等于真实试点或生产放行。 |
 | 此前完整通过（教师雷达自动请求去重） | #5 `17d9ac787dc85ecbecbb77636520e13b17409a6d`；组合树 `cd12c783a69f6aecc7cf65009c5c5b0667929284`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `ba61b0c77f74118199c19331a96fdbd2bcb65af3`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `e5c273086a4fb5f9b7607811996e86f46d275a69623a64e16c6032cfed5f91af`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49792715139)：44 项 Java、21 项 Python、MySQL 8.4.13、Chrome、合成冷恢复（含启动 20.9 秒）与旧版回滚通过。 | 不等于真实试点或生产放行。 |
@@ -43,13 +44,15 @@
 - **历史雷达**：保留旧作业和提交关联、快照优先、补缺、非百分制成绩及滚动历史；教师与管理员结果一致。对于含两份 50 KB 合成长评语的课，首次报表读取中教师路径 MySQL 发送量 318,833→99,496 字节，查询次数和结果不变。[传输量对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49513689415) 这不是 API 响应大小、生产时延或容量。
 - **运行配置**：在隔离写入负载中，连接池从 10 扩至 16 未稳定改善尾延迟，部分等待转为同作业行锁。候选未更改线上池大小。测试也没有授权改火山供应商、提示词、评分逻辑或生产配置。
 
+- **学生课程详情切换**：实际浏览器从旧详情返回「我的课程」再打开另一课，旧版在迟到响应后混用旧课标题／课时和当前课讲师；修复后只显示当前课。当前课详情读取失败时保留错误提示和返回按钮，不用旧课数据顶替；课时单独失败时不显示前一课的课时。快速换课、浏览器后退、课程作业及继续学习链接按当前课程工作；普通切课每类请求一次，改查询串或片段不重查。使用合成数据及延迟响应对照；运行 [浏览器诊断](../scripts/engineering/student-course-scope-diagnostic.cjs) 时传入干净的候选 dist，旧版加 `--before`。这不代表生产时延或 SLA。
+
 ## 放行时逐项签认
 
 在记录新一轮验收前，用[候选源码钉值离线复核](release-pin-preflight.md)对照独立记录，避免以旧候选的通过结果替代本轮验收。
 
 | 尚未完成 | 需要留下的证据 | 不通过就怎么处理 |
 | --- | --- | --- |
-| 后续候选变更后的完整回归 | 最新通过记录对应 `fc0676cd4f4f756b1864b65dc98319415edc6db4`。如继续修改，重新固定组合树及构建散列，复验原生 MySQL 和浏览器流程。 | 不借用旧版结果为新候选放行，也不自动部署历史版。 |
+| 后续候选变更后的完整回归 | 最新通过记录对应 `79127e66c0a52b9178c629a8cb661a46bdfc3c0f`。如继续修改，重新固定组合树及构建散列，复验原生 MySQL 和浏览器流程。 | 不借用旧版结果为新候选放行，也不自动部署历史版。 |
 | 角色与数据范围 | 按批准的测试课程核对学生、授课教师、管理员各自应看到的名单、成绩、附件、导出与通知；用合成身份，记录操作者与预期范围。 | 有错课、错人、越界数据或记录写错就停止试点。 |
 | 备份、存储和回退 | 由获准环境的维护人核对 DB 和附件的可恢复备份、文件关联及散列、恢复时长、旧版读回，并记录执行人与回退批准人。 | 未确认恢复件、挂载路径或处置人，不发布。 |
 | 试点批准与监控 | 负责人确认试点范围、使用日期、网关与凭据来源，明确观测错误率、提交一致性、P95 及连接和行锁等待；阈值按获准试点负载另定。 | 未明确授权不启动。出现错写、丢写或错权限立即停写复核；按签认方案决定回退。 |
