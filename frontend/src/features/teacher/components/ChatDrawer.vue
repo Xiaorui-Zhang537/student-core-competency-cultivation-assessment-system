@@ -1125,7 +1125,10 @@ watch(() => [props.peerId, chat.peerId, currentCourseId.value], async (next, pre
   } else {
     activePick = undefined
     // 外部直接换人或换课也需清空旧消息，避免等头像时或新查询失败后回显。
-    if ((next[0] ?? next[1]) !== (prev[0] ?? prev[1]) || next[2] !== prev[2]) messages.value = []
+    // 最近列表用字符串 ID，外部入口也可能用数字 ID；同一会话保留待发送消息。
+    const peerChanged = String(next[0] ?? next[1] ?? '') !== String(prev[0] ?? prev[1] ?? '')
+    const courseChanged = String(next[2] ?? '') !== String(prev[2] ?? '')
+    if (peerChanged || courseChanged) messages.value = []
   }
   if (currentPeerId.value) {
     try { await ensurePeerAvatar(String(currentPeerId.value)) } catch {}
