@@ -51,4 +51,4 @@ jobs:
           [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "Pinned MySQL image: $image_ref; local ID $image_id"
           python3 -u "$kit/profile_teacher_radar_csv.py" "$jar" \
-            --sha "$(sha256sum "$jar" | cut -d ' ' -f1)" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
+            --sha "$(sha256sum "$jar" | cut -d ' ' -f1)" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --single-followup

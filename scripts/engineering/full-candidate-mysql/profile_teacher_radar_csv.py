@@ -8,6 +8,7 @@ import argparse
 from collections import Counter
 import csv
 from io import StringIO
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -152,6 +153,62 @@ def reconcile(results):
             assert row[f"{d}_rating"] == ("A" if score >= 85 else "B" if score >= 70 else "C" if score >= 60 else "D")
 
 
+def verify_single_edges(port, db):
+    """Teacher normal export behavior on fixed identities/scopes; no attack requests."""
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    token = journey.login("fixtureteacher", 9, "teacher")
+    date_body = {"courseId": 7, "startDateA": "2026-01-01", "endDateA": "2026-01-01",
+                 "startDateB": "2026-01-02", "endDateB": "2026-01-02", "includeClassAvg": "both"}
+
+    def export(scope, sid, compare=False):
+        suffix = "/compare/export" if compare else "/export"
+        name = f"ability_radar{'_compare' if compare else ''}_7_{scope}.csv"
+        base = journey.BASE + RADAR + suffix + f"?scope={scope}"
+        data = None
+        headers = {"Authorization": "Bearer " + token}
+        if compare:
+            body = date_body.copy()
+            if sid is not None:
+                body["studentId"] = sid
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(body).encode()
+        else:
+            base += "&courseId=7"
+            if sid is not None:
+                base += f"&studentId={sid}"
+        request = journey.urllib.request.Request(base, data=data, headers=headers)
+        with journey.HTTP.open(request, timeout=65) as response:
+            assert response.status == 200 and response.headers.get_content_type() == "text/csv"
+            assert response.headers.get_content_charset() == "utf-8"
+            assert response.headers.get("Content-Disposition") == f"attachment; filename={name}"
+            raw = response.read()
+        rows = list(csv.reader(StringIO(raw.decode("utf-8"), newline=""), strict=True))
+        assert rows and rows[0][:3] == ["studentId", "studentName", "studentNo"]
+        assert all(len(row) == len(rows[0]) for row in rows)
+        return raw, rows
+
+    # Same visible name, different faculty identifiers, and one completed enrollment.
+    db.sql(b"""UPDATE users SET nickname='Same display name',student_no=CONCAT('FIX-', id)
+        WHERE id IN (2003,2004);
+        UPDATE enrollments SET status='completed' WHERE course_id=7 AND student_id=2004;
+        INSERT INTO users(id,username,email,password,role,status)
+        VALUES (2999,'other-radar-fixture','other-radar-fixture@example.test','unused','student','active');
+        INSERT INTO enrollments(course_id,student_id,status) VALUES (8,2999,'active');""")
+    signatures = {}
+    for compare in (False, True):
+        prefix = "compare" if compare else "radar"
+        all_bytes, all_rows = export("all", None, compare)
+        assert {int(row[0]) for row in all_rows[1:]} == set(range(2001, 2012))
+        signatures[prefix + "_all"] = sha256(all_bytes).hexdigest()
+        for sid in (2001, 2003, 2004, 2999, None, 10001):
+            raw, rows = export("single", sid, compare)
+            assert rows == [all_rows[0], *[row for row in all_rows[1:] if int(row[0]) == sid]]
+            if sid in (2003, 2004):
+                assert rows[1][1:3] == ["Same display name", f"FIX-{sid}"]
+            signatures[f"{prefix}_single_{sid}"] = sha256(raw).hexdigest()
+    print("RADAR_EXPORT_PARITY=" + json.dumps(signatures, sort_keys=True), flush=True)
+
+
 def run(args, root):
     jar = root / "candidate.jar"
     shutil.copyfile(args.jar.resolve(strict=True), jar)
@@ -192,6 +249,9 @@ def run(args, root):
                     assert warm["latest_calls"] > 0  # zero-dimension students are re-read
                 results[mode] = first
         reconcile(results)
+        if args.single_followup:
+            with check.application(args.java, cmd, env, root) as port:
+                verify_single_edges(port, db)
     finally:
         db.close()
 
@@ -202,6 +262,7 @@ def main():
     parser.add_argument("--sha", required=True)
     parser.add_argument("--image", required=True)
     parser.add_argument("--java", required=True)
+    parser.add_argument("--single-followup", action="store_true")
     args = parser.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-teacher-radar-") as tmp:
