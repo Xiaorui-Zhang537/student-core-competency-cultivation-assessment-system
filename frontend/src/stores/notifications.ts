@@ -16,7 +16,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const loading = ref(false)
   const error = ref<string | null>(null)
   // 全部已读后，短时间内避免后端旧计数回弹角标
-  const unreadOptimisticZeroUntil = ref(0)
+  let unreadZeroGuard: { until: number } | undefined
   
   // 分页信息
   const pagination = ref({
@@ -43,17 +43,18 @@ export const useNotificationsStore = defineStore('notifications', () => {
   let requestSeq = 0
   let appliedUnread = 0
   let appliedStats = 0
-  const beginCountRequest = () => {
+  const sessionGuard = () => {
     const session = localStorage.getItem('token')
-    return { seq: ++requestSeq, sameSession: () => localStorage.getItem('token') === session }
+    return () => localStorage.getItem('token') === session
   }
+  const beginCountRequest = () => ({ seq: ++requestSeq, sameSession: sessionGuard() })
 
   const setUnreadCountGuarded = (next: number, seq: number) => {
     if (seq < appliedUnread) return
     const value = Math.max(0, Number(next || 0))
     const now = Date.now()
     const current = Math.max(0, Number(stats.value.unreadCount || 0))
-    if (now < unreadOptimisticZeroUntil.value && current === 0 && value > 0) {
+    if (unreadZeroGuard && now < unreadZeroGuard.until && current === 0 && value > 0) {
       return
     }
     appliedUnread = seq
@@ -173,7 +174,9 @@ export const useNotificationsStore = defineStore('notifications', () => {
   // 全部标记为已读
   const markAllAsRead = async () => {
     try {
+      const sameSession = sessionGuard()
       await notificationAPI.markAllAsRead()
+      if (!sameSession()) return
       
       // 更新本地状态
       notifications.value.forEach(notification => {
@@ -181,11 +184,12 @@ export const useNotificationsStore = defineStore('notifications', () => {
       })
       if (currentNotification.value) currentNotification.value.isRead = true
       stats.value.unreadCount = 0
-      unreadOptimisticZeroUntil.value = Date.now() + 8000
+      const guard = { until: Date.now() + 8000 }
+      unreadZeroGuard = guard
 
-      // 更新统计信息
       await Promise.allSettled([fetchStats(), fetchUnreadCount()])
-      stats.value.unreadCount = 0
+      // 新未读推送会解除保护，下一次全部已读会替换它。只收尾本次操作。
+      if (sameSession() && unreadZeroGuard === guard) stats.value.unreadCount = 0
       
     } catch (err: any) {
       console.error('全部标记已读失败:', err)
@@ -306,7 +310,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
       if (notifications.value.length > max) notifications.value.length = max
       // 新通知到达时解除“全部已读”后的回弹保护
       if (!incoming.isRead) {
-        unreadOptimisticZeroUntil.value = 0
+        unreadZeroGuard = undefined
         stats.value.unreadCount = Math.max(0, Number(stats.value.unreadCount || 0) + 1)
       }
     }
