@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=7bcf7391164222d0b6cc1c7c945dcdd5ef983584
+          submission=fb3dd280a847301fcc7d3a477d31ce90ed5a67f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=79127e66c0a52b9178c629a8cb661a46bdfc3c0f
+          expected_tree=a1afaafa6306e9522db59491bb06308711e79503
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 4aa1cc730f32920ab08ca728a344b326e4506dda
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = dd220bc350b911837b797eaf71ec4e2b142e3b43
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
