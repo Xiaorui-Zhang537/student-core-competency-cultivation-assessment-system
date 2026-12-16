@@ -304,7 +304,7 @@
 
 <script setup lang="ts">
 // @ts-nocheck
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useCourseStore } from '@/stores/course'
 import { useLessonStore } from '@/stores/lesson'
@@ -568,6 +568,11 @@ function handleContact(payload: { userId: string | number, userName: string | nu
   contactStudent({ userId: payload.userId, userName: payload.userName })
 }
 
+// 路由直接复用此组件或退出账号时，旧进度不能继续写入或触发备用查询。
+let courseLoadCurrent = true
+watch([() => route.path, () => auth.user?.id], () => { courseLoadCurrent = false }, { flush: 'sync' })
+onBeforeUnmount(() => { courseLoadCurrent = false })
+
 // Lifecycle
 onMounted(async () => {
   const courseId = route.params.id as string
@@ -576,6 +581,7 @@ onMounted(async () => {
     courseStore.fetchCourseById(courseId),
     lessonStore.fetchLessonsForCourse(courseId)
   ])
+  if (!courseLoadCurrent) return
   // 作业、资料和参与者互不依赖，不需等待进度接口返回。
   await Promise.all([
     loadCourseProgress(courseId),
@@ -586,9 +592,9 @@ onMounted(async () => {
 })
 
 async function loadCourseProgress(courseId: string) {
-  // 整体进度失败时使用已读取的课时进度计算兜底值。
-  await loadStudentProgress(courseId)
-  await fetchCourseProgress(courseId)
+  // 课时进度和整体进度独立读取；仅整体进度失败时等待课时数据用于兜底。
+  const lessonProgress = loadStudentProgress(courseId)
+  await Promise.all([lessonProgress, fetchCourseProgress(courseId, lessonProgress)])
 }
 
 async function loadAssignmentSummary(courseId: string) {
@@ -613,6 +619,7 @@ async function loadAssignmentSummary(courseId: string) {
 async function loadStudentProgress(courseId: string) {
   try {
     const res: any = await lessonApi.getStudentCourseProgressList(String(courseId))
+    if (!courseLoadCurrent) return
     const arr = (res?.data || res || []) as any[]
     const map: Record<string, number> = {}
     for (const p of (Array.isArray(arr) ? arr : [])) {
@@ -621,12 +628,15 @@ async function loadStudentProgress(courseId: string) {
       if (lid) map[lid] = Number.isFinite(val) ? Math.round(val) : 0
     }
     progressMap.value = map
-  } catch { progressMap.value = {} }
+  } catch {
+    if (courseLoadCurrent) progressMap.value = {}
+  }
 }
 
-async function fetchCourseProgress(courseId: string) {
+async function fetchCourseProgress(courseId: string, lessonProgress: Promise<void>) {
   try {
-    const res: any = await studentApi.getCourseProgress(courseId as any)
+    const res: any = await studentApi.getCourseProgress(courseId)
+    if (!courseLoadCurrent) return
     const v = res?.progress ?? res?.data ?? res
     const n = Number(v || 0)
     courseProgress.value = Number.isFinite(n) ? Math.round(n) : 0
@@ -635,10 +645,12 @@ async function fetchCourseProgress(courseId: string) {
         const p: any = await lessonApi.getCourseProgressPercent(courseId)
         const pv = p?.data ?? p
         const pn = Number(pv || 0)
-        if (Number.isFinite(pn) && pn > 0) courseProgress.value = Math.round(pn)
+        if (courseLoadCurrent && Number.isFinite(pn) && pn > 0) courseProgress.value = Math.round(pn)
       } catch {}
     }
   } catch {
+    await lessonProgress
+    if (!courseLoadCurrent) return
     const total = Number(lessons.value.length || 0)
     courseProgress.value = total > 0 ? Math.round((completedByProgressCount.value / total) * 100) : 0
   }
