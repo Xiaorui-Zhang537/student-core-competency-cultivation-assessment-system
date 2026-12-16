@@ -38,13 +38,25 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   const hasUnread = computed(() => unreadCount.value > 0)
 
-  const setUnreadCountGuarded = (next: number) => {
+  // 两个接口都返回未读数，按发起顺序共享水位。只有成功应用的响应
+  // 才能淘汰更早的请求，避免新请求失败时丢掉仍然可用的结果。
+  let requestSeq = 0
+  let appliedUnread = 0
+  let appliedStats = 0
+  const beginCountRequest = () => {
+    const session = localStorage.getItem('token')
+    return { seq: ++requestSeq, sameSession: () => localStorage.getItem('token') === session }
+  }
+
+  const setUnreadCountGuarded = (next: number, seq: number) => {
+    if (seq < appliedUnread) return
     const value = Math.max(0, Number(next || 0))
     const now = Date.now()
     const current = Math.max(0, Number(stats.value.unreadCount || 0))
     if (now < unreadOptimisticZeroUntil.value && current === 0 && value > 0) {
       return
     }
+    appliedUnread = seq
     stats.value.unreadCount = value
   }
 
@@ -220,15 +232,21 @@ export const useNotificationsStore = defineStore('notifications', () => {
   // 获取统计信息
   const fetchStats = async () => {
     try {
+      const { seq, sameSession } = beginCountRequest()
       const response: any = await notificationAPI.getNotificationStats()
+      if (!sameSession()) return
       const total = (response?.totalCount ?? response?.total ?? response?.count ?? 0)
       const unread = (response?.unreadCount ?? response?.unread ?? response?.unread_count ?? 0)
       const today = (response?.todayCount ?? response?.today ?? 0)
       const dist = (response?.byType ?? response?.typeDistribution ?? {}) as Record<string, number>
-      stats.value.totalCount = Number(total)
-      setUnreadCountGuarded(Number(unread))
-      stats.value.todayCount = Number(today)
-      stats.value.typeDistribution = dist
+      // 更新的单项计数不应阻止其余统计字段刷新。
+      if (seq > appliedStats) {
+        appliedStats = seq
+        stats.value.totalCount = Number(total)
+        stats.value.todayCount = Number(today)
+        stats.value.typeDistribution = dist
+      }
+      setUnreadCountGuarded(Number(unread), seq)
     } catch (err: any) {
       console.error('获取通知统计失败:', err)
     }
@@ -237,9 +255,11 @@ export const useNotificationsStore = defineStore('notifications', () => {
   // 获取未读数量
   const fetchUnreadCount = async () => {
     try {
+      const { seq, sameSession } = beginCountRequest()
       const response: any = await notificationAPI.getUnreadCount()
+      if (!sameSession()) return
       const unread = (response?.unreadCount ?? response?.unread ?? response?.count ?? 0)
-      setUnreadCountGuarded(Number(unread))
+      setUnreadCountGuarded(Number(unread), seq)
     } catch (err: any) {
       console.error('获取未读数量失败:', err)
     }
