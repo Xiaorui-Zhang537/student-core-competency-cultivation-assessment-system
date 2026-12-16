@@ -28,7 +28,7 @@ class RadarLargeProfileTest(unittest.TestCase):
                 patch.object(large.radar, "counters", side_effect=[(30, 200), (37, 650)]), \
                 patch.object(large.radar, "download", return_value=b"private-csv") as download, \
                 contextlib.redirect_stdout(output):
-            self.assertEqual(large.observe_export(object(), "private-token", "fixture"), b"private-csv")
+            self.assertEqual(large.observe_export(object(), "private-token", "fixture"), (b"private-csv", set()))
         download.assert_called_once_with("private-token", "all")
         raw = output.getvalue()
         for marker in ("private", "SELECT", "ability_assessments"):
@@ -40,6 +40,31 @@ class RadarLargeProfileTest(unittest.TestCase):
             "class_assessments": {"sum_timer_wait_ps": 50, "rows_examined": 70, "rows_sent": 9},
             "other": {"sum_timer_wait_ps": 7, "rows_examined": 8, "rows_sent": 9},
         })
+
+    def test_grade_plan_counts_are_separate_from_estimates_and_redacted(self):
+        rows = ("1\tSIMPLE\ta\tNULL\tref\tprivate\tidx_course_id\t8\tconst\t1\t100.00\tUsing index\n"
+                "1\tSIMPLE\tg\tNULL\tALL\tprivate\tNULL\tNULL\tNULL\t108\t12.00\tprivate")
+        shape = large.GRADE_AVG.decode()
+        self.assertEqual(large.radar.family(shape), "class_grades")
+        old = {"grade": (shape, (5, 100, 700, 5))}
+        new = {"grade": (shape, (6, 140, 855, 6))}
+        out = io.StringIO()
+        with patch.object(large.observer, "snapshot", side_effect=[old, new]), \
+                patch.object(FixtureLog, "sql", side_effect=["0.771234", rows, "153\t153\t154"]), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(large.grade_probe(FixtureLog(), 200, "grade", 0), "0.771234")
+        raw = out.getvalue()
+        for marker in ("SELECT", "private", "idx_course_id", "0.771234"):
+            self.assertNotIn(marker, raw)
+        stats = json.loads(raw.removeprefix("RADAR_GRADE_PLAN="))
+        self.assertEqual((stats["contributing"], stats["replay_rows_examined"]), (153, 155))
+        self.assertEqual(stats["explain"][1]["estimated_rows_per_scan"], 108)
+        self.assertEqual(stats["explain"][0]["index_role"], "course")
+        with patch.object(large.observer, "snapshot", side_effect=[old, new]), \
+                self.assertRaisesRegex(AssertionError, "digest"):
+            large.grade_probe(FixtureLog(), 200, "unrelated", 0)
+        with self.assertRaises(AssertionError):
+            large.grade_operators("private unrecognised plan")
 
     def test_fixture_crosses_chunk_boundary_without_duplicate_users(self):
         db = FixtureLog()

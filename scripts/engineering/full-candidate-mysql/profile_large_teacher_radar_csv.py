@@ -77,7 +77,72 @@ def observe_export(db, token, label):
     assert any(cost["sum_timer_wait_ps"] for cost in costs.values()), "No statement timings captured"
     stats.update(label=label, raw_bytes_sent=raw_bytes - start_bytes, family_costs=costs)
     print("TEACHER_RADAR_PROFILE=" + json.dumps(stats, sort_keys=True, separators=(",", ":")), flush=True)
-    return payload
+    grade_ids = {key for key, (sql, _) in changes.items() if radar.family(sql) == "class_grades"}
+    return payload, grade_ids
+
+
+# Fixed selectCourseGradeAvg shape for this export only (course 7; no student,
+# class or date filters). Preserve the legacy ENUM test, null handling and AVG precision.
+GRADE_FROM = b""" FROM grades g JOIN assignments a ON g.assignment_id = a.id
+    WHERE 1=1 AND a.course_id = 7 AND (g.deleted = false OR g.deleted = 0)
+    AND (g.status = 'published' OR g.status = 'PUBLISHED' OR g.status = 1);"""
+GRADE_AVG = b"""SELECT COALESCE(AVG(CASE WHEN g.max_score IS NOT NULL AND g.max_score > 0
+    THEN g.score / g.max_score ELSE NULL END), 0) AS avgRatio""" + GRADE_FROM
+
+
+def grade_operators(plan):
+    # Only emit known operators/index roles, never MySQL's raw plan, predicates or identifiers.
+    roles = {"PRIMARY": "primary", "NULL": "none", "idx_course_id": "course",
+             "idx_assignment_course_status": "course_status", "idx_assignments_course_status": "course_status",
+             "idx_assignment_id": "assignment", "idx_grade_assignment": "assignment",
+             "idx_grade_status": "status", "idx_status": "status"}
+    tables = {"a": "assignments", "g": "grades"}
+    operators = []
+    for line in plan.splitlines():
+        parts = line.split("\t")
+        assert len(parts) >= 11 and parts[2] in tables and parts[9].isdigit(), "Unexpected EXPLAIN layout"
+        assert parts[4] in ("ALL", "index", "ref", "eq_ref", "range", "index_merge", "const", "system")
+        operators.append({"table": tables[parts[2]], "access": parts[4],
+                          "index_role": roles.get(parts[6], "other"), "estimated_rows_per_scan": int(parts[9])})
+    assert sorted(op["table"] for op in operators) == ["assignments", "grades"]
+    return operators
+
+
+def grade_probe(db, size, grade_id, added):
+    # Outside the HTTP brackets, after both JVMs exit. Verify the normalized
+    # replay is the same shape as the measured grade query, not a similar join.
+    before = observer.snapshot(db)
+    ratio = db.sql(GRADE_AVG)
+    changes = observer.difference(before, observer.snapshot(db))
+    assert grade_id in changes, "Replay does not match the export grade digest"
+    calls, _, examined, sent = changes[grade_id][1]
+    assert calls == sent == 1
+    operators = grade_operators(db.sql(b"EXPLAIN FORMAT=TRADITIONAL " + GRADE_AVG))
+    counts = db.sql(b"SELECT COUNT(*),COUNT(CASE WHEN g.max_score > 0 THEN g.score END),"
+                    b"(SELECT COUNT(*) FROM grades)" + GRADE_FROM)
+    matched, contributing, total = map(int, counts.split("\t"))
+    assert matched == contributing == 2 + sum(i % 5 != 0 for i in range(2012, 2001 + size))
+    assert total == matched + 1 + added
+    print("RADAR_GRADE_PLAN=" + json.dumps({
+        "students": size, "total_grades": total, "matched": matched, "contributing": contributing,
+        "replay_rows_examined": examined, "explain": operators,
+    }, sort_keys=True), flush=True)
+    return ratio
+
+
+def grade_control(db, size, grade_id, payload):
+    baseline = grade_probe(db, size, grade_id, 0)
+    # Positive fixture values; match the service's one-decimal Math.round.
+    expected = int(float(baseline) * 100 * 10 + 0.5) / 10
+    assert float(radar.parse(payload)[0]["ACADEMIC_GRADE_classAvg"]) == expected
+    # Hold the selected course fixed while adding 20 x 200 unrelated grade rows.
+    other = ",".join(f"({n},8,9,'Independent fixture','published','normal')" for n in range(3001, 3021))
+    db.sql(("INSERT INTO assignments(id,course_id,teacher_id,title,status,assignment_type) VALUES "
+            + other + ";").encode())
+    db.sql(b"""INSERT INTO grades(student_id,assignment_id,score,max_score,status)
+        SELECT u.id,a.id,10,100,'published' FROM users u CROSS JOIN assignments a
+        WHERE u.id BETWEEN 2001 AND 2200 AND a.id BETWEEN 3001 AND 3020 AND a.course_id=8;""")
+    assert grade_probe(db, size, grade_id, 4000) == baseline
 
 
 def profile(args, size):
@@ -102,10 +167,13 @@ def profile(args, size):
             with check.application(args.java, command, env, root) as port:
                 journey.BASE = f"http://127.0.0.1:{port}/api"
                 token = journey.login("fixtureteacher", 9, "teacher")
-                first = observe_export(db, token, f"large_all_{size}_first")
-                repeat = observe_export(db, token, f"large_all_{size}_repeat")
+                first, first_ids = observe_export(db, token, f"large_all_{size}_first")
+                repeat, repeat_ids = observe_export(db, token, f"large_all_{size}_repeat")
                 assert first == repeat
-            return reconcile(rank, first, size)
+            digest = reconcile(rank, first, size)
+            assert len(first_ids) == 1 and first_ids == repeat_ids
+            grade_control(db, size, next(iter(first_ids)), first)
+            return digest
         finally:
             db.close()
 
