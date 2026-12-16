@@ -685,12 +685,13 @@ const scheduleRadarAndInsights = debounce(() => {
 }, 120)
 
 const exportReport = async () => {
-  if (!selectedCourseId.value) {
+  const courseId = selectedCourseId.value
+  if (!courseId) {
     return uiStore.showNotification({ type: 'warning', title: t('teacher.analytics.messages.chooseCourse'), message: t('teacher.analytics.messages.chooseCourseMsg') })
   }
   try {
-    const res = await teacherApi.exportCourseStudents(selectedCourseId.value)
-    downloadCsv(res as any, `course_${selectedCourseId.value}_students.csv`)
+    const res = await teacherApi.exportCourseStudents(courseId)
+    downloadCsv(res as any, `course_${courseId}_students.csv`)
   } catch (e: any) {
     uiStore.showNotification({ type: 'error', title: t('teacher.analytics.messages.exportFailed'), message: e?.message || t('teacher.analytics.messages.exportFailedMsg') })
   }
@@ -867,23 +868,17 @@ const onRefreshAnalytics = async () => {
 }
 
 const exportAnalytics = async () => {
-  if (!selectedCourseId.value) return
+  // 文件名和请求必须使用点击时的同一组选项。
+  const courseId = selectedCourseId.value
+  const studentId = selectedStudentId.value
+  if (!courseId) return
   if (compareEnabled.value) {
-    if (!selectedStudentId.value) return
-    const body: any = {
-      courseId: selectedCourseId.value,
-      studentId: selectedStudentId.value,
-      includeClassAvg: includeClassAvg.value,
-    }
-    if (assignmentIdsA.value?.length) body.assignmentIdsA = assignmentIdsA.value
-    if (assignmentIdsB.value?.length) body.assignmentIdsB = assignmentIdsB.value
-    const res = await teacherApi.exportAbilityRadarCompareCsv(body)
-    downloadCsv(res as any, `radar_compare_${selectedCourseId.value}_${selectedStudentId.value}.csv`)
+    if (!studentId) return
+    const res = await teacherApi.exportAbilityRadarCompareCsv(buildRadarCompareBody())
+    downloadCsv(res, `radar_compare_${courseId}_${studentId}.csv`)
   } else {
-    const params: any = { courseId: selectedCourseId.value }
-    if (selectedStudentId.value) params.studentId = selectedStudentId.value
-    const res = await teacherApi.exportAbilityRadarCsv(params)
-    downloadCsv(res as any, `radar_${selectedCourseId.value}.csv`)
+    const res = await teacherApi.exportAbilityRadarCsv({ courseId, ...(studentId ? { studentId } : {}) })
+    downloadCsv(res, `radar_${courseId}.csv`)
   }
 }
 
