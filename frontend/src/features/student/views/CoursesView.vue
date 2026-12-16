@@ -85,11 +85,12 @@
         @click="enterCourse(course)"
       >
         <div class="relative h-48 rounded-2xl overflow-hidden">
-          <img v-if="getCoverSrc(course) && !coverErrorMap[String(course.id)]"
+          <img v-if="getCoverSrc(course)"
+               :key="coverKey(course)"
                :src="getCoverSrc(course)"
                :alt="course.title || ''"
                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 rounded-2xl"
-               @error="coverErrorMap[String(course.id)] = true"
+               @error="onCoverError(course, $event)"
           />
           <div v-else class="w-full h-full bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-accent)] flex items-center justify-center">
             <span class="text-4xl font-bold text-white">{{ (course.title || '').charAt(0) }}</span>
@@ -227,11 +228,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue';
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router';
 import { useStudentStore } from '@/stores/student';
 import { useCourseStore } from '@/stores/course';
+import { useAuthStore } from '@/stores/auth';
 import type { StudentCourse } from '@/types/student';
 import { useI18n } from 'vue-i18n'
 import Button from '@/components/ui/Button.vue'
@@ -248,13 +250,15 @@ import Badge from '@/components/ui/Badge.vue'
 import RiveStarRating from '@/components/ui/RiveStarRating.vue'
 import { getDifficultyVariant, getCategoryVariant, getTagVariant } from '@/shared/utils/badgeColor'
 import { localizeDifficulty, localizeCategory } from '@/shared/utils/localize'
-import apiClient from '@/api/config'
+import { api } from '@/api/config'
 import { AcademicCapIcon, CheckCircleIcon, ChartBarIcon } from '@heroicons/vue/24/outline'
 
 const router = useRouter();
 const { t, locale } = useI18n()
 const studentStore = useStudentStore();
 const courseStore = useCourseStore();
+const authStore = useAuthStore();
+const coverOwner = authStore.user?.id;
 
 // State
 const showCourseStore = ref(false);
@@ -265,7 +269,6 @@ const enrollKeyInput = ref('')
 const searchQuery = ref('');
 const debouncedQuery = ref('');
 const pageLoaded = ref(false);
-const coverErrorMap = ref<Record<string, boolean>>({});
 const debounced = (fn: Function, wait = 300) => {
   let timer: number | undefined
   return (...args: any[]) => {
@@ -427,34 +430,79 @@ const handleUnenroll = async (courseId: string) => {
   enrollingId.value = null
 }
 
-const coverBlobMap = ref<Record<string, string>>({})
-function getCoverSrc(course: any): string {
-  const raw = String(course?.coverImageUrl || '')
-  if (!raw || coverErrorMap.value[String(course.id)]) return ''
-  // http(s) 直链
-  if (/^https?:\/\//i.test(raw)) return raw
-  // 文件ID → 预览blob
-  const key = `${course.id}|${raw}`
-  if (coverBlobMap.value[key]) return coverBlobMap.value[key]
-  // 异步拉取blob并缓存
-  apiClient
-    .get(`/files/${encodeURIComponent(raw)}/preview`, { responseType: 'blob' })
-    .then((res: any) => {
-      const url = URL.createObjectURL(res)
-      coverBlobMap.value[key] = url
-    })
-    .catch(() => {
-      // 预览失败（可能非 image/pdf），回退到 download 接口
-      apiClient
-        .get(`/files/${encodeURIComponent(raw)}/download`, { responseType: 'blob' })
-        .then((res: any) => {
-          const url = URL.createObjectURL(res)
-          coverBlobMap.value[key] = url
-        })
-        .catch(() => { coverErrorMap.value[String(course.id)] = true })
-    })
-  return ''
+const coverUrls = reactive(new Map<string, string>())
+const coverFailures = reactive(new Set<string>())
+const coverLoads = new Map<string, AbortController>()
+const isDirectCover = (source: string) => /^https?:\/\//i.test(source)
+const coverSource = (course: StudentCourse) => String(course.coverImageUrl || '')
+const coverKey = (course: StudentCourse) => JSON.stringify([course.id, coverSource(course)])
+const courseCoverKeys = computed(() => new Set(coursesSafe.value.map(coverKey)))
+const ownsCovers = () => !!coverOwner && authStore.user?.id === coverOwner
+
+function getCoverSrc(course: StudentCourse): string {
+  const key = coverKey(course)
+  if (!ownsCovers() || coverFailures.has(key)) return ''
+  const source = coverSource(course)
+  return isDirectCover(source) ? source : coverUrls.get(key) || ''
 }
+
+function onCoverError(course: StudentCourse, event: Event) {
+  const img = event.currentTarget as HTMLImageElement
+  if (img.isConnected && img.getAttribute('src') === getCoverSrc(course)) {
+    coverFailures.add(coverKey(course))
+  }
+}
+
+function releaseCover(key: string) {
+  const pending = coverLoads.get(key)
+  coverLoads.delete(key)
+  pending?.abort()
+  const url = coverUrls.get(key)
+  if (url) URL.revokeObjectURL(url)
+  coverUrls.delete(key)
+  coverFailures.delete(key)
+}
+
+function pruneCovers(keep: ReadonlySet<string>) {
+  const keys = new Set([...coverLoads.keys(), ...coverUrls.keys(), ...coverFailures])
+  for (const key of keys) if (!keep.has(key)) releaseCover(key)
+}
+
+async function loadCover(course: StudentCourse) {
+  const source = coverSource(course)
+  const key = coverKey(course)
+  if (!source || isDirectCover(source) || coverUrls.has(key) || coverLoads.has(key) || coverFailures.has(key)) return
+
+  const controller = new AbortController()
+  coverLoads.set(key, controller)
+  const isCurrent = () => ownsCovers() && coverLoads.get(key) === controller && courseCoverKeys.value.has(key)
+  const base = `/files/${encodeURIComponent(source)}`
+  async function fetchCover(type: 'preview' | 'download') {
+    const blob = await api.get<Blob>(`${base}/${type}`, { responseType: 'blob', signal: controller.signal })
+    if (isCurrent()) coverUrls.set(key, URL.createObjectURL(blob))
+  }
+
+  try {
+    try {
+      await fetchCover('preview')
+    } catch {
+      if (isCurrent()) await fetchCover('download')
+    }
+  } catch {
+    if (isCurrent()) coverFailures.add(key)
+  } finally {
+    if (coverLoads.get(key) === controller) coverLoads.delete(key)
+  }
+}
+
+// 只加载可见课程的封面；筛选时保留缓存，换封面或离开页面时释放。
+watch([pageLoaded, courseCoverKeys, filteredCourses, () => authStore.user?.id], ([ready, keys, visible]) => {
+  const own = ownsCovers()
+  pruneCovers(own ? keys : new Set())
+  if (ready && own) for (const course of visible) void loadCover(course)
+}, { flush: 'post' })
+
+onBeforeUnmount(() => pruneCovers(new Set()))
 
 function formatDateOnly(v: any): string {
   try {
