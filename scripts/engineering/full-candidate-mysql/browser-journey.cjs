@@ -197,7 +197,12 @@ let stage='startup', browser, contexts=[];
       is(r,'GET',endpoint) && new URL(r.url()).searchParams.get(key)===value);
     stage = 'administrator searches the course catalog through the browser';
     const [catalog] = await Promise.all([
-      forSearch(coursesPath,'query',courseTitle),
+      admin.waitForResponse(r=>{
+        const p=new URL(r.url()).searchParams;
+        // KPI counts use the same endpoint and query but size=1, sometimes with a status.
+        return is(r,'GET',coursesPath)&&p.get('query')===courseTitle
+          &&p.get('page')==='1'&&p.get('size')==='20'&&!p.has('status');
+      }),
       admin.getByPlaceholder('搜索',{exact:true}).fill(courseTitle)
     ]);
     const courses = await good(catalog);
