@@ -62,23 +62,26 @@ export const useChatStore = defineStore('chat', () => {
   // 记录最近使用的存储键，检测用户切换时重置状态，避免“所有人共用最近”问题
   const lastStorageKey = ref<string>('')
 
+  function assignPeer(id: string | number, name: string | null, cId: string | number | null, avatar: string | null) {
+    // 同一联系人可能以数字或字符串 ID 出现；切换联系人时不能沿用上一人的头像。
+    const samePeer = peerId.value !== null && String(peerId.value) === String(id)
+    peerAvatar.value = avatar || (samePeer ? peerAvatar.value : null)
+    peerId.value = id
+    peerName.value = name
+    courseId.value = cId
+  }
+
   function openChat(id?: string | number | null, name: string | null = null, cId: string | number | null = null, avatar: string | null = null) {
     // 支持无参：仅打开抽屉，停留在列表态
     if (id !== undefined && id !== null && id !== '') {
-      peerId.value = id
-      peerName.value = name
-      courseId.value = cId
-      if (avatar) peerAvatar.value = avatar
+      assignPeer(id, name, cId, avatar)
     }
     isOpen.value = true
     try { console.debug('[chat] openChat -> isOpen:', isOpen.value, 'peerId:', peerId.value, 'courseId:', courseId.value) } catch {}
   }
 
   function setPeer(id: string | number, name: string | null = null, cId: string | number | null = null, avatar: string | null = null) {
-    peerId.value = id
-    peerName.value = name
-    courseId.value = cId
-    if (avatar) peerAvatar.value = avatar
+    assignPeer(id, name, cId, avatar)
     isOpen.value = true
   }
 
