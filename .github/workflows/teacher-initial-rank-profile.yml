@@ -5,6 +5,7 @@ on:
     branches: [dot/release-readiness-roadmap]
     paths:
       - '.github/workflows/teacher-initial-rank-profile.yml'
+      - 'scripts/engineering/full-candidate-mysql/profile_teacher_initial_rank.py'
 
 permissions:
   contents: read

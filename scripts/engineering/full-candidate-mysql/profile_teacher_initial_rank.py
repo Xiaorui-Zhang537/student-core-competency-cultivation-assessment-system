@@ -67,10 +67,20 @@ def measure(port, db, roster):
         assert len(samples[mode]) == 8
         for col in ("selects", "first_bytes", "total_bytes"):
             assert len({s[col] for s in samples[mode]}) == 1, (mode, col)
-    assert med["before"]["selects"] == 2 * med["after"]["selects"], med
-    print("INITIAL_RANK_PROFILE=" + json.dumps({"roster": roster, "median": med, "samples": samples},
+    def count_shape(size):
+        start = report_scale.select_count(db)
+        actual = read(size)
+        count = report_scale.select_count(db) - start
+        assert actual == ((small, small_bytes) if size == 10 else (pool, pool_bytes))
+        return count
+
+    counts = {"size10": count_shape(10), "size1000": count_shape(1000)}
+    assert counts["size10"] > 0 and counts["size1000"] > 0, counts
+    assert med["before"]["selects"] == counts["size10"] + counts["size1000"], (med, counts)
+    assert med["after"]["selects"] == counts["size1000"], (med, counts)
+    print("INITIAL_RANK_PROFILE=" + json.dumps({"roster": roster, "median": med, "individual_selects": counts, "samples": samples},
                                                separators=(",", ":"), sort_keys=True))
-    print(f"PASS {roster}-student MySQL report parity, identical order and half the report SELECTs")
+    print(f"PASS {roster}-student MySQL report parity, identical order and one fewer complete report SELECT sequence")
 
 
 def main():
