@@ -105,7 +105,8 @@ jobs:
           (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend-before.sha256"
           sha256sum "$root/frontend-before.sha256"
           cd "$root/teacher-before/frontend"
-          cmp package-lock.json <(git -C "$root/git" show bb188edca1d586f9b8446cd0f6864dfb35c50f1a:frontend/package-lock.json)
+          # The admin baseline lock was already compared to the unmodified candidate lock.
+          cmp package-lock.json "$root/front-before/frontend/package-lock.json"
           cmp package.json "$root/app/frontend/package.json"
           ln -s "$root/app/frontend/node_modules" node_modules
           VITE_API_BASE_URL=/api npm run build
