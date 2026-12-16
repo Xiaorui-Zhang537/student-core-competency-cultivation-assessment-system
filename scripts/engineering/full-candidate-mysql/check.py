@@ -415,6 +415,7 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                         target.sql(Path(__file__).with_name("teacher_selection_seed.sql").read_bytes())
                         run_browser(browser, app_port, revised, root, ["--analytics-student-scope"], 125)
                         run_browser(browser, app_port, revised, root, ["--analytics-compare-assignments"], 125)
+                        run_browser(browser, app_port, revised, root, ["--analytics-export-context"], 125)
                 if browser_course:
                     require(target.sql(b"""SELECT
                       (SELECT COUNT(*) FROM enrollments WHERE course_id=8 AND status='active'),

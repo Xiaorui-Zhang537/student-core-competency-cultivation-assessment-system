@@ -548,6 +548,74 @@ let stage='startup', browser, contexts=[];
     return;
   }
 
+  if (process.argv.includes('--analytics-export-context')) {
+    const teacher=await login('teacher',9,'/teacher/dashboard');
+    const before=process.argv.includes('--export-context-baseline');
+    const match=(u,path)=>u.origin===origin&&u.pathname===path;
+    const send=(route,data)=>route.fulfill({status:200,json:{code:200,data}});
+    const csv=Buffer.from('courseId,studentId\n7,2001\n','utf8');
+    await teacher.route(u=>match(u,'/api/teachers/ability/radar'),route=>send(route,{dimensions:[]}));
+    await teacher.route(u=>match(u,'/api/teachers/ability/radar/compare'),route=>send(route,{dimensions:[]}));
+    await teacher.route(u=>match(u,'/api/teachers/ability/dimension-insights'),route=>send(route,{items:[]}));
+    await teacher.route(u=>u.origin===origin&&/\/api\/teachers\/analytics\/course\/(7|20)\/students$/.test(u.pathname),route=>{
+      const items=new URL(route.request().url()).pathname.includes('/7/')?
+        [{studentId:2001,studentName:'Synthetic export learner',dimensionScores:{},radarClassification:'D',radarArea:0}]:[];
+      return send(route,{items,total:items.length});
+    });
+    const cases=[
+      ['report','/api/teachers/analytics/course/7/students/export','导出报告','course_7_students.csv','course_20_students.csv'],
+      ['radar','/api/teachers/ability/radar/export','导出CSV','radar_7.csv','radar_20.csv'],
+      ['compare','/api/teachers/ability/radar/compare/export','导出CSV','radar_compare_7_2001.csv','radar_compare_20_null.csv'],
+    ];
+    for(const [mode,path,label,expected,stale] of cases) {
+      stage='export context: '+mode;
+      await teacher.goto(origin+'/teacher/analytics?courseId=7&studentId=2001',{waitUntil:'domcontentloaded'});
+      await teacher.getByRole('button',{name:'已选为分析对象',exact:true}).waitFor();
+      if(mode==='compare'){
+        const toggle=teacher.locator('button[aria-pressed].glass-interactive').first();
+        await toggle.click();
+        assert.equal(await toggle.getAttribute('aria-pressed'),'true');
+      }
+      let release;
+      const gate=new Promise(r=>release=r);
+      const matches=u=>match(u,path);
+      const hold=async route=>{
+        await gate;
+        await route.fulfill({status:200,contentType:'text/csv',body:csv});
+      };
+      await teacher.route(matches,hold);
+      try {
+        const requested=teacher.waitForRequest(r=>matches(new URL(r.url())));
+        const downloaded=teacher.waitForEvent('download');
+        await teacher.getByRole('button',{name:label,exact:true}).click();
+        const request=await requested;
+        if (mode==='compare') {
+          assert.equal(request.method(),'POST');
+          assert.equal(String(request.postDataJSON().courseId),'7');
+          assert.equal(String(request.postDataJSON().studentId),'2001');
+        } else {
+          assert.equal(request.method(),'GET');
+          if(mode==='radar'){
+            assert.equal(new URL(request.url()).searchParams.get('courseId'),'7');
+            assert.equal(new URL(request.url()).searchParams.get('studentId'),'2001');
+          }
+        }
+        await teacher.locator('.ui-pill--select').first().click();
+        await teacher.getByRole('button',{name:'Second analytics fixture',exact:true}).last().click();
+        await teacher.waitForURL(u=>u.searchParams.get('courseId')==='20'&&!u.searchParams.has('studentId'));
+        release();
+        const download=await downloaded;
+        assert.equal(download.suggestedFilename(),before?stale:expected);
+        assert.deepEqual(await fs.readFile(await download.path()),csv);
+        console.log('PASS '+mode+' export retained requested bytes; filename '+download.suggestedFilename());
+      } finally {
+        release();
+        await teacher.unroute(matches,hold);
+      }
+    }
+    return;
+  }
+
   if (process.argv.includes('--analytics-student-scope')) {
     const old=process.argv.includes('--scope-baseline');
     const teacher=await login('teacher',9,'/teacher/dashboard');
