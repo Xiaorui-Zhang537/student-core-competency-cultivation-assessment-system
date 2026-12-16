@@ -7,7 +7,8 @@
 | 版本 | 源码固定值与证据 | 不能据此放行的事项 |
 | --- | --- | --- |
 | 主分支 | `103fda81101cc4c3b1543ac7f760fdd2d96a57b5`。缺失的三份原始 Java 文件不在主分支，候选使用独立重建实现。 | 主分支可构建或线上就是该版本。 |
-| 最新候选（聊天头像请求合并，完整验收通过） | #5 `fb3dd280a847301fcc7d3a477d31ce90ed5a67f5`；组合树 `a1afaafa6306e9522db59491bb06308711e79503`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `dd220bc350b911837b797eaf71ec4e2b142e3b43`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `747ead648c7937376c45403fc9a678a504084e53f35660ea1335dd83d124f003`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49868106632)：44 项 Java、21 项 Python、隔离 MySQL 8.4.13 与 Chrome、合成冷恢复（含启动 18.8 秒）及旧版回滚通过。 | 不是生产验证，不批准发布。 |
+| 最新候选（聊天对象头像隔离，原样复验通过） | #5 `84057803bf64e7fecf51615c8eb73698489c2e68`；组合树 `902bb86e03528a311169d93df6261a3b99e757bc`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `218f0eb7b84b70528729aaaea9331c094026730a`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `c3f83c6492bc1e4af1933a2f9463b5264738431ef7aa5a09fcf6bbc36a9dd40e`。[第 2 次验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49879506011/attempts/2)：44 项 Java、21 项 Python、隔离 MySQL 8.4.13 与 Chrome、合成冷恢复（含启动 15.2 秒）及旧版回滚通过。 | 不是生产验证，不批准发布。 |
+| 此前完整通过（聊天头像请求合并） | #5 `fb3dd280a847301fcc7d3a477d31ce90ed5a67f5`；组合树 `a1afaafa6306e9522db59491bb06308711e79503`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `dd220bc350b911837b797eaf71ec4e2b142e3b43`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `747ead648c7937376c45403fc9a678a504084e53f35660ea1335dd83d124f003`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49868106632)：44 项 Java、21 项 Python、隔离 MySQL 8.4.13 与 Chrome、合成冷恢复（含启动 18.8 秒）及旧版回滚通过。 | 不是生产验证，不批准发布。 |
 | 此前完整通过（学生课程切换隔离） | #5 `7bcf7391164222d0b6cc1c7c945dcdd5ef983584`；组合树 `79127e66c0a52b9178c629a8cb661a46bdfc3c0f`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `4aa1cc730f32920ab08ca728a344b326e4506dda`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `8aba14843f097fd9a47d4ecbecd340d289d8f2cf44ab59590590c84a020e31d1`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49856357385)：44 项 Java、21 项 Python、隔离 MySQL 8.4.13 与 Chrome、合成冷恢复（含启动 14.9 秒）及旧版回滚通过。 | 不是生产验证，不批准发布。 |
 | 此前完整通过（学生课程进度并行） | #5 `2bf8045611666aac75d86238aaf62b04406ac2fc`；组合树 `fc0676cd4f4f756b1864b65dc98319415edc6db4`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `b2c2f660254d6f8500eef3f9da88939255adceea`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `d17727dab67b4711f179cc8f4e5f6d5e474545b709b23dd75bcc3023adfbbae6`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49828580036)：44 项 Java、21 项 Python、MySQL 8.4.13、Chrome、合成冷恢复（含启动 15.4 秒）与旧版回滚通过。 | 不等于真实试点或生产放行。 |
 | 此前完整通过（学生课程封面） | #5 `5cb401346367c3137ca75eade5d18a2605b50cd8`；组合树 `495763d5b42abf5181a8af4e663f550a82d97c51`，后端树 `13efa3b3b6e780cecd042c16c08ef6344efc2737`，前端树 `8a034e83c87ed6cd21c933eaae1bc151e9d4b168`。Hosted JAR SHA-256 `1596a139c24dcda08d7d8e47695170cc3f078d9ad8f1589a6f6ea1b540b3c9f4`，前端 210 文件清单 SHA-256 `8c180bf2530a14ce154f51c0829d13d25753e0e279d63744e7a3baae9f2b2c03`。[完整 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49814790553)：44 项 Java、21 项 Python、MySQL 8.4.13、Chrome、合成冷恢复（含启动 15.4 秒）与旧版回滚通过。 | 不等于真实试点或生产放行。 |
@@ -49,13 +50,17 @@
 
 - **聊天抽屉头像查询去重**：在真实浏览器中延迟合成头像读，学生和教师首次打开时，同一个会话头像并发查询 3→1；教师端通用查询失败后的备用查询同为 3→1。另一个联系人仍可先加载，已有头像不发请求；错误或无头像后可重试。未读角标、置顶、取消置顶、移除会话及正常登录退出保持原流程；旧账号退出后不再触发多余头像查询。列表和名单读取未改。 [配对诊断](../scripts/engineering/chat-avatar-diagnostic.cjs)：传入干净候选 dist，旧版加 `--before`。这里是隔离请求计数，不是线上时延、容量或 SLA。
 
+- **切换聊天对象时保留正确头像**：实际点击最近会话和联系人，旧版切到无头像的人时，列表、会话标题和消息气泡可能显示上一人的头像；候选版显示占位符或查到的新头像。同一人以数字／字符串 ID 重选时仍可沿用已知头像，带新头像时更新；直接调用打开会话与无参打开也分别验证。头像请求去重专项复测通过；消息读写及标为已读未改。[配对浏览器诊断](../scripts/engineering/chat-peer-avatar-diagnostic.cjs)：传入干净候选 dist，旧版加 `--before`；夹具和身份均为合成。
+
+- **通知角标待定位**：[第 1 次验收](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49879506011/attempts/1) 在读取提醒后等待未读角标清零超时；相同源码、工作流、夹具和超时原样复跑后通过。没有弱化断言或修改通知代码。原因未确认，保留两次结果；后续用隔离夹具核对通知读状态、接口计数和响应顺序。
+
 ## 放行时逐项签认
 
 在记录新一轮验收前，用[候选源码钉值离线复核](release-pin-preflight.md)对照独立记录，避免以旧候选的通过结果替代本轮验收。
 
 | 尚未完成 | 需要留下的证据 | 不通过就怎么处理 |
 | --- | --- | --- |
-| 后续候选变更后的完整回归 | 最新通过记录对应 `a1afaafa6306e9522db59491bb06308711e79503`。如继续修改，重新固定组合树及构建散列，复验原生 MySQL 和浏览器流程。 | 不借用旧版结果为新候选放行，也不自动部署历史版。 |
+| 后续候选变更后的完整回归 | 最新通过记录对应 `902bb86e03528a311169d93df6261a3b99e757bc`。如继续修改，重新固定组合树及构建散列，复验原生 MySQL 和浏览器流程。 | 不借用旧版结果为新候选放行，也不自动部署历史版。 |
 | 角色与数据范围 | 按批准的测试课程核对学生、授课教师、管理员各自应看到的名单、成绩、附件、导出与通知；用合成身份，记录操作者与预期范围。 | 有错课、错人、越界数据或记录写错就停止试点。 |
 | 备份、存储和回退 | 由获准环境的维护人核对 DB 和附件的可恢复备份、文件关联及散列、恢复时长、旧版读回，并记录执行人与回退批准人。 | 未确认恢复件、挂载路径或处置人，不发布。 |
 | 试点批准与监控 | 负责人确认试点范围、使用日期、网关与凭据来源，明确观测错误率、提交一致性、P95 及连接和行锁等待；阈值按获准试点负载另定。 | 未明确授权不启动。出现错写、丢写或错权限立即停写复核；按签认方案决定回退。 |
