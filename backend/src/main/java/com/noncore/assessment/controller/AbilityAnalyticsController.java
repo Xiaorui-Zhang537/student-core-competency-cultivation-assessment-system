@@ -28,7 +28,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 
 @RestController
 @RequestMapping("/teachers/ability")
@@ -215,21 +214,15 @@ public class AbilityAnalyticsController extends BaseController {
     }
 
     private List<CourseStudentPerformanceItem> resolveExportStudents(String scope, Long teacherId, Long courseId, Long studentId) {
-        CourseStudentPerformanceResponse perf = analyticsQueryService.getCourseStudentPerformance(
-                teacherId, courseId, 1, 100000, null, "radar", null, null, null
-        );
-        List<CourseStudentPerformanceItem> all = perf == null || perf.getItems() == null ? List.of() : perf.getItems();
-        boolean allScope = "all".equalsIgnoreCase(scope);
-        if (allScope) return all;
-        if (studentId == null) return List.of();
-        List<CourseStudentPerformanceItem> single = new ArrayList<>();
-        for (CourseStudentPerformanceItem it : all) {
-            if (it != null && Objects.equals(it.getStudentId(), studentId)) {
-                single.add(it);
-                break;
-            }
+        if (!"all".equalsIgnoreCase(scope)) {
+            return analyticsQueryService.findRadarExportStudent(teacherId, courseId, studentId)
+                    .map(List::of).orElseGet(List::of);
         }
-        return single;
+        CourseStudentPerformanceResponse perf = analyticsQueryService.getCourseStudentPerformance(
+                teacherId, courseId, 1, AnalyticsQueryService.RADAR_EXPORT_MAX_ROWS,
+                null, "radar", null, null, null
+        );
+        return perf == null || perf.getItems() == null ? List.of() : perf.getItems();
     }
 
     private static AbilityCompareQuery copyCompareBody(AbilityCompareQuery src) {

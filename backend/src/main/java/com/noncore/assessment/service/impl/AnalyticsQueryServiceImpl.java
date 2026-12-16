@@ -36,6 +36,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -204,6 +206,44 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             .build();
     }
 
+    private record ReportCourseAccess(Course course, boolean admin) {}
+
+    private ReportCourseAccess requireReportCourseAccess(Long teacherId, Long courseId) {
+        Course course = courseMapper.selectCourseById(courseId);
+        boolean isAdmin = isAdminUser(teacherId);
+        if (course == null || (!isAdmin && !teacherId.equals(course.getTeacherId()))) {
+            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        }
+        return new ReportCourseAccess(course, isAdmin);
+    }
+
+    @Override
+    public Optional<CourseStudentPerformanceItem> findRadarExportStudent(Long teacherId, Long courseId, Long studentId) {
+        requireReportCourseAccess(teacherId, courseId);
+        if (studentId == null) return Optional.empty();
+
+        // Use the report's original roster, including completed enrollments.
+        List<User> students = userMapper.selectStudentsByCourseId(courseId);
+        if (students.size() > RADAR_EXPORT_MAX_ROWS) {
+            // Preserve the old cutoff by radar rank if the roster exceeds the CSV limit.
+            var report = getCourseStudentPerformance(
+                    teacherId, courseId, 1, RADAR_EXPORT_MAX_ROWS, null, "radar", null, null, null);
+            List<CourseStudentPerformanceItem> items = report == null || report.getItems() == null
+                    ? List.of() : report.getItems();
+            return items.stream().filter(Objects::nonNull)
+                    .filter(item -> studentId.equals(item.getStudentId()))
+                    .map(item -> radarExportIdentity(item.getStudentId(), item.getStudentName(), item.getStudentNo()))
+                    .findFirst();
+        }
+        return students.stream().filter(student -> studentId.equals(student.getId())).findFirst()
+                .map(student -> radarExportIdentity(studentId, resolveDisplayName(student), resolveStudentIdentifier(student)));
+    }
+
+    private static CourseStudentPerformanceItem radarExportIdentity(Long studentId, String name, String number) {
+        return CourseStudentPerformanceItem.builder()
+                .studentId(studentId).studentName(name).studentNo(number).build();
+    }
+
     // Removed unused teaching analytics/report methods
 
     @Override
@@ -211,11 +251,9 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                                                                         String search, String sortBy, String activityFilter, String gradeFilter, String progressFilter,
                                                                         boolean includeStudentOptions) {
         logger.info("获取课程学生表现列表，教师ID: {}, 课程ID: {}, page: {}, size: {}", teacherId, courseId, page, size);
-        Course course = courseMapper.selectCourseById(courseId);
-        boolean isAdmin = isAdminUser(teacherId);
-        if (course == null || (!isAdmin && !teacherId.equals(course.getTeacherId()))) {
-            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
-        }
+        ReportCourseAccess access = requireReportCourseAccess(teacherId, courseId);
+        Course course = access.course();
+        boolean isAdmin = access.admin();
 
         List<User> students = userMapper.selectStudentsByCourseId(courseId);
         // 仅按展示姓名和学号预筛选，保留原顺序及匹配语义。
