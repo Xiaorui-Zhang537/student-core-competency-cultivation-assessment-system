@@ -30,12 +30,14 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Service
 @Transactional(readOnly = true)
 public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     private static final ObjectReader RADAR_JSON_READER = new ObjectMapper().readerFor(Object.class);
+    private static final Pattern RADAR_NON_ASCII_LETTERS = Pattern.compile("[^A-Z]");
 
     private static final List<String> DIMENSIONS = List.of(
             "道德认知", "学习态度", "学习能力", "学习方法", "学习成绩"
@@ -1047,7 +1049,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         if ("学习方法".equals(key)) return "LEARNING_METHOD";
         if ("学习成绩".equals(key)) return "ACADEMIC_GRADE";
         String upper = key.toUpperCase(java.util.Locale.ROOT);
-        String ascii = upper.replaceAll("[^A-Z]", "");
+        String ascii = RADAR_NON_ASCII_LETTERS.matcher(upper).replaceAll("");
         return switch (ascii) {
             case "MORALCOGNITION", "MORALREASONING", "MORALREASONINGSCORE", "MORALITY" -> "MORAL_COGNITION";
             case "LEARNINGATTITUDE", "ATTITUDE", "ATTITUDEDEVELOPMENT" -> "LEARNING_ATTITUDE";
