@@ -1,7 +1,7 @@
 <template>
   <div class="p-6">
     <loading-overlay
-      v-if="courseStore.loading || lessonStore.loading"
+      v-if="detailLoading"
       :text="(t('student.courses.loading') as string)"
     />
 
@@ -306,8 +306,9 @@
 // @ts-nocheck
 import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useCourseStore } from '@/stores/course'
-import { useLessonStore } from '@/stores/lesson'
+import { courseApi } from '@/api/course.api'
+import type { CourseDetailed } from '@/types/course'
+import { useUIStore } from '@/stores/ui'
 import Badge from '@/components/ui/Badge.vue'
 import type { StudentLesson } from '@/types/lesson'
 import { useChatStore } from '@/stores/chat'
@@ -336,8 +337,7 @@ import PageScaffold from '@/components/ui/PageScaffold.vue'
 
 const route = useRoute()
 const router = useRouter()
-const courseStore = useCourseStore()
-const lessonStore = useLessonStore()
+const ui = useUIStore()
 const chat = useChatStore()
 const auth = useAuthStore()
 const { t, locale } = useI18n()
@@ -352,9 +352,10 @@ const showProfile = ref(false)
 const activeStudent = ref<any | null>(null)
 const assignmentSummary = ref({ total: 0, pending: 0 })
 
-// Computed
-const course = computed(() => courseStore.currentCourse as any)
-const lessons = computed(() => lessonStore.lessons as StudentLesson[])
+// 详情仅读取当前页的数据。共享 store 的旧请求可能在新课程挂载后才完成。
+const detailLoading = ref(false)
+const course = ref<CourseDetailed | null>(null)
+const lessons = ref<StudentLesson[]>([])
 const progressMap = ref<Record<string, number>>({})
 const completedByProgressCount = computed(() => {
   return (lessons.value || []).filter((l: any) => {
@@ -568,20 +569,39 @@ function handleContact(payload: { userId: string | number, userName: string | nu
   contactStudent({ userId: payload.userId, userName: payload.userName })
 }
 
-// 路由直接复用此组件或退出账号时，旧进度不能继续写入或触发备用查询。
+// App 以 route.path 为 key，换课会重新挂载。旧实例只失效，不在离场时抢先加载新课。
 let courseLoadCurrent = true
-watch([() => route.path, () => auth.user?.id], () => { courseLoadCurrent = false }, { flush: 'sync' })
+watch([() => route.path, () => auth.user?.id], () => {
+  courseLoadCurrent = false
+  closeStudentProfile()
+}, { flush: 'sync' })
 onBeforeUnmount(() => { courseLoadCurrent = false })
 
-// Lifecycle
 onMounted(async () => {
   const courseId = route.params.id as string
-  if (!courseId) return
-  await Promise.all([
-    courseStore.fetchCourseById(courseId),
-    lessonStore.fetchLessonsForCourse(courseId)
+  if (!courseId || !courseLoadCurrent) return
+  detailLoading.value = true
+  // 保留当前课程的错误提示，但过期请求不能弹通知或改变其他页面的加载状态。
+  async function read(request: Promise<any>, fallback: string) {
+    try {
+      return await request
+    } catch (error: any) {
+      if (courseLoadCurrent) ui.showNotification({
+        type: 'error', title: String(t('app.notifications.error.title')),
+        message: error?.response?.data?.message || error?.message || fallback
+      })
+      return null
+    }
+  }
+  const [detail, list] = await Promise.all([
+    read(courseApi.getCourseById(courseId), '获取课程详情失败'),
+    read(lessonApi.getLessonsByCourse(courseId), '获取课时列表失败')
   ])
   if (!courseLoadCurrent) return
+  detailLoading.value = false
+  course.value = detail?.data !== undefined ? detail.data : detail
+  if (!course.value) return
+  lessons.value = Array.isArray(list) ? list : (list?.items || [])
   // 作业、资料和参与者互不依赖，不需等待进度接口返回。
   await Promise.all([
     loadCourseProgress(courseId),
@@ -600,6 +620,7 @@ async function loadCourseProgress(courseId: string) {
 async function loadAssignmentSummary(courseId: string) {
   try {
     const res: any = await studentApi.getAssignments({ page: 1, size: 200, courseId })
+    if (!courseLoadCurrent) return
     const pageData = res?.data || res || {}
     const rows = pageData?.items || pageData?.rows || []
     const list = Array.isArray(rows) ? rows : (rows?.items || [])
@@ -612,7 +633,7 @@ async function loadAssignmentSummary(courseId: string) {
       pending: Number(pending || 0)
     }
   } catch {
-    assignmentSummary.value = { total: 0, pending: 0 }
+    if (courseLoadCurrent) assignmentSummary.value = { total: 0, pending: 0 }
   }
 }
 
@@ -659,8 +680,8 @@ async function fetchCourseProgress(courseId: string, lessonProgress: Promise<voi
 async function loadCourseMaterials(courseId: string) {
   try {
     const res: any = await fileApi.getRelatedFiles('course_material', Number(courseId))
-    courseMaterials.value = res?.data || res || []
-  } catch { courseMaterials.value = [] }
+    if (courseLoadCurrent) courseMaterials.value = res?.data || res || []
+  } catch { if (courseLoadCurrent) courseMaterials.value = [] }
 }
 
 // 仅允许常见可在线预览的类型显示“浏览”按钮
@@ -744,20 +765,20 @@ async function loadCourseParticipants(courseId: string) {
   studentsLoading.value = true
   try {
     const r: any = await studentApi.getCourseParticipants(courseId)
+    if (!courseLoadCurrent) return
     const teachers = (r?.data?.teachers) || (r?.teachers) || []
     const classmates = (r?.data?.classmates) || (r?.classmates) || []
     const basic = (teachers && teachers[0]) ? teachers[0] : null
+    let instructor = basic
     if (basic && basic.id) {
       try {
         const prof: any = await userApi.getProfileById(String(basic.id))
         // 合并：participants 基础字段 + 公开资料字段
-        teacher.value = { ...basic, ...(prof?.data || prof || {}) }
-      } catch {
-        teacher.value = basic
-      }
-    } else {
-      teacher.value = basic
+        instructor = { ...basic, ...(prof?.data || prof || {}) }
+      } catch {}
+      if (!courseLoadCurrent) return
     }
+    teacher.value = instructor
     // 学生列表仅保留必要字段，过滤当前登录用户
     const myId = (() => {
       try { return String(localStorage.getItem('userId') || '') } catch { return '' }
@@ -773,9 +794,9 @@ async function loadCourseParticipants(courseId: string) {
     })).filter((s: any) => s.id)
     students.value = normalized.filter((s: any) => !myId || String(s.id) !== myId)
   } catch {
-    teacher.value = null
+    if (courseLoadCurrent) teacher.value = null
   } finally {
-    studentsLoading.value = false
+    if (courseLoadCurrent) studentsLoading.value = false
   }
 }
 </script>
