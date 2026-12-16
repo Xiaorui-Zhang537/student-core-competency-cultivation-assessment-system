@@ -318,6 +318,16 @@ let activePick: PeerPick | undefined
 const isCurrentPick = (pick: PeerPick) =>
   activePick === pick && props.open && currentPeerId.value === pick.id && currentCourseId.value === pick.courseId
 
+// 每次切换都作废原会话的异步工作，包括 A → B → A 以及主动重选 A。
+// 同一次选择中，外部打开和首次加载仍可各走原有路径。
+let historyEpoch = 0
+const invalidateHistory = () => { historyEpoch++ }
+const historyGuard = () => {
+  const epoch = historyEpoch
+  return () => historyEpoch === epoch
+}
+watch([currentPeerId, currentCourseId, () => props.open], invalidateHistory, { flush: 'sync' })
+
 const hasActivePeer = computed(() => !!currentPeerId.value)
 const peerActiveId = computed(() => currentPeerId.value ? String(currentPeerId.value) : '')
 // 发送不再受角色或会话激活限制
@@ -413,11 +423,13 @@ const peerAvatarMap = ref<Record<string, string>>({})
 type AvatarRequests = Map<string, Promise<void>>
 let avatarRequests: AvatarRequests | null = new Map()
 watch([() => auth.user?.id, () => auth.userRole, () => auth.isAuthenticated], () => {
+  invalidateHistory()
   activePick = undefined
   avatarRequests = auth.isAuthenticated ? new Map() : null
   peerAvatarMap.value = {}
 }, { flush: 'sync' })
 onBeforeUnmount(() => {
+  invalidateHistory()
   activePick = undefined
   avatarRequests = null
 })
@@ -562,8 +574,9 @@ const currentPeerAvatar = computed(() => {
   return getPeerAvatar(String(currentPeerId.value))
 })
 
-const scrollToBottom = async (smooth = false) => {
+const scrollToBottom = async (smooth = false, current?: () => boolean) => {
   await nextTick()
+  if (current && !current()) return
   if (scrollContainer.value) {
     if (smooth) {
       scrollContainer.value.scrollTo({ top: scrollContainer.value.scrollHeight, behavior: 'smooth' })
@@ -661,11 +674,12 @@ function canPreview(fid: string | number): boolean {
   if (previewBlockedMap.value[key]) return false
   return isImageAttachment(fid)
 }
-async function ensureFileMeta(fid: string | number) {
+async function ensureFileMeta(fid: string | number, current?: () => boolean) {
   const key = String(fid)
   if (fileMetaMap.value[key]) return
   try {
     const info: any = await fileApi.getFileInfo(String(fid))
+    if (current && !current()) return
     fileMetaMap.value[key] = info?.data || info || {}
     // 若是图片则预取 Blob 以加速首屏
     if (isImageAttachment(fid)) {
@@ -675,7 +689,7 @@ async function ensureFileMeta(fid: string | number) {
 }
 
 // 优先按“会话ID”批量标记为已读，失败时回退到按对端标记
-async function markAllReadForCurrentPeer() {
+async function markAllReadForCurrentPeer(current: () => boolean) {
   if (!currentPeerId.value) return
   try {
     const pid = String(currentPeerId.value)
@@ -693,13 +707,16 @@ async function markAllReadForCurrentPeer() {
     for (const c of targets) {
       if (c && c.id != null) {
         try { await chatApi.markConversationRead(c.id) } catch {}
+        if (!current()) return
         usedConversationId = true
       }
     }
     // 若没有有效的会话ID可用，则回退到按对端标记
     if (!usedConversationId) {
       try { await chatApi.markReadByPeer(currentPeerId.value as any, cid ? Number(cid) : undefined) } catch {}
+      if (!current()) return
       try { await chatApi.markReadByPeer(currentPeerId.value as any) } catch {}
+      if (!current()) return
     }
     // 前端本地状态清零
     try { chat.markPeerRead(String(pid), String(cid || '')) } catch {}
@@ -707,17 +724,26 @@ async function markAllReadForCurrentPeer() {
 }
 
 const load = async (pick?: PeerPick) => {
-  if (!currentPeerId.value) return
+  const peer = currentPeerId.value
+  if (!peer || !props.open) return
+  const current = historyGuard()
   loadingMessages.value = true
   const paramsBase: any = { page: page.value, size: size.value }
   const courseParam = currentCourseId.value ? Number(currentCourseId.value) : undefined
-  const request = () => chatApi.getMessages(currentPeerId.value as any, { ...paramsBase, courseId: courseParam })
-  const res: any = await request().catch(err => {
-    // 原来两个入口任一成功即可。只在合并过的首查失败、且仍是本次选择时补查一次。
-    const transient = err?.code === 0 || (err?.code >= 500 && err?.code < 600)
-    if (!transient || !pick?.watched || !isCurrentPick(pick)) throw err
-    return request()
-  })
+  const request = () => chatApi.getMessages(peer as any, { ...paramsBase, courseId: courseParam })
+  let res: any
+  try {
+    res = await request().catch(err => {
+      // 原来两个入口任一成功即可。只在合并过的首查失败、且仍是本次选择时补查一次。
+      const transient = err?.code === 0 || (err?.code >= 500 && err?.code < 600)
+      if (!current() || !transient || !pick?.watched || !isCurrentPick(pick)) throw err
+      return request()
+    })
+  } catch {
+    if (current()) loadingMessages.value = false
+    return
+  }
+  if (!current()) return
   const list = (res?.items || []).map((n: any) => ({
     id: n.id,
     content: n.content,
@@ -745,7 +771,8 @@ const load = async (pick?: PeerPick) => {
         for (const fid of arr) ids.add(String(fid))
       }
       for (const id of ids) {
-        await ensureFileMeta(id)
+        await ensureFileMeta(id, current)
+        if (!current()) return
       }
     } catch {}
   }
@@ -754,7 +781,8 @@ const load = async (pick?: PeerPick) => {
   if (serverMsgs.length === 0) {
     try {
       const fallbackParams = courseParam != null ? { ...paramsBase } : { ...paramsBase, courseId: 0 }
-      const res2: any = await chatApi.getMessages(currentPeerId.value as any, fallbackParams)
+      const res2: any = await chatApi.getMessages(peer as any, fallbackParams)
+      if (!current()) return
       const list2 = (res2?.items || []).map((n: any) => ({
         id: n.id,
         content: n.content,
@@ -770,9 +798,12 @@ const load = async (pick?: PeerPick) => {
     } catch {}
   }
   // 标记为已读（先带课程上下文，再无课程上下文各尝试一次）
-  try { await markAllReadForCurrentPeer() } catch {}
+  if (!current()) return
+  try { await markAllReadForCurrentPeer(current) } catch {}
+  if (!current()) return
   // 同步刷新“最近”，确保未读角标与后端一致
   try { await chat.loadLists({ courseId: currentCourseId.value || undefined }) } catch {}
+  if (!current()) return
   // 兼容历史多会话ID/不同 courseId 的数据：对同一 peer 的所有最近会话逐一标记
   try {
     const list: any[] = (chat.recentConversations as any[]) || []
@@ -780,14 +811,18 @@ const load = async (pick?: PeerPick) => {
       if (String(c.peerId) === String(currentPeerId.value || '')) {
         // 再次按会话ID兜底
         if (c && c.id != null) { try { await chatApi.markConversationRead(c.id) } catch {} }
+        if (!current()) return
         try { chat.markPeerRead(String(c.peerId), String(c.courseId || '')) } catch {}
       }
     }
   } catch {}
   // 首次进入或切换会话：滚到最新一条
-  await nextTick(); await scrollToBottom()
-  try { if (currentPeerId.value) await ensurePeerAvatar(String(currentPeerId.value)) } catch {}
-  loadingMessages.value = false
+  await nextTick()
+  if (!current()) return
+  await scrollToBottom(false, current)
+  if (!current()) return
+  try { await ensurePeerAvatar(String(peer)) } catch {}
+  if (current()) loadingMessages.value = false
 }
 
 const createLocalPendingMessage = (content: string, attachments?: Array<string|number>): MessageItem => {
@@ -931,6 +966,7 @@ const choosePeer = async (id: string | number, name?: string | null, cId?: strin
   // 仅设置会话，不强制切换标签，避免跳回“最近”
   const pickedAvatar = getContactAvatar(id) || getPeerAvatar(id) || ''
   const pick = { id, courseId: (cId ?? props.courseId) ?? null, watched: false }
+  invalidateHistory()
   activePick = pick
   chat.setPeer(id, name ?? null, pick.courseId, pickedAvatar || null)
   // 受控模式同步父组件
@@ -938,17 +974,20 @@ const choosePeer = async (id: string | number, name?: string | null, cId?: strin
   try { emit('update:peerName', name ?? null) } catch {}
   try { emit('update:courseId', pick.courseId) } catch {}
   await nextTick()
+  const current = historyGuard()
   try {
     if (!isCurrentPick(pick)) return
     // 先清空本地消息，避免旧会话内容闪烁
     messages.value = []
     await load(pick)
   } catch {
-    if (isCurrentPick(pick)) loadingMessages.value = false
+    if (current() && isCurrentPick(pick)) loadingMessages.value = false
   } finally {
     if (activePick === pick) activePick = undefined
   }
-  try { await ensurePeerAvatar(String(id)) } catch {}
+  if (current()) {
+    try { await ensurePeerAvatar(String(id)) } catch {}
+  }
 }
 
 const onToggleGroup = async (g: any) => {
@@ -986,6 +1025,7 @@ const togglePinAction = (pid: string | number) => {
 onMounted(async () => {
   // 未登录时不触发任何远端加载，避免 401 噪音
   if (!auth.isAuthenticated) return
+  const current = historyGuard()
   title.value = props.peerName ? `${props.peerName}` : (t('teacher.students.table.message') as string)
   // 始终加载列表，保证左侧数据完整
   // 优先从当前上下文（props.courseId 或最近持久化）加载联系人，避免切入口不同导致联系人为空
@@ -1001,7 +1041,7 @@ onMounted(async () => {
   await prefetchRecentAvatars()
   await prefetchContactAvatars()
   // 若已选中会话，再加载会话消息
-  if (currentPeerId.value) await load()
+  if (current() && currentPeerId.value) await load()
 })
 
 // Esc 键关闭抽屉
@@ -1028,7 +1068,9 @@ watch(() => props.open, async (v) => {
     if (!auth.isAuthenticated) return
     try { console.debug('[ChatDrawer] open prop changed ->', v) } catch {}
     // 先尝试标记当前 peer 的会话为已读（带/不带课程），避免先加载列表闪现红点
-    try { if (currentPeerId.value) await markAllReadForCurrentPeer() } catch {}
+    const current = historyGuard()
+    try { if (currentPeerId.value) await markAllReadForCurrentPeer(current) } catch {}
+    if (!current()) return
     const persisted = (() => { try {
       const uid = String(localStorage.getItem('userId') || '')
       const role = (() => { try { return (auth.user as any)?.role || '' } catch { return '' } })()
@@ -1040,19 +1082,21 @@ watch(() => props.open, async (v) => {
     await chat.loadLists({ courseId: cid })
     await prefetchRecentAvatars()
     await prefetchContactAvatars()
+    if (!current()) return
     // 再次对所有同 peer 分支逐一标记已读，确保历史分支清零
     try {
       const list: any[] = (chat.recentConversations as any[]) || []
       for (const c of list) {
         if (String(c.peerId) === String(currentPeerId.value || '')) {
           if (c && c.id != null) { try { await chatApi.markConversationRead(c.id) } catch {} }
+          if (!current()) return
           try { chat.markPeerRead(String(c.peerId), String(c.courseId || '')) } catch {}
         }
       }
     } catch {}
     if (currentPeerId.value) {
       try { await ensurePeerAvatar(String(currentPeerId.value)) } catch {}
-      await load()
+      if (current()) await load()
     }
   }
 })
@@ -1070,15 +1114,23 @@ watch(
     await prefetchContactAvatars()
   }
 )
-watch(() => [props.peerId, chat.peerId], async () => {
+watch(() => [props.peerId, chat.peerId, currentCourseId.value], async (next, prev) => {
+  const current = historyGuard()
   // 等待头像前记录来源；头像慢时，点击入口也能立即开始加载消息。
   const pick = activePick && isCurrentPick(activePick) ? activePick : undefined
-  if (pick) pick.watched = true
-  else activePick = undefined
+  if (pick) {
+    // 只换课时原本就只有点击入口，不增加重试或头像查询。
+    if (next[0] === prev[0] && next[1] === prev[1]) return
+    pick.watched = true
+  } else {
+    activePick = undefined
+    // 外部直接换人或换课也需清空旧消息，避免等头像时或新查询失败后回显。
+    if ((next[0] ?? next[1]) !== (prev[0] ?? prev[1]) || next[2] !== prev[2]) messages.value = []
+  }
   if (currentPeerId.value) {
     try { await ensurePeerAvatar(String(currentPeerId.value)) } catch {}
   }
-  if (!pick) await load()
+  if (current() && !pick) await load()
 })
 
 // 发送输入区键盘行为：Enter 发送，Shift+Enter 换行
