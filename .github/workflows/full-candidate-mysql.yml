@@ -1,4 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
+# Re-run the pinned candidate using the corrected roster-control browser selector.
 
 on:
   push:
