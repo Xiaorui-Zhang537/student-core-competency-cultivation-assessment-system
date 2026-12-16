@@ -19,7 +19,7 @@
 
 ## 实测范围
 
-- **教师分析首屏 HTTP 对照（200 人，部分结果）**：同一固定候选的 8 组配对请求，旧序列先取 10 人再取完整下拉池，新序列只取下拉池。原生 MySQL SELECT 为 2,035→1,018；两个区域所需响应都收齐的中位耗时 775→386 ms，首个 HTTP 响应 384→386 ms。首包未压缩正文 4.4→83.8 KB，合计 88.2→83.8 KB。[原始日志](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49679804400) 的断言过严，误要求两个不同分页大小的查询数完全相同；数值来自已通过响应、排序和样本一致性检查的 200 人阶段，不算完整通过。[第二轮日志](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49680283564/attempts/2) 再次测出 2,035→1,018；独立探测分别是 1,018 和 1,018，但分开取计数与整段取计数不宜直接相加，差了 1 次。严格等式在测试脚本中中断了 501 人测量，勿视作功能回归。仅代表同机隔离 HTTP 测量，不代表浏览器首屏或线上时延。
+- **教师分析首屏 HTTP 对照**：[完整定向 CI](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49705827640) 使用固定后端 JAR，按“先取 10 人再取完整下拉池”和“只取下拉池”各做 8 次暖机后交错测量，首页与下拉排序和汇总一致。MySQL SELECT：200 人 2,035→1,018，501 人 5,065→2,533。两部分所需 HTTP 响应收齐的中位耗时分别 531→265 ms、1,221→627 ms。首个 HTTP 响应约 267→265 ms、610→627 ms；未压缩首包从约 4.4→84.4 KB、4.3→203.5 KB。只代表隔离 HTTP 请求序列，不代表真实浏览器首屏、网络或生产容量。空计数区间实测计入 1 次探测，故不把分两次测量的数字直接相加。
 
 - **课程报表筛选**：500 人以上的合成课按学号导出单条结果时，MySQL SELECT 从 2,533 次降为 25 次；按高活跃度筛选的 200 人合成课，从 1,018 次降为 23 次。JSON 和解析后的 CSV 行一致，未筛选的全量导出不变。[姓名/学号对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49476048634) · [活跃度/进度对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49503213351)
 - **历史雷达**：保留旧作业和提交关联、快照优先、补缺、非百分制成绩及滚动历史；教师与管理员结果一致。对于含两份 50 KB 合成长评语的课，首次报表读取中教师路径 MySQL 发送量 318,833→99,496 字节，查询次数和结果不变。[传输量对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/49513689415) 这不是 API 响应大小、生产时延或容量。
