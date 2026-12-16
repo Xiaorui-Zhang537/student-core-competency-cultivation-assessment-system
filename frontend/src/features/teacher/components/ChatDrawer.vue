@@ -248,7 +248,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, onMounted, onBeforeUnmount, onUnmounted, watch, nextTick } from 'vue'
 // @ts-ignore
 import { useI18n } from 'vue-i18n'
 import LiquidGlass from '@/components/ui/LiquidGlass.vue'
@@ -403,6 +403,15 @@ type RenderItem = RenderMessage | RenderDivider
 // 对端头像缓存，避免联系人未加载时消息区头像缺失
 const peerAvatarMap = ref<Record<string, string>>({})
 
+// 同一抽屉的会话、联系人和选中项可能同时请求同一头像。换账号或角色时整批失效。
+type AvatarRequests = Map<string, Promise<void>>
+let avatarRequests: AvatarRequests | null = new Map()
+watch([() => auth.user?.id, () => auth.userRole, () => auth.isAuthenticated], () => {
+  avatarRequests = auth.isAuthenticated ? new Map() : null
+  peerAvatarMap.value = {}
+}, { flush: 'sync' })
+onBeforeUnmount(() => { avatarRequests = null })
+
 const getPeerAvatar = (pid: string | number | undefined | null): string => {
   if (!pid) return ''
   // 0) 当前会话由入口传入的即时头像（用于抽屉首帧）
@@ -428,10 +437,22 @@ const getPeerAvatar = (pid: string | number | undefined | null): string => {
 }
 
 const ensurePeerAvatar = async (pid: string | number) => {
+  const requests = avatarRequests
+  if (!requests || !auth.isAuthenticated) return
   const idStr = String(pid)
   if (peerAvatarMap.value[idStr]) return
   const existing = getPeerAvatar(idStr)
   if (existing) { peerAvatarMap.value[idStr] = existing; return }
+  const pending = requests.get(idStr)
+  if (pending) return pending
+  // 只合并进行中的查询；失败或未设置头像时，下次仍能重试。
+  const request = loadPeerAvatar(idStr, requests).finally(() => requests.delete(idStr))
+  requests.set(idStr, request)
+  return request
+}
+
+async function loadPeerAvatar(idStr: string, requests: AvatarRequests) {
+  const role = auth.userRole
   try {
     // 统一优先用通用用户资料接口，避免管理员误走教师接口导致 400。
     let avatar = ''
@@ -441,8 +462,7 @@ const ensurePeerAvatar = async (pid: string | number) => {
       avatar = p?.avatar || p?.avatarUrl || p?.avatar_url || p?.studentAvatar || p?.student_avatar || p?.photo || p?.image || ''
     } catch {
       // 兼容：教师场景下再尝试学生资料接口
-      const role = String((auth.user as any)?.role || '').toUpperCase()
-      if (role === 'TEACHER') {
+      if (requests === avatarRequests && role === 'TEACHER') {
         try {
           const profile: any = await teacherStudentApi.getStudentProfile(idStr)
           avatar = profile?.avatar || profile?.avatarUrl || profile?.avatar_url || profile?.studentAvatar || profile?.student_avatar || profile?.photo || profile?.image || ''
@@ -451,7 +471,7 @@ const ensurePeerAvatar = async (pid: string | number) => {
         }
       }
     }
-    if (avatar) peerAvatarMap.value[idStr] = String(avatar)
+    if (requests === avatarRequests && avatar) peerAvatarMap.value[idStr] = String(avatar)
   } catch { /* ignore */ }
 }
 
