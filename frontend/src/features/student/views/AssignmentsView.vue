@@ -110,7 +110,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import Button from '@/components/ui/Button.vue'
@@ -231,7 +231,10 @@ function normalizedStatus(s: string) {
   return s.toUpperCase()
 }
 
+// 筛选、分页及重试各自发起新一轮加载，旧响应不能覆盖当前列表和分页。
+let listVersion = 0
 async function loadList() {
+  const version = ++listVersion
   loading.value = true
   errorMessage.value = ''
   try {
@@ -248,6 +251,7 @@ async function loadList() {
     // 课程作业-长期（course_bound）应仅在课节详情里展示，不出现在“我的作业”
     params.excludeCourseBound = true
     const res: any = await studentApi.getAssignments(params)
+    if (version !== listVersion) return
     const items = res?.items || res?.data?.items || res || []
     const rawList = Array.isArray(items) ? items : (items.items || [])
     // 先拉取本页所有作业的提交记录，便于基于“我是否提交过”进行可见性判断
@@ -255,6 +259,7 @@ async function loadList() {
       const idsAll: string[] = (rawList || []).map((a: any) => String(a.id)).filter(Boolean)
       await Promise.allSettled(idsAll.map((id: string) => submissionStore.fetchSubmissionForAssignment(id)))
     } catch {}
+    if (version !== listVersion) return
     // 仅展示可见作业：
     // - 定时未到：隐藏；
     // - 草稿：包含（后端已通过 includeHistory 返回历史作业，这里不再隐藏草稿）
@@ -276,13 +281,15 @@ async function loadList() {
       const ids: string[] = (visible || []).map((a: any) => String(a.id))
       await Promise.allSettled(ids.map((id: string) => submissionStore.fetchSubmissionForAssignment(id)))
     } catch {}
+    if (version !== listVersion) return
     total.value = Number(res?.total ?? visible.length)
     const tp = Number(res?.totalPages)
     totalPages.value = Number.isFinite(tp) && tp > 0 ? tp : Math.max(1, Math.ceil((total.value || 0) / pageSize.value))
   } catch (e: any) {
+    if (version !== listVersion) return
     errorMessage.value = e?.message || (t('teacher.submissions.errors.fetch') as string)
   } finally {
-    loading.value = false
+    if (version === listVersion) loading.value = false
   }
 }
 
@@ -304,7 +311,11 @@ watch(searchText, (val) => {
 
 watch(filters, loadList, { deep: true })
 watch([currentPage, pageSize], () => loadList())
-watch(onlyPending, () => { currentPage.value = 1; loadList() })
+watch(onlyPending, () => {
+  // 回到第一页时由分页监听器加载，避免同一操作请求两次。
+  if (currentPage.value !== 1) currentPage.value = 1
+  else void loadList()
+})
 
 onMounted(async () => {
   const initialCourseId = String(route.query.courseId || '')
@@ -312,7 +323,13 @@ onMounted(async () => {
     filters.value.courseId = initialCourseId
   }
   await loadCourses()
-  await loadList()
+  // 课程直达或等待课程选项期间的筛选，已由 filters 等监听器触发。
+  if (listVersion === 0) await loadList()
+})
+
+onBeforeUnmount(() => {
+  listVersion++
+  clearTimeout(searchDebounceTimer)
 })
 
 function handlePageChange(page: number) {
