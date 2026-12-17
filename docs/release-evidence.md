@@ -49,6 +49,10 @@
 可复跑入口：[附件交错基准](../scripts/engineering/full-candidate-mysql/profile_attachment_overlap.py)，输入已核对 SHA 的 JAR、JDK 17 与本机固定 MySQL 镜像；工具会创建并清理自己的隔离容器。原本的课程浏览器、回滚与恢复另见上面的完整候选 CI，本轮专项不替代它们。
 
 
+## 2026-12-17：ZIP 热文件的阶段耗时
+
+[隔离 Java 17 分测](../scripts/engineering/full-candidate-mysql/submission-zip-stages.md)验证了未改动的导出实现，并对 256 KiB 与 1 MiB 的三种合成内容分别隔离计时。1 MiB Base64 的三轮中位阶段范围：热文件读入 0.86–2.16 ms，默认压缩写入并结束条目 47.31–57.93 ms，且同线程 CPU 时间接近；结束目录、拷贝更短。仅附件设为 level 0 的诊断对照压缩阶段降到 1.09–1.72 ms，但 CSV 包体积约 7.8 倍。保留生产默认压缩，不把本地热文件结果外推到 HTTP、冷盘或生产容量。
+
 ## 实测范围
 
 - **管理员人员名单乱序**：给各人员页签的列表加载各自编号，旧列表、错误及结束信号不能覆盖当前加载。实际浏览器合成对照涵盖快速搜索（包括 A → B → A）、旧页 2 晚于新页 1、隐藏页签的旧响应、当前请求失败后恢复、筛选、各标签独立分页与全局统计。[前后对照脚本](../scripts/engineering/admin-people-order-diagnostic.cjs) 各通过 13 组；不涉及账号写入，不声称减少请求量。
