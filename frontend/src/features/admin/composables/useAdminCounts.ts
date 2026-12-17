@@ -1,9 +1,10 @@
 import { ref } from 'vue'
 import { adminApi } from '@/api/admin.api'
 
-type CacheEntry = { at: number; value: number }
+type CacheEntry = { at: number; value: number; courseRequest?: number }
 
 const countCache = new Map<string, CacheEntry>()
+let courseRequest = 0
 
 function num(v: any): number {
   const n = Number(v)
@@ -14,8 +15,14 @@ async function cachedCount(key: string, fetcher: () => Promise<number>, ttlMs = 
   const now = Date.now()
   const hit = countCache.get(key)
   if (hit && now - hit.at <= ttlMs) return hit.value
+  const request = key.startsWith('courses:') ? ++courseRequest : undefined
   const value = await fetcher()
-  countCache.set(key, { at: now, value })
+  // 同一课程统计键可能并发未命中，旧响应不能覆盖较新的成功结果。
+  if (request === undefined) {
+    countCache.set(key, { at: now, value })
+  } else if (request > (countCache.get(key)?.courseRequest ?? 0)) {
+    countCache.set(key, { at: now, value, courseRequest: request })
+  }
   return value
 }
 
