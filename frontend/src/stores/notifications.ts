@@ -38,8 +38,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   const hasUnread = computed(() => unreadCount.value > 0)
 
-  // 两个接口都返回未读数，按发起顺序共享水位。只有成功应用的响应
-  // 才能淘汰更早的请求，避免新请求失败时丢掉仍然可用的结果。
+  // 两个接口按发起顺序共享未读水位。已应用的响应或新增未读推送
+  // 会淘汰更早的未读快照；仅发起或失败的查询不推进水位。
   let requestSeq = 0
   let appliedUnread = 0
   let appliedStats = 0
@@ -311,6 +311,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
       // 新通知到达时解除“全部已读”后的回弹保护
       if (!incoming.isRead) {
         unreadZeroGuard = undefined
+        // 旧查询的未读数早于这次本地增量；其它统计字段仍可独立更新。
+        appliedUnread = ++requestSeq
         stats.value.unreadCount = Math.max(0, Number(stats.value.unreadCount || 0) + 1)
       }
     }
