@@ -204,29 +204,24 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const deleteNotification = async (notificationId: string) => {
     try {
       const unreadBefore = Number(stats.value.unreadCount || 0)
-      const toDelete = notifications.value.find(n => n.id === notificationId)
-      const wasUnread = !!toDelete && !toDelete.isRead
       await notificationAPI.deleteNotification(notificationId)
-      
-      // 从本地状态中移除
-      const index = notifications.value.findIndex(n => n.id === notificationId)
-      if (index > -1) {
-        notifications.value.splice(index, 1)
-      }
 
-      if (currentNotification.value?.id === notificationId) {
-        if (!currentNotification.value.isRead) {
-          stats.value.unreadCount = Math.max(0, Number(stats.value.unreadCount || 0) - 1)
-        }
-        currentNotification.value = null
-      }
-      if (wasUnread) {
+      // 同一条通知可能同时保存在列表和详情里。按列表的当前状态判断，
+      // 不在当前页才使用缓存详情；只移除一个未读数。
+      const index = notifications.value.findIndex(n => n.id === notificationId)
+      const detail = currentNotification.value?.id === notificationId ? currentNotification.value : null
+      const removed = index >= 0 ? notifications.value[index] : detail
+      const localReduced = removed && !removed.isRead ? 1 : 0
+      if (index >= 0) notifications.value.splice(index, 1)
+      if (detail) currentNotification.value = null
+      if (localReduced) {
         stats.value.unreadCount = Math.max(0, Number(stats.value.unreadCount || 0) - 1)
       }
 
-      // 更新统计信息
-      await Promise.allSettled([fetchStats(), fetchUnreadCount()])
-      const localReduced = wasUnread ? 1 : 0
+      const refresh = Promise.allSettled([fetchStats(), fetchUnreadCount()])
+      const lastOwnRequest = requestSeq
+      await refresh
+      if (appliedUnread > lastOwnRequest) return
       const optimisticTarget = Math.max(0, unreadBefore - localReduced)
       stats.value.unreadCount = Math.min(Number(stats.value.unreadCount || 0), optimisticTarget)
       
