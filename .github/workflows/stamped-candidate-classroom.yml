@@ -1,0 +1,97 @@
+name: Paired JAR classroom smoke (isolated MySQL, no deployment)
+
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/stamped-candidate-classroom.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  classroom:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Reassemble the pinned synthetic test candidate and verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          root="$RUNNER_TEMP/stucore-stamped-pair"
+          mkdir "$root"
+          mkdir "$root"/{git,default,stamped,verify,m2}
+          repo="$root/git"
+          reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          submission=0c2cbc7749d7b2e0539f12f804dced25afc8e40e
+          verifier=6f1354047b9f66983accea72e8eaefc80268d106
+          git -C "$repo" init -q
+          git -C "$repo" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$reconstruction" "$grading" "$submission" "$verifier"
+          x=$(git -C "$repo" merge-tree --write-tree "$reconstruction" "$grading")
+          y=$(echo fixture | git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$x" -p "$reconstruction" -p "$grading")
+          tree=$(git -C "$repo" merge-tree --write-tree "$y" "$submission")
+          test "$tree" = f0e392857093c299a9b325a788b662887ec7d45e
+          test "$(git -C "$repo" rev-parse "$tree:backend")" = 13efa3b3b6e780cecd042c16c08ef6344efc2737
+          epoch=$(git -C "$repo" show -s --format=%ct "$submission"); test "$epoch" = 1797512923
+          git -C "$repo" archive "$tree" backend > "$root/source.tar"
+          for label in default stamped; do
+            tar xf "$root/source.tar" -C "$root/$label"
+            find "$root/$label/backend" -exec touch -d "@$epoch" {} +
+          done
+          git -C "$repo" archive "$verifier" scripts/engineering/full-candidate-mysql | tar x -C "$root/verify"
+
+      - name: Build once per mode; freeze and record each exact runnable JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-stamped-pair"
+          export JAVA_HOME="$JAVA_HOME_17_X64" PATH="$JAVA_HOME_17_X64/bin:$PATH" LC_ALL=C.UTF-8
+          unset SOURCE_DATE_EPOCH MAVEN_OPTS MAVEN_ARGS JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS
+          java -version; mvn -version
+          for label in default stamped; do
+            (
+              cd "$root/$label/backend"
+              opts=()
+              if [[ "$label" = stamped ]]; then
+                # Reuse exactly the dependency cache filled by the default build.
+                export TZ=UTC MAVEN_OPTS=-Duser.timezone=UTC
+                opts+=(-o -Dproject.build.outputTimestamp=1797512923)
+              fi
+              mvn -B -ntp "-Dmaven.repo.local=$root/m2" "${opts[@]}" clean verify
+              install -m 0444 target/student-assessment-system-1.0.5.jar "$root/$label.jar"
+            )
+            (cd "$root"; sha256sum "$label.jar" | tee "$label.sha256")
+          done
+          reference=e95016d2797d0e1fdb29d3ba864d7794a777d2d3a5a02503d8339d3511d9d4a3
+          runner=$(cut -d ' ' -f1 "$root/stamped.sha256")
+          if [[ "$runner" = "$reference" ]]; then match=matches; else match=differs; fi
+          printf 'Local stamped reference: %s; runner stamped SHA: %s (%s).\n' "$reference" "$runner" "$match"
+          { echo '### JARs tested on this runner'; echo '~~~'; cat "$root"/{default,stamped}.sha256; echo '~~~'; echo "Runner stamped digest $match the separately recorded local build. Native results apply only to the runner digests."; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Run the ordinary HTTP classroom and persisted-readback checks twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-stamped-pair"
+          check="$root/verify/scripts/engineering/full-candidate-mysql/check.py"
+          ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Pinned MySQL manifest: $ref; local image: $image_id"
+          cd "$root"
+          for label in default stamped; do
+            sha256sum -c "$label.sha256"
+            sha=$(cut -d ' ' -f1 "$label.sha256")
+            echo "Starting $label classroom acceptance for raw SHA $sha"
+            # Each check owns a new synthetic DB/container, local uploads and fixture accounts.
+            # Provider endpoints are disabled/loopback; catalog metadata reads are not inference.
+            python3 "$check" "$label.jar" --expected-sha256 "$sha" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java"
+            sha256sum -c "$label.sha256"
+            printf -- '- %s: ordinary synthetic classroom and SQL readback passed for %s.\n' "$label" "$sha" >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo 'No browser, recovery/rollback, real-user, provider or deployment acceptance in this job.' >> "$GITHUB_STEP_SUMMARY"
