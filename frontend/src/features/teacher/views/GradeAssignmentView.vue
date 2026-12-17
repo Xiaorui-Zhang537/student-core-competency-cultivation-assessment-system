@@ -784,7 +784,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUIStore } from '@/stores/ui'
 import Card from '@/components/ui/Card.vue'
@@ -1188,7 +1188,10 @@ import { notificationAPI } from '@/api/notification.api'
 import { aiGradingApi } from '@/api/aiGrading.api'
 import { fileApi, buildFileUrl } from '@/api/file.api'
 import { abilityApi } from '@/api/ability.api'
-import { onMounted as vueOnMounted } from 'vue'
+
+// 离开评分页后，不再为旧页面发起后续读取；不取消已发请求或干预手动操作。
+let gradingViewActive = true
+onBeforeUnmount(() => { gradingViewActive = false })
 
 const loadSubmission = async () => {
   const pickData = (v: any) => (v && v.data !== undefined) ? v.data : v
@@ -1201,7 +1204,7 @@ const loadSubmission = async () => {
     return data
   }
   const readPublicMbti = async (studentId: string) => {
-    if (loadedPublicProfileId === studentId) return
+    if (!gradingViewActive || loadedPublicProfileId === studentId) return
     try {
       const res: any = await userApi.getProfileById(studentId)
       const data: any = res?.data?.data ?? res?.data ?? res
@@ -1239,7 +1242,9 @@ const loadSubmission = async () => {
         } catch {}
       }
     }
-  const aRes = await assignmentApi.getAssignmentById(assignmentId)
+    if (!gradingViewActive) return
+    const aRes = await assignmentApi.getAssignmentById(assignmentId)
+    if (!gradingViewActive) return
     const a: any = pickData(aRes)
     assignment.title = a.title
     assignment.description = a.description
@@ -1255,11 +1260,13 @@ const loadSubmission = async () => {
         gradingHistory.value = pickData(hist) || []
       } catch {}
     } 
+    if (!gradingViewActive) return
     // 若无提交或无 gradeId，尝试通过 学生+作业 获取当前成绩
     if (!gradingHistory.value.length) {
       // 兜底：通过提交ID查询一次成绩摘要，取到 grade_id 再查历史
       try {
         const sgRaw = submissionId ? await submissionApi.getSubmissionGrade(submissionId) : await gradeApi.getGradeForStudentAssignment(String(submission.studentId), String(assignment.id))
+        if (!gradingViewActive) return
         const sg: any = pickData(sgRaw)
         // 若获取到成绩，按成绩真实状态映射展示态（无论是否有 submissionId）
         if (sg && (sg.id || sg.grade_id)) {
@@ -1292,6 +1299,7 @@ const loadSubmission = async () => {
         }
       } catch {}
     }
+    if (!gradingViewActive) return
     // 兜底头像
     if ((!submission.avatar || !submission.mbti) && submission.studentId) {
       const studentId = String(submission.studentId)
@@ -1307,7 +1315,7 @@ const loadSubmission = async () => {
   } catch (error) {
     // 仅在确实没有 studentId 和 assignmentId 时提示失败；未提交路径不提示
     const hasKey = !!(submission.studentId) && !!(assignment.id)
-    if (!hasKey) {
+    if (gradingViewActive && !hasKey) {
     uiStore.showNotification({
       type: 'error',
       title: t('teacher.grading.notify.loadFailed'),
@@ -2840,7 +2848,7 @@ const confirmReturn = async () => {
 // 生命周期：先加载提交与作业，再按上下文加载最新AI报告
 onMounted(async () => {
   await loadSubmission()
-  await loadLatestAiReportForStudent()
+  if (gradingViewActive) await loadLatestAiReportForStudent()
   // 可选：如需保留历史入口可继续加载
   // await loadAiHistory()
 })
