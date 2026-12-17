@@ -404,7 +404,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, ref, watch } from 'vue';
+import { onMounted, onBeforeUnmount, onUnmounted, computed, ref, watch } from 'vue';
 import { useCourseStore } from '@/stores/course';
 import { lessonApi } from '@/api/lesson.api';
 import { assignmentApi } from '@/api/assignment.api';
@@ -643,23 +643,34 @@ const confirmDelete = async (fileId: string | number, kind: 'material'|'video') 
   }
 };
 
+// 只停止离开页面后尚未发出的首屏读取，保留刷新与写入后重载的原有流程。
+let unmounted = false;
+onBeforeUnmount(() => { unmounted = true; });
+
 onMounted(async () => {
   const courseId = getCourseId();
   if (courseId) {
     await courseStore.fetchCourseById(courseId);
+    if (unmounted) return;
   }
   // 先加载课程层级附件，确保多选项可用，再加载节次与其资料绑定，避免刷新后短暂不同步
   await refreshMaterials();
+  if (unmounted) return;
   await refreshVideos();
-  await reloadLessons();
+  if (unmounted) return;
+  await loadLessons('mount');
+  if (unmounted) return;
   await reloadAssignments();
+  if (unmounted) return;
   await reloadChapters();
 });
 
-const reloadLessons = async () => {
+const reloadLessons = () => loadLessons('reload');
+const loadLessons = async (source: 'mount' | 'reload') => {
   const courseId = getCourseId();
   if (!courseId) return;
   const res: any = await lessonApi.getLessonsByCourse(courseId);
+  if (source === 'mount' && unmounted) return;
   const arr = (res?.data || res || []) as any[];
   lessons.value = arr.map((x: any) => ({
     ...x,
