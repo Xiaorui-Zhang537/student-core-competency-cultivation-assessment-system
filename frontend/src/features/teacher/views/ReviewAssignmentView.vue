@@ -40,13 +40,13 @@
             <span class="text-sm font-semibold leading-tight text-gray-700 dark:text-gray-300">{{ t('teacher.assignments.filters.byCourse') }}</span>
             <div class="w-60">
             <glass-popover-select
-              v-model="selectedCourseId"
+              :model-value="selectedCourseId"
               :options="teacherCourses.map((c: any) => ({ label: c.title, value: String(c.id) }))"
                 :placeholder="(t('teacher.assignments.filters.selectCourse') as string)"
                 size="sm"
                 :fullWidth="false"
                 width="14rem"
-                @change="handleCourseFilterChange"
+                @update:modelValue="selectFilter('course', $event)"
               />
             </div>
           </div>
@@ -55,13 +55,13 @@
             <span class="text-sm font-semibold leading-tight text-gray-700 dark:text-gray-300">{{ t('teacher.assignments.filters.statusLabel') || '状态' }}</span>
             <div class="w-50">
               <glass-popover-select
-                v-model="statusFilter"
+                :model-value="statusFilter"
                 :options="statusOptions"
                 :placeholder="(t('teacher.assignments.filters.statusPlaceholder') as string) || '请选择状态'"
                 size="sm"
                 :fullWidth="false"
                 width="10rem"
-              @change="handleCourseFilterChange"
+                @update:modelValue="selectFilter('status', $event)"
             />
             </div>
           </div>
@@ -703,6 +703,16 @@ const handleCourseFilterChange = () => {
   if (statusFilter.value) base.status = statusFilter.value
   assignmentStore.fetchAssignments(base)
 };
+
+// 改选由下方 watch 重置页码后统一请求；重选当前项仍可刷新本页。
+function selectFilter(kind: 'course' | 'status', value: unknown) {
+  const filter = kind === 'course' ? selectedCourseId : statusFilter
+  if (value === filter.value) {
+    handleCourseFilterChange()
+    return
+  }
+  filter.value = String(value ?? '')
+}
 
 function goAiGrading() {
   const cid = effectiveCourseId.value
