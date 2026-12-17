@@ -425,9 +425,13 @@ function isPastDue(a: any): boolean {
   return Date.now() > d.getTime()
 }
 
+// 仅合并同一行渲染时的并发读取；列表重载后，即使 ID 相同也允许新行请求。
+const pendingStats = new WeakSet<object>()
+
 async function ensureStats(a: any) {
   const id = String(a?.id || '')
-  if (!id || statsCache[id]) return
+  if (!id || statsCache[id] || pendingStats.has(a)) return
+  pendingStats.add(a)
   try {
     const res: any = await assignmentApi.getAssignmentSubmissionStats(id)
     const d: any = res?.data || res || {}
@@ -437,6 +441,9 @@ async function ensureStats(a: any) {
       submittedCount: Number(d?.submittedCount || 0),
     }
   } catch { /* ignore */ }
+  finally {
+    pendingStats.delete(a)
+  }
 }
 
 function displayStatusKey(a: any): 'persistent'|'draft'|'published'|'scheduled'|'closed'|'pending_review'|'ended' {
