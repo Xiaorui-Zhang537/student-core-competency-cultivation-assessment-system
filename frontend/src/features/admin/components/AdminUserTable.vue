@@ -336,7 +336,11 @@ const statusEditOptions = computed(() => ([
   { label: String(t('admin.people.userStatus.disabled') || 'disabled'), value: 'disabled' },
 ]))
 
+// 三个页签分别保留自己的分页和请求顺序，只有当前表格的最新请求可以更新列表。
+let loadVersion = 0
+
 async function reload() {
+  const version = ++loadVersion
   loading.value = true
   error.value = null
   try {
@@ -347,13 +351,15 @@ async function reload() {
       role: (props.roleFixed || '').trim() || undefined,
       status: (props.status || '').trim() || undefined,
     })
+    if (version !== loadVersion) return
     items.value = (res?.items || []) as any
     total.value = Number((res as any)?.total || 0)
     totalPages.value = Number((res as any)?.totalPages || 1)
   } catch (e: any) {
+    if (version !== loadVersion) return
     error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -578,6 +584,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  loadVersion++
   document.removeEventListener('click', handleDocClick)
   unbindMenuFollowHandler()
 })
