@@ -159,8 +159,11 @@ export const useNotificationsStore = defineStore('notifications', () => {
         }
       }
 
-      // 更新统计信息
-      await Promise.allSettled([fetchStats(), fetchUnreadCount()])
+      // 这两个刷新在首次 await 前同步领取序号；只校正本次刷新产生的回弹。
+      const refresh = Promise.allSettled([fetchStats(), fetchUnreadCount()])
+      const lastOwnRequest = requestSeq
+      await refresh
+      if (appliedUnread > lastOwnRequest) return
       // 防止后端短暂延迟导致已读后角标回弹
       const optimisticTarget = Math.max(0, unreadBefore - localReduced)
       stats.value.unreadCount = Math.min(Number(stats.value.unreadCount || 0), optimisticTarget)
