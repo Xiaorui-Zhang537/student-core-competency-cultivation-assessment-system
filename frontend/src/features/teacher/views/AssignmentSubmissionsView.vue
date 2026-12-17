@@ -132,7 +132,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
+import { ref, shallowRef, onMounted, onUnmounted, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { submissionApi } from '@/api/submission.api';
 import { gradeApi } from '@/api/grade.api';
@@ -160,9 +160,10 @@ const ui = useUIStore();
 const { t, locale } = useI18n()
 
 const assignmentId = route.params.assignmentId as string;
-const submissions = ref<any[]>([]);
-const students = ref<any[]>([]);
-const gradesByStudent = ref<Record<string, any>>({});
+// 三份快照只在整批读取完成后替换；不要原地修改其中的记录。
+const submissions = shallowRef<any[]>([]);
+const students = shallowRef<any[]>([]);
+const gradesByStudent = shallowRef<Record<string, any>>({});
 const loading = ref(false);
 const errorMessage = ref('');
 let activeView = true
