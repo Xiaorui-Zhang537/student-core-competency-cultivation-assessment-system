@@ -32,13 +32,13 @@ export const useAssignmentStore = defineStore('assignment', () => {
     }
   };
   
-  const fetchAssignmentById = async (id: string) => {
+  const fetchAssignmentById = async (id: string, isCurrent: () => boolean = () => true) => {
     const response = await handleApiCall(
       () => assignmentApi.getAssignmentById(id),
       uiStore,
       '获取作业详情失败'
     );
-    if (response) {
+    if (response && isCurrent()) {
       selectedAssignment.value = response;
     }
   };

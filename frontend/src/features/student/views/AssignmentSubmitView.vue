@@ -268,7 +268,17 @@ async function downloadSubmissionFile(file: any) {
   }
 }
 
-const assignment = computed(() => assignmentStore.selectedAssignment);
+// Keep a cached detail only when it belongs to this route (or its resolved legacy ID).
+// The server binds numeric route IDs as Long (e.g. "00701" and "701" are the same).
+const detailKey = (id: unknown) => {
+  const key = String(id)
+  return /^\+?\d+$/.test(key) ? key.replace(/^\+?0*(?=\d)/, '') : key
+}
+const detailId = ref(detailKey(route.params.id))
+const assignment = computed(() => {
+  const detail = assignmentStore.selectedAssignment
+  return detail && detailKey(detail.id) === detailId.value ? detail : null
+})
 const submission = computed(() => {
     const assignmentId = route.params.id as string;
     return submissionStore.submissions.get(assignmentId);
@@ -489,29 +499,37 @@ onBeforeUnmount(() => { mountActive = false })
 onMounted(async () => {
   const assignmentId = route.params.id as string;
   let resolvedId = assignmentId
+  const fetchDetail = (id: string) => {
+    detailId.value = detailKey(id)
+    return assignmentStore.fetchAssignmentById(id, () => mountActive)
+  }
   try {
-    await assignmentStore.fetchAssignmentById(resolvedId);
+    await fetchDetail(resolvedId);
   } catch (e) {
+    if (!mountActive) return
     // 兜底：若当作作业ID获取失败，尝试将路由参数当作“gradeId”，反查 assignmentId 后重定向
     try {
       const gr: any = await gradeApi.getGradeById(assignmentId)
+      if (!mountActive) return
       const aid = String((gr as any)?.assignmentId || (gr as any)?.assignment_id || '')
       if (aid) {
         resolvedId = aid
-        await assignmentStore.fetchAssignmentById(resolvedId)
-        if (resolvedId !== assignmentId) router.replace(`/student/assignments/${resolvedId}/submit`)
+        await fetchDetail(resolvedId)
+        if (mountActive && resolvedId !== assignmentId) router.replace(`/student/assignments/${resolvedId}/submit`)
       }
     } catch {}
     // 若不是成绩ID，再尝试按提交ID反查作业ID
+    if (!mountActive) return
     if (!assignment.value) {
       try {
         const sres: any = await submissionApi.getSubmissionById(assignmentId)
+        if (!mountActive) return
         const sidData = (sres && sres.data !== undefined) ? sres.data : sres
         const aid2 = String((sidData as any)?.assignmentId || (sidData as any)?.assignment_id || '')
         if (aid2) {
           resolvedId = aid2
-          await assignmentStore.fetchAssignmentById(resolvedId)
-          if (resolvedId !== assignmentId) router.replace(`/student/assignments/${resolvedId}/submit`)
+          await fetchDetail(resolvedId)
+          if (mountActive && resolvedId !== assignmentId) router.replace(`/student/assignments/${resolvedId}/submit`)
         }
       } catch {}
     }
