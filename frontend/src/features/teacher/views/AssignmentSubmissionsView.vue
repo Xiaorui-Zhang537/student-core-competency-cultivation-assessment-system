@@ -20,7 +20,7 @@
               variant="primary"
               @click="remindUnsubmitted"
               :loading="reminding"
-              :disabled="reminding || stats.unsubmittedCount === 0 || isPastDue"
+              :disabled="reminding || !stats || stats.unsubmittedCount === 0 || isPastDue"
             >
               {{ t('teacher.submissions.actions.remindUnsubmitted') }}
             </Button>
@@ -50,9 +50,9 @@
 
             <!-- 统计摘要 -->
             <div class="hidden md:flex items-center gap-4 text-sm text-gray-600 dark:text-gray-300">
-              <div>{{ t('teacher.submissions.stats.totalEnrolled') }}: <span class="font-semibold">{{ stats.totalEnrolled }}</span></div>
-              <div>{{ t('teacher.submissions.stats.submitted') }}: <span class="font-semibold">{{ stats.submittedCount }}</span></div>
-              <div>{{ t('teacher.submissions.stats.unsubmitted') }}: <span class="font-semibold">{{ stats.unsubmittedCount }}</span></div>
+              <div>{{ t('teacher.submissions.stats.totalEnrolled') }}: <span class="font-semibold">{{ stats?.totalEnrolled ?? '—' }}</span></div>
+              <div>{{ t('teacher.submissions.stats.submitted') }}: <span class="font-semibold">{{ stats?.submittedCount ?? '—' }}</span></div>
+              <div>{{ t('teacher.submissions.stats.unsubmitted') }}: <span class="font-semibold">{{ stats?.unsubmittedCount ?? '—' }}</span></div>
             </div>
           </div>
         </template>
@@ -164,7 +164,8 @@ const assignmentId = route.params.assignmentId as string;
 const submissions = shallowRef<any[]>([]);
 const students = shallowRef<any[]>([]);
 const gradesByStudent = shallowRef<Record<string, any>>({});
-const loading = ref(false);
+// 作业元数据返回前，同样尚未取得提交名单。
+const loading = ref(true);
 const errorMessage = ref('');
 let activeView = true
 let loadVersion = 0
@@ -172,7 +173,7 @@ const currentPage = ref(1);
 const pageSize = ref(10);
 const courseId = ref<string | null>(null)
 const courseTitle = ref<string | null>(null)
-const stats = ref<{ totalEnrolled: number; submittedCount: number; unsubmittedCount: number }>({ totalEnrolled: 0, submittedCount: 0, unsubmittedCount: 0 })
+const stats = ref<{ totalEnrolled: number; submittedCount: number; unsubmittedCount: number } | null>(null)
 const reminding = ref(false)
 const isPastDue = ref(false)
 const searchText = ref('')
