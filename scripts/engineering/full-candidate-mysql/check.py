@@ -276,6 +276,23 @@ def verify_student_latest_access(port, mysql):
     print("PASS native teacher student activity: null and historical enrollment access")
 
 
+def verify_student_submission_activity(port):
+    """Check the event created by the ordinary submit and publish journey, without new writes."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    token = journey.login("fixtureteacher", 9, "teacher")
+    seen = journey.api("/teachers/students/2001/activity?days=7&limit=8", token)
+    submissions = [event for event in seen["recentEvents"] if event["eventType"] == "submission"]
+    require(len(submissions) == 1, "Expected exactly one graded submission in the teacher activity feed.")
+    event = submissions[0]
+    require(event["title"] == "Synthetic full app run（已批改）"
+            and event["courseTitle"] == "Synthetic test course"
+            and event["link"] == "/teacher/assignments/1058/submissions"
+            and bool(event["occurredAt"]),
+            "Expected the graded fixture's title, course, link and timestamp in the activity feed.")
+    print("PASS native teacher student activity: graded submission title, course, link and timestamp")
+
+
 def persisted(mysql, seen, score=88, attempts=1):
     # Numeric identifiers are produced by the observed normal fixture calls, not SQL input from a user.
     sub, gr, file = (int(seen[key]) for key in ("submission", "grade", "file"))
@@ -572,6 +589,7 @@ def execute(args):
                 verify_student_latest_access(app_port, mysql)
                 seen = classroom(app_port)
                 persisted(mysql, seen)
+                verify_student_submission_activity(app_port)
                 if args.verify_course_report:
                     course_report.verify(app_port, mysql, 88)
                 if args.verify_lesson_materials:
