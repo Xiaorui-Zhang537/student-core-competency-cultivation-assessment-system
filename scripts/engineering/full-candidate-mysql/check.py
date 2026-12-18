@@ -293,6 +293,37 @@ def verify_student_submission_activity(port):
     print("PASS native teacher student activity: graded submission title, course, link and timestamp")
 
 
+def verify_own_course_lesson_activity(port, mysql):
+    """Ordinary lesson progress in the teacher's own course, on the disposable restore only."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    student = journey.login("fixturestudent", 2001, "student")
+    teacher = journey.login("fixtureteacher", 9, "teacher")
+    route = "/teachers/students/2001/activity?days=7&limit=8"
+    mysql.sql(b"""INSERT INTO lessons(id,course_id,title,order_index,weight)
+                  VALUES(7901,7,'Synthetic activity lesson',1,1);""")
+    journey.api("/lessons/7901/progress", student, {"progress": 35, "studyTime": 11})
+    latest = journey.api("/lessons/recent-studied?limit=8", student)
+    source = [row for row in latest if row.get("lessonId") == 7901]
+    require(len(source) == 1 and bool(source[0].get("lastStudiedAt")),
+            "The ordinary student lesson update must appear on the student's recent list.")
+    seen = journey.api(route, teacher)
+    rows = [row for row in seen["recentLessons"] if row.get("lessonId") == 7901]
+    require(len(rows) == 1, "Expected one recent lesson from the teacher's own course.")
+    expected = rows[0]
+    require(expected["lessonTitle"] == "Synthetic activity lesson"
+            and expected["courseId"] == 7 and expected["courseTitle"] == "Synthetic test course"
+            and bool(expected["studiedAt"]),
+            "Own-course teacher recent lesson metadata is incomplete.")
+    events = [row for row in seen["recentEvents"] if row.get("eventType") == "lesson"
+              and row.get("title") == "Synthetic activity lesson"]
+    require(len(events) == 1 and events[0]["courseId"] == 7
+            and events[0]["courseTitle"] == "Synthetic test course"
+            and events[0]["occurredAt"] == expected["studiedAt"],
+            "Expected a matching recent lesson event in the teacher timeline.")
+    print("PASS native teacher activity: latest own-course lesson and matching timeline event")
+
+
 def persisted(mysql, seen, score=88, attempts=1):
     # Numeric identifiers are produced by the observed normal fixture calls, not SQL input from a user.
     sub, gr, file = (int(seen[key]) for key in ("submission", "grade", "file"))
@@ -465,6 +496,8 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
                         AND progress=0 AND completed=0 AND completed_at IS NULL);""") == "0\t0\t1",
                         "Browser withdrawal and retained manual progress record differ from fixture expectations.")
                     print("PASS native course withdrawal and cleared progress row match browser.")
+                if report:
+                    verify_own_course_lesson_activity(app_port, target)
     finally:
         target.close()
 
