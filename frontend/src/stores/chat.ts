@@ -124,7 +124,20 @@ export const useChatStore = defineStore('chat', () => {
     } catch { /* ignore */ }
   }
 
+  // 同一教师从一门课切到另一门时，旧请求不能再改写当前通讯录。
+  // 同一课程的普通刷新保留原有回退行为；A→B→A 也会生成新的版本。
+  let teacherContactScope: string | undefined
+  let contactScopeVersion = 0
+
   async function loadLists(opts?: { courseId?: string | number; keyword?: string }) {
+    const teacherScope = String(useAuthStore().userRole || '').toUpperCase() === 'TEACHER'
+      ? String(opts?.courseId || courseId.value || '') : undefined
+    if (teacherScope !== teacherContactScope) {
+      teacherContactScope = teacherScope
+      contactScopeVersion++
+    }
+    const version = contactScopeVersion
+    const currentContacts = () => version === contactScopeVersion
     try {
       // 未登录：清空并直接返回，避免触发任何远端请求
       try {
@@ -260,6 +273,7 @@ export const useChatStore = defineStore('chat', () => {
       } catch { systemMessages.value = [] }
 
       // 联系人分支：按角色加载
+      if (!currentContacts()) return
       contacts.value = []
       contactGroups.value = []
       try {
@@ -358,6 +372,7 @@ export const useChatStore = defineStore('chat', () => {
           let usedAggregate = false
           try {
             const resp: any = await (teacherApi as any).getContacts({ keyword: opts?.keyword })
+            if (!currentContacts()) return
             const aggGroups = (resp?.data?.groups) || (resp?.groups) || []
             const filtered = assignedCourseId ? aggGroups.filter((g: any) => String(g.courseId) === assignedCourseId) : aggGroups
             for (const g of filtered) {
@@ -369,6 +384,7 @@ export const useChatStore = defineStore('chat', () => {
             usedAggregate = groups.length > 0
           } catch { /* fall back */ }
 
+          if (!currentContacts()) return
           if (!usedAggregate) {
             // 回退方案：我的课程→逐课学生
             let teacherCourses: any[] = []
@@ -384,9 +400,11 @@ export const useChatStore = defineStore('chat', () => {
             for (const c of teacherCourses) {
               const cId = String(c.id || c.courseId || '')
               if (!cId) continue
+              if (!currentContacts()) return
               const cName = c.title || c.name || `Course ${cId}`
               try {
                 const basicRes: any = await (teacherStudentApi as any).getCourseStudentsBasic(cId, 1, 10000, opts?.keyword)
+                if (!currentContacts()) return
                 const students = ((basicRes?.items) || (basicRes?.data?.items) || []).map((s: any) => ({ id: String(s.id || s.studentId || s.student_id), name: (s.nickname || s.name || s.username || s.userName || `#${s.id}`), nickname: s.nickname || null, username: s.username || s.userName || null, avatar: s.avatar }))
                 if (students.length === 0) continue
                 groups.push({ courseId: cId, courseName: cName, expanded: !!assignedCourseId || groups.length === 0, students })
@@ -395,10 +413,10 @@ export const useChatStore = defineStore('chat', () => {
             }
           }
         }
-        contactGroups.value = groups
+        if (currentContacts()) contactGroups.value = groups
       } catch { /* ignore all */ }
     } finally {
-      loadingLists.value = false
+      if (currentContacts()) loadingLists.value = false
     }
     // 在首次加载后确保 SSE 已连接
     try { if (!sseConnected.value) connectChatSse() } catch {}
