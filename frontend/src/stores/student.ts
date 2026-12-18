@@ -30,7 +30,7 @@ export const useStudentStore = defineStore('student', () => {
   let dashboardLoadVersion = 0;
 
   // Actions
-  const fetchDashboardData = async () => {
+  const fetchDashboardData = async (canStartFallback: () => boolean = () => true) => {
     const loadVersion = ++dashboardLoadVersion;
     const response = await handleApiCall(
       () => studentApi.getDashboardData(),
@@ -80,6 +80,8 @@ export const useStudentStore = defineStore('student', () => {
 
       // Fallback：若后端 recentCourses 为空，则回退到分页我的课程接口
       if (!mapped.activeCourses || mapped.activeCourses.length === 0) {
+        // 页面已离开：保留上一次完整快照，不为旧页面新发补查。
+        if (!canStartFallback()) return;
         const paged = await handleApiCall(
           () => studentApi.getMyCourses({ page: 1, size: 5 }),
           uiStore,

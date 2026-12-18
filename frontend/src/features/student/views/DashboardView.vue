@@ -95,13 +95,13 @@
       :title="String(t('student.dashboard.errorTitle'))"
       :message="String(t('student.dashboard.errorDesc'))"
       :retry-label="String(t('teacher.submissions.retry') || '重试')"
-      @retry="studentStore.fetchDashboardData()"
+      @retry="loadDashboard"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, computed, watch } from 'vue'
+import { onBeforeUnmount, onMounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUIStore } from '@/stores/ui'
 import { useStudentStore } from '@/stores/student'
@@ -211,9 +211,10 @@ const getScoreColor = (score: number) => {
   return 'text-red-600'
 }
 
-onMounted(() => {
-  studentStore.fetchDashboardData()
-})
+let dashboardActive = true
+const loadDashboard = () => studentStore.fetchDashboardData(() => dashboardActive)
+onMounted(loadDashboard)
+onBeforeUnmount(() => { dashboardActive = false })
 
 // 拉取即将到期作业对应的提交记录，便于准确过滤（避免显示已提交或已评分）
 const checkDashboardSubmissions = createDashboardSubmissionChecks(submissionStore.fetchSubmissionForAssignment)
