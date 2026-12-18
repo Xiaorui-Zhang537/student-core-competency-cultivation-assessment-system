@@ -177,7 +177,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue';
+import { ref, reactive, onBeforeUnmount, onMounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAssignmentStore } from '@/stores/assignment';
 import { useSubmissionStore } from '@/stores/submission';
@@ -482,6 +482,10 @@ const handleSubmit = async () => {
   }
 };
 
+// 只停止已离开页面的初始化后续读取，不取消在途请求或用户发起的提交。
+let mountActive = true
+onBeforeUnmount(() => { mountActive = false })
+
 onMounted(async () => {
   const assignmentId = route.params.id as string;
   let resolvedId = assignmentId
@@ -512,12 +516,15 @@ onMounted(async () => {
       } catch {}
     }
   }
+  if (!mountActive) return
   if (!assignment.value) {
     uiStore.showNotification({ type: 'error', title: i18nText('student.assignments.detail.notFoundTitle', '作业不存在'), message: i18nText('student.assignments.detail.notFoundMsg', '该作业可能已被删除或不可访问。') })
     return router.push('/student/assignments')
   }
   await loadLessonBreadcrumbTitle()
+  if (!mountActive) return
   await submissionStore.fetchSubmissionForAssignment(resolvedId);
+  if (!mountActive) return
 
   // 拉取教师附件
   try {
@@ -525,6 +532,7 @@ onMounted(async () => {
     teacherAttachments.value = res?.data || res || []
   } catch {}
 
+  if (!mountActive) return
   if (submission.value) {
     form.content = (submission.value as any)?.content || '';
     const ids = (submission.value as any)?.fileIds;
@@ -536,6 +544,7 @@ onMounted(async () => {
       uploadedFiles.value = (fileInfos as any[]).filter(Boolean) as any;
       } catch {}
     }
+    if (!mountActive) return
     // 无 fileIds 或补充：直接按 submission 关联读取（确保刷新后也能看到附件）
     try {
       const sid = String((submission.value as any)?.id || '')
@@ -549,11 +558,13 @@ onMounted(async () => {
       }
     } catch {}
   }
+  if (!mountActive) return
   // 拉取成绩（用于判断是否被打回/重交截止，以及展示成绩）
   try {
       const sid = authStore.user?.id
       if (sid) {
         const res: any = await gradeApi.getGradeForStudentAssignment(String(sid), resolvedId)
+        if (!mountActive) return
         grade.value = (res && res.data !== undefined) ? res.data : res
       if (displayStatus.value === 'GRADED') {
         const target = Number((grade.value as any)?.score || 0)
@@ -570,6 +581,7 @@ onMounted(async () => {
     }
   } catch {}
 
+  if (!mountActive) return
   // 拉取最新能力报告供展示（若存在）
   try {
     // 优先按上下文获取与本作业/提交关联的最新AI报告
@@ -582,6 +594,7 @@ onMounted(async () => {
     try {
       rep = await abilityApi.getStudentLatestReportByContext(ctxParams)
     } catch {
+      if (!mountActive) return
       rep = await abilityApi.getStudentLatestReport()
     }
     const data = (rep && rep.data !== undefined) ? rep.data : rep
