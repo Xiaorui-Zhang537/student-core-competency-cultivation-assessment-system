@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.mapper.projection.TeacherContactCourse;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -72,6 +73,9 @@ public interface CourseMapper {
      * @return 课程列表
      */
     List<Course> selectCoursesByTeacherId(@Param("teacherId") Long teacherId);
+
+    /** 聊天联系人分组使用课程编号、标题和归属教师。 */
+    List<TeacherContactCourse> selectTeacherContactCourses(@Param("teacherId") Long teacherId);
 
     /** 教师排名只需要课程 ID，保持原课程顺序。 */
     List<Long> selectCourseIdsByTeacherId(@Param("teacherId") Long teacherId);

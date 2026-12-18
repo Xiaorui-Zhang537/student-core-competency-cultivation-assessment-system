@@ -1,9 +1,9 @@
 package com.noncore.assessment.service.impl;
 
 import com.noncore.assessment.dto.response.TeacherContactsResponse;
-import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.UserMapper;
+import com.noncore.assessment.mapper.projection.TeacherContactCourse;
 import com.noncore.assessment.mapper.projection.TeacherContactStudent;
 import com.noncore.assessment.service.TeacherContactsService;
 import org.springframework.stereotype.Service;
@@ -25,12 +25,12 @@ public class TeacherContactsServiceImpl implements TeacherContactsService {
 
     @Override
     public TeacherContactsResponse listContactsByCourses(Long teacherId, String keyword) {
-        List<Course> courses = courseMapper.selectCoursesByTeacherId(teacherId);
+        List<TeacherContactCourse> courses = courseMapper.selectTeacherContactCourses(teacherId);
         List<TeacherContactsResponse.Group> groups = new ArrayList<>();
         String kw = (keyword == null || keyword.isBlank()) ? null : ("%" + keyword.trim() + "%");
-        for (Course c : courses) {
-            if (!Objects.equals(teacherId, c.getTeacherId())) continue;
-            List<TeacherContactStudent> students = userMapper.selectTeacherContactStudents(c.getId(), kw);
+        for (TeacherContactCourse c : courses) {
+            if (!Objects.equals(teacherId, c.teacherId())) continue;
+            List<TeacherContactStudent> students = userMapper.selectTeacherContactStudents(c.id(), kw);
             if (students == null || students.isEmpty()) continue;
             List<TeacherContactsResponse.Person> persons = new ArrayList<>();
             for (TeacherContactStudent u : students) {
@@ -45,8 +45,8 @@ public class TeacherContactsServiceImpl implements TeacherContactsService {
                         .build());
             }
             groups.add(TeacherContactsResponse.Group.builder()
-                    .courseId(c.getId())
-                    .courseTitle(c.getTitle())
+                    .courseId(c.id())
+                    .courseTitle(c.title())
                     .students(persons)
                     .build());
         }

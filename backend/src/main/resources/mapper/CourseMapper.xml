@@ -138,6 +138,13 @@
         ORDER BY c.created_at DESC
     </select>
 
+    <select id="selectTeacherContactCourses" resultType="com.noncore.assessment.mapper.projection.TeacherContactCourse">
+        SELECT c.id, c.title, c.teacher_id AS teacherId
+        FROM courses c
+        WHERE c.teacher_id = #{teacherId} AND c.deleted = false
+        ORDER BY c.created_at DESC
+    </select>
+
     <select id="selectCourseIdsByTeacherId" parameterType="long" resultType="long">
         SELECT c.id FROM courses c
         WHERE c.teacher_id = #{teacherId} AND c.deleted = false
