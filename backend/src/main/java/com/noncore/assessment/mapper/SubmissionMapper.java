@@ -59,6 +59,19 @@ public interface SubmissionMapper {
      */
     List<Submission> selectByStudentId(@Param("studentId") Long studentId);
 
+    /** 教师活动时间线只需作业展示字段、状态与时间，不读取提交正文或附件。 */
+    @Select("""
+            SELECT s.id, s.assignment_id, s.created_at, s.submitted_at, s.status, s.is_late,
+                   a.title AS assignment_title, c.title AS course_name
+            FROM submissions s
+            LEFT JOIN assignments a ON s.assignment_id = a.id
+            LEFT JOIN courses c ON a.course_id = c.id
+            WHERE s.student_id = #{studentId}
+            ORDER BY s.created_at DESC
+            """)
+    @ResultMap("SubmissionResultMap")
+    List<Submission> selectActivitySubmissionEvents(@Param("studentId") Long studentId);
+
     /** 学习分析只需要作业与提交时间，不读取学生正文、附件路径或展示资料。 */
     @Select("""
             SELECT id, assignment_id, submitted_at

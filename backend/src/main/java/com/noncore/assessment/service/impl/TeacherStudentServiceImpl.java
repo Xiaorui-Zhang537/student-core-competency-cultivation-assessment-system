@@ -360,7 +360,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         }
         // 最近提交：补齐学生最近作业产出轨迹
         try {
-            java.util.List<com.noncore.assessment.entity.Submission> submissions = submissionMapper.selectByStudentId(studentId);
+            java.util.List<com.noncore.assessment.entity.Submission> submissions = submissionMapper.selectActivitySubmissionEvents(studentId);
             if (submissions != null) {
                 int added = 0;
                 for (com.noncore.assessment.entity.Submission submission : submissions) {
