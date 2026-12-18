@@ -88,6 +88,9 @@ public interface EnrollmentMapper {
      */
     List<Enrollment> selectEnrollmentsByStudentId(@Param("studentId") Long studentId);
 
+    /** 学生所有选课记录中最近一次非空访问时间。 */
+    LocalDateTime selectLatestAccessTimeByStudentId(@Param("studentId") Long studentId);
+
     /**
      * 根据课程ID查询所有选课记录
      *

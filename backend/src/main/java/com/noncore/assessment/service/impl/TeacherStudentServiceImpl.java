@@ -92,17 +92,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         Double completionRate = overallProgress == null ? null : overallProgress.doubleValue();
 
         // 最近访问时间：从 enrollment 中取最大 lastAccessAt
-        java.time.LocalDateTime maxAccess = null;
-        java.util.List<com.noncore.assessment.entity.Enrollment> enrollmentList = enrollmentMapper.selectEnrollmentsByStudentId(studentId);
-        if (enrollmentList != null) {
-            for (com.noncore.assessment.entity.Enrollment e : enrollmentList) {
-                if (e.getLastAccessAt() != null) {
-                    if (maxAccess == null || e.getLastAccessAt().isAfter(maxAccess)) {
-                        maxAccess = e.getLastAccessAt();
-                    }
-                }
-            }
-        }
+        java.time.LocalDateTime maxAccess = enrollmentMapper.selectLatestAccessTimeByStudentId(studentId);
 
         Integer rank = null;
         Double percentile = null;
@@ -315,17 +305,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         java.time.LocalDateTime cutoff = java.time.LocalDateTime.now().minusDays(safeDays);
 
         // 最近访问时间
-        java.time.LocalDateTime maxAccess = null;
-        java.util.List<com.noncore.assessment.entity.Enrollment> enrollmentList = enrollmentMapper.selectEnrollmentsByStudentId(studentId);
-        if (enrollmentList != null) {
-            for (com.noncore.assessment.entity.Enrollment e : enrollmentList) {
-                if (e.getLastAccessAt() != null) {
-                    if (maxAccess == null || e.getLastAccessAt().isAfter(maxAccess)) {
-                        maxAccess = e.getLastAccessAt();
-                    }
-                }
-            }
-        }
+        java.time.LocalDateTime maxAccess = enrollmentMapper.selectLatestAccessTimeByStudentId(studentId);
 
         // 近一周学习总时长（分钟）
         Long weeklyMinutes = lessonProgressMapper.calculateWeeklyStudyTime(studentId);
@@ -522,17 +502,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         java.util.List<TeacherStudentAlertsResponse.AlertItem> alerts = new java.util.ArrayList<>();
 
         // 最近访问时间告警（14天未活跃）
-        java.time.LocalDateTime maxAccess = null;
-        java.util.List<com.noncore.assessment.entity.Enrollment> enrollmentList = enrollmentMapper.selectEnrollmentsByStudentId(studentId);
-        if (enrollmentList != null) {
-            for (com.noncore.assessment.entity.Enrollment e : enrollmentList) {
-                if (e.getLastAccessAt() != null) {
-                    if (maxAccess == null || e.getLastAccessAt().isAfter(maxAccess)) {
-                        maxAccess = e.getLastAccessAt();
-                    }
-                }
-            }
-        }
+        java.time.LocalDateTime maxAccess = enrollmentMapper.selectLatestAccessTimeByStudentId(studentId);
         if (maxAccess != null && maxAccess.isBefore(java.time.LocalDateTime.now().minusDays(14))) {
             java.util.Map<String, Object> evidence = new java.util.HashMap<>();
             evidence.put("daysInactive", java.time.Duration.between(maxAccess, java.time.LocalDateTime.now()).toDays());
