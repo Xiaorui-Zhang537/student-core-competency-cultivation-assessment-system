@@ -369,6 +369,8 @@ export const useChatStore = defineStore('chat', () => {
         } else {
           // 教师端：优先一次性聚合接口 /teachers/contacts；失败则回退“我的课程+逐课学生”
           const assignedCourseId = String(opts?.courseId || courseId.value || '')
+          // 每次加载写入自己的名单；并行刷新不能把两个快照拼到一起。
+          const membersForLoad = contacts.value
           let usedAggregate = false
           try {
             const resp: any = await (teacherApi as any).getContacts({ keyword: opts?.keyword })
@@ -379,7 +381,7 @@ export const useChatStore = defineStore('chat', () => {
               const students = ((g?.students) || []).map((s: any) => ({ id: String(s.id), name: (s.nickname || s.displayName || s.name || s.username || `#${s.id}`), nickname: s.nickname || null, username: s.username || null, avatar: s.avatar }))
               if (students.length === 0) continue
               groups.push({ courseId: String(g.courseId), courseName: g.courseTitle || `Course ${g.courseId}`, expanded: !!assignedCourseId || groups.length === 0, students })
-              contacts.value.push(...students)
+              membersForLoad.push(...students)
             }
             usedAggregate = groups.length > 0
           } catch { /* fall back */ }
@@ -408,10 +410,12 @@ export const useChatStore = defineStore('chat', () => {
                 const students = ((basicRes?.items) || (basicRes?.data?.items) || []).map((s: any) => ({ id: String(s.id || s.studentId || s.student_id), name: (s.nickname || s.name || s.username || s.userName || `#${s.id}`), nickname: s.nickname || null, username: s.username || s.userName || null, avatar: s.avatar }))
                 if (students.length === 0) continue
                 groups.push({ courseId: cId, courseName: cName, expanded: !!assignedCourseId || groups.length === 0, students })
-                contacts.value.push(...students)
+                membersForLoad.push(...students)
               } catch { /* per-course ignore */ }
             }
           }
+          // 空结果沿用既有回退：不抹掉并行刷新已提供的联系人。
+          if (membersForLoad.length && currentContacts()) contacts.value = membersForLoad
         }
         if (currentContacts()) contactGroups.value = groups
       } catch { /* ignore all */ }
