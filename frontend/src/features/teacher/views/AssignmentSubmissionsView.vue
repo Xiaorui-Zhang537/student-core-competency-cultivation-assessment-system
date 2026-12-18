@@ -300,6 +300,27 @@ const allRows = computed(() => {
   for (const s of (submissions.value || [])) {
     const sid = String(s.studentId || s.student_id || '')
     if (!sid) continue
+    let status = String(s.status || 'submitted').toLowerCase()
+    // 若有成绩态覆盖（returned/graded 优先于提交态）
+    const g = gradesByStudent.value[sid]
+    const gStatusRaw = String((g as any)?.status || (g as any)?.gradeStatus || '').toLowerCase()
+    if (gStatusRaw === 'returned') {
+      // 若重交截止已过，且未在打回之后重新提交，则视为未提交；
+      // 若已在打回之后重新提交，则显示为已提交；否则显示已退回
+      const untilMs = parseDateLoose((g as any)?.resubmitUntil || (g as any)?.resubmit_until)
+      const updatedMs = parseDateLoose((g as any)?.updatedAt || (g as any)?.updated_at)
+      const submittedMs = parseDateLoose(s.submittedAt)
+      const resubmittedAfterReturn = Number.isFinite(submittedMs) && Number.isFinite(updatedMs) && submittedMs > updatedMs
+      if (resubmittedAfterReturn) {
+        status = 'submitted'
+      } else if (Number.isFinite(untilMs) && nowMs > untilMs) {
+        status = 'unsubmitted'
+      } else {
+        status = 'returned'
+      }
+    } else if (gStatusRaw === 'published') {
+      status = 'graded'
+    }
     submissionByStudent[sid] = {
       key: `sub_${s.id}`,
       submissionId: s.id,
@@ -308,7 +329,7 @@ const allRows = computed(() => {
       avatar: s.avatar,
       submittedAt: s.submittedAt,
       isLate: !!s.isLate,
-      status: String(s.status || 'submitted').toLowerCase()
+      status
     }
   }
   const rows: any[] = []
@@ -319,26 +340,6 @@ const allRows = computed(() => {
     seenStudentIds.add(sid)
     const existed = submissionByStudent[sid]
     if (existed) {
-      // 若有成绩态覆盖（returned/graded 优先于提交态）
-      const g = gradesByStudent.value[sid]
-      const gStatusRaw = String((g as any)?.status || (g as any)?.gradeStatus || '').toLowerCase()
-      if (gStatusRaw === 'returned') {
-        // 若重交截止已过，且未在打回之后重新提交，则视为未提交；
-        // 若已在打回之后重新提交，则显示为已提交；否则显示已退回
-        const untilMs = parseDateLoose((g as any)?.resubmitUntil || (g as any)?.resubmit_until)
-        const updatedMs = parseDateLoose((g as any)?.updatedAt || (g as any)?.updated_at)
-        const submittedMs = parseDateLoose(existed.submittedAt)
-        const resubmittedAfterReturn = Number.isFinite(submittedMs) && Number.isFinite(updatedMs) && submittedMs > updatedMs
-        if (resubmittedAfterReturn) {
-          existed.status = 'submitted'
-        } else if (Number.isFinite(untilMs) && nowMs > untilMs) {
-          existed.status = 'unsubmitted'
-        } else {
-          existed.status = 'returned'
-        }
-      } else if (gStatusRaw === 'published') {
-        existed.status = 'graded'
-      }
       const displayName = u.name
       rows.push({ ...existed, displayName, _searchKey: String(displayName || existed.studentName || existed.studentId || '').toLowerCase() })
     } else {
