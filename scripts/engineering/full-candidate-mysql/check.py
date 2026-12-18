@@ -324,6 +324,18 @@ def verify_own_course_lesson_activity(port, mysql):
     print("PASS native teacher activity: latest own-course lesson and matching timeline event")
 
 
+def verify_student_profile_rank(port, expected_score):
+    """Use the ordinary teacher profile in the single-student classroom before/after publication."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    teacher = journey.login("fixtureteacher", 9, "teacher")
+    profile = journey.api("/teachers/students/2001", teacher)
+    require(profile["id"] == 2001 and profile["averageScore"] == expected_score
+            and profile["rank"] == 1 and profile["percentile"] == 100,
+            "Expected the existing rank and percentile before/after ordinary grade publication.")
+    print(f"PASS native teacher profile: average {expected_score}, rank 1, percentile 100")
+
+
 def persisted(mysql, seen, score=88, attempts=1):
     # Numeric identifiers are produced by the observed normal fixture calls, not SQL input from a user.
     sub, gr, file = (int(seen[key]) for key in ("submission", "grade", "file"))
@@ -620,8 +632,10 @@ def execute(args):
             with application(java, java_args, app_env, root) as app_port:
                 dashboard_radar.verify_empty(app_port)
                 verify_student_latest_access(app_port, mysql)
+                verify_student_profile_rank(app_port, 0)
                 seen = classroom(app_port)
                 persisted(mysql, seen)
+                verify_student_profile_rank(app_port, 88)
                 verify_student_submission_activity(app_port)
                 if args.verify_course_report:
                     course_report.verify(app_port, mysql, 88)
