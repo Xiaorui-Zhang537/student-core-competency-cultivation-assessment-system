@@ -2,9 +2,9 @@ package com.noncore.assessment.service.impl;
 
 import com.noncore.assessment.dto.response.TeacherContactsResponse;
 import com.noncore.assessment.entity.Course;
-import com.noncore.assessment.entity.User;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.UserMapper;
+import com.noncore.assessment.mapper.projection.TeacherContactStudent;
 import com.noncore.assessment.service.TeacherContactsService;
 import org.springframework.stereotype.Service;
 
@@ -30,20 +30,18 @@ public class TeacherContactsServiceImpl implements TeacherContactsService {
         String kw = (keyword == null || keyword.isBlank()) ? null : ("%" + keyword.trim() + "%");
         for (Course c : courses) {
             if (!Objects.equals(teacherId, c.getTeacherId())) continue;
-            List<User> students = (kw == null)
-                    ? userMapper.selectStudentsByCourseId(c.getId())
-                    : userMapper.selectStudentsByCourseIdWithSearch(c.getId(), kw);
+            List<TeacherContactStudent> students = userMapper.selectTeacherContactStudents(c.getId(), kw);
             if (students == null || students.isEmpty()) continue;
             List<TeacherContactsResponse.Person> persons = new ArrayList<>();
-            for (User u : students) {
-                final String nick = u.getNickname();
-                final String guessName = (nick != null && !nick.isBlank()) ? nick : u.getUsername();
+            for (TeacherContactStudent u : students) {
+                final String nick = u.nickname();
+                final String guessName = (nick != null && !nick.isBlank()) ? nick : u.username();
                 persons.add(TeacherContactsResponse.Person.builder()
-                        .id(u.getId())
-                        .username(u.getUsername())
+                        .id(u.id())
+                        .username(u.username())
                         .nickname(nick)
                         .displayName(guessName)
-                        .avatar(u.getAvatar())
+                        .avatar(u.avatar())
                         .build());
             }
             groups.add(TeacherContactsResponse.Group.builder()
