@@ -1,4 +1,4 @@
-// node teacher-roster-browser.cjs frontend/dist [state-before|state-fixed]
+// node teacher-roster-browser.cjs frontend/dist [state-before|state-fixed|fallback-before|fallback-fixed]
 // Optional state modes isolate first load, failed statistics and measured zeros.
 // Fully intercepted synthetic UI including reminder success/failure. No server or accounts.
 const assert = require('node:assert/strict')
@@ -8,7 +8,8 @@ const fixture = require('./teacher-roster.cjs')
 const dist = path.resolve(process.argv[2])
 const origin = 'http://127.0.0.1:39839'
 const stateMode = process.argv[3]
-if (stateMode) assert.ok(['state-before', 'state-fixed'].includes(stateMode))
+const fallback = ['fallback-before', 'fallback-fixed'].includes(stateMode)
+if (stateMode) assert.ok(fallback || ['state-before', 'state-fixed'].includes(stateMode))
 const fixed = stateMode === 'state-fixed'
 const base = '/assignments/71'
 const reads = ['submissions', 'stats', 'roster', 'grades']
@@ -53,9 +54,10 @@ async function main() {
     gates.delete(key)
     await settle()
   }
-  async function open(n, failures = [], pastDue = false, checkPending = false) {
+  async function open(n, failures = [], pastDue = false, checkPending = false, adjust = () => {}) {
     calls = []
     data = fixture(n)
+    adjust(data)
     if (pastDue) data.assignment.dueDate = '2000-01-01T00:00:00'
     fail = failures
     await page.goto(origin + '/teacher' + base + '/submissions', { waitUntil: 'domcontentloaded' })
@@ -150,6 +152,53 @@ async function main() {
       }
       return status === 200 ? ok(payload) : route.fulfill({ status, json: { message: 'Fixture unavailable' } })
     })
+    if (fallback) {
+      const corrected = stateMode === 'fallback-fixed'
+      // One grade-only non-roster student must not gain a row. A duplicate
+      // submission must still use the last API row, not the grade record ID.
+      const variants = d => {
+        d.grades.items.push({studentId:1001,status:'draft'})
+        d.submissions.items.find(s=>s.studentId===1006).status = 'returned'
+        d.submissions.items.unshift({id:9999,studentId:1005,studentName:'Older attempt',status:'submitted'})
+      }
+      const absent = (withGrades=true) => [
+        ['Alias 1','submitted',false], ['Alias 3',withGrades&&corrected?'graded':'submitted',false],
+        ['Alias 4',withGrades&&corrected?'returned':'submitted',false],
+        ['Alias 5',withGrades&&corrected?'unsubmitted':'submitted',false],
+        ['Alias 6',withGrades&&corrected?'submitted':'returned',false], ['Alias 10','submitted',true]
+      ]
+      await open(10,[],false,false,variants)
+      await check(data.expected); four(1)
+      console.log('PASS matched roster statuses, resubmit, draft and grade-only control')
+
+      await open(10,[],false,false,d=>{variants(d); d.roster.items=d.roster.items.filter(u=>[1002,1003,1007].includes(u.id))})
+      const mixed = [...[1,2,6].map(i=>data.expected[i]), ...absent().filter(r=>r[0]!=='Alias 3')]
+      await check(mixed); await summary(data.stats); four(1)
+      console.log('PASS successful partial roster keeps matched and fallback names, status and membership')
+
+      await open(10,['roster'],false,false,variants)
+      const fallbackRows = absent()
+      await check(fallbackRows); await summary(data.stats)
+      for (const st of ['graded','unsubmitted','submitted']) {
+        await choose(0,labels[st])
+        await check(fallbackRows.filter(r=>r[1]===st || (st==='submitted'&&r[1]==='returned')))
+      }
+      await choose(0,labels.all)
+      const search=root.getByPlaceholder('搜索学生姓名')
+      await search.fill('Alias 5'); await check(fallbackRows.filter(r=>r[0]==='Alias 5'))
+      four(1); console.log('PASS failed roster displays six submission-only rows, status filters and alias search')
+
+      await open(10,['roster','grades'],false,false,variants)
+      await check(absent(false)); four(1)
+      console.log('PASS unavailable grades preserve submission status; grade-only remains absent')
+
+      await open(10,['roster'],false,false,variants)
+      await check(fallbackRows)
+      const target=rows.filter({hasText:'Alias 5'}).locator('..').getByRole('button')
+      await Promise.all([page.waitForURL('**/teacher/assignments/71/submissions/2005/grade'),target.click()])
+      console.log('PASS correction retains grading URL for the actual submission (not the discarded attempt)')
+      return
+    }
     if (stateMode) {
       hold(['assignment','stats'])
       await open(10, [], false, true)
