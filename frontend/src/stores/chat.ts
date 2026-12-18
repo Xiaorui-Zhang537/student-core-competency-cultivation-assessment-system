@@ -394,13 +394,15 @@ export const useChatStore = defineStore('chat', () => {
               if (assignedCourseId) {
                 teacherCourses = [{ id: assignedCourseId, title: `Course ${assignedCourseId}` }]
               } else {
-                const myCoursesRes: any = await (teacherApi as any).getMyCourses()
-                teacherCourses = (myCoursesRes?.data) || (myCoursesRes?.items) || []
+                const res: any = await teacherApi.getMyCourses()
+                // 请求层通常已经解包为数组；保留旧的 data / items 数组格式。
+                const list = Array.isArray(res) ? res : (res?.data || res?.items)
+                teacherCourses = Array.isArray(list) ? list : []
               }
             } catch { teacherCourses = [] }
 
             for (const c of teacherCourses) {
-              const cId = String(c.id || c.courseId || '')
+              const cId = String(c?.id || c?.courseId || '')
               if (!cId) continue
               if (!currentContacts()) return
               const cName = c.title || c.name || `Course ${cId}`
