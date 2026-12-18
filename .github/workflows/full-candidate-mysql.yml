@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Re-run the exact candidate after narrowing the student analysis assignment read.
+# Re-run the exact candidate after skipping stale course assignment reads in student analysis.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=8f2132a1c76a0f618f1de694fe476c639a0a8b94
+          submission=14ec67961fd0c2c53e9533f81d48ecd8e86f374a
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=157bfffd1513701ff5389921fa2950f921eea854
+          expected_tree=ebf5190a7a2a57b72b327ae05d430462e7e8879d
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 159078acd17fc2087e946f86c6cccc13e5087035
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 6e6971965dad169cc9ae85865c2ff92ad9f1b47c
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
