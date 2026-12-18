@@ -252,6 +252,30 @@ def application(java, java_args, env, root):
                     process.wait(timeout=5)
 
 
+def verify_student_latest_access(port, mysql):
+    """Read the known teacher's own student on the fresh, disposable classroom."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    token = journey.login("fixtureteacher", 9, "teacher")
+    route = "/teachers/students/2001/activity?days=7&limit=8"
+    require(mysql.sql(b"SELECT COUNT(*), COUNT(last_access_time) FROM enrollments WHERE student_id=2001;") == "1\t0",
+            "Expected the fresh synthetic enrollment, with no last access.")
+    empty = journey.api(route, token)
+    require(empty.get("lastAccessTime") is None and not empty["recentEvents"],
+            "Expected no last access or events on the untouched synthetic student.")
+    # Preserve the automatic updated_at column. Restore before the rest of the classroom journey.
+    try:
+        mysql.sql(b"""UPDATE enrollments SET last_access_time='2020-01-02 03:04:05', updated_at=updated_at
+                      WHERE student_id=2001 AND course_id=7;""")
+        seen = journey.api(route, token)
+        require(seen.get("lastAccessTime") == "2020-01-02 03:04:05" and not seen["recentEvents"],
+                "Historical last access must be visible without adding an in-window visit.")
+    finally:
+        mysql.sql(b"""UPDATE enrollments SET last_access_time=NULL, updated_at=updated_at
+                      WHERE student_id=2001 AND course_id=7;""")
+    print("PASS native teacher student activity: null and historical enrollment access")
+
+
 def persisted(mysql, seen, score=88, attempts=1):
     # Numeric identifiers are produced by the observed normal fixture calls, not SQL input from a user.
     sub, gr, file = (int(seen[key]) for key in ("submission", "grade", "file"))
@@ -545,6 +569,7 @@ def execute(args):
             java_args = [f"-Djava.io.tmpdir={temp}", "-jar", str(pinned), *cfg]
             with application(java, java_args, app_env, root) as app_port:
                 dashboard_radar.verify_empty(app_port)
+                verify_student_latest_access(app_port, mysql)
                 seen = classroom(app_port)
                 persisted(mysql, seen)
                 if args.verify_course_report:
