@@ -59,6 +59,15 @@ public interface SubmissionMapper {
      */
     List<Submission> selectByStudentId(@Param("studentId") Long studentId);
 
+    /** 学习分析只需要作业与提交时间，不读取学生正文、附件路径或展示资料。 */
+    @Select("""
+            SELECT id, assignment_id, submitted_at
+            FROM submissions WHERE student_id = #{studentId}
+            ORDER BY created_at DESC
+            """)
+    @ResultMap("SubmissionResultMap")
+    List<Submission> selectAnalysisSubmissionTimes(@Param("studentId") Long studentId);
+
     /** 批量读取指定作业范围内每位学生最近一次非空提交时间。 */
     List<StudentLatestSubmission> selectLatestSubmittedAt(
             @Param("studentIds") List<Long> studentIds,

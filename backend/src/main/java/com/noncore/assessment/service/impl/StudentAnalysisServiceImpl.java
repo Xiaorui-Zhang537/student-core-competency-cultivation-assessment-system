@@ -30,8 +30,7 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
 
     private final GradeMapper gradeMapper;
     private final LessonProgressMapper lessonProgressMapper;
-    @SuppressWarnings("unused")
-    private final SubmissionMapper submissionMapper; // reserved for completion rate trend
+    private final SubmissionMapper submissionMapper;
     private final StudentAbilityMapper studentAbilityMapper; // reserved for radar dimensions
     private final AssignmentMapper assignmentMapper;
     private final CourseMapper courseMapper;
@@ -165,7 +164,7 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
 
     private List<Submission> loadStudentSubmissions(Long studentId) {
         try {
-            List<Submission> submissions = submissionMapper.selectByStudentId(studentId);
+            List<Submission> submissions = submissionMapper.selectAnalysisSubmissionTimes(studentId);
             return submissions == null ? List.of() : submissions;
         } catch (Exception ignore) {
             return List.of();
