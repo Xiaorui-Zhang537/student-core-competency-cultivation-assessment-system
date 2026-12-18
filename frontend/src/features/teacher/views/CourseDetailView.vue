@@ -249,7 +249,7 @@
           <pagination-bar
             class="mt-3"
             :page="materialsPage"
-            :page-size="pageSize"
+            :page-size="materialsPageSize"
             :total-pages="materialsTotalPages"
             :total-items="filteredMaterials.length"
             :page-size-options="[10, 20, 50]"
@@ -295,7 +295,7 @@
           <pagination-bar
             class="mt-3"
             :page="videosPage"
-            :page-size="pageSize"
+            :page-size="videosPageSize"
             :total-pages="videosTotalPages"
             :total-items="filteredVideos.length"
             :page-size-options="[10, 20, 50]"
@@ -335,7 +335,7 @@
       <pagination-bar
         class="mt-3"
         :page="videosPage"
-        :page-size="pageSize"
+        :page-size="videosPageSize"
         :total-pages="videosTotalPages"
         :total-items="filteredVideos.length"
         :page-size-options="[10, 20, 50]"
@@ -378,7 +378,7 @@
       <pagination-bar
         class="mt-3"
         :page="materialsPage"
-        :page-size="pageSize"
+        :page-size="materialsPageSize"
         :total-pages="materialsTotalPages"
         :total-items="filteredMaterials.length"
         :page-size-options="[10, 20, 50]"
@@ -492,7 +492,8 @@ const materials = ref<any[]>([]);
 const videos = ref<any[]>([]);
 const materialQuery = ref('');
 const videoQuery = ref('');
-const pageSize = ref(10);
+const materialsPageSize = ref(10);
+const videosPageSize = ref(10);
 const materialsPage = ref(1);
 const videosPage = ref(1);
 const chapters = ref<any[]>([]);
@@ -512,15 +513,15 @@ const filteredVideos = computed(() => {
   const q = videoQuery.value.toLowerCase();
   return videos.value.filter((f: any) => (f.originalName || f.fileName || '').toLowerCase().includes(q));
 });
-const materialsTotalPages = computed(() => Math.max(1, Math.ceil(filteredMaterials.value.length / pageSize.value)));
-const videosTotalPages = computed(() => Math.max(1, Math.ceil(filteredVideos.value.length / pageSize.value)));
+const materialsTotalPages = computed(() => Math.max(1, Math.ceil(filteredMaterials.value.length / materialsPageSize.value)));
+const videosTotalPages = computed(() => Math.max(1, Math.ceil(filteredVideos.value.length / videosPageSize.value)));
 const paginatedMaterials = computed(() => {
-  const start = (materialsPage.value - 1) * pageSize.value;
-  return filteredMaterials.value.slice(start, start + pageSize.value);
+  const start = (materialsPage.value - 1) * materialsPageSize.value;
+  return filteredMaterials.value.slice(start, start + materialsPageSize.value);
 });
 const paginatedVideos = computed(() => {
-  const start = (videosPage.value - 1) * pageSize.value;
-  return filteredVideos.value.slice(start, start + pageSize.value);
+  const start = (videosPage.value - 1) * videosPageSize.value;
+  return filteredVideos.value.slice(start, start + videosPageSize.value);
 });
 
 // Multi-select options for lesson materials
@@ -1035,15 +1036,15 @@ const chooseMaterial = (file: any) => {
 
 function onMaterialsPageSizeChange(size: number) {
   const n = Math.max(1, Math.floor(Number(size || 10)))
-  if (n === pageSize.value) return
-  pageSize.value = n
+  if (n === materialsPageSize.value) return
+  materialsPageSize.value = n
   materialsPage.value = 1
 }
 
 function onVideosPageSizeChange(size: number) {
   const n = Math.max(1, Math.floor(Number(size || 10)))
-  if (n === pageSize.value) return
-  pageSize.value = n
+  if (n === videosPageSize.value) return
+  videosPageSize.value = n
   videosPage.value = 1
 }
 
