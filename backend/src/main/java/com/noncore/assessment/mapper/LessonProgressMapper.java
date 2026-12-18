@@ -1,6 +1,8 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.LessonProgress;
+import com.noncore.assessment.dto.response.TeacherStudentActivityResponse.RecentLessonDto;
+import java.time.LocalDateTime;
 import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
 import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
 import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
@@ -62,6 +64,12 @@ public interface LessonProgressMapper {
      */
     List<Map<String, Object>> selectRecentStudiedLessons(@Param("studentId") Long studentId, 
                                                          @Param("limit") Integer limit);
+
+    /** 本教师与学生共同课程内，落在时间窗中的最近学习章节。 */
+    List<RecentLessonDto> selectTeacherRecentLessons(@Param("teacherId") Long teacherId,
+                                                     @Param("studentId") Long studentId,
+                                                     @Param("cutoff") LocalDateTime cutoff,
+                                                     @Param("limit") int limit);
 
     /**
      * 计算学生总学习时长

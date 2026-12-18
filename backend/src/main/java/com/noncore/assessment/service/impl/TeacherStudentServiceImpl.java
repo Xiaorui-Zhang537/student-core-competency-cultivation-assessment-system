@@ -310,29 +310,9 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         // 近一周学习总时长（分钟）
         Long weeklyMinutes = lessonProgressMapper.calculateWeeklyStudyTime(studentId);
 
-        // 最近学习章节：按时间窗过滤，并对外保持 limit 上限
-        int lessonFetchLimit = Math.max(10, safeLimit * 3);
-        java.util.List<java.util.Map<String, Object>> recent = lessonProgressMapper.selectRecentStudiedLessons(studentId, lessonFetchLimit);
-        java.util.List<TeacherStudentActivityResponse.RecentLessonDto> recentDtos = new java.util.ArrayList<>();
-        if (recent != null) {
-            for (java.util.Map<String, Object> r : recent) {
-                java.util.Date studiedAt = asDate(r.get("studiedAt"));
-                if (!isWithinWindow(studiedAt, cutoff)) {
-                    continue;
-                }
-                TeacherStudentActivityResponse.RecentLessonDto dto = TeacherStudentActivityResponse.RecentLessonDto.builder()
-                        .lessonId(asLong(r.get("lessonId")))
-                        .lessonTitle(asString(r.get("lessonTitle")))
-                        .courseId(asLong(r.get("courseId")))
-                        .courseTitle(asString(r.get("courseTitle")))
-                        .studiedAt(studiedAt)
-                        .build();
-                recentDtos.add(dto);
-                if (recentDtos.size() >= safeLimit) {
-                    break;
-                }
-            }
-        }
+        // 只展示本教师与学生共同课程中的章节；学生自己的最近学习接口仍保留原字段。
+        List<TeacherStudentActivityResponse.RecentLessonDto> recentDtos =
+                lessonProgressMapper.selectTeacherRecentLessons(teacherId, studentId, cutoff, safeLimit);
 
         // 统一事件流（lesson + submission + visit + ai + community）
         java.util.List<TeacherStudentActivityResponse.ActivityEventDto> events = new java.util.ArrayList<>();
@@ -680,12 +660,6 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         return list;
     }
 
-    private static Long asLong(Object v) {
-        if (v == null) return null;
-        if (v instanceof Number) return ((Number) v).longValue();
-        try { return Long.parseLong(String.valueOf(v)); } catch (Exception e) { return null; }
-    }
-
     private java.util.Set<Long> collectActiveStudentIdsByTeacher(Long teacherId) {
         java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
         List<Course> teacherCourses = courseMapper.selectCoursesByTeacherId(teacherId);
@@ -708,7 +682,6 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         return Math.round(value * 100.0) / 100.0;
     }
 
-    private static String asString(Object v) { return v == null ? null : String.valueOf(v); }
     private static java.util.Date asDate(Object v) {
         if (v == null) return null;
         if (v instanceof java.util.Date) return (java.util.Date) v;

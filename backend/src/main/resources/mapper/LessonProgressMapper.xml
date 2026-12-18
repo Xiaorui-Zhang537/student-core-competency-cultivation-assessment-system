@@ -131,6 +131,27 @@
         LIMIT #{limit}
     </select>
 
+    <resultMap id="TeacherRecentLessonMap"
+               type="com.noncore.assessment.dto.response.TeacherStudentActivityResponse$RecentLessonDto">
+        <id column="lesson_id" property="lessonId"/>
+        <result column="lesson_title" property="lessonTitle"/>
+        <result column="course_id" property="courseId"/>
+        <result column="course_title" property="courseTitle"/>
+        <result column="last_studied_at" property="studiedAt"/>
+    </resultMap>
+
+    <select id="selectTeacherRecentLessons" resultMap="TeacherRecentLessonMap">
+        SELECT l.id AS lesson_id, l.title AS lesson_title, c.id AS course_id,
+               c.title AS course_title, lp.last_studied_at
+        FROM lesson_progress lp
+        JOIN lessons l ON l.id = lp.lesson_id AND l.course_id = lp.course_id AND l.deleted = false
+        JOIN courses c ON c.id = l.course_id AND c.teacher_id = #{teacherId} AND c.deleted = false
+        WHERE lp.student_id = #{studentId} AND lp.last_studied_at &gt;= #{cutoff}
+          AND EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = lp.student_id AND e.course_id = c.id)
+        ORDER BY lp.last_studied_at DESC
+        LIMIT #{limit}
+    </select>
+
     <!-- 计算总学习时长 -->
     <select id="calculateTotalStudyTime" resultType="int">
         SELECT COALESCE(SUM(watch_time), 0)
