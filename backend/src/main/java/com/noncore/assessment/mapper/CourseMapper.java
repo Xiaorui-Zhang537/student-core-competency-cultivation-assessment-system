@@ -2,6 +2,7 @@ package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.mapper.projection.TeacherContactCourse;
+import com.noncore.assessment.mapper.projection.CourseRosterHeader;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -33,6 +34,8 @@ public interface CourseMapper {
      * @return 课程对象
      */
     Course selectCourseById(@Param("id") Long id);
+
+    CourseRosterHeader selectCourseRosterHeader(@Param("id") Long id);
 
     /**
      * 更新课程信息

@@ -5,6 +5,7 @@ import com.noncore.assessment.dto.response.TeacherStudentActivityResponse;
 import com.noncore.assessment.dto.response.CourseStudentBasicResponse;
 import com.noncore.assessment.dto.response.CourseStudentBasicItem;
 import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.mapper.projection.CourseRosterHeader;
 import com.noncore.assessment.entity.Enrollment;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
@@ -178,11 +179,11 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
         // 课程归属校验
-        Course course = courseMapper.selectCourseById(courseId);
+        CourseRosterHeader course = courseMapper.selectCourseRosterHeader(courseId);
         if (course == null) {
             throw new BusinessException(ErrorCode.DATA_NOT_FOUND);
         }
-        if (course.getTeacherId() != null && !teacherId.equals(course.getTeacherId())) {
+        if (course.teacherId() != null && !teacherId.equals(course.teacherId())) {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
 
@@ -191,7 +192,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         if (enrollments == null || enrollments.isEmpty()) {
             return CourseStudentBasicResponse.builder()
                     .courseId(courseId)
-                    .courseTitle(course.getTitle())
+                    .courseTitle(course.title())
                     .total(0L)
                     .page(page == null ? 1 : page)
                     .size(size == null ? 10000 : size)
@@ -265,8 +266,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         fillRosterAverageGrades(courseId, paged);
 
         return CourseStudentBasicResponse.builder()
-                .courseId(course.getId())
-                .courseTitle(course.getTitle())
+                .courseId(course.id())
+                .courseTitle(course.title())
                 .total((long) items.size())
                 .page(p)
                 .size(s)

@@ -1,7 +1,7 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.dto.response.CourseStudentBasicItem;
-import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.mapper.projection.CourseRosterHeader;
 import com.noncore.assessment.entity.Enrollment;
 import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.CourseMapper;
@@ -28,9 +28,7 @@ class TeacherCourseRosterTest {
     private final List<List<Long>> requestedGradeBatches = new ArrayList<>();
 
     private TeacherStudentService service(List<Enrollment> roster, Function<List<Long>, List<CourseRosterUser>> results) {
-        Course course = new Course();
-        course.setId(7L);
-        course.setTeacherId(9L);
+        var course = new CourseRosterHeader(7L, "Fixture", 9L);
         return new TeacherStudentServiceImpl(
                 mapper(UserMapper.class, "selectCourseRosterUsersByIds", args -> {
                     @SuppressWarnings("unchecked")
@@ -48,7 +46,10 @@ class TeacherCourseRosterTest {
                             ? List.of(new CourseStudentAverage(1L, new BigDecimal("88.5")))
                             : List.of();
                 }),
-                mapper(CourseMapper.class, "selectCourseById", args -> course),
+                mapper(CourseMapper.class, "selectCourseRosterHeader", args -> {
+                    assertEquals(7L, args[0]);
+                    return course;
+                }),
                 null, null, null, null, null, null);
     }
 
@@ -68,6 +69,8 @@ class TeacherCourseRosterTest {
                 enrollment(1L, 90.0), enrollment(3L, 99.0)), batch -> List.of(second, first));
 
         var firstPage = service.getCourseStudentsBasic(9L, 7L, 1, 2, "a-0");
+        assertEquals(7L, firstPage.getCourseId());
+        assertEquals("Fixture", firstPage.getCourseTitle());
         assertEquals(3L, firstPage.getTotal());
         assertEquals(List.of(1L, 2L), firstPage.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
         assertEquals("张宁", firstPage.getItems().get(0).getStudentName());
