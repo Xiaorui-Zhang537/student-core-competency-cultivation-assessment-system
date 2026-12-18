@@ -336,6 +336,28 @@ def verify_student_profile_rank(port, expected_score):
     print(f"PASS native teacher profile: average {expected_score}, rank 1, percentile 100")
 
 
+def verify_teacher_contacts(port, display_name):
+    """Read only a teacher's normal class contact list in the virgin synthetic classroom."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    teacher = journey.login("fixtureteacher", 9, "teacher")
+    route = "/teachers/contacts"
+    groups = journey.api(route, teacher)["groups"]
+    require(len(groups) == 1, "Expected one non-empty course group in the fresh fixture.")
+    course = groups[0]
+    require(course["courseId"] == 7 and course["courseTitle"] == "Synthetic test course"
+            and len(course["students"]) == 1,
+            "Expected exactly one synthetic course contact.")
+    person = course["students"][0]
+    require(person["id"] == 2001 and person["username"] == "fixturestudent"
+            and person["displayName"] == display_name and person.get("avatar") is None,
+            "Teacher contact display fields differ from the registered student.")
+    require(journey.api(route + "?keyword=%20fixturestudent%20", teacher)["groups"] == groups
+            and journey.api(route + "?keyword=contact-not-in-fixture", teacher)["groups"] == [],
+            "Expected equivalent trimmed username search and zero groups for a miss.")
+    print("PASS native teacher contacts: default group, trimmed username search and miss")
+
+
 def persisted(mysql, seen, score=88, attempts=1):
     # Numeric identifiers are produced by the observed normal fixture calls, not SQL input from a user.
     sub, gr, file = (int(seen[key]) for key in ("submission", "grade", "file"))
@@ -633,6 +655,7 @@ def execute(args):
                 dashboard_radar.verify_empty(app_port)
                 verify_student_latest_access(app_port, mysql)
                 verify_student_profile_rank(app_port, 0)
+                verify_teacher_contacts(app_port, course_report.NAME if args.verify_course_report else "fixturestudent")
                 seen = classroom(app_port)
                 persisted(mysql, seen)
                 verify_student_profile_rank(app_port, 88)

@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Re-run exact candidate after narrowing teacher profile rank course rows.
+# Re-run exact candidate after narrowing teacher chat contact rows.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=6a371a1f1572c8c43034ef7136fca036d42e7dcb
+          submission=03a016c9b4bfe35910b288dc6b65f1b5daa505e0
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=d842bd3c4d3ed54e379a20780ce6fd2fe98db10a
+          expected_tree=5af05d0fbfa36f8ac78043263d871dc0b25b2089
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -52,7 +52,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 305eef2e9ba9aa2e8409e0e43066cbfb92465f17
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 199c21e1a39babc8a421caeb7cc0841ebc2d8b2a
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
