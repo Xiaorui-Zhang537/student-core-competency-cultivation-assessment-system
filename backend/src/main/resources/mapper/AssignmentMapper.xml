@@ -108,6 +108,13 @@
         ORDER BY a.created_at DESC
     </select>
 
+    <select id="selectAnalysisAssignmentsByCourseId" parameterType="long" resultMap="AssignmentResultMap">
+        SELECT id, status, deleted, created_at, due_date
+        FROM assignments
+        WHERE course_id = #{courseId} AND deleted = false
+        ORDER BY created_at DESC
+    </select>
+
     <!-- 根据教师ID查询作业 -->
     <select id="selectAssignmentsByTeacherId" parameterType="long" resultMap="AssignmentResultMap">
         SELECT <include refid="assignmentWithDetailsColumns"/>

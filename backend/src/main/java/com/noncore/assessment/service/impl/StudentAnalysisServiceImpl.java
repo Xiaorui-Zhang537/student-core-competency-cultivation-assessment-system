@@ -153,7 +153,7 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
             }
             for (Course c : myCourses) {
                 if (c == null || c.getId() == null) continue;
-                List<Assignment> list = assignmentMapper.selectAssignmentsByCourseId(c.getId());
+                List<Assignment> list = assignmentMapper.selectAnalysisAssignmentsByCourseId(c.getId());
                 if (list != null) {
                     allAssignments.addAll(list);
                 }
