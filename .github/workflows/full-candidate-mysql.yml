@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Re-run exact candidate after narrowing teacher chat contact rows.
+# Re-run exact candidate after ordering teacher chat contacts across course switches.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=03a016c9b4bfe35910b288dc6b65f1b5daa505e0
+          submission=af3636bd647451ac00e0c820a8aee267d839e7d9
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=5af05d0fbfa36f8ac78043263d871dc0b25b2089
+          expected_tree=e6188fba0a8c5759953e4c6f7f1677d7c2fa0dbb
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 481b1d80bcc768d4e77521f022d1571034795578
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 02dc3d0c59939a58c3b07de2fcc7e943b17dc7ca
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -113,6 +113,10 @@ jobs:
           VITE_API_BASE_URL=/api npm run build
           cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
+          # The fixture uses two synthetic courses and intercepted responses only.
+          chrome=$(cat "$root/chrome.path")
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../drawer-contact-order.cjs "$root/app/frontend/dist"
 
       - name: Verify administrator radar and classroom regressions after restore and rollback on disposable MySQL 8.4.13
         shell: bash
