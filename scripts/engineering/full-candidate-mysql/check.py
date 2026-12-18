@@ -357,6 +357,16 @@ def verify_teacher_contacts(port, display_name):
             "Expected equivalent trimmed username search and zero groups for a miss.")
     print("PASS native teacher contacts: default group, trimmed username search and miss")
 
+    # Confirm the normal backend contract that feeds the browser fallback separately.
+    courses = journey.api("/teachers/my-courses", teacher)
+    require(isinstance(courses, list)
+            and any(c["id"] == course["courseId"] and c["title"] == course["courseTitle"] for c in courses),
+            "Teacher course data should be an array containing the course used in contacts.")
+    roster = journey.api("/teachers/students/basic?courseId=7", teacher)["items"]
+    require(len(roster) == 1 and roster[0]["studentId"] == person["id"],
+            "Expected the same synthetic student from the ordinary course roster fallback.")
+    print("PASS native teacher contact fallback contracts: own course array and basic roster")
+
 
 def persisted(mysql, seen, score=88, attempts=1):
     # Numeric identifiers are produced by the observed normal fixture calls, not SQL input from a user.

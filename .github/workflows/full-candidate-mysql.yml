@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Re-run exact candidate after keeping each teacher contact snapshot consistent.
+# Re-run exact candidate after restoring the teacher contacts course-list fallback.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=7cd33a1758a1b0c3ff14bb0818c00d342ebffe62
+          submission=8ce4753c36a4efb9ac1869eee3c7d7f5a37993cf
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=40ff0b59dad9bf3910ec34fbb3cccf4e60a771cd
+          expected_tree=2e0e4091f1662cf88bd5a2d4ef4d296f02dc70bd
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = c3e60007c18863d141be3ff425a5752a0fa0ab2a
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 2eb854cff35e3e96cd573121559936235273964b
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -119,6 +119,8 @@ jobs:
             node ../drawer-contact-order.cjs "$root/app/frontend/dist"
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             node ../drawer-same-course.cjs "$root/app/frontend/dist"
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../drawer-course-array.cjs "$root/app/frontend/dist" --smoke
 
       - name: Verify administrator radar and classroom regressions after restore and rollback on disposable MySQL 8.4.13
         shell: bash
