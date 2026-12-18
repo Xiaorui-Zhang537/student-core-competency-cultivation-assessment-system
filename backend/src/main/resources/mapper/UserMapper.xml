@@ -335,6 +335,15 @@
         LIMIT #{limit}
     </select>
 
+    <select id="selectCourseRosterUsersByIds" resultType="com.noncore.assessment.mapper.projection.CourseRosterUser">
+        SELECT id, username, nickname, avatar, student_no AS studentNo, first_name AS firstName, last_name AS lastName
+        FROM users
+        WHERE deleted = false AND id IN
+        <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
     <!-- 根据ID列表查询用户 -->
     <select id="selectUsersByIds" resultMap="UserResultMap">
         SELECT <include refid="userColumns"/>

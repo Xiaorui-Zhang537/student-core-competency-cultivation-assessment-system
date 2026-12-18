@@ -13,6 +13,7 @@ import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.EnrollmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.mapper.projection.CourseStudentAverage;
+import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.SubmissionMapper;
 import com.noncore.assessment.mapper.UserMapper;
 import com.noncore.assessment.mapper.LessonProgressMapper;
@@ -206,22 +207,22 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             }
         }
         List<Long> distinctIds = new ArrayList<>(firstEnrollmentByStudentId.keySet());
-        Map<Long, User> userById = new HashMap<>();
+        Map<Long, CourseRosterUser> userById = new HashMap<>();
         for (int start = 0; start < distinctIds.size(); start += ROSTER_QUERY_BATCH_SIZE) {
             int end = Math.min(start + ROSTER_QUERY_BATCH_SIZE, distinctIds.size());
-            for (User user : userMapper.selectUsersByIds(distinctIds.subList(start, end))) {
-                userById.put(user.getId(), user);
+            for (CourseRosterUser user : userMapper.selectCourseRosterUsersByIds(distinctIds.subList(start, end))) {
+                userById.put(user.id(), user);
             }
         }
 
         List<CourseStudentBasicItem> items = new ArrayList<>();
         for (Enrollment enrollment : enrollments) {
             Long sid = enrollment.getStudentId();
-            User u = userById.get(sid);
+            CourseRosterUser u = userById.get(sid);
             if (u == null) continue;
             if (keyword != null && !keyword.trim().isEmpty()) {
-                String name = u.getNickname() != null ? u.getNickname() : u.getUsername();
-                String no = u.getStudentNo();
+                String name = u.nickname() != null ? u.nickname() : u.username();
+                String no = u.studentNo();
                 String kw = keyword.toLowerCase();
                 String nm = name == null ? "" : name.toLowerCase();
                 String sno = no == null ? "" : no.toLowerCase();
@@ -231,24 +232,24 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             }
             Double progress = firstEnrollmentByStudentId.get(sid).getProgress();
             String displayName;
-            boolean hasCnName = (u.getLastName() != null && !u.getLastName().isBlank()) || (u.getFirstName() != null && !u.getFirstName().isBlank());
+            boolean hasCnName = (u.lastName() != null && !u.lastName().isBlank()) || (u.firstName() != null && !u.firstName().isBlank());
             if (hasCnName) {
                 // 中文姓名按 姓 + 名 拼接
-                displayName = (u.getLastName() == null ? "" : u.getLastName()) + (u.getFirstName() == null ? "" : u.getFirstName());
-            } else if (u.getNickname() != null && !u.getNickname().isBlank()) {
-                displayName = u.getNickname();
+                displayName = (u.lastName() == null ? "" : u.lastName()) + (u.firstName() == null ? "" : u.firstName());
+            } else if (u.nickname() != null && !u.nickname().isBlank()) {
+                displayName = u.nickname();
             } else {
-                displayName = u.getUsername();
+                displayName = u.username();
             }
             items.add(CourseStudentBasicItem.builder()
                     .studentId(sid)
                     .studentName(displayName)
-                    .firstName(u.getFirstName())
-                    .lastName(u.getLastName())
-                    .nickname(u.getNickname())
-                    .username(u.getUsername())
-                    .studentNo(u.getStudentNo())
-                    .avatar(u.getAvatar())
+                    .firstName(u.firstName())
+                    .lastName(u.lastName())
+                    .nickname(u.nickname())
+                    .username(u.username())
+                    .studentNo(u.studentNo())
+                    .avatar(u.avatar())
                     .progress(progress)
                     .lastActiveAt(null)
                     .joinedAt(null)

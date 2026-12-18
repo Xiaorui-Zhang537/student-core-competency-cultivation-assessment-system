@@ -2,6 +2,7 @@ package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.mapper.projection.TeacherContactStudent;
+import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -187,6 +188,9 @@ public interface UserMapper {
      * @return 用户列表
      */
     List<User> selectUsersByIds(@Param("userIds") List<Long> userIds);
+
+    /** 基础学生名单仅查询展示及搜索所需的用户字段。 */
+    List<CourseRosterUser> selectCourseRosterUsersByIds(@Param("userIds") List<Long> userIds);
 
     /**
      * 搜索用户（模糊查询）

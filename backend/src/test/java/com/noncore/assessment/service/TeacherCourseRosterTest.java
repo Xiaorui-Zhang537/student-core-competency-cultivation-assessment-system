@@ -3,7 +3,7 @@ package com.noncore.assessment.service;
 import com.noncore.assessment.dto.response.CourseStudentBasicItem;
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.entity.Enrollment;
-import com.noncore.assessment.entity.User;
+import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.EnrollmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
@@ -27,12 +27,12 @@ class TeacherCourseRosterTest {
     private final List<List<Long>> requestedBatches = new ArrayList<>();
     private final List<List<Long>> requestedGradeBatches = new ArrayList<>();
 
-    private TeacherStudentService service(List<Enrollment> roster, Function<List<Long>, List<User>> results) {
+    private TeacherStudentService service(List<Enrollment> roster, Function<List<Long>, List<CourseRosterUser>> results) {
         Course course = new Course();
         course.setId(7L);
         course.setTeacherId(9L);
         return new TeacherStudentServiceImpl(
-                mapper(UserMapper.class, "selectUsersByIds", args -> {
+                mapper(UserMapper.class, "selectCourseRosterUsersByIds", args -> {
                     @SuppressWarnings("unchecked")
                     List<Long> batch = (List<Long>) args[0];
                     requestedBatches.add(List.copyOf(batch));
@@ -61,13 +61,8 @@ class TeacherCourseRosterTest {
 
     @Test
     void preservesEnrollmentOrderDuplicateAndFirstNullProgressAfterFiltering() {
-        User first = user(1L);
-        first.setFirstName("宁");
-        first.setLastName("张");
-        first.setNickname("Alpha");
-        first.setStudentNo("A-01");
-        User second = user(2L);
-        second.setStudentNo("A-02");
+        var first = new CourseRosterUser(1L, "synthetic-student-1", "Alpha", null, "A-01", "宁", "张");
+        var second = new CourseRosterUser(2L, "synthetic-student-2", null, null, "A-02", null, null);
 
         var service = service(List.of(enrollment(1L, null), enrollment(null, 15.0), enrollment(2L, 30.0),
                 enrollment(1L, 90.0), enrollment(3L, 99.0)), batch -> List.of(second, first));
@@ -91,7 +86,7 @@ class TeacherCourseRosterTest {
     void loadsAFullRosterInBoundedBatchesWithoutDependingOnMapperOrder() {
         List<Long> ids = LongStream.rangeClosed(1, 501).boxed().toList();
         var service = service(ids.stream().map(id -> enrollment(id, 100.0)).toList(), batch -> {
-            List<User> result = new ArrayList<>(batch.stream().map(TeacherCourseRosterTest::user).toList());
+            List<CourseRosterUser> result = new ArrayList<>(batch.stream().map(TeacherCourseRosterTest::user).toList());
             Collections.reverse(result);
             return result;
         });
@@ -115,8 +110,8 @@ class TeacherCourseRosterTest {
 
     @Test
     void skipsGradeReadsForOffPageAndDeduplicatesGradesForRetainedRows() {
-        User first = user(1L);
-        User second = user(2L);
+        var first = user(1L);
+        var second = user(2L);
         var service = service(List.of(enrollment(1L, null), enrollment(1L, 90.0), enrollment(2L, 30.0)),
                 batch -> List.of(second, first));
 
@@ -134,10 +129,7 @@ class TeacherCourseRosterTest {
         return enrollment;
     }
 
-    private static User user(Long id) {
-        User user = new User();
-        user.setId(id);
-        user.setUsername("synthetic-student-" + id);
-        return user;
+    private static CourseRosterUser user(Long id) {
+        return new CourseRosterUser(id, "synthetic-student-" + id, null, null, null, null, null);
     }
 }
