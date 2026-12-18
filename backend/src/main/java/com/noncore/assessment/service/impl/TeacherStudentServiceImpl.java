@@ -100,26 +100,23 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             java.util.Set<Long> peerStudentIds = collectActiveStudentIdsByTeacher(teacherId);
             peerStudentIds.add(studentId);
 
-            List<BigDecimal> peerAverages = new java.util.ArrayList<>();
+            int higherCount = 0;
+            int totalRanked = 0;
             for (Long peerStudentId : peerStudentIds) {
                 if (peerStudentId == null) {
                     continue;
                 }
                 BigDecimal peerAverage = gradeMapper.calculateAverageScore(peerStudentId);
                 if (peerAverage != null) {
-                    peerAverages.add(peerAverage);
-                }
-            }
-
-            if (!peerAverages.isEmpty()) {
-                int higherCount = 0;
-                for (BigDecimal peerAverage : peerAverages) {
+                    totalRanked++;
                     if (peerAverage.compareTo(avg) > 0) {
                         higherCount++;
                     }
                 }
+            }
+
+            if (totalRanked > 0) {
                 rank = higherCount + 1;
-                int totalRanked = peerAverages.size();
                 percentile = totalRanked <= 1
                         ? 100.0
                         : round2(((totalRanked - rank) * 100.0) / (totalRanked - 1));
@@ -662,15 +659,15 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
 
     private java.util.Set<Long> collectActiveStudentIdsByTeacher(Long teacherId) {
         java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
-        List<Course> teacherCourses = courseMapper.selectCoursesByTeacherId(teacherId);
-        if (teacherCourses == null || teacherCourses.isEmpty()) {
+        List<Long> teacherCourseIds = courseMapper.selectCourseIdsByTeacherId(teacherId);
+        if (teacherCourseIds == null || teacherCourseIds.isEmpty()) {
             return ids;
         }
-        for (Course course : teacherCourses) {
-            if (course == null || course.getId() == null) {
+        for (Long courseId : teacherCourseIds) {
+            if (courseId == null) {
                 continue;
             }
-            List<Long> studentIds = enrollmentMapper.findActiveStudentIdsByCourse(course.getId());
+            List<Long> studentIds = enrollmentMapper.findActiveStudentIdsByCourse(courseId);
             if (studentIds != null) {
                 ids.addAll(studentIds);
             }

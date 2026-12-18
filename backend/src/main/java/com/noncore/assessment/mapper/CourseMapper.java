@@ -73,6 +73,9 @@ public interface CourseMapper {
      */
     List<Course> selectCoursesByTeacherId(@Param("teacherId") Long teacherId);
 
+    /** 教师排名只需要课程 ID，保持原课程顺序。 */
+    List<Long> selectCourseIdsByTeacherId(@Param("teacherId") Long teacherId);
+
     /**
      * 根据学生ID查询已选课程
      *

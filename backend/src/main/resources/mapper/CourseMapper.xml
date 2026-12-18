@@ -138,6 +138,12 @@
         ORDER BY c.created_at DESC
     </select>
 
+    <select id="selectCourseIdsByTeacherId" parameterType="long" resultType="long">
+        SELECT c.id FROM courses c
+        WHERE c.teacher_id = #{teacherId} AND c.deleted = false
+        ORDER BY c.created_at DESC
+    </select>
+
     <!-- 根据学生ID查询已选课程 -->
     <select id="selectCoursesByStudentId" parameterType="long" resultMap="CourseResultMap">
         SELECT <include refid="Course_With_Teacher_Column_List"/>
