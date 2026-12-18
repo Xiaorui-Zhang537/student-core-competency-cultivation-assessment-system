@@ -582,16 +582,15 @@ async function fetchCourseAssignments() {
   const version = courseSelectionVersion
   try {
     const courseIdStr = String(selectedCourseId.value)
-    // 并行：课程作业 + 该课程下我的成绩
+    // 成绩返回后再取作业，避免展示较早的作业快照。
     const [{ assignmentApi }, gradesResp] = await Promise.all([
       import('@/api/assignment.api'),
       auth.user?.id ? gradeApi.getGradesByStudent(String(auth.user.id), { page: 1, size: 500, courseId: courseIdStr }) : Promise.resolve(null as any)
     ])
 
-    const [assignRes, gradeRes] = await Promise.all([
-      assignmentApi.getAssignmentsByCourse(courseIdStr, { page: 1, size: 1000 } as any),
-      Promise.resolve(gradesResp)
-    ])
+    if (version !== courseSelectionVersion) return
+    const assignRes = await assignmentApi.getAssignmentsByCourse(courseIdStr, { page: 1, size: 1000 } as any)
+    const gradeRes = gradesResp
     if (version !== courseSelectionVersion) return
 
     const unwrapItems = (res: any) => res?.data?.items?.items ?? res?.data?.items ?? res?.items ?? (Array.isArray(res) ? res : [])
