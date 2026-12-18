@@ -385,15 +385,19 @@ async function loadAll(lessonId: string) {
   loading.value = true
   try {
     const data: any = await lessonApi.getLesson(lessonId)
+    // 离开课节后不再发起旧页面的后续读取；已经发出的请求正常结束。
+    if (!lessonActive) return
     lesson.value = data
     // 先读取后端持久化进度，避免初次进入显示为 0 的闪烁
     try { await syncStoredProgressOnce(String(lessonId)) } catch {}
+    if (!lessonActive) return
     try {
       const noteResp: any = await lessonApi.getLessonNotes(String(lessonId))
       notes.value = String(noteResp?.data?.notes || noteResp?.notes || '')
     } catch {
       notes.value = ''
     }
+    if (!lessonActive) return
     // 成功时使用同一清单渲染和初始化阅读状态；仅在读取失败时再试一次。
     let materialList: any[] | undefined
     try { materialList = await readMaterials(lessonId) } catch {}
@@ -444,12 +448,14 @@ async function loadAll(lessonId: string) {
       }
     }
     await nextTick()
+    if (!lessonActive) return
     attachVideoGuards()
     // 加载目录（同课程其他节次）
     try {
       const list: any = await lessonApi.getLessonsByCourse(String(data.courseId))
       toc.value = Array.isArray(list) ? list : (list?.items || [])
     } catch { toc.value = [] }
+    if (!lessonActive) return
     // 读取课程标题用于面包屑
     try {
       if (data?.courseId) {
@@ -458,6 +464,7 @@ async function loadAll(lessonId: string) {
         if (ct) courseTitle.value = String(ct)
       }
     } catch { courseTitle.value = '' }
+    if (!lessonActive) return
     // 加载学生在本课程下的进度列表（与本地合并取最大，避免回退）
     try {
       if (data?.courseId) {
@@ -490,6 +497,7 @@ async function loadAll(lessonId: string) {
     } else {
       materialsLoadFailed.value = true
     }
+    if (!lessonActive) return
     // 加载关联作业（按课程取，再按 lessonId 过滤）
     try {
       if (data?.courseId) {
