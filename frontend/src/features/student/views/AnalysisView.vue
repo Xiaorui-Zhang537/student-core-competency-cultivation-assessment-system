@@ -470,7 +470,9 @@ const auth = useAuthStore()
 const behaviorRange = ref<'7d' | '30d'>('30d')
 
 type Point = { x: string; y: number }
-const initialAnalysisReady = ref(false)
+// 首次作业请求由挂载流程负责；后续选择（包括切回原课程）交给 watcher。
+let initialCourseVersion: number | null = null
+let viewActive = true
 
 type EnrolledCourseItem = { id: string; title: string }
 
@@ -1235,8 +1237,8 @@ function runIdle(task: () => void) {
 
 // 课程切换：刷新作业与趋势（仪表盘交由 GaugeChart 自身监听大小/可见性）
 watch(() => selectedCourseId.value, async () => {
-  if (!initialAnalysisReady.value) return
   const version = courseSelectionVersion
+  if (initialCourseVersion === null || initialCourseVersion === version) return
   await fetchCourseAssignments()
   if (version !== courseSelectionVersion) return
   loadScoreTrend(version)
@@ -1337,8 +1339,10 @@ onMounted(async () => {
   const locRaw = String(i18n.global.locale.value)
   const loc = (locRaw === 'zh' ? 'zh-CN' : (locRaw === 'en' ? 'en-US' : (locRaw as 'zh-CN' | 'en-US')))
   await loadLocaleMessages(loc, ['student'])
+  if (!viewActive) return
   // 仅加载学生自己报名课程，同时预载能力目标所需字典和目标列表
   await Promise.all([fetchEnrolledCourses(), loadGoalDimensions(), loadGoals()])
+  if (!viewActive) return
   if (!selectedCourseId.value) {
     selectedCourseId.value = enrolledCourses.value[0] ? String(enrolledCourses.value[0].id) : null
   }
@@ -1346,18 +1350,23 @@ onMounted(async () => {
   if (!courseStore.courses.length) {
     try { await courseStore.fetchCourses({ page: 1, size: 100 }) } catch {}
   }
+  if (!viewActive) return
+  const version = courseSelectionVersion
+  initialCourseVersion = version
   await fetchCourseAssignments()
+  if (!viewActive) return
   // 先不急于渲染，等待一次 tick 确保容器挂载
   await nextTick()
+  if (!viewActive) return
   await Promise.all([load(), loadRadar(), loadInsights()])
   // 数据入位后再次稳态渲染（避免首次 loading 切换造成实例被销毁）
   await nextTick()
+  if (!viewActive) return
   observeLazySections()
   await scrollToGoalsSection(false)
-  const version = courseSelectionVersion
-  // 首次成绩仍在加载时，筛选控件已经可用。
-  initialAnalysisReady.value = true
+  if (!viewActive) return
   await loadScoreTrend(version)
+  if (!viewActive) return
   if (version === courseSelectionVersion) {
     runIdle(() => { loadHoursTrend() })
     runIdle(() => { fetchLatestAiFeedback(version) })
@@ -1412,6 +1421,7 @@ watch(
 )
 
 onUnmounted(() => {
+  viewActive = false
   courseSelectionVersion++
   if (lazySectionObserver) {
     try { lazySectionObserver.disconnect() } catch {}
