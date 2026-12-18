@@ -1,4 +1,5 @@
-// node teacher-roster-browser.cjs frontend/dist
+// node teacher-roster-browser.cjs frontend/dist [state-before|state-fixed]
+// Optional state modes isolate first load, failed statistics and measured zeros.
 // Fully intercepted synthetic UI including reminder success/failure. No server or accounts.
 const assert = require('node:assert/strict')
 const path = require('node:path')
@@ -6,6 +7,9 @@ const { chromium } = require('playwright')
 const fixture = require('./teacher-roster.cjs')
 const dist = path.resolve(process.argv[2])
 const origin = 'http://127.0.0.1:39839'
+const stateMode = process.argv[3]
+if (stateMode) assert.ok(['state-before', 'state-fixed'].includes(stateMode))
+const fixed = stateMode === 'state-fixed'
 const base = '/assignments/71'
 const reads = ['submissions', 'stats', 'roster', 'grades']
 const api = {
@@ -49,7 +53,7 @@ async function main() {
     gates.delete(key)
     await settle()
   }
-  async function open(n, failures = [], pastDue = false) {
+  async function open(n, failures = [], pastDue = false, checkPending = false) {
     calls = []
     data = fixture(n)
     if (pastDue) data.assignment.dueDate = '2000-01-01T00:00:00'
@@ -59,6 +63,13 @@ async function main() {
       await until(() => gates.get('assignment').request)
       await settle()
       assert.deepEqual(calls, ['assignment'])
+      if (checkPending) {
+        await root.getByText(fixed ? '正在加载...' : '暂无提交', {exact:true}).waitFor()
+        assert.equal(await root.getByText(fixed ? '暂无提交' : '正在加载...', {exact:true}).count(), 0)
+        await noStats()
+        assert.ok(await reminder.isDisabled())
+        console.log('PASS metadata pending', calls.slice(), fixed ? 'loading + unknown' : 'empty + zeros')
+      }
       await release('assignment')
     }
     await until(() => calls.length >= 5)
@@ -93,6 +104,10 @@ async function main() {
     for (const part of ['总人数: ' + totalEnrolled, '已提交: ' + submittedCount, '未提交: ' + unsubmittedCount]) {
       assert.ok(text.split('\n').map(s => s.trim()).includes(part), 'missing summary ' + part)
     }
+  }
+  async function noStats() {
+    const z = fixed ? '—' : '0'
+    await summary({totalEnrolled:z,submittedCount:z,unsubmittedCount:z})
   }
   page.on('pageerror', e => errors.push(e.message))
   try {
@@ -135,6 +150,33 @@ async function main() {
       }
       return status === 200 ? ok(payload) : route.fulfill({ status, json: { message: 'Fixture unavailable' } })
     })
+    if (stateMode) {
+      hold(['assignment','stats'])
+      await open(10, [], false, true)
+      await root.getByText('正在加载...', {exact:true}).waitFor()
+      await noStats(); assert.ok(await reminder.isDisabled())
+      await release('stats'); await check(data.expected); await summary(data.stats); assert.ok(await reminder.isEnabled())
+      four(1); console.log('PASS slow stats then valid 10/6/4')
+
+      await open(10,['stats']); await check(data.expected); await noStats(); assert.ok(await reminder.isDisabled())
+      four(1); console.log('PASS isolated stats failure + ten synthetic rows')
+
+      await open(0); await check([]); await summary(data.stats); assert.ok(await reminder.isDisabled())
+      four(1); console.log('PASS measured empty still zero')
+
+      await open(10,['submissions'])
+      const retry = root.getByRole('button',{name:'重试'})
+      await retry.waitFor(); await noStats(); assert.ok(await reminder.isDisabled())
+      fail=[]; await retry.click(); await check(data.expected); await summary(data.stats)
+      four(5); assert.ok(await reminder.isEnabled()); console.log('PASS failed main read retry')
+
+      const previous=data.stats; fail=['stats']; data.roster.items[0].name=data.expected[0][0]='Changed learner'
+      await reminder.click(); await until(()=>calls.length===14); await check(data.expected)
+      await summary(previous); assert.ok(await reminder.isEnabled()); assert.equal(calls[9],'reminder'); four(10)
+      console.log('PASS validated snapshot retained after refresh failure')
+      assert.deepEqual(errors,[])
+      return
+    }
     for (const n of [200, 501]) {
       hold(['assignment', ...reads])
       await open(n)
