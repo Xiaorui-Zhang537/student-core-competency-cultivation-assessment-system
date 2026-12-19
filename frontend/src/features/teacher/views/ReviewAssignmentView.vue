@@ -238,7 +238,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed, watch } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount, computed, watch } from 'vue';
 import { useAssignmentStore } from '@/stores/assignment';
 import { useCourseStore } from '@/stores/course';
 import { useAuthStore } from '@/stores/auth';
@@ -340,10 +340,19 @@ const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
 };
 const attachments = ref<any[]>([]);
+let attachmentVersion = 0
+onBeforeUnmount(() => { ++attachmentVersion })
 
 const refreshAttachments = async (assignmentId: string | number) => {
-  const res: any = await fileApi.getRelatedFiles('assignment_attachment', assignmentId);
-  attachments.value = res?.data || res || [];
+  const version = ++attachmentVersion
+  const isCurrent = () => version === attachmentVersion && showModal.value && isEditing.value
+    && String(editingAssignmentId.value) === String(assignmentId)
+  try {
+    const res: any = await fileApi.getRelatedFiles('assignment_attachment', assignmentId);
+    if (isCurrent()) attachments.value = res?.data || res || [];
+  } catch (e) {
+    if (isCurrent()) throw e
+  }
 };
 
 const confirmDeleteAttachment = async (fileId: string | number) => {
@@ -555,6 +564,8 @@ const openEditModal = (assignment: Assignment) => {
 };
 
 const closeModal = () => {
+  ++attachmentVersion
+  attachments.value = []
   showModal.value = false;
 };
 
