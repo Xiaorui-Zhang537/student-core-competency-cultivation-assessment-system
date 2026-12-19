@@ -377,6 +377,7 @@ const allRows = computed(() => {
 
 const filteredRows = computed(() => {
   const keyword = debouncedSearchText.value
+  if (!keyword && statusFilter.value === 'all') return allRows.value
   return allRows.value.filter(r => {
     const matchesName = !keyword || String((r as any)._searchKey || '').includes(keyword)
     const st = String(r.status || '').toLowerCase()
