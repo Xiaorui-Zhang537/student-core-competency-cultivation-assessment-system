@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Validate administrator report viewer request ownership.
+# Validate teacher course-detail cover cleanup.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=390b3c4b4d7ed4005e48cfef60d524a917b94585
+          submission=1edeccd89de82846ea72b7804a38519e6e88b4ba
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=5adf0723f15981a8e5669c8ba67db70ce81b9396
+          expected_tree=90fc366d56bf7d7a5ec8dac8011202db004c9007
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 00d0b92102ddbcceb273dc6fc41fc078aa87b352
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = b17136b13eec2512e7e9db18f310463ef6fb4e62
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -129,6 +129,8 @@ jobs:
             node ../grading-history-score.cjs "$root/app/frontend/dist" --smoke
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             node ../teacher-course-covers.cjs "$root/app/frontend/dist" after
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../teacher-course-detail-cover.cjs "$root/app/frontend/dist" after --smoke
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             node ../admin-course-cover.cjs "$root/app/frontend/dist" after --smoke
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
