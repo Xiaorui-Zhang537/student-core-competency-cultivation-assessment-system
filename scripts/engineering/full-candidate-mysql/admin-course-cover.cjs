@@ -1,4 +1,4 @@
-// node admin-course-cover.cjs FRONTEND_DIST before|after [--smoke]
+// node admin-course-cover.cjs FRONTEND_DIST before|after [--smoke|--retry-only]
 // Synthetic read-only admin course detail, including delayed metadata/preview across real SPA navigation.
 const assert = require('node:assert/strict')
 const path = require('node:path')
@@ -17,10 +17,12 @@ async function main(){
   const browser=await chromium.launch(exe?{executablePath:exe,headless:true}:{executablePath:await bin.executablePath(),args:bin.args,headless:true})
   try {
     const modes=['metadata-exit','preview-exit','preview-error-exit','protected','direct','empty','fallback','broken','metadata-reload']
-    for (const mode of process.argv.includes('--smoke') ? modes.slice(0,2) : modes){
+    const recovery=['retry-once','retry-twice','retry-export']
+    const selected=process.argv.includes('--retry-only') ? recovery : process.argv.includes('--smoke') ? [...modes.slice(0,2),'retry-twice'] : [...modes,...recovery]
+    for (const mode of selected){
       const page=await browser.newPage({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:1280,height:900}})
       const gateMeta=gate(), gateBlob=gate(), errors=[], writes=[]
-      let meta=0, xhr=0, image=0, direct=0
+      let meta=0, xhr=0, image=0, direct=0, docs=0, exports=0
       page.setDefaultTimeout(12000)
       const frames=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
       const root=page.locator('main.flex-1')
@@ -39,6 +41,7 @@ async function main(){
         await page.routeWebSocket('**/*', ws=>ws.close())
         await page.route('**/*',async route=>{
           const req=route.request(),u=new URL(req.url()),p=u.pathname
+          if(req.isNavigationRequest() && req.frame()===page.mainFrame())docs++
           if(req.method()!=='GET'){writes.push([req.method(),p]);return route.abort()}
           if(req.url()===external){direct++;return route.fulfill(svg)}
           if(u.origin!==origin)return route.abort()
@@ -47,11 +50,16 @@ async function main(){
             return f.startsWith(dist+path.sep)?route.fulfill({path:f}).catch(()=>route.abort()):route.abort()
           }
           const ok=data=>route.fulfill({json:{code:200,data}})
+          if(p==='/api/admin/exports/course-data.zip'){
+            assert.equal(u.searchParams.get('courseId'),'51')
+            exports++;return route.fulfill({status:503,body:'fixture export unavailable'})
+          }
           if(p==='/api/users/profile')return ok({id:'12',role:'ADMIN',username:'Fixture'})
           if(p==='/api/admin/courses/51'){
             meta++
             if(mode==='metadata-exit')await gateMeta.wait
-            if(mode==='metadata-reload' && meta===1)return route.fulfill({status:503,json:{message:'synthetic unavailable'}})
+            if(mode==='retry-twice' && meta===2)await gateMeta.wait
+            if((['metadata-reload','retry-once'].includes(mode) && meta===1) || (mode==='retry-twice' && meta<=2))return route.fulfill({status:503,json:{message:'synthetic unavailable'}})
             return ok({course:{id:51,title:'Fixture course',coverImage:mode==='direct'?external:mode==='empty'?'':'file42'},activeEnrollments:0})
           }
           if(p==='/api/files/file42/preview'){
@@ -65,7 +73,33 @@ async function main(){
         await page.goto(origin+'/admin/courses/51',{waitUntil:'domcontentloaded'})
         const leave=async()=>{await root.getByRole('button',{name:'返回',exact:true}).click();await page.waitForURL(u=>u.pathname==='/admin/courses');await root.locator('[data-export-root="1"]').waitFor({state:'detached'});await frames()}
         const stats=()=>page.evaluate(()=>window.coverStats())
-        if(mode.endsWith('-exit')){
+        if(recovery.includes(mode)){
+          const alert=root.getByRole('alert')
+          const retry=alert.getByRole('button',{name:'重试',exact:true})
+          if(mode==='retry-export'){
+            await root.locator('img[alt="Fixture course"]').waitFor()
+            await root.getByRole('button',{name:'导出课程ZIP',exact:true}).click()
+          }
+          await alert.waitFor()
+          assert.equal(meta,1)
+          assert.equal(exports,mode==='retry-export'?1:0)
+          if(before){assert.equal(await retry.count(),0)}
+          else {
+            await retry.click()
+            if(mode==='retry-twice'){
+              await until(()=>meta===2,'second detail read pending')
+              await alert.waitFor({state:'detached'});assert.equal(await retry.count(),0)
+              gateMeta.release();await retry.waitFor();await retry.click()
+            }
+            await until(()=>root.locator('img[alt="Fixture course"]').evaluateAll(es=>es.some(e=>e.naturalWidth===16)),'recovered without document navigation')
+            assert.equal(meta,mode==='retry-twice'?3:2)
+            assert.equal(await alert.count(),0)
+            assert.equal(xhr,mode==='retry-export'?2:1)
+            assert.equal(exports,mode==='retry-export'?1:0)
+          }
+          assert.equal(docs,1);assert.equal(new URL(page.url()).pathname,'/admin/courses/51')
+          console.log('recovery',mode,{docs,exports})
+        }else if(mode.endsWith('-exit')){
           const metadata=mode==='metadata-exit', activeGate=metadata?gateMeta:gateBlob
           await until(()=>metadata?meta===1:xhr===1,'pending response')
           await leave()
