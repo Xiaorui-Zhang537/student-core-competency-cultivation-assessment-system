@@ -309,13 +309,12 @@ watch(searchText, (val) => {
   }, 300)
 })
 
-watch(filters, loadList, { deep: true })
 watch([currentPage, pageSize], () => loadList())
-watch(onlyPending, () => {
+watch([filters, onlyPending], () => {
   // 回到第一页时由分页监听器加载，避免同一操作请求两次。
   if (currentPage.value !== 1) currentPage.value = 1
   else void loadList()
-})
+}, { deep: true })
 
 onMounted(async () => {
   const initialCourseId = String(route.query.courseId || '')
