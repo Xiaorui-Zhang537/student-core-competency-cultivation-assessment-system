@@ -37,15 +37,15 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="it in items" :key="it.id" class="border-t border-white/10">
+              <tr v-for="{ it, score } in displayRows" :key="it.id" class="border-t border-white/10">
                 <td class="py-2 pr-4 truncate max-w-[240px]" :title="it.fileName">{{ it.fileName || '-' }}</td>
                 <td class="py-2 pr-4">{{ it.model || '-' }}</td>
                 <td class="py-2 pr-4">
-                  <div v-if="hasScore(it)" class="flex items-center gap-2 w-40">
+                  <div v-if="score !== null" class="flex items-center gap-2 w-40">
                     <div class="h-2 flex-1 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
-                    <div class="h-full" data-gradient="overall" :style="{ width: (resolveFinalScore(it)*20)+'%' }"></div>
+                    <div class="h-full" data-gradient="overall" :style="{ width: (score*20)+'%' }"></div>
                     </div>
-                    <span class="text-xs text-gray-700 dark:text-gray-300">{{ resolveFinalScore(it).toFixed(1) }}</span>
+                    <span class="text-xs text-gray-700 dark:text-gray-300">{{ score.toFixed(1) }}</span>
                   </div>
                   <span v-else>-</span>
                 </td>
@@ -170,6 +170,8 @@ const q = ref('')
 const total = ref(0)
 const { page, pageSize: size } = usePagination(total, { initialPage: 1, initialPageSize: 20 })
 const items = ref<any[]>([])
+// 仅保留当前列表的展示分数；详情、导出和删除仍使用原记录。
+const displayRows = computed(() => items.value.map(it => ({ it, score: historyListScore(it) })))
 const detail = ref<any|null>(null)
 const deleting = ref(false)
 const detailRef = ref<HTMLElement | null>(null)
@@ -260,21 +262,12 @@ async function confirmDelete(it: any) {
   }
 }
 
-function hasScore(row: any): boolean {
-  if (typeof row?.finalScore === 'number') return true
-  // 尝试从 rawJson 中解析 overall.final_score
-  try {
-    const obj = row?.rawJson ? normalizeAssessment(safeJsonParseLoose(String(row.rawJson))) : null
-    const s = overallScore(obj)
-    return Number.isFinite(s)
-  } catch { return false }
-}
-function resolveFinalScore(row: any): number {
-  if (typeof row?.finalScore === 'number') return Number(row.finalScore)
+function historyListScore(row: any): number | null {
+  if (typeof row?.finalScore === 'number') return row.finalScore
   try {
     const obj = row?.rawJson ? normalizeAssessment(safeJsonParseLoose(String(row.rawJson))) : null
     return overallScore(obj)
-  } catch { return 0 }
+  } catch { return null }
 }
 
 function formatTime(v: any): string {
