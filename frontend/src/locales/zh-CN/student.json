@@ -180,6 +180,7 @@
       }
     },
   "lesson": {
+    "loadFailed": "暂时无法加载这节课。",
     "videoTitle": "视频",
     "materialsTitle": "资料",
     "materialsLoadFailed": "课时资料暂时无法加载，请刷新后重试。",

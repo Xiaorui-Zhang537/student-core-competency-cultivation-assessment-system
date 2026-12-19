@@ -179,6 +179,7 @@
       }
     },
   "lesson": {
+    "loadFailed": "Could not load this lesson.",
     "videoTitle": "Video",
     "materialsTitle": "Materials",
     "materialsLoadFailed": "Could not load lesson materials. Refresh the page to try again.",

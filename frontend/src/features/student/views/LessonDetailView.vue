@@ -21,6 +21,12 @@
 
       <loading-overlay v-if="loading" :text="(t('student.courses.loading') as string)" />
       <error-state
+        v-else-if="lessonReadFailed"
+        :title="t('student.lesson.loadFailed')"
+        :retry-label="t('common.retry')"
+        @retry="loadAll(String(route.params.id))"
+      />
+      <error-state
         v-else-if="!lesson"
         :title="String(t('student.courses.detail.notFoundTitle'))"
         :message="String(t('student.courses.detail.notFoundDesc') || '')"
@@ -240,6 +246,7 @@ const router = useRouter()
 const uiStore = useUIStore()
 const loading = ref(false)
 const lesson = ref<any>(null)
+const lessonReadFailed = ref(false)
 const toc = ref<any[]>([])
 const materials = ref<any[]>([])
 const progressMap = ref<Record<string, number>>({})
@@ -382,9 +389,21 @@ function stopAutoReport() {
 }
 
 async function loadAll(lessonId: string) {
+  if (loading.value) return
   loading.value = true
+  lessonReadFailed.value = false
   try {
-    const data: any = await lessonApi.getLesson(lessonId)
+    let data
+    try {
+      data = await lessonApi.getLesson(lessonId)
+    } catch (error) {
+      if (lessonActive) {
+        const code = (error as { code?: number } | null)?.code ?? -1
+        lessonReadFailed.value = code === 0 || code === 408 || code === 429 || (code >= 500 && code < 600)
+      }
+      return
+    }
+    if (!data) return
     // 离开课节后不再发起旧页面的后续读取；已经发出的请求正常结束。
     if (!lessonActive) return
     lesson.value = data
