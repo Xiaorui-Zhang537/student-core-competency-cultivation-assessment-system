@@ -66,6 +66,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
     append?: boolean
   }
 
+  let listGeneration = 0
+
   // 获取通知列表
   const fetchNotifications = async (mode: FetchNotificationsMode = true) => {
     // 兼容旧调用：true=重置并替换，false=追加（用于 loadMore）
@@ -73,6 +75,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
     const resetPage = isLegacyBoolean ? mode : !!mode.resetPage
     const append = isLegacyBoolean ? !mode : !!mode.append
 
+    // 新的替换查询淘汰旧列表；同一列表的连续追加仍属于同一代。
+    const generation = append && !resetPage ? listGeneration : ++listGeneration
     if (resetPage) {
       pagination.value.page = 1
       // 筛选/刷新时清空旧数据，避免视觉混淆
@@ -90,6 +94,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
         isRead: filters.value.isRead,
         priority: filters.value.priority || undefined
       })
+      if (generation !== listGeneration) return
       const data = response as unknown as PaginatedResponse<Notification>
       
       if (append) {
@@ -106,10 +111,11 @@ export const useNotificationsStore = defineStore('notifications', () => {
       }
 
     } catch (err: any) {
+      if (generation !== listGeneration) return
       console.error('获取通知列表失败:', err)
       error.value = err.message || '获取通知列表失败'
     } finally {
-      loading.value = false
+      if (generation === listGeneration) loading.value = false
     }
   }
 
