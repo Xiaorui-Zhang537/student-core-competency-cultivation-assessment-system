@@ -110,12 +110,11 @@
                 </div>
               </template>
               <template #right>
-                <div class="relative w-64 max-w-full">
+                <div class="relative w-64 max-w-full" @keydown.enter="onSearchEnter">
                   <glass-search-input
                     v-model="filterOptions.keyword"
                     :placeholder="t('shared.community.list.searchPlaceholder') as string"
                     size="sm"
-                    @keyup.enter="applyFilters"
                     @update:modelValue="onKeywordInput"
                   />
                 </div>
@@ -538,6 +537,12 @@ const fetchFilteredPage = (page: number) => {
 };
 
 const applyFilters = () => fetchFilteredPage(1);
+
+const onSearchEnter = (event: KeyboardEvent) => {
+  // 清空按钮自行处理回车；输入法选词和长按也不触发搜索。
+  if (!(event.target instanceof HTMLInputElement) || event.isComposing || event.keyCode === 229 || event.repeat) return;
+  applyFilters();
+};
 
 const onCategoryChange = (categoryId: string) => {
   filterOptions.category = categoryId;
