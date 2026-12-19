@@ -339,11 +339,14 @@ function statusVariant(v: any) {
   return 'info'
 }
 
+let disposed = false
+
 async function reloadCourse() {
   courseLoading.value = true
   courseError.value = null
   try {
     const res: any = await adminApi.getCourse(courseId)
+    if (disposed) return
     course.value = res?.course || res
     activeEnrollments.value = Number(res?.activeEnrollments ?? null)
     await loadCover()
@@ -391,16 +394,19 @@ async function loadCover() {
   }
   try {
     const blob: any = await apiClient.get(`/files/${encodeURIComponent(String(v))}/preview`, { responseType: 'blob' })
+    if (disposed) return
     clearCoverSrc()
     coverObjectUrl = URL.createObjectURL(blob)
     coverSrc.value = coverObjectUrl
   } catch {
+    if (disposed) return
     clearCoverSrc()
     coverSrc.value = `${String(baseURL || '/api').replace(/\/+$/, '')}/files/${encodeURIComponent(String(v))}/preview`
   }
 }
 
 onUnmounted(() => {
+  disposed = true
   clearCoverSrc()
 })
 
