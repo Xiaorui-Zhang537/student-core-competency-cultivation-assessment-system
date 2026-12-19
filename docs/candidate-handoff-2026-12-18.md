@@ -1,5 +1,7 @@
 # 试点候选验收交接单｜2026-12-18 香港时间
 
+更新的隔离验收版本见 [12 月 19 日快照](candidate-handoff-2026-12-19.md)。本文保留原次验收和放行签认清单。
+
 **No-Go：隔离课堂验收通过，未获试点、合并或部署批准。** 第一件待办是保存并取回**实际验收过的产物**。[本次运行](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50146598868/attempts/1)记录了散列，但其 Actions 产物列表为空。不能拿另一次打包的文件，凭相同源码或相同文件名当作已验版本。
 
 ## 这次到底验了哪一版
