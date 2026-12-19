@@ -435,23 +435,28 @@ watch(search, () => {
 })
 
 // viewer
+let viewerRequest = 0
 const viewerOpen = ref(false)
 const selectedReport = ref<AbilityReport | null>(null)
 const exportRoot = ref<HTMLElement | null>(null)
 const parsedSelectedAi = computed(() => parseAbilityReport(selectedReport.value))
 
 async function openReport(id: string | number) {
+  const request = ++viewerRequest
   viewerOpen.value = true
   selectedReport.value = null
   try {
     const full: any = await adminApi.getAbilityReport(id)
+    if (request !== viewerRequest) return
     selectedReport.value = full?.data || full
   } catch (e: any) {
+    if (request !== viewerRequest) return
     selectedReport.value = { id: Number(id), studentId: 0, reportType: '', title: e?.message || 'Failed', overallScore: '', dimensionScores: '', recommendations: '' } as any
   }
 }
 
 function closeViewer() {
+  viewerRequest++
   viewerOpen.value = false
   selectedReport.value = null
 }
@@ -515,6 +520,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  viewerRequest++
   reportScope++
   if (searchTimer) clearTimeout(searchTimer)
 })
