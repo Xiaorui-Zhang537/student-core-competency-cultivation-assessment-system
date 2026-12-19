@@ -16,7 +16,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const loading = ref(false)
   const error = ref<string | null>(null)
   // 全部已读后，短时间内避免后端旧计数回弹角标
-  const unreadOptimisticZeroUntil = ref(0)
+  let unreadZeroGuard: { until: number } | undefined
   
   // 分页信息
   const pagination = ref({
@@ -38,13 +38,26 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   const hasUnread = computed(() => unreadCount.value > 0)
 
-  const setUnreadCountGuarded = (next: number) => {
+  // 两个接口按发起顺序共享未读水位。已应用的响应或新增未读推送
+  // 会淘汰更早的未读快照；仅发起或失败的查询不推进水位。
+  let requestSeq = 0
+  let appliedUnread = 0
+  let appliedStats = 0
+  const sessionGuard = () => {
+    const session = localStorage.getItem('token')
+    return () => localStorage.getItem('token') === session
+  }
+  const beginCountRequest = () => ({ seq: ++requestSeq, sameSession: sessionGuard() })
+
+  const setUnreadCountGuarded = (next: number, seq: number) => {
+    if (seq < appliedUnread) return
     const value = Math.max(0, Number(next || 0))
     const now = Date.now()
     const current = Math.max(0, Number(stats.value.unreadCount || 0))
-    if (now < unreadOptimisticZeroUntil.value && current === 0 && value > 0) {
+    if (unreadZeroGuard && now < unreadZeroGuard.until && current === 0 && value > 0) {
       return
     }
+    appliedUnread = seq
     stats.value.unreadCount = value
   }
 
@@ -146,8 +159,11 @@ export const useNotificationsStore = defineStore('notifications', () => {
         }
       }
 
-      // 更新统计信息
-      await Promise.allSettled([fetchStats(), fetchUnreadCount()])
+      // 这两个刷新在首次 await 前同步领取序号；只校正本次刷新产生的回弹。
+      const refresh = Promise.allSettled([fetchStats(), fetchUnreadCount()])
+      const lastOwnRequest = requestSeq
+      await refresh
+      if (appliedUnread > lastOwnRequest) return
       // 防止后端短暂延迟导致已读后角标回弹
       const optimisticTarget = Math.max(0, unreadBefore - localReduced)
       stats.value.unreadCount = Math.min(Number(stats.value.unreadCount || 0), optimisticTarget)
@@ -161,7 +177,9 @@ export const useNotificationsStore = defineStore('notifications', () => {
   // 全部标记为已读
   const markAllAsRead = async () => {
     try {
+      const sameSession = sessionGuard()
       await notificationAPI.markAllAsRead()
+      if (!sameSession()) return
       
       // 更新本地状态
       notifications.value.forEach(notification => {
@@ -169,11 +187,12 @@ export const useNotificationsStore = defineStore('notifications', () => {
       })
       if (currentNotification.value) currentNotification.value.isRead = true
       stats.value.unreadCount = 0
-      unreadOptimisticZeroUntil.value = Date.now() + 8000
+      const guard = { until: Date.now() + 8000 }
+      unreadZeroGuard = guard
 
-      // 更新统计信息
       await Promise.allSettled([fetchStats(), fetchUnreadCount()])
-      stats.value.unreadCount = 0
+      // 新未读推送会解除保护，下一次全部已读会替换它。只收尾本次操作。
+      if (sameSession() && unreadZeroGuard === guard) stats.value.unreadCount = 0
       
     } catch (err: any) {
       console.error('全部标记已读失败:', err)
@@ -185,29 +204,24 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const deleteNotification = async (notificationId: string) => {
     try {
       const unreadBefore = Number(stats.value.unreadCount || 0)
-      const toDelete = notifications.value.find(n => n.id === notificationId)
-      const wasUnread = !!toDelete && !toDelete.isRead
       await notificationAPI.deleteNotification(notificationId)
-      
-      // 从本地状态中移除
-      const index = notifications.value.findIndex(n => n.id === notificationId)
-      if (index > -1) {
-        notifications.value.splice(index, 1)
-      }
 
-      if (currentNotification.value?.id === notificationId) {
-        if (!currentNotification.value.isRead) {
-          stats.value.unreadCount = Math.max(0, Number(stats.value.unreadCount || 0) - 1)
-        }
-        currentNotification.value = null
-      }
-      if (wasUnread) {
+      // 同一条通知可能同时保存在列表和详情里。按列表的当前状态判断，
+      // 不在当前页才使用缓存详情；只移除一个未读数。
+      const index = notifications.value.findIndex(n => n.id === notificationId)
+      const detail = currentNotification.value?.id === notificationId ? currentNotification.value : null
+      const removed = index >= 0 ? notifications.value[index] : detail
+      const localReduced = removed && !removed.isRead ? 1 : 0
+      if (index >= 0) notifications.value.splice(index, 1)
+      if (detail) currentNotification.value = null
+      if (localReduced) {
         stats.value.unreadCount = Math.max(0, Number(stats.value.unreadCount || 0) - 1)
       }
 
-      // 更新统计信息
-      await Promise.allSettled([fetchStats(), fetchUnreadCount()])
-      const localReduced = wasUnread ? 1 : 0
+      const refresh = Promise.allSettled([fetchStats(), fetchUnreadCount()])
+      const lastOwnRequest = requestSeq
+      await refresh
+      if (appliedUnread > lastOwnRequest) return
       const optimisticTarget = Math.max(0, unreadBefore - localReduced)
       stats.value.unreadCount = Math.min(Number(stats.value.unreadCount || 0), optimisticTarget)
       
@@ -220,15 +234,21 @@ export const useNotificationsStore = defineStore('notifications', () => {
   // 获取统计信息
   const fetchStats = async () => {
     try {
+      const { seq, sameSession } = beginCountRequest()
       const response: any = await notificationAPI.getNotificationStats()
+      if (!sameSession()) return
       const total = (response?.totalCount ?? response?.total ?? response?.count ?? 0)
       const unread = (response?.unreadCount ?? response?.unread ?? response?.unread_count ?? 0)
       const today = (response?.todayCount ?? response?.today ?? 0)
       const dist = (response?.byType ?? response?.typeDistribution ?? {}) as Record<string, number>
-      stats.value.totalCount = Number(total)
-      setUnreadCountGuarded(Number(unread))
-      stats.value.todayCount = Number(today)
-      stats.value.typeDistribution = dist
+      // 更新的单项计数不应阻止其余统计字段刷新。
+      if (seq > appliedStats) {
+        appliedStats = seq
+        stats.value.totalCount = Number(total)
+        stats.value.todayCount = Number(today)
+        stats.value.typeDistribution = dist
+      }
+      setUnreadCountGuarded(Number(unread), seq)
     } catch (err: any) {
       console.error('获取通知统计失败:', err)
     }
@@ -237,9 +257,11 @@ export const useNotificationsStore = defineStore('notifications', () => {
   // 获取未读数量
   const fetchUnreadCount = async () => {
     try {
+      const { seq, sameSession } = beginCountRequest()
       const response: any = await notificationAPI.getUnreadCount()
+      if (!sameSession()) return
       const unread = (response?.unreadCount ?? response?.unread ?? response?.count ?? 0)
-      setUnreadCountGuarded(Number(unread))
+      setUnreadCountGuarded(Number(unread), seq)
     } catch (err: any) {
       console.error('获取未读数量失败:', err)
     }
@@ -286,7 +308,9 @@ export const useNotificationsStore = defineStore('notifications', () => {
       if (notifications.value.length > max) notifications.value.length = max
       // 新通知到达时解除“全部已读”后的回弹保护
       if (!incoming.isRead) {
-        unreadOptimisticZeroUntil.value = 0
+        unreadZeroGuard = undefined
+        // 旧查询的未读数早于这次本地增量；其它统计字段仍可独立更新。
+        appliedUnread = ++requestSeq
         stats.value.unreadCount = Math.max(0, Number(stats.value.unreadCount || 0) + 1)
       }
     }

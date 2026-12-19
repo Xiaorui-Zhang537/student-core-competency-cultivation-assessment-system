@@ -156,6 +156,16 @@ public class LessonServiceImpl implements LessonService {
 
     @Override
     public boolean updateStudentProgress(Long studentId, Long lessonId, BigDecimal progress, Integer studyTime, Integer lastPosition) {
+        return updateStudentProgress(studentId, lessonId, progress, studyTime, lastPosition, false);
+    }
+
+    @Override
+    public boolean markLessonIncomplete(Long studentId, Long lessonId) {
+        return updateStudentProgress(studentId, lessonId, BigDecimal.ZERO, 0, null, true);
+    }
+
+    private boolean updateStudentProgress(Long studentId, Long lessonId, BigDecimal progress,
+                                          Integer studyTime, Integer lastPosition, boolean clearCompletion) {
         logger.info("更新学生章节进度，学生ID: {}, 章节ID: {}, 进度: {}%", studentId, lessonId, progress);
         LessonProgress existingProgress = lessonProgressMapper.selectByStudentAndLesson(studentId, lessonId);
         // 确保 courseId 贯通（用于课程层面的聚合统计与筛选）
@@ -174,6 +184,9 @@ public class LessonServiceImpl implements LessonService {
             if (completed) {
                 existingProgress.setCompleted(true);
                 existingProgress.setCompletedAt(LocalDateTime.now());
+            } else if (clearCompletion) {
+                existingProgress.setCompleted(false);
+                existingProgress.setCompletedAt(null);
             }
             if (existingProgress.getCourseId() == null && courseId != null) {
                 existingProgress.setCourseId(courseId);

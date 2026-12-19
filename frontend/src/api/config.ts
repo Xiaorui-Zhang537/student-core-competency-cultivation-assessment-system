@@ -91,8 +91,10 @@ apiClient.interceptors.response.use(
           break;
         default:
           if (!suppressLog) {
+            // 控制台只留诊断类别和 HTTP 状态，提示文字仍由调用方按原契约处理。
+            const diagnosticStatus = Number.isInteger(status) && status >= 100 && status <= 599 ? status : 'unknown';
             // eslint-disable-next-line no-console
-            console.error(`API error with status ${status}:`, data?.message || data);
+            console.error('API HTTP error:', diagnosticStatus);
           }
       }
       const apiError: ApiError = {
@@ -101,9 +103,9 @@ apiClient.interceptors.response.use(
       };
       return Promise.reject(apiError);
     } else if (error.request) {
-      // eslint-disable-next-line no-console
-      console.error('API network error:', error?.message || error);
       const isTimeout = String(error?.code || '').toUpperCase() === 'ECONNABORTED' || /timeout/i.test(String(error?.message || ''));
+      // eslint-disable-next-line no-console
+      console.error('API network error:', isTimeout ? 'timeout' : 'connection');
       const networkError: ApiError = {
         code: 0,
         message: isTimeout ? 'Request timeout. Please retry.' : 'Network error. Please check your connection.',

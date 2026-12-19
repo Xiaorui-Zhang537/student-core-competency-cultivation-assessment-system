@@ -110,12 +110,11 @@
                 </div>
               </template>
               <template #right>
-                <div class="relative w-64 max-w-full">
+                <div class="relative w-64 max-w-full" @keydown.enter="onSearchEnter">
                   <glass-search-input
                     v-model="filterOptions.keyword"
                     :placeholder="t('shared.community.list.searchPlaceholder') as string"
                     size="sm"
-                    @keyup.enter="applyFilters"
                     @update:modelValue="onKeywordInput"
                   />
                 </div>
@@ -522,20 +521,27 @@ const categoryIdToLabel: Record<string, string> = {
 }
 const labelToCategoryId: Record<string, string> = Object.fromEntries(Object.entries(categoryIdToLabel).map(([k, v]) => [v, k]))
 
-const applyFilters = () => {
-  filterOptions.page = 1;
+const fetchFilteredPage = (page: number) => {
+  filterOptions.page = page;
   const hasTagFilter = String(selectedTopicTag.value || '').trim() !== ''
   const keyword = hasTagFilter ? undefined : (String(filterOptions.keyword || '').trim() === '' ? undefined : filterOptions.keyword)
-  const params: any = {
-    page: filterOptions.page,
+  communityStore.fetchPosts({
+    page,
     size: filterOptions.size,
     orderBy: filterOptions.orderBy,
     // 标签筛选启用时，以后端 tag 精确筛选为准；关键词留空避免“内容搜索”误导。
     keyword,
     tag: hasTagFilter ? selectedTopicTag.value : undefined,
     category: filterOptions.category === 'all' ? undefined : categoryIdToLabel[filterOptions.category] || filterOptions.category
-  };
-  communityStore.fetchPosts(params);
+  });
+};
+
+const applyFilters = () => fetchFilteredPage(1);
+
+const onSearchEnter = (event: KeyboardEvent) => {
+  // 清空按钮自行处理回车；输入法选词和长按也不触发搜索。
+  if (!(event.target instanceof HTMLInputElement) || event.isComposing || event.keyCode === 229 || event.repeat) return;
+  applyFilters();
 };
 
 const onCategoryChange = (categoryId: string) => {
@@ -545,17 +551,7 @@ const onCategoryChange = (categoryId: string) => {
 
 const changePage = (page: number) => {
   if (page < 1 || (page - 1) * filterOptions.size >= totalPosts.value) return;
-  filterOptions.page = page;
-  const hasTagFilter = String(selectedTopicTag.value || '').trim() !== ''
-  const keyword = hasTagFilter ? undefined : (String(filterOptions.keyword || '').trim() === '' ? undefined : filterOptions.keyword)
-   const params: any = {
-    ...filterOptions,
-    // 标签筛选启用时，以后端 tag 精确筛选为准；关键词留空避免“内容搜索”误导。
-    keyword,
-    tag: hasTagFilter ? selectedTopicTag.value : undefined,
-    category: filterOptions.category === 'all' ? undefined : filterOptions.category
-  };
-  communityStore.fetchPosts(params);
+  fetchFilteredPage(page);
 };
 
 const searchByTopic = (topic: string) => {

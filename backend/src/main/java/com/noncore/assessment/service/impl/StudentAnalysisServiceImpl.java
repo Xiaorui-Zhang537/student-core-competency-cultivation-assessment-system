@@ -15,20 +15,22 @@ import com.noncore.assessment.service.StudentAnalysisService;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 @Service
 public class StudentAnalysisServiceImpl implements StudentAnalysisService {
 
     private final GradeMapper gradeMapper;
     private final LessonProgressMapper lessonProgressMapper;
-    @SuppressWarnings("unused")
-    private final SubmissionMapper submissionMapper; // reserved for completion rate trend
+    private final SubmissionMapper submissionMapper;
     private final StudentAbilityMapper studentAbilityMapper; // reserved for radar dimensions
     private final AssignmentMapper assignmentMapper;
     private final CourseMapper courseMapper;
@@ -84,37 +86,11 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
             scoreTrend.add(StudentAnalysisResponse.Point.builder().x(x).y(y).build());
         }
 
-        // 完成率趋势：按天 M/N（当天提交/当天需完成）
+        // 完成率趋势：保留按自然日的原口径，避免每天遍历全部历史。
         List<StudentAnalysisResponse.Point> completionTrend = new ArrayList<>();
         try {
-            java.time.LocalDate startD = rangeTimes[0].toLocalDate();
-            java.time.LocalDate endD = rangeTimes[1].toLocalDate();
-
-            for (java.time.LocalDate d = startD; !d.isAfter(endD); d = d.plusDays(1)) {
-                // 分母 N：当天需要完成的作业（状态published 且 截止 >= d）
-                int need = 0;
-                for (Assignment a : allAssignments) {
-                    if (isAssignmentActiveOnDay(a, d)) {
-                        need++;
-                    }
-                }
-                // 分子 M：当天提交的作业数量（去重 assignmentId）
-                int done = 0;
-                if (mySubs != null && !mySubs.isEmpty()) {
-                    java.util.Set<Long> daily = new java.util.HashSet<>();
-                    for (var s : mySubs) {
-                        if (s == null || s.getSubmittedAt() == null) continue;
-                        java.time.LocalDate sd = null;
-                        try { sd = s.getSubmittedAt().toLocalDate(); } catch (Exception ignore) {}
-                        if (sd != null && sd.equals(d) && s.getAssignmentId() != null) {
-                            daily.add(s.getAssignmentId());
-                        }
-                    }
-                    done = daily.size();
-                }
-                double rate = (need > 0) ? Math.min(100.0, (done * 100.0) / need) : 0.0;
-                completionTrend.add(StudentAnalysisResponse.Point.builder().x(d.toString()).y(rate).build());
-            }
+            buildCompletionTrend(allAssignments, mySubs, rangeTimes[0].toLocalDate(),
+                    rangeTimes[1].toLocalDate(), completionTrend);
         } catch (Exception ignore) {}
         // 学习时长趋势：复用热力图数据（天粒度的分钟数→小时）
         List<StudentAnalysisResponse.Point> hoursTrend = new ArrayList<>();
@@ -177,7 +153,7 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
             }
             for (Course c : myCourses) {
                 if (c == null || c.getId() == null) continue;
-                List<Assignment> list = assignmentMapper.selectAssignmentsByCourseId(c.getId());
+                List<Assignment> list = assignmentMapper.selectAnalysisAssignmentsByCourseId(c.getId());
                 if (list != null) {
                     allAssignments.addAll(list);
                 }
@@ -188,7 +164,7 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
 
     private List<Submission> loadStudentSubmissions(Long studentId) {
         try {
-            List<Submission> submissions = submissionMapper.selectByStudentId(studentId);
+            List<Submission> submissions = submissionMapper.selectAnalysisSubmissionTimes(studentId);
             return submissions == null ? List.of() : submissions;
         } catch (Exception ignore) {
             return List.of();
@@ -296,24 +272,50 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
         return wasVisibleByRangeEnd && notExpiredBeforeRange;
     }
 
-    private boolean isAssignmentActiveOnDay(Assignment assignment, java.time.LocalDate day) {
-        if (assignment == null) {
-            return false;
+    private void buildCompletionTrend(List<Assignment> assignments, List<Submission> submissions,
+                                      LocalDate start, LocalDate end,
+                                      List<StudentAnalysisResponse.Point> points) {
+        // 每个作业在创建日至截止日之间有效，包含边界；用变更量记录有效作业总数。
+        Map<LocalDate, Integer> needChanges = new HashMap<>();
+        for (Assignment a : assignments) {
+            if (a == null || Boolean.TRUE.equals(a.getDeleted())
+                    || a.getStatus() == null || !"published".equals(a.getStatus().toLowerCase())) {
+                continue;
+            }
+            LocalDate created = a.getCreatedAt() == null ? start : a.getCreatedAt().toLocalDate();
+            LocalDate due = a.getDueDate() == null ? end : a.getDueDate().toLocalDate();
+            LocalDate first = created.isBefore(start) ? start : created;
+            LocalDate last = due.isAfter(end) ? end : due;
+            if (first.isAfter(last)) {
+                continue;
+            }
+            needChanges.merge(first, 1, Integer::sum);
+            if (last.isBefore(end)) {
+                needChanges.merge(last.plusDays(1), -1, Integer::sum);
+            }
         }
-        if (Boolean.TRUE.equals(assignment.getDeleted())) {
-            return false;
+
+        // 当天提交按作业编号去重，仍不要求该作业属于当天的分母集合。
+        Map<LocalDate, Set<Long>> submittedByDay = new HashMap<>();
+        if (submissions != null) {
+            for (Submission s : submissions) {
+                if (s == null || s.getSubmittedAt() == null || s.getAssignmentId() == null) {
+                    continue;
+                }
+                LocalDate day = s.getSubmittedAt().toLocalDate();
+                if (!day.isBefore(start) && !day.isAfter(end)) {
+                    submittedByDay.computeIfAbsent(day, ignored -> new HashSet<>()).add(s.getAssignmentId());
+                }
+            }
         }
-        String status = assignment.getStatus() == null ? "" : assignment.getStatus().toLowerCase();
-        if (!"published".equals(status)) {
-            return false;
+
+        int need = 0;
+        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
+            need += needChanges.getOrDefault(day, 0);
+            int done = submittedByDay.getOrDefault(day, Set.of()).size();
+            double rate = need > 0 ? Math.min(100.0, (done * 100.0) / need) : 0.0;
+            points.add(StudentAnalysisResponse.Point.builder().x(day.toString()).y(rate).build());
         }
-        java.time.LocalDate created = null;
-        java.time.LocalDate due = null;
-        try { if (assignment.getCreatedAt() != null) created = assignment.getCreatedAt().toLocalDate(); } catch (Exception ignore) {}
-        try { if (assignment.getDueDate() != null) due = assignment.getDueDate().toLocalDate(); } catch (Exception ignore) {}
-        boolean alreadyVisible = created == null || !created.isAfter(day);
-        boolean notExpired = due == null || !due.isBefore(day);
-        return alreadyVisible && notExpired;
     }
 
     private Double toDouble(Object... candidates) {

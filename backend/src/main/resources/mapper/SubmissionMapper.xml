@@ -4,6 +4,14 @@
 
 <mapper namespace="com.noncore.assessment.mapper.SubmissionMapper">
 
+    <resultMap id="AssignmentSubmissionCountsMap"
+               type="com.noncore.assessment.mapper.projection.AssignmentSubmissionCounts">
+        <constructor>
+            <arg column="total_submissions" javaType="_long"/>
+            <arg column="graded_count" javaType="_long"/>
+        </constructor>
+    </resultMap>
+
     <!-- 结果映射 -->
     <resultMap id="SubmissionResultMap" type="com.noncore.assessment.entity.Submission">
         <id property="id" column="id"/>
@@ -108,6 +116,25 @@
         ORDER BY s.created_at DESC
     </select>
 
+    <resultMap id="StudentLatestSubmissionMap"
+               type="com.noncore.assessment.mapper.projection.StudentLatestSubmission">
+        <constructor>
+            <arg column="student_id" javaType="java.lang.Long"/>
+            <arg column="submitted_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectLatestSubmittedAt" resultMap="StudentLatestSubmissionMap">
+        SELECT student_id, MAX(submitted_at) AS submitted_at
+        FROM submissions
+        WHERE submitted_at IS NOT NULL
+          AND student_id IN
+          <foreach collection="studentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND assignment_id IN
+          <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY student_id
+    </select>
+
     <!-- 分页查询学生提交 -->
     <select id="selectByStudentIdWithPagination" resultMap="SubmissionResultMap">
         SELECT
@@ -160,7 +187,7 @@
     </select>
 
     <!-- 获取学生成绩列表（关联查询，分页） -->
-    <select id="selectStudentGradesWithPagination" resultType="java.util.Map">
+    <select id="selectStudentGrades" resultType="java.util.Map">
         SELECT
             s.id AS submission_id,
             a.id AS assignment_id,
@@ -179,8 +206,7 @@
                  LEFT JOIN courses c ON a.course_id = c.id
                  LEFT JOIN grades g ON g.submission_id = s.id
         WHERE s.student_id = #{studentId}
-        ORDER BY s.created_at DESC
-        LIMIT #{offset}, #{size}
+        ORDER BY s.created_at DESC, s.id DESC
     </select>
 
     <!-- 统计学生成绩数量 -->
@@ -189,11 +215,14 @@
     </select>
 
     <!-- 统计作业提交（排除软删除），如无deleted字段则与 countByAssignmentId 等价 -->
-    <select id="countByAssignment" resultType="long">
-        SELECT COUNT(*) FROM submissions WHERE assignment_id = #{assignmentId}
+    <select id="countAssignmentSubmissionStatuses" resultMap="AssignmentSubmissionCountsMap">
+        SELECT COUNT(*) AS total_submissions,
+               COUNT(CASE WHEN status = 'graded' THEN 1 END) AS graded_count
+        FROM submissions
+        WHERE assignment_id = #{assignmentId}
     </select>
 
-    <!-- 获取提交的成绩详情 -->
+    <!-- 获取提交的成绩详情：只为当前学生匹配到的成绩计算排名。 -->
     <select id="selectSubmissionGrade" resultType="java.util.Map">
         SELECT
             s.id AS submission_id,
@@ -216,8 +245,15 @@
             g.updated_at AS graded_at,
             COALESCE(t.nickname, t.username) AS teacher_name,
             agg.avg_score,
-            ec.total_students,
-            rnk.student_rank,
+            (
+                SELECT NULLIF(COUNT(CASE WHEN e.status IN ('active','completed') THEN e.student_id END), 0)
+                FROM enrollments e
+                WHERE e.course_id = a.course_id
+            ) AS total_students,
+            CASE WHEN gx.id IS NOT NULL THEN 1 + (
+                SELECT COUNT(*) FROM grades gy
+                WHERE gy.assignment_id = gx.assignment_id AND gy.score IS NOT NULL AND gy.score > gx.score
+            ) END AS student_rank,
             u.avatar AS avatar
         FROM submissions s
                  LEFT JOIN assignments a ON s.assignment_id = a.id
@@ -231,17 +267,7 @@
                     WHERE score IS NOT NULL AND status = 'published'
                     GROUP BY assignment_id
                  ) agg ON agg.assignment_id = a.id
-                 LEFT JOIN (
-                    SELECT e.course_id, COUNT(e.student_id) AS total_students
-                    FROM enrollments e
-                    WHERE e.status IN ('active','completed')
-                    GROUP BY e.course_id
-                 ) ec ON ec.course_id = a.course_id
-                 LEFT JOIN (
-                    SELECT gx.assignment_id, gx.student_id,
-                           1 + (SELECT COUNT(*) FROM grades gy WHERE gy.assignment_id = gx.assignment_id AND gy.score IS NOT NULL AND gy.score > gx.score) AS student_rank
-                    FROM grades gx
-                 ) rnk ON rnk.assignment_id = a.id AND rnk.student_id = s.student_id
+                 LEFT JOIN grades gx ON gx.assignment_id = a.id AND gx.student_id = s.student_id
         WHERE s.id = #{submissionId}
     </select>
 
@@ -267,6 +293,11 @@
     <select id="countByAssignmentAndStudent" resultType="long">
         SELECT COUNT(*) FROM submissions
         WHERE assignment_id = #{assignmentId} AND student_id = #{studentId}
+    </select>
+
+    <select id="findStudentIdsWithSubmission" resultType="long">
+        SELECT DISTINCT student_id FROM submissions
+        WHERE assignment_id = #{assignmentId}
     </select>
 
     <!-- 统计教师的待批改作业数 -->

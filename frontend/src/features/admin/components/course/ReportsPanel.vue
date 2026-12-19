@@ -334,13 +334,12 @@ const groupedReportGroups = computed<ReportGroup[]>(() => {
 
   const groups: ReportGroup[] = []
   for (const [key, values] of groupsMap.entries()) {
-    const sorted = [...values].sort((a, b) => toTime(b) - toTime(a))
-    if (sorted.length === 0) continue
+    if (values.length === 0) continue
     groups.push({
       key,
-      assignmentId: sorted[0].assignmentId,
-      latest: sorted[0],
-      history: sorted.slice(1),
+      assignmentId: values[0].assignmentId,
+      latest: values[0],
+      history: values.slice(1),
     })
   }
 
@@ -379,7 +378,13 @@ async function loadAssignments() {
   }
 }
 
+// Requests for one query may complete together (including the initial reloads).
+// Only a change of selection, page or mounted panel invalidates their results.
+let reportScope = 0
+watch([search, assignmentId, page, pageSize], () => { reportScope++ }, { flush: 'sync' })
+
 async function loadReports() {
+  const scope = reportScope
   loading.value = true
   error.value = null
   try {
@@ -391,26 +396,28 @@ async function loadReports() {
       assignmentId: assignmentId.value ? Number(assignmentId.value) : undefined,
       search: kw || undefined,
     })
+    if (scope !== reportScope) return
     reports.value = res?.items || []
     historyExpanded.value = {}
     total.value = Number(res?.total || 0)
     totalPages.value = Number(res?.totalPages || Math.max(1, Math.ceil(total.value / Math.max(1, pageSize.value))))
     emit('counts', { totalReports: total.value })
   } catch (e: any) {
-    error.value = e?.message || 'Failed to load'
+    if (scope === reportScope) error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (scope === reportScope) loading.value = false
   }
 }
 
 async function reloadAll() {
+  const scope = reportScope
   loading.value = true
   error.value = null
   try {
     await loadAssignments()
-    await loadReports()
+    if (scope === reportScope) await loadReports()
   } finally {
-    loading.value = false
+    if (scope === reportScope) loading.value = false
   }
 }
 
@@ -428,23 +435,28 @@ watch(search, () => {
 })
 
 // viewer
+let viewerRequest = 0
 const viewerOpen = ref(false)
 const selectedReport = ref<AbilityReport | null>(null)
 const exportRoot = ref<HTMLElement | null>(null)
 const parsedSelectedAi = computed(() => parseAbilityReport(selectedReport.value))
 
 async function openReport(id: string | number) {
+  const request = ++viewerRequest
   viewerOpen.value = true
   selectedReport.value = null
   try {
     const full: any = await adminApi.getAbilityReport(id)
+    if (request !== viewerRequest) return
     selectedReport.value = full?.data || full
   } catch (e: any) {
+    if (request !== viewerRequest) return
     selectedReport.value = { id: Number(id), studentId: 0, reportType: '', title: e?.message || 'Failed', overallScore: '', dimensionScores: '', recommendations: '' } as any
   }
 }
 
 function closeViewer() {
+  viewerRequest++
   viewerOpen.value = false
   selectedReport.value = null
 }
@@ -508,6 +520,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  viewerRequest++
+  reportScope++
   if (searchTimer) clearTimeout(searchTimer)
 })
 </script>

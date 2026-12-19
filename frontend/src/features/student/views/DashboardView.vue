@@ -95,13 +95,13 @@
       :title="String(t('student.dashboard.errorTitle'))"
       :message="String(t('student.dashboard.errorDesc'))"
       :retry-label="String(t('teacher.submissions.retry') || '重试')"
-      @retry="studentStore.fetchDashboardData()"
+      @retry="loadDashboard"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, computed, watch } from 'vue'
+import { onBeforeUnmount, onMounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUIStore } from '@/stores/ui'
 import { useStudentStore } from '@/stores/student'
@@ -113,6 +113,7 @@ import Card from '@/components/ui/Card.vue'
 import Progress from '@/components/ui/Progress.vue'
 import SpringCalendar from '@/components/ui/SpringCalendar.vue'
 import { useSubmissionStore } from '@/stores/submission'
+import { createDashboardSubmissionChecks } from '../utils/dashboardSubmissionChecks'
 import Button from '@/components/ui/Button.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import LoadingOverlay from '@/components/ui/LoadingOverlay.vue'
@@ -210,25 +211,16 @@ const getScoreColor = (score: number) => {
   return 'text-red-600'
 }
 
-onMounted(() => {
-  studentStore.fetchDashboardData()
-})
+let dashboardActive = true
+const loadDashboard = () => studentStore.fetchDashboardData(() => dashboardActive)
+onMounted(loadDashboard)
+onBeforeUnmount(() => { dashboardActive = false })
 
 // 拉取即将到期作业对应的提交记录，便于准确过滤（避免显示已提交或已评分）
-const fetchedSubmissionIds = new Set<string>()
+const checkDashboardSubmissions = createDashboardSubmissionChecks(submissionStore.fetchSubmissionForAssignment)
 watch(
   () => studentStore.dashboardData?.upcomingAssignments,
-  async (list) => {
-    try {
-      const items = Array.isArray(list) ? list : []
-      const ids = items.map((x: any) => String(x?.id)).filter(Boolean)
-      const toFetch = ids.filter(id => !fetchedSubmissionIds.has(id))
-      if (toFetch.length > 0) {
-        await Promise.allSettled(toFetch.map(id => submissionStore.fetchSubmissionForAssignment(id)))
-        toFetch.forEach(id => fetchedSubmissionIds.add(id))
-      }
-    } catch {}
-  },
-  { immediate: true, deep: false }
+  checkDashboardSubmissions,
+  { immediate: true }
 )
 </script>

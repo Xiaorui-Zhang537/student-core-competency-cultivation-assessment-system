@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
 /**
@@ -21,6 +22,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class CommunityServiceImpl implements CommunityService {
+
+    private static final int PAGE_LOOKUP_BATCH_SIZE = 500;
 
     private final PostMapper postMapper;
     private final PostCommentMapper postCommentMapper;
@@ -171,16 +174,17 @@ public class CommunityServiceImpl implements CommunityService {
 
         List<Post> posts = postMapper.selectDetailList(params);
 
+        var pageIds = posts.stream().map(Post::getId).filter(Objects::nonNull).distinct().toList();
+        Set<Long> likedPostIds = userId == null ? Set.of()
+                : findLikedPageIds(pageIds, userId, postLikeMapper::selectLikedPostIds);
+        Map<Long, List<Tag>> tagsByPost = findPageTags(pageIds);
         // 设置标签和点赞状态
         for (Post post : posts) {
-            // 获取标签
-            List<Tag> postTags = tagMapper.selectByPostId(post.getId());
-            post.setTags(postTags);
+            post.setTags(tagsByPost.getOrDefault(post.getId(), List.of()));
 
             // 检查用户是否已点赞
             if (userId != null) {
-                PostLike like = postLikeMapper.selectByPostIdAndUserId(post.getId(), userId);
-                post.setLiked(like != null);
+                post.setLiked(likedPostIds.contains(post.getId()));
             }
 
             // 获取最后回复
@@ -273,15 +277,35 @@ public class CommunityServiceImpl implements CommunityService {
 
         // 标记当前用户是否点赞过该评论，避免前端状态与后端不一致导致首次点击出现相反增减
         if (userId != null && comments != null && !comments.isEmpty()) {
-            for (PostComment c : comments) {
-                Integer likedCount = commentLikeMapper.selectByCommentIdAndUserId(c.getId(), userId);
-                boolean liked = likedCount != null && likedCount > 0;
-                c.setLiked(liked);
-            }
+            var pageIds = comments.stream().map(PostComment::getId).filter(Objects::nonNull).distinct().toList();
+            Set<Long> likedCommentIds = findLikedPageIds(pageIds, userId, commentLikeMapper::selectLikedCommentIds);
+            comments.forEach(comment -> comment.setLiked(likedCommentIds.contains(comment.getId())));
         }
 
         PageInfo<PostComment> pageInfo = new PageInfo<>(comments);
         return PageResult.of(comments, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
+    }
+
+    private Map<Long, List<Tag>> findPageTags(List<Long> pageIds) {
+        Map<Long, List<Tag>> tags = new HashMap<>();
+        for (int start = 0; start < pageIds.size(); start += PAGE_LOOKUP_BATCH_SIZE) {
+            int end = Math.min(start + PAGE_LOOKUP_BATCH_SIZE, pageIds.size());
+            for (var row : tagMapper.selectByPostIds(pageIds.subList(start, end))) {
+                tags.computeIfAbsent(row.getPostId(), unused -> new ArrayList<>()).add(row.getTag());
+            }
+        }
+        return tags;
+    }
+
+    // Callers supply non-null, distinct IDs in page order.
+    private static Set<Long> findLikedPageIds(List<Long> pageIds, Long userId,
+                                              BiFunction<List<Long>, Long, List<Long>> lookup) {
+        Set<Long> liked = new HashSet<>();
+        for (int start = 0; start < pageIds.size(); start += PAGE_LOOKUP_BATCH_SIZE) {
+            int end = Math.min(start + PAGE_LOOKUP_BATCH_SIZE, pageIds.size());
+            liked.addAll(lookup.apply(pageIds.subList(start, end), userId));
+        }
+        return liked;
     }
 
     @Override

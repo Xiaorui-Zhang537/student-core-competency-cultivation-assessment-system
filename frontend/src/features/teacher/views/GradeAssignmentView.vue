@@ -784,7 +784,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUIStore } from '@/stores/ui'
 import Card from '@/components/ui/Card.vue'
@@ -819,6 +819,7 @@ import GlassDateTimePicker from '@/components/ui/inputs/GlassDateTimePicker.vue'
 import SegmentedPills from '@/components/ui/SegmentedPills.vue'
 import AnimatedScoreBar from '@/features/teacher/components/grading/AnimatedScoreBar.vue'
 import ReturnForResubmitModal from '@/features/teacher/components/grading/ReturnForResubmitModal.vue'
+import { returnedSubmissionStatus } from '@/features/teacher/components/grading/returnedSubmissionStatus'
 import { useRafTweenNumber } from '@/shared/composables/useRafTweenNumber'
 import { exportNodeAsPng, exportNodeAsPdf, exportNodeAsPdfBlob, applyExportGradientsInline } from '@/shared/utils/exporters'
 import JSZip from 'jszip'
@@ -1187,17 +1188,32 @@ import { notificationAPI } from '@/api/notification.api'
 import { aiGradingApi } from '@/api/aiGrading.api'
 import { fileApi, buildFileUrl } from '@/api/file.api'
 import { abilityApi } from '@/api/ability.api'
-import { onMounted as vueOnMounted } from 'vue'
+
+// 离开评分页后，不再为旧页面发起后续读取；不取消已发请求或干预手动操作。
+let gradingViewActive = true
+onBeforeUnmount(() => { gradingViewActive = false })
 
 const loadSubmission = async () => {
   const pickData = (v: any) => (v && v.data !== undefined) ? v.data : v
-  const toMs = (v: any): number => {
-    if (!v) return NaN
-    if (typeof v === 'number') return v
-    const s = String(v)
-    const d = new Date(s.includes(' ') && !s.includes('T') ? s.replace(' ', 'T') : s)
-    return d.getTime()
+  // 只在本次加载中复用已确认属同一学生的结果；失败或空响应保留原兜底机会。
+  let loadedTeacherProfileId: string | undefined
+  let loadedPublicProfileId: string | undefined
+  const readTeacherProfile = async (studentId: string) => {
+    const data = pickData(await teacherStudentApi.getStudentProfile(studentId))
+    if (data?.id != null && String(data.id) === studentId) loadedTeacherProfileId = studentId
+    return data
   }
+  const readPublicMbti = async (studentId: string) => {
+    if (!gradingViewActive || loadedPublicProfileId === studentId) return
+    try {
+      const res: any = await userApi.getProfileById(studentId)
+      const data: any = res?.data?.data ?? res?.data ?? res
+      if (data?.id != null && String(data.id) === studentId) loadedPublicProfileId = studentId
+      const mbti = data?.mbti || data?.MBTI || data?.profile?.mbti || data?.profile?.MBTI || ''
+      if (mbti) submission.mbti = String(mbti)
+    } catch {}
+  }
+  let fetchedSubmissionStatus: unknown
   try {
     const submissionId = String(route.params.submissionId || '')
     const assignmentId = String(route.params.assignmentId || '')
@@ -1205,7 +1221,8 @@ const loadSubmission = async () => {
       try {
   const sRes = await submissionApi.getSubmissionById(submissionId)
         const s = pickData(sRes)
-    Object.assign(submission, s)
+        fetchedSubmissionStatus = s?.status
+        Object.assign(submission, s)
         if (!submission.status) submission.status = 'submitted'
       } catch (e) {
         // 容错：提交不存在时也允许进入评分（视为未提交）
@@ -1216,24 +1233,18 @@ const loadSubmission = async () => {
       submission.status = 'unsubmitted'
       if (submission.studentId) {
         try {
-          const prof: any = await teacherStudentApi.getStudentProfile(String(submission.studentId))
-          const pdata: any = pickData(prof)
+          const pdata = await readTeacherProfile(String(submission.studentId))
           const name = pdata?.nickname || pdata?.name || pdata?.username
           submission.studentName = name || String(submission.studentId)
           submission.avatar = pdata?.avatar
           submission.mbti = pdata?.mbti || pdata?.MBTI || pdata?.profile?.mbti || pdata?.profile?.MBTI || ''
-          if (!submission.mbti) {
-            try {
-              const ures: any = await userApi.getProfileById(String(submission.studentId))
-              const udata: any = (ures?.data?.data) ?? (ures?.data) ?? ures
-              const resolvedMbti = udata?.mbti || udata?.MBTI || udata?.profile?.mbti || udata?.profile?.MBTI || ''
-              if (resolvedMbti) submission.mbti = String(resolvedMbti)
-            } catch {}
-          }
+          if (!submission.mbti) await readPublicMbti(String(submission.studentId))
         } catch {}
       }
     }
-  const aRes = await assignmentApi.getAssignmentById(assignmentId)
+    if (!gradingViewActive) return
+    const aRes = await assignmentApi.getAssignmentById(assignmentId)
+    if (!gradingViewActive) return
     const a: any = pickData(aRes)
     assignment.title = a.title
     assignment.description = a.description
@@ -1249,29 +1260,24 @@ const loadSubmission = async () => {
         gradingHistory.value = pickData(hist) || []
       } catch {}
     } 
+    if (!gradingViewActive) return
     // 若无提交或无 gradeId，尝试通过 学生+作业 获取当前成绩
     if (!gradingHistory.value.length) {
       // 兜底：通过提交ID查询一次成绩摘要，取到 grade_id 再查历史
       try {
         const sgRaw = submissionId ? await submissionApi.getSubmissionGrade(submissionId) : await gradeApi.getGradeForStudentAssignment(String(submission.studentId), String(assignment.id))
+        if (!gradingViewActive) return
         const sg: any = pickData(sgRaw)
         // 若获取到成绩，按成绩真实状态映射展示态（无论是否有 submissionId）
         if (sg && (sg.id || sg.grade_id)) {
           const gStatus = String((sg.status || sg.grade_status || '')).toLowerCase()
           if (gStatus === 'returned') {
-            // 若在打回之后已有重新提交 → 显示已提交；否则按是否超期显示未提交/已退回
-            const untilMs = toMs(sg.resubmitUntil || sg.resubmit_until)
-            const nowMs = Date.now()
-            const updatedMs = toMs(sg.updatedAt || sg.updated_at || sg.gradedAt || sg.graded_at)
-            const submittedMs = toMs((submission as any).submittedAt)
-            const resubmittedAfterReturn = Number.isFinite(submittedMs) && Number.isFinite(updatedMs) && submittedMs > updatedMs
-            if (resubmittedAfterReturn) {
-              submission.status = 'submitted'
-            } else if (Number.isFinite(untilMs) && nowMs > untilMs) {
-              submission.status = 'unsubmitted'
-            } else {
-              submission.status = 'returned'
-            }
+            submission.status = returnedSubmissionStatus(
+              fetchedSubmissionStatus,
+              submission.submittedAt,
+              sg.updatedAt || sg.updated_at || sg.gradedAt || sg.graded_at,
+              sg.resubmitUntil || sg.resubmit_until
+            )
           } else if (gStatus === 'published') {
             submission.status = 'graded'
           } else if (!submissionId) {
@@ -1293,27 +1299,23 @@ const loadSubmission = async () => {
         }
       } catch {}
     }
+    if (!gradingViewActive) return
     // 兜底头像
     if ((!submission.avatar || !submission.mbti) && submission.studentId) {
-      try {
-        const prof: any = await teacherStudentApi.getStudentProfile(String(submission.studentId))
-        const pdata: any = pickData(prof)
-        if (pdata?.avatar) submission.avatar = pdata.avatar
-        if (!submission.mbti) submission.mbti = pdata?.mbti || pdata?.MBTI || pdata?.profile?.mbti || pdata?.profile?.MBTI || ''
-      } catch {}
-      if (!submission.mbti) {
+      const studentId = String(submission.studentId)
+      if (loadedTeacherProfileId !== studentId) {
         try {
-          const ures: any = await userApi.getProfileById(String(submission.studentId))
-          const udata: any = (ures?.data?.data) ?? (ures?.data) ?? ures
-          const resolvedMbti = udata?.mbti || udata?.MBTI || udata?.profile?.mbti || udata?.profile?.MBTI || ''
-          if (resolvedMbti) submission.mbti = String(resolvedMbti)
+          const pdata = await readTeacherProfile(studentId)
+          if (pdata?.avatar) submission.avatar = pdata.avatar
+          if (!submission.mbti) submission.mbti = pdata?.mbti || pdata?.MBTI || pdata?.profile?.mbti || pdata?.profile?.MBTI || ''
         } catch {}
       }
+      if (!submission.mbti) await readPublicMbti(studentId)
     }
   } catch (error) {
     // 仅在确实没有 studentId 和 assignmentId 时提示失败；未提交路径不提示
     const hasKey = !!(submission.studentId) && !!(assignment.id)
-    if (!hasKey) {
+    if (gradingViewActive && !hasKey) {
     uiStore.showNotification({
       type: 'error',
       title: t('teacher.grading.notify.loadFailed'),
@@ -2846,7 +2848,7 @@ const confirmReturn = async () => {
 // 生命周期：先加载提交与作业，再按上下文加载最新AI报告
 onMounted(async () => {
   await loadSubmission()
-  await loadLatestAiReportForStudent()
+  if (gradingViewActive) await loadLatestAiReportForStudent()
   // 可选：如需保留历史入口可继续加载
   // await loadAiHistory()
 })

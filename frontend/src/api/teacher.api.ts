@@ -17,7 +17,7 @@ export const teacherApi = {
 
   getCourseStudentPerformance: (
     courseId: string,
-    params?: { page?: number; size?: number; search?: string; sortBy?: string; activity?: string; grade?: string; progress?: string }
+    params?: { page?: number; size?: number; search?: string; sortBy?: string; activity?: string; grade?: string; progress?: string; includeStudentOptions?: boolean }
   ): Promise<CourseStudentPerformanceResponse> => {
     return api.get(`/teachers/analytics/course/${courseId}/students`, { params });
   },

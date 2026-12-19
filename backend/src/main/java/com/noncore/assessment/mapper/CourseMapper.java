@@ -1,6 +1,8 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.mapper.projection.TeacherContactCourse;
+import com.noncore.assessment.mapper.projection.CourseRosterHeader;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -32,6 +34,8 @@ public interface CourseMapper {
      * @return 课程对象
      */
     Course selectCourseById(@Param("id") Long id);
+
+    CourseRosterHeader selectCourseRosterHeader(@Param("id") Long id);
 
     /**
      * 更新课程信息
@@ -73,6 +77,12 @@ public interface CourseMapper {
      */
     List<Course> selectCoursesByTeacherId(@Param("teacherId") Long teacherId);
 
+    /** 聊天联系人分组使用课程编号、标题和归属教师。 */
+    List<TeacherContactCourse> selectTeacherContactCourses(@Param("teacherId") Long teacherId);
+
+    /** 教师排名只需要课程 ID，保持原课程顺序。 */
+    List<Long> selectCourseIdsByTeacherId(@Param("teacherId") Long teacherId);
+
     /**
      * 根据学生ID查询已选课程
      *
@@ -80,6 +90,9 @@ public interface CourseMapper {
      * @return 课程列表
      */
     List<Course> selectCoursesByStudentId(@Param("studentId") Long studentId);
+
+    /** 同步学习进度时只读取课程 ID，保留选课顺序及可能的重复行。 */
+    List<Long> selectCourseIdsForProgressSync(@Param("studentId") Long studentId);
 
     /**
      * 更新课程报名人数

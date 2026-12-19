@@ -77,10 +77,11 @@ public class TeacherController extends BaseController {
             @Parameter(description = "排序字段(name|grade|progress|lastActive|activity)") @RequestParam(required = false, defaultValue = "name") String sortBy,
             @Parameter(description = "活跃度筛选") @RequestParam(required = false) String activity,
             @Parameter(description = "成绩筛选") @RequestParam(required = false) String grade,
-            @Parameter(description = "进度筛选") @RequestParam(required = false) String progress
+            @Parameter(description = "进度筛选") @RequestParam(required = false) String progress,
+            @Parameter(description = "是否返回最多 1000 条学生下拉选项") @RequestParam(defaultValue = "false") boolean includeStudentOptions
     ) {
         Long teacherId = getCurrentUserId();
-        CourseStudentPerformanceResponse resp = analyticsQueryService.getCourseStudentPerformance(teacherId, courseId, page, size, search, sortBy, activity, grade, progress);
+        CourseStudentPerformanceResponse resp = analyticsQueryService.getCourseStudentPerformance(teacherId, courseId, page, size, search, sortBy, activity, grade, progress, includeStudentOptions);
         return ResponseEntity.ok(ApiResponse.success(resp));
     }
 

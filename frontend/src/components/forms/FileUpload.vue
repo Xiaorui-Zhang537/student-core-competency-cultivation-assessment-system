@@ -406,6 +406,12 @@ const removeFile = (index: number) => {
   }
 }
 
+// 释放外部上传失败的选择，不触发用户主动删除事件。
+const forgetSelectedFile = (file: File) => {
+  const index = files.value.indexOf(file)
+  if (index !== -1) files.value.splice(index, 1)
+}
+
 // 清空所有文件
 const clearFiles = () => {
   files.value = []
@@ -545,6 +551,7 @@ const uploadFiles = async (filesToUpload: FileWithMeta[] = files.value) => {
 // 暴露方法
 defineExpose({
   addFiles,
+  forgetSelectedFile,
   removeFile,
   clearFiles,
   uploadFiles,

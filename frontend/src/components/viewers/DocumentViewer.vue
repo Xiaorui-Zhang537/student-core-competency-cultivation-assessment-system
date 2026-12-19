@@ -34,8 +34,41 @@
   
 </template>
 
+<script lang="ts">
+interface MammothPreview {
+  convertToHtml(input: { arrayBuffer: ArrayBuffer }): Promise<{ value: string }>
+}
+
+let mammothLoad: Promise<MammothPreview> | undefined
+
+function loadMammoth(): Promise<MammothPreview> {
+  const win = window as Window & { mammoth?: MammothPreview }
+  if (win.mammoth?.convertToHtml) return Promise.resolve(win.mammoth)
+
+  if (!mammothLoad) {
+    mammothLoad = new Promise<MammothPreview>((resolve, reject) => {
+      const script = document.createElement('script')
+      script.src = 'https://unpkg.com/mammoth/mammoth.browser.min.js'
+      script.onload = () => {
+        if (win.mammoth?.convertToHtml) resolve(win.mammoth)
+        else {
+          script.remove()
+          reject(new Error('mammoth load failed'))
+        }
+      }
+      script.onerror = () => {
+        script.remove()
+        reject(new Error('mammoth load failed'))
+      }
+      document.head.appendChild(script)
+    }).finally(() => { mammothLoad = undefined })
+  }
+  return mammothLoad
+}
+</script>
+
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import apiClient, { baseURL } from '@/api/config'
 import LiquidGlass from '@/components/ui/LiquidGlass.vue'
@@ -59,7 +92,7 @@ const downloadHref = computed(() => {
   return `${baseURL}/files/${encodeURIComponent(String(props.file.id))}/download${qs}`
 })
 
-let urlRevoke: string | null = null
+let previewRequest: AbortController | undefined
 
 function getExt(): string {
   const name = (props.file.originalName || props.file.fileName || '').toLowerCase()
@@ -67,25 +100,15 @@ function getExt(): string {
   return ext.toLowerCase()
 }
 
-async function ensureMammoth(): Promise<any> {
-  // 动态加载 mammoth 浏览器版
-  const key = '__mammoth_loaded__'
-  if ((window as any)[key]) return (window as any).mammoth
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script')
-    s.src = 'https://unpkg.com/mammoth/mammoth.browser.min.js'
-    s.onload = () => { (window as any)[key] = (window as any).mammoth; resolve((window as any).mammoth) }
-    s.onerror = () => reject(new Error('mammoth load failed'))
-    document.head.appendChild(s)
-  })
-}
-
 async function preview() {
+  previewRequest?.abort()
+  const request = new AbortController()
+  previewRequest = request
+  const { signal } = request
   loading.value = true
   error.value = ''
   pdfSrc.value = ''
   docxHtml.value = ''
-  if (urlRevoke) { URL.revokeObjectURL(urlRevoke); urlRevoke = null }
 
   try {
     const ext = getExt()
@@ -97,33 +120,36 @@ async function preview() {
       pdfSrc.value = `${baseURL}/files/${encodeURIComponent(String(props.file.id))}/preview${qs}`
       mode.value = 'pdf'
     } else if (ext === 'docx') {
-      const arrBuf: ArrayBuffer = await apiClient.get(`/files/${encodeURIComponent(String(props.file.id))}/download`, { responseType: 'arraybuffer' })
-      const mammoth = await ensureMammoth()
+      const arrBuf: ArrayBuffer = await apiClient.get(`/files/${encodeURIComponent(String(props.file.id))}/download`, { responseType: 'arraybuffer', signal })
+      if (signal.aborted) return
+      const mammoth = await loadMammoth()
+      if (signal.aborted) return
       const result = await mammoth.convertToHtml({ arrayBuffer: arrBuf })
+      if (signal.aborted) return
       docxHtml.value = result.value
       mode.value = 'docx'
     } else {
       mode.value = 'other'
     }
   } catch (e: any) {
+    if (signal.aborted) return
+    let message = e?.message || '加载失败'
     try {
-      // 某些情况下服务端返回 JSON 错误体（被 axios 解为 Blob），尝试读取文本
+      // 某些响应错误体由 Axios 读成 Blob。
       if (e?.response?.data instanceof Blob) {
-        const text = await (e.response.data as Blob).text()
-        error.value = text || (e?.message || '加载失败')
-      } else {
-        error.value = e?.message || '加载失败'
+        message = await e.response.data.text() || message
       }
-    } catch {
-      error.value = e?.message || '加载失败'
-    }
+    } catch {}
+    if (signal.aborted) return
+    error.value = message
     mode.value = 'other'
   } finally {
-    loading.value = false
+    if (!signal.aborted) loading.value = false
   }
 }
 
 onMounted(preview)
+onBeforeUnmount(() => { previewRequest?.abort() })
 watch(() => props.file?.id, preview)
 </script>
 

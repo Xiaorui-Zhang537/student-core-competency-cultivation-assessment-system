@@ -206,17 +206,17 @@ public class GradeServiceImpl implements GradeService {
     public PageResult<GradeListItem> getStudentGradesWithPagination(Long studentId, Integer page, Integer size, Long courseId) {
         logger.info("分页获取学生成绩，学生ID: {}, 页码: {}, 每页大小: {}, 课程ID: {}", studentId, page, size, courseId);
         PageHelper.startPage(page, size);
-        // 使用带 JOIN 的 Mapper 返回完整所需字段（若无，则先用原表+二次填充）
+        // 分页后逐条补充显示字段，保留原事务中的读取顺序。
         List<Grade> base = gradeMapper.selectByStudentIdFiltered(studentId, courseId);
         PageInfo<Grade> pageInfo = new PageInfo<>(base);
         List<GradeListItem> view = new java.util.ArrayList<>();
         for (Grade g : pageInfo.getList()) {
-            Assignment a = g.getAssignmentId() == null ? null : assignmentMapper.selectAssignmentById(g.getAssignmentId());
+            Assignment a = g.getAssignmentId() == null ? null : assignmentMapper.selectStudentGradeAssignment(g.getAssignmentId());
             String courseTitle = a == null ? null : a.getCourseName();
             Long courseIdVal = a == null ? null : a.getCourseId();
             String teacherName = null;
             if (a != null && a.getTeacherId() != null) {
-                com.noncore.assessment.entity.User teacher = userMapper.selectUserById(a.getTeacherId());
+                com.noncore.assessment.entity.User teacher = userMapper.selectStudentGradeTeacher(a.getTeacherId());
                 if (teacher != null) {
                     teacherName = teacher.getNickname() != null ? teacher.getNickname() : (teacher.getUsername());
                 }

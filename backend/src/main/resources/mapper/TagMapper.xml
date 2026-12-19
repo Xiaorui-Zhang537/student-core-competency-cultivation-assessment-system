@@ -12,6 +12,12 @@
         <result column="created_at" property="createdAt" jdbcType="TIMESTAMP"/>
     </resultMap>
 
+    <resultMap id="PostTagListItemMap" type="com.noncore.assessment.mapper.projection.PostTagListItem">
+        <id column="link_id" property="linkId" jdbcType="BIGINT"/>
+        <result column="post_id" property="postId" jdbcType="BIGINT"/>
+        <association property="tag" resultMap="BaseResultMap"/>
+    </resultMap>
+
     <!-- 基础字段列表 -->
     <sql id="Base_Column_List">
         id, name, description, color, posts_count, created_at
@@ -129,6 +135,17 @@
         INNER JOIN post_tags pt ON t.id = pt.tag_id
         WHERE pt.post_id = #{postId}
         ORDER BY t.name
+    </select>
+
+    <select id="selectByPostIds" resultMap="PostTagListItemMap">
+        SELECT pt.id AS link_id, pt.post_id, t.id, t.name, t.description, t.color, t.posts_count, t.created_at
+        FROM tags t
+        INNER JOIN post_tags pt ON t.id = pt.tag_id
+        WHERE pt.post_id IN
+        <foreach collection="postIds" item="postId" open="(" separator="," close=")">
+            #{postId}
+        </foreach>
+        ORDER BY pt.post_id, t.name
     </select>
 
     <select id="selectByNames" resultMap="BaseResultMap">

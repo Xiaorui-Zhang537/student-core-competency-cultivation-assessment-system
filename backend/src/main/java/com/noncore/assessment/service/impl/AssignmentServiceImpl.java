@@ -21,8 +21,10 @@ import org.springframework.util.StringUtils;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 作业服务实现类
@@ -369,16 +371,10 @@ public class AssignmentServiceImpl implements AssignmentService {
         Assignment assignment = getAssignmentById(assignmentId);
         // 若需要限制教师只能查看自己作业的统计，可在此校验 assignment.getTeacherId()
         long totalEnrolled = enrollmentMapper.countActiveByCourse(assignment.getCourseId());
-        long submitted = submissionMapper.countByAssignment(assignmentId);
-        // 通过聚合查询获取已评分数量
-        java.util.Map<String, Object> agg = submissionMapper.getSubmissionStatistics(assignmentId);
-        long graded = 0L;
-        if (agg != null) {
-            Object gv = agg.get("graded_count");
-            if (gv != null) {
-                try { graded = Long.parseLong(String.valueOf(gv)); } catch (Exception ignored) { }
-            }
-        }
+        // 保留原统计口径：所有提交记录计入总数，只有 graded 算已评分。
+        var counts = submissionMapper.countAssignmentSubmissionStatuses(assignmentId);
+        long submitted = counts.total();
+        long graded = counts.graded();
         long unsubmitted = Math.max(0L, totalEnrolled - submitted);
         long ungraded = Math.max(0L, submitted - graded);
         return AssignmentSubmissionStatsResponse.builder()
@@ -404,12 +400,13 @@ public class AssignmentServiceImpl implements AssignmentService {
             throw new BusinessException(ErrorCode.OPERATION_FAILED, "作业已过截止时间，无法发送提醒");
         }
         List<Long> activeStudentIds = enrollmentMapper.findActiveStudentIdsByCourse(assignment.getCourseId());
-        // 过滤已提交学生
-        // 简化：逐个判定是否已提交（可优化为批量查询）
+        // 任何状态的记录都沿用原来的排除口径，保留在读名单的顺序和重复行为。
+        Set<Long> studentsWithSubmission = activeStudentIds.isEmpty()
+                ? Set.of()
+                : new HashSet<>(submissionMapper.findStudentIdsWithSubmission(assignmentId));
         List<Long> targets = new java.util.ArrayList<>();
         for (Long sid : activeStudentIds) {
-            long cnt = submissionMapper.countByAssignmentAndStudent(assignmentId, sid);
-            if (cnt == 0) targets.add(sid);
+            if (!studentsWithSubmission.contains(sid)) targets.add(sid);
         }
         if (targets.isEmpty()) {
             Map<String, Object> result = new HashMap<>();

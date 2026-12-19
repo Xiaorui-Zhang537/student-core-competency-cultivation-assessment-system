@@ -20,7 +20,7 @@
               variant="primary"
               @click="remindUnsubmitted"
               :loading="reminding"
-              :disabled="reminding || stats.unsubmittedCount === 0 || isPastDue"
+              :disabled="reminding || !stats || stats.unsubmittedCount === 0 || isPastDue"
             >
               {{ t('teacher.submissions.actions.remindUnsubmitted') }}
             </Button>
@@ -50,9 +50,9 @@
 
             <!-- 统计摘要 -->
             <div class="hidden md:flex items-center gap-4 text-sm text-gray-600 dark:text-gray-300">
-              <div>{{ t('teacher.submissions.stats.totalEnrolled') }}: <span class="font-semibold">{{ stats.totalEnrolled }}</span></div>
-              <div>{{ t('teacher.submissions.stats.submitted') }}: <span class="font-semibold">{{ stats.submittedCount }}</span></div>
-              <div>{{ t('teacher.submissions.stats.unsubmitted') }}: <span class="font-semibold">{{ stats.unsubmittedCount }}</span></div>
+              <div>{{ t('teacher.submissions.stats.totalEnrolled') }}: <span class="font-semibold">{{ stats?.totalEnrolled ?? '—' }}</span></div>
+              <div>{{ t('teacher.submissions.stats.submitted') }}: <span class="font-semibold">{{ stats?.submittedCount ?? '—' }}</span></div>
+              <div>{{ t('teacher.submissions.stats.unsubmitted') }}: <span class="font-semibold">{{ stats?.unsubmittedCount ?? '—' }}</span></div>
             </div>
           </div>
         </template>
@@ -132,10 +132,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, watch } from 'vue';
+import { ref, shallowRef, onMounted, onUnmounted, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { submissionApi } from '@/api/submission.api';
 import { gradeApi } from '@/api/grade.api';
+import { courseApi } from '@/api/course.api';
 import { assignmentApi } from '@/api/assignment.api';
 import { useUIStore } from '@/stores/ui';
 import Button from '@/components/ui/Button.vue'
@@ -159,16 +160,20 @@ const ui = useUIStore();
 const { t, locale } = useI18n()
 
 const assignmentId = route.params.assignmentId as string;
-const submissions = ref<any[]>([]);
-const students = ref<any[]>([]);
-const gradesByStudent = ref<Record<string, any>>({});
-const loading = ref(false);
+// 三份快照只在整批读取完成后替换；不要原地修改其中的记录。
+const submissions = shallowRef<any[]>([]);
+const students = shallowRef<any[]>([]);
+const gradesByStudent = shallowRef<Record<string, any>>({});
+// 作业元数据返回前，同样尚未取得提交名单。
+const loading = ref(true);
 const errorMessage = ref('');
+let activeView = true
+let loadVersion = 0
 const currentPage = ref(1);
 const pageSize = ref(10);
 const courseId = ref<string | null>(null)
 const courseTitle = ref<string | null>(null)
-const stats = ref<{ totalEnrolled: number; submittedCount: number; unsubmittedCount: number }>({ totalEnrolled: 0, submittedCount: 0, unsubmittedCount: 0 })
+const stats = ref<{ totalEnrolled: number; submittedCount: number; unsubmittedCount: number } | null>(null)
 const reminding = ref(false)
 const isPastDue = ref(false)
 const searchText = ref('')
@@ -218,47 +223,73 @@ function badgeClass(s?: string) {
   return `${base} bg-gray-100 text-gray-800 dark:bg-gray-800/60 dark:text-gray-200`;
 }
 
-async function fetch() {
-  loading.value = true;
-  errorMessage.value = '';
+// 读取结果先不写页面；主要提交列表失败时，保留原先统一的重试入口。
+async function loadSubmissionStats() {
   try {
-    const res: any = await submissionApi.getSubmissionsByAssignment(assignmentId, { page: 1, size: 1000 });
-    const payload: any = res?.data ?? res;
-    const items = payload?.items ?? payload?.data ?? payload?.list ?? payload ?? [];
-    submissions.value = Array.isArray(items) ? items : [];
-    // 刷新统计
-    try {
-      const st = await assignmentApi.getAssignmentSubmissionStats(assignmentId)
-      const d: any = (st as any)?.data || st
-      stats.value.totalEnrolled = Number(d?.totalEnrolled || 0)
-      stats.value.submittedCount = Number(d?.submittedCount || 0)
-      stats.value.unsubmittedCount = Number(d?.unsubmittedCount || Math.max(0, stats.value.totalEnrolled - stats.value.submittedCount))
-    } catch (e) {
-      ui.showNotification({ type: 'error', title: t('teacher.submissions.notify.statsLoadFailed'), message: t('teacher.submissions.notify.statsLoadFailedMsg') })
+    const st = await assignmentApi.getAssignmentSubmissionStats(assignmentId)
+    const d: any = (st as any)?.data || st
+    const totalEnrolled = Number(d?.totalEnrolled || 0)
+    const submittedCount = Number(d?.submittedCount || 0)
+    const unsubmittedCount = Number(d?.unsubmittedCount || Math.max(0, totalEnrolled - submittedCount))
+    return { totalEnrolled, submittedCount, unsubmittedCount }
+  } catch {
+    return undefined
+  }
+}
+
+// 拉取课程学生（用于展示未提交者）
+async function loadCourseRoster() {
+  if (!courseId.value) return undefined
+  const id = courseId.value
+  try {
+    const res: any = await courseApi.getCourseStudents(id, { page: 1, size: 1000 })
+    const list: any[] = (res?.data?.items || res?.items || res || []) as any[]
+    return list.map((u: any) => ({ id: String(u?.id || ''), name: resolveUserDisplayName(u) || u?.nickname || u?.username || String(u?.id || ''), avatar: u?.avatar || '' }))
+  } catch {
+    return undefined
+  }
+}
+
+// 拉取该作业的成绩（用于无提交但已评分的场景）
+async function loadAssignmentGrades() {
+  try {
+    const gres: any = await gradeApi.getGradesByAssignment(String(assignmentId), { page: 1, size: 1000 })
+    const items: any[] = Array.isArray(gres?.data) ? gres.data : (Array.isArray(gres) ? gres : (Array.isArray(gres?.items) ? gres.items : (Array.isArray(gres?.data?.items) ? gres.data.items : [])))
+    const map: Record<string, any> = {}
+    for (const g of (items || [])) {
+      const sid = String((g as any)?.studentId || (g as any)?.student_id || '')
+      if (sid) map[sid] = g
     }
-    // 拉取课程学生（用于展示未提交者）
-    try {
-      if (courseId.value) {
-        const res: any = await import('@/api/course.api').then(m => m.courseApi.getCourseStudents(String(courseId.value), { page: 1, size: 1000 }))
-        const list: any[] = (res?.data?.items || res?.items || res || []) as any[]
-        students.value = list.map((u: any) => ({ id: String(u?.id || ''), name: resolveUserDisplayName(u) || u?.nickname || u?.username || String(u?.id || ''), avatar: u?.avatar || '' }))
-      }
-    } catch {}
-    // 拉取该作业的成绩（用于无提交但已评分的场景）
-    try {
-      const gres: any = await gradeApi.getGradesByAssignment(String(assignmentId), { page: 1, size: 1000 })
-      const items: any[] = Array.isArray(gres?.data) ? gres.data : (Array.isArray(gres) ? gres : (Array.isArray(gres?.items) ? gres.items : (Array.isArray(gres?.data?.items) ? gres.data.items : [])))
-      const map: Record<string, any> = {}
-      for (const g of (items || [])) {
-        const sid = String((g as any)?.studentId || (g as any)?.student_id || '')
-        if (sid) map[sid] = g
-      }
-      gradesByStudent.value = map
-    } catch {}
+    return map
+  } catch {
+    return undefined
+  }
+}
+
+async function fetch() {
+  if (!activeView) return
+  const version = ++loadVersion
+  loading.value = true
+  errorMessage.value = ''
+  try {
+    const [res, newStats, roster, grades] = await Promise.all([
+      submissionApi.getSubmissionsByAssignment(assignmentId, { page: 1, size: 1000 }),
+      loadSubmissionStats(),
+      loadCourseRoster(),
+      loadAssignmentGrades(),
+    ])
+    if (version !== loadVersion) return
+    const payload: any = (res as any)?.data ?? res
+    const items = payload?.items ?? payload?.data ?? payload?.list ?? payload ?? []
+    submissions.value = Array.isArray(items) ? items : []
+    if (roster !== undefined) students.value = roster
+    if (grades !== undefined) gradesByStudent.value = grades
+    if (newStats !== undefined) stats.value = newStats
+    else ui.showNotification({ type: 'error', title: t('teacher.submissions.notify.statsLoadFailed'), message: t('teacher.submissions.notify.statsLoadFailedMsg') })
   } catch (e: any) {
-    errorMessage.value = e?.message || (t('teacher.submissions.errors.fetch') as string);
+    if (version === loadVersion) errorMessage.value = e?.message || (t('teacher.submissions.errors.fetch') as string)
   } finally {
-    loading.value = false;
+    if (version === loadVersion) loading.value = false
   }
 }
 
@@ -269,6 +300,27 @@ const allRows = computed(() => {
   for (const s of (submissions.value || [])) {
     const sid = String(s.studentId || s.student_id || '')
     if (!sid) continue
+    let status = String(s.status || 'submitted').toLowerCase()
+    // 若有成绩态覆盖（returned/graded 优先于提交态）
+    const g = gradesByStudent.value[sid]
+    const gStatusRaw = String((g as any)?.status || (g as any)?.gradeStatus || '').toLowerCase()
+    if (gStatusRaw === 'returned') {
+      // 若重交截止已过，且未在打回之后重新提交，则视为未提交；
+      // 若已在打回之后重新提交，则显示为已提交；否则显示已退回
+      const untilMs = parseDateLoose((g as any)?.resubmitUntil || (g as any)?.resubmit_until)
+      const updatedMs = parseDateLoose((g as any)?.updatedAt || (g as any)?.updated_at)
+      const submittedMs = parseDateLoose(s.submittedAt)
+      const resubmittedAfterReturn = Number.isFinite(submittedMs) && Number.isFinite(updatedMs) && submittedMs > updatedMs
+      if (resubmittedAfterReturn) {
+        status = 'submitted'
+      } else if (Number.isFinite(untilMs) && nowMs > untilMs) {
+        status = 'unsubmitted'
+      } else {
+        status = 'returned'
+      }
+    } else if (gStatusRaw === 'published') {
+      status = 'graded'
+    }
     submissionByStudent[sid] = {
       key: `sub_${s.id}`,
       submissionId: s.id,
@@ -277,7 +329,7 @@ const allRows = computed(() => {
       avatar: s.avatar,
       submittedAt: s.submittedAt,
       isLate: !!s.isLate,
-      status: String(s.status || 'submitted').toLowerCase()
+      status
     }
   }
   const rows: any[] = []
@@ -288,26 +340,6 @@ const allRows = computed(() => {
     seenStudentIds.add(sid)
     const existed = submissionByStudent[sid]
     if (existed) {
-      // 若有成绩态覆盖（returned/graded 优先于提交态）
-      const g = gradesByStudent.value[sid]
-      const gStatusRaw = String((g as any)?.status || (g as any)?.gradeStatus || '').toLowerCase()
-      if (gStatusRaw === 'returned') {
-        // 若重交截止已过，且未在打回之后重新提交，则视为未提交；
-        // 若已在打回之后重新提交，则显示为已提交；否则显示已退回
-        const untilMs = parseDateLoose((g as any)?.resubmitUntil || (g as any)?.resubmit_until)
-        const updatedMs = parseDateLoose((g as any)?.updatedAt || (g as any)?.updated_at)
-        const submittedMs = parseDateLoose(existed.submittedAt)
-        const resubmittedAfterReturn = Number.isFinite(submittedMs) && Number.isFinite(updatedMs) && submittedMs > updatedMs
-        if (resubmittedAfterReturn) {
-          existed.status = 'submitted'
-        } else if (Number.isFinite(untilMs) && nowMs > untilMs) {
-          existed.status = 'unsubmitted'
-        } else {
-          existed.status = 'returned'
-        }
-      } else if (gStatusRaw === 'published') {
-        existed.status = 'graded'
-      }
       const displayName = u.name
       rows.push({ ...existed, displayName, _searchKey: String(displayName || existed.studentName || existed.studentId || '').toLowerCase() })
     } else {
@@ -345,6 +377,7 @@ const allRows = computed(() => {
 
 const filteredRows = computed(() => {
   const keyword = debouncedSearchText.value
+  if (!keyword && statusFilter.value === 'all') return allRows.value
   return allRows.value.filter(r => {
     const matchesName = !keyword || String((r as any)._searchKey || '').includes(keyword)
     const st = String(r.status || '').toLowerCase()
@@ -427,6 +460,8 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  activeView = false
+  ++loadVersion
   syncDebouncedSearch.cancel()
 })
 

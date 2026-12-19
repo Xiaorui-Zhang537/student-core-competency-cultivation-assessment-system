@@ -1,8 +1,12 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Submission;
+import com.noncore.assessment.mapper.projection.AssignmentSubmissionCounts;
+import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.ResultMap;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 import java.util.Map;
@@ -27,6 +31,13 @@ public interface SubmissionMapper {
      */
     Submission selectSubmissionById(Long id);
 
+    @Select("""
+            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path
+            FROM submissions WHERE id = #{id} FOR UPDATE
+            """)
+    @ResultMap("SubmissionResultMap")
+    Submission selectSubmissionStateForUpdate(@Param("id") Long id);
+
     /**
      * 更新提交记录
      */
@@ -47,6 +58,33 @@ public interface SubmissionMapper {
      * 根据学生ID查询提交列表
      */
     List<Submission> selectByStudentId(@Param("studentId") Long studentId);
+
+    /** 教师活动时间线只需作业展示字段、状态与时间，不读取提交正文或附件。 */
+    @Select("""
+            SELECT s.id, s.assignment_id, s.created_at, s.submitted_at, s.status, s.is_late,
+                   a.title AS assignment_title, c.title AS course_name
+            FROM submissions s
+            LEFT JOIN assignments a ON s.assignment_id = a.id
+            LEFT JOIN courses c ON a.course_id = c.id
+            WHERE s.student_id = #{studentId}
+            ORDER BY s.created_at DESC
+            """)
+    @ResultMap("SubmissionResultMap")
+    List<Submission> selectActivitySubmissionEvents(@Param("studentId") Long studentId);
+
+    /** 学习分析只需要作业与提交时间，不读取学生正文、附件路径或展示资料。 */
+    @Select("""
+            SELECT id, assignment_id, submitted_at
+            FROM submissions WHERE student_id = #{studentId}
+            ORDER BY created_at DESC
+            """)
+    @ResultMap("SubmissionResultMap")
+    List<Submission> selectAnalysisSubmissionTimes(@Param("studentId") Long studentId);
+
+    /** 批量读取指定作业范围内每位学生最近一次非空提交时间。 */
+    List<StudentLatestSubmission> selectLatestSubmittedAt(
+            @Param("studentIds") List<Long> studentIds,
+            @Param("assignmentIds") List<Long> assignmentIds);
 
     /**
      * 分页查询学生提交
@@ -80,9 +118,7 @@ public interface SubmissionMapper {
     /**
      * 获取学生成绩列表（关联查询）
      */
-    List<Map<String, Object>> selectStudentGradesWithPagination(@Param("studentId") Long studentId,
-                                                                @Param("offset") int offset,
-                                                                @Param("size") Integer size);
+    List<Map<String, Object>> selectStudentGrades(@Param("studentId") Long studentId);
 
     /**
      * 统计学生成绩数量
@@ -110,12 +146,15 @@ public interface SubmissionMapper {
     long countByAssignmentAndStudent(@Param("assignmentId") Long assignmentId,
                                        @Param("studentId") Long studentId);
 
+    /** 查询该作业中有任意提交记录的学生编号，不读取提交正文或附件。 */
+    List<Long> findStudentIdsWithSubmission(@Param("assignmentId") Long assignmentId);
+
     long countPendingByTeacher(@Param("teacherId") Long teacherId);
 
     List<com.noncore.assessment.dto.response.TeacherDashboardResponse.PendingGradingDto> findPendingByTeacher(@Param("teacherId") Long teacherId, @Param("limit") int limit);
 
-    /** 统计作业提交（排除软删除） */
-    long countByAssignment(@Param("assignmentId") Long assignmentId);
+    /** 一次读取作业全部提交记录数和已评分记录数。 */
+    AssignmentSubmissionCounts countAssignmentSubmissionStatuses(@Param("assignmentId") Long assignmentId);
 
     /**
      * 按天统计学生提交数量（用于完成率趋势的分子）

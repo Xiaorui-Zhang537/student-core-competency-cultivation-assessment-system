@@ -69,6 +69,12 @@
         WHERE c.id = #{id} AND c.deleted = false
     </select>
 
+    <select id="selectCourseRosterHeader" resultType="com.noncore.assessment.mapper.projection.CourseRosterHeader">
+        SELECT c.id, c.title, c.teacher_id AS teacherId
+        FROM courses c
+        WHERE c.id = #{id} AND c.deleted = false
+    </select>
+
     <!-- 更新课程信息 -->
     <update id="updateCourse" parameterType="com.noncore.assessment.entity.Course">
         UPDATE courses SET
@@ -138,11 +144,32 @@
         ORDER BY c.created_at DESC
     </select>
 
+    <select id="selectTeacherContactCourses" resultType="com.noncore.assessment.mapper.projection.TeacherContactCourse">
+        SELECT c.id, c.title, c.teacher_id AS teacherId
+        FROM courses c
+        WHERE c.teacher_id = #{teacherId} AND c.deleted = false
+        ORDER BY c.created_at DESC
+    </select>
+
+    <select id="selectCourseIdsByTeacherId" parameterType="long" resultType="long">
+        SELECT c.id FROM courses c
+        WHERE c.teacher_id = #{teacherId} AND c.deleted = false
+        ORDER BY c.created_at DESC
+    </select>
+
     <!-- 根据学生ID查询已选课程 -->
     <select id="selectCoursesByStudentId" parameterType="long" resultMap="CourseResultMap">
         SELECT <include refid="Course_With_Teacher_Column_List"/>
         FROM courses c
         LEFT JOIN users u ON c.teacher_id = u.id
+        INNER JOIN enrollments e ON c.id = e.course_id
+        WHERE e.student_id = #{studentId} AND c.deleted = false AND e.status IN ('active','completed')
+        ORDER BY e.enrolled_at DESC
+    </select>
+
+    <select id="selectCourseIdsForProgressSync" resultType="long">
+        SELECT c.id
+        FROM courses c
         INNER JOIN enrollments e ON c.id = e.course_id
         WHERE e.student_id = #{studentId} AND c.deleted = false AND e.status IN ('active','completed')
         ORDER BY e.enrolled_at DESC

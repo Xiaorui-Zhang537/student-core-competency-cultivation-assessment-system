@@ -720,7 +720,7 @@ public class AbilityServiceImpl implements AbilityService {
                 continue;
             }
 
-            List<StudentAbility> dimensionAbilities = Optional.ofNullable(studentAbilityMapper.selectByDimensionId(dimension.getId()))
+            List<StudentAbility> dimensionAbilities = Optional.ofNullable(studentAbilityMapper.selectClassStatsRows(dimension.getId(), studentIdSet))
                     .orElse(List.of());
             List<StudentAbility> enrolledAbilities = new ArrayList<>();
             BigDecimal totalScore = BigDecimal.ZERO;

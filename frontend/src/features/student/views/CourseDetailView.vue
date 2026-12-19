@@ -1,7 +1,7 @@
 <template>
   <div class="p-6">
     <loading-overlay
-      v-if="courseStore.loading || lessonStore.loading"
+      v-if="detailLoading"
       :text="(t('student.courses.loading') as string)"
     />
 
@@ -214,7 +214,7 @@
                     <div v-for="(lesson, index) in group.items" :key="lesson.id" class="p-4 border rounded-xl glass-ultraThin">
                       <div class="flex items-start gap-4">
                         <div class="flex-shrink-0 mr-1">
-                          <div v-if="getLessonProgress(lesson.id) >= 100" class="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-success-content)] bg-[color-mix(in_oklab,var(--color-success)_80%,transparent)]">✓</div>
+                          <div v-if="getLessonProgress(lesson) >= 100" class="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-success-content)] bg-[color-mix(in_oklab,var(--color-success)_80%,transparent)]">✓</div>
                           <div v-else class="w-8 h-8 rounded-full flex items-center justify-center font-medium text-[var(--color-primary-content)] bg-[color-mix(in_oklab,var(--color-primary)_70%,transparent)]">{{ index + 1 }}</div>
                         </div>
                         <div class="flex-1 min-w-0">
@@ -222,7 +222,7 @@
                             <div class="min-w-0">
                               <div class="flex items-center gap-2 min-w-0">
                                 <h3 class="font-medium truncate">{{ lesson.title }}</h3>
-                                <badge v-if="getLessonProgress(lesson.id) >= 100" size="sm" variant="success">{{ t('student.courses.detail.completed') }}</badge>
+                                <badge v-if="getLessonProgress(lesson) >= 100" size="sm" variant="success">{{ t('student.courses.detail.completed') }}</badge>
                                 <badge v-else size="sm" variant="secondary">{{ t('common.status.incomplete') || '未完成' }}</badge>
                               </div>
                               <p class="text-sm text-muted mt-1.5 whitespace-pre-line">{{ lesson.description || lesson.content }}</p>
@@ -246,7 +246,7 @@
                 <div v-for="(lesson, index) in lessons" :key="lesson.id" class="p-4 border rounded-xl glass-ultraThin">
                   <div class="flex items-start gap-4">
                     <div class="flex-shrink-0 mr-1">
-                      <div v-if="getLessonProgress(lesson.id) >= 100" class="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-success-content)] bg-[color-mix(in_oklab,var(--color-success)_80%,transparent)]">✓</div>
+                      <div v-if="getLessonProgress(lesson) >= 100" class="w-8 h-8 rounded-full flex items-center justify-center text-[var(--color-success-content)] bg-[color-mix(in_oklab,var(--color-success)_80%,transparent)]">✓</div>
                       <div v-else class="w-8 h-8 rounded-full flex items-center justify-center font-medium text-[var(--color-primary-content)] bg-[color-mix(in_oklab,var(--color-primary)_70%,transparent)]">{{ index + 1 }}</div>
                     </div>
                     <div class="flex-1 min-w-0">
@@ -254,7 +254,7 @@
                             <div class="min-w-0">
                               <div class="flex items-center gap-2 min-w-0">
                                 <h3 class="font-medium truncate">{{ lesson.title }}</h3>
-                                <badge v-if="getLessonProgress(lesson.id) >= 100" size="sm" variant="success">{{ t('student.courses.detail.completed') }}</badge>
+                                <badge v-if="getLessonProgress(lesson) >= 100" size="sm" variant="success">{{ t('student.courses.detail.completed') }}</badge>
                                 <badge v-else size="sm" variant="secondary">{{ t('common.status.incomplete') || '未完成' }}</badge>
                               </div>
                               <p class="text-sm text-muted mt-1.5 whitespace-pre-line">{{ lesson.description || lesson.content }}</p>
@@ -304,10 +304,11 @@
 
 <script setup lang="ts">
 // @ts-nocheck
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useCourseStore } from '@/stores/course'
-import { useLessonStore } from '@/stores/lesson'
+import { courseApi } from '@/api/course.api'
+import type { CourseDetailed } from '@/types/course'
+import { useUIStore } from '@/stores/ui'
 import Badge from '@/components/ui/Badge.vue'
 import type { StudentLesson } from '@/types/lesson'
 import { useChatStore } from '@/stores/chat'
@@ -336,8 +337,7 @@ import PageScaffold from '@/components/ui/PageScaffold.vue'
 
 const route = useRoute()
 const router = useRouter()
-const courseStore = useCourseStore()
-const lessonStore = useLessonStore()
+const ui = useUIStore()
 const chat = useChatStore()
 const auth = useAuthStore()
 const { t, locale } = useI18n()
@@ -352,9 +352,10 @@ const showProfile = ref(false)
 const activeStudent = ref<any | null>(null)
 const assignmentSummary = ref({ total: 0, pending: 0 })
 
-// Computed
-const course = computed(() => courseStore.currentCourse as any)
-const lessons = computed(() => lessonStore.lessons as StudentLesson[])
+// 详情仅读取当前页的数据。共享 store 的旧请求可能在新课程挂载后才完成。
+const detailLoading = ref(false)
+const course = ref<CourseDetailed | null>(null)
+const lessons = ref<StudentLesson[]>([])
 const progressMap = ref<Record<string, number>>({})
 const completedByProgressCount = computed(() => {
   return (lessons.value || []).filter((l: any) => {
@@ -367,12 +368,11 @@ const completedByProgressCount = computed(() => {
 })
 // 兼容旧引用：统一用按进度统计的数量
 const completedLessonsCount = computed(() => completedByProgressCount.value)
-function getLessonProgress(id: string | number): number {
+function getLessonProgress(lesson: StudentLesson): number {
   try {
-    const lid = String(id)
-    const l: any = (lessons.value || []).find((x: any) => String(x.id) === lid)
+    const lid = String(lesson.id)
     const pm = Number(progressMap.value[lid] || 0)
-    const fallback = Number(l?.progress || (l?.isCompleted ? 100 : 0) || 0)
+    const fallback = Number(lesson.progress || (lesson.isCompleted ? 100 : 0) || 0)
     const p = Number.isFinite(pm) && pm > 0 ? pm : fallback
     return Number.isFinite(p) ? Math.round(p) : 0
   } catch { return 0 }
@@ -463,26 +463,26 @@ const groupedChapters = computed(() => {
     if (!buckets[key]) buckets[key] = []
     buckets[key].push(l)
   }
-  const chapterKeys = Object.keys(buckets).filter(k => k !== '__ungrouped__')
-  // 用每组内最小顺序值排序章节
   const orderOf = (it: any) => Number(it?.orderIndex ?? it?.order ?? it?.id ?? 0)
-  chapterKeys.sort((a, b) => {
-    const la = [...buckets[a]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))[0]
-    const lb = [...buckets[b]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))[0]
-    return orderOf(la) - orderOf(lb)
-  })
+  const byOrder = (a: any, b: any) => orderOf(a) - orderOf(b)
+  const chapters = Object.keys(buckets)
+    .filter(key => key !== '__ungrouped__')
+    .map(key => ({ key, items: [...buckets[key]].sort(byOrder) }))
+  // 同一份排序结果用于章节排序和课时展示。
+  chapters.sort((a, b) => byOrder(a.items[0], b.items[0]))
   const isZh = String(locale.value || 'zh-CN').toLowerCase().startsWith('zh')
-  const list: Array<{ key: string, title: string, items: any[] }> = []
-  for (let i = 0; i < chapterKeys.length; i++) {
-    const k = chapterKeys[i]
-    const items = [...buckets[k]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))
-    const title = isZh ? `第${i + 1}章` : `Chapter ${i + 1}`
-    list.push({ key: k, title, items })
-  }
-  const ungrouped = buckets['__ungrouped__'] || []
-  if (ungrouped.length) {
-    const items = [...ungrouped].sort((x:any,y:any)=> orderOf(x) - orderOf(y))
-    list.push({ key: '__ungrouped__', title: t('student.courses.detail.noChapter') || '未分组', items })
+  const list = chapters.map(({ key, items }, i) => ({
+    key,
+    title: isZh ? `第${i + 1}章` : `Chapter ${i + 1}`,
+    items
+  }))
+  const ungrouped = buckets['__ungrouped__']
+  if (ungrouped?.length) {
+    list.push({
+      key: '__ungrouped__',
+      title: t('student.courses.detail.noChapter') || '未分组',
+      items: [...ungrouped].sort(byOrder)
+    })
   }
   return list
 })
@@ -530,7 +530,7 @@ function goLessonDetail(lessonId: string) { router.push(`/student/lessons/${less
 
 function continueLearning() {
   const sorted = [...(lessons.value || [])].sort((a: any, b: any) => Number(a?.orderIndex ?? a?.order ?? a?.id ?? 0) - Number(b?.orderIndex ?? b?.order ?? b?.id ?? 0))
-  const target = sorted.find((l: any) => getLessonProgress(l.id) < 100) || sorted[0]
+  const target = sorted.find(l => getLessonProgress(l) < 100) || sorted[0]
   if (target?.id) goLessonDetail(String(target.id))
 }
 
@@ -569,25 +569,58 @@ function handleContact(payload: { userId: string | number, userName: string | nu
   contactStudent({ userId: payload.userId, userName: payload.userName })
 }
 
-// Lifecycle
+// App 以 route.path 为 key，换课会重新挂载。旧实例只失效，不在离场时抢先加载新课。
+let courseLoadCurrent = true
+watch([() => route.path, () => auth.user?.id], () => {
+  courseLoadCurrent = false
+  closeStudentProfile()
+}, { flush: 'sync' })
+onBeforeUnmount(() => { courseLoadCurrent = false })
+
 onMounted(async () => {
   const courseId = route.params.id as string
-  if (!courseId) return
-    await Promise.all([
-      courseStore.fetchCourseById(courseId),
-      lessonStore.fetchLessonsForCourse(courseId)
+  if (!courseId || !courseLoadCurrent) return
+  detailLoading.value = true
+  // 保留当前课程的错误提示，但过期请求不能弹通知或改变其他页面的加载状态。
+  async function read(request: Promise<any>, fallback: string) {
+    try {
+      return await request
+    } catch (error: any) {
+      if (courseLoadCurrent) ui.showNotification({
+        type: 'error', title: String(t('app.notifications.error.title')),
+        message: error?.response?.data?.message || error?.message || fallback
+      })
+      return null
+    }
+  }
+  const [detail, list] = await Promise.all([
+    read(courseApi.getCourseById(courseId), '获取课程详情失败'),
+    read(lessonApi.getLessonsByCourse(courseId), '获取课时列表失败')
   ])
-  try { await loadStudentProgress(courseId) } catch {}
-  await fetchCourseProgress(courseId)
-  await loadAssignmentSummary(courseId)
-  await loadCourseMaterials(courseId)
-  studentsLoading.value = true
-  try { await loadTeacher(courseId) } finally { studentsLoading.value = false }
+  if (!courseLoadCurrent) return
+  detailLoading.value = false
+  course.value = detail?.data !== undefined ? detail.data : detail
+  if (!course.value) return
+  lessons.value = Array.isArray(list) ? list : (list?.items || [])
+  // 作业、资料和参与者互不依赖，不需等待进度接口返回。
+  await Promise.all([
+    loadCourseProgress(courseId),
+    loadAssignmentSummary(courseId),
+    loadCourseMaterials(courseId),
+    loadCourseParticipants(courseId)
+  ])
 })
+
+async function loadCourseProgress(courseId: string) {
+  // 课时进度和整体进度独立读取；仅整体进度失败时等待课时数据用于兜底。
+  const lessonProgress = loadStudentProgress(courseId)
+  await Promise.all([lessonProgress, fetchCourseProgress(courseId, lessonProgress)])
+}
 
 async function loadAssignmentSummary(courseId: string) {
   try {
     const res: any = await studentApi.getAssignments({ page: 1, size: 200, courseId })
+    if (!courseLoadCurrent) return
     const pageData = res?.data || res || {}
     const rows = pageData?.items || pageData?.rows || []
     const list = Array.isArray(rows) ? rows : (rows?.items || [])
@@ -600,13 +633,14 @@ async function loadAssignmentSummary(courseId: string) {
       pending: Number(pending || 0)
     }
   } catch {
-    assignmentSummary.value = { total: 0, pending: 0 }
+    if (courseLoadCurrent) assignmentSummary.value = { total: 0, pending: 0 }
   }
 }
 
 async function loadStudentProgress(courseId: string) {
   try {
     const res: any = await lessonApi.getStudentCourseProgressList(String(courseId))
+    if (!courseLoadCurrent) return
     const arr = (res?.data || res || []) as any[]
     const map: Record<string, number> = {}
     for (const p of (Array.isArray(arr) ? arr : [])) {
@@ -615,12 +649,15 @@ async function loadStudentProgress(courseId: string) {
       if (lid) map[lid] = Number.isFinite(val) ? Math.round(val) : 0
     }
     progressMap.value = map
-  } catch { progressMap.value = {} }
+  } catch {
+    if (courseLoadCurrent) progressMap.value = {}
+  }
 }
 
-async function fetchCourseProgress(courseId: string) {
+async function fetchCourseProgress(courseId: string, lessonProgress: Promise<void>) {
   try {
-    const res: any = await studentApi.getCourseProgress(courseId as any)
+    const res: any = await studentApi.getCourseProgress(courseId)
+    if (!courseLoadCurrent) return
     const v = res?.progress ?? res?.data ?? res
     const n = Number(v || 0)
     courseProgress.value = Number.isFinite(n) ? Math.round(n) : 0
@@ -629,10 +666,12 @@ async function fetchCourseProgress(courseId: string) {
         const p: any = await lessonApi.getCourseProgressPercent(courseId)
         const pv = p?.data ?? p
         const pn = Number(pv || 0)
-        if (Number.isFinite(pn) && pn > 0) courseProgress.value = Math.round(pn)
+        if (courseLoadCurrent && Number.isFinite(pn) && pn > 0) courseProgress.value = Math.round(pn)
       } catch {}
     }
   } catch {
+    await lessonProgress
+    if (!courseLoadCurrent) return
     const total = Number(lessons.value.length || 0)
     courseProgress.value = total > 0 ? Math.round((completedByProgressCount.value / total) * 100) : 0
   }
@@ -641,8 +680,8 @@ async function fetchCourseProgress(courseId: string) {
 async function loadCourseMaterials(courseId: string) {
   try {
     const res: any = await fileApi.getRelatedFiles('course_material', Number(courseId))
-    courseMaterials.value = res?.data || res || []
-  } catch { courseMaterials.value = [] }
+    if (courseLoadCurrent) courseMaterials.value = res?.data || res || []
+  } catch { if (courseLoadCurrent) courseMaterials.value = [] }
 }
 
 // 仅允许常见可在线预览的类型显示“浏览”按钮
@@ -722,23 +761,24 @@ async function downloadFile(file: any) {
   } catch { alert('下载失败') }
 }
 
-async function loadTeacher(courseId: string) {
+async function loadCourseParticipants(courseId: string) {
+  studentsLoading.value = true
   try {
     const r: any = await studentApi.getCourseParticipants(courseId)
+    if (!courseLoadCurrent) return
     const teachers = (r?.data?.teachers) || (r?.teachers) || []
     const classmates = (r?.data?.classmates) || (r?.classmates) || []
     const basic = (teachers && teachers[0]) ? teachers[0] : null
+    let instructor = basic
     if (basic && basic.id) {
       try {
         const prof: any = await userApi.getProfileById(String(basic.id))
         // 合并：participants 基础字段 + 公开资料字段
-        teacher.value = { ...basic, ...(prof?.data || prof || {}) }
-      } catch {
-        teacher.value = basic
-      }
-    } else {
-      teacher.value = basic
+        instructor = { ...basic, ...(prof?.data || prof || {}) }
+      } catch {}
+      if (!courseLoadCurrent) return
     }
+    teacher.value = instructor
     // 学生列表仅保留必要字段，过滤当前登录用户
     const myId = (() => {
       try { return String(localStorage.getItem('userId') || '') } catch { return '' }
@@ -753,7 +793,11 @@ async function loadTeacher(courseId: string) {
       avatar: s.avatar || null
     })).filter((s: any) => s.id)
     students.value = normalized.filter((s: any) => !myId || String(s.id) !== myId)
-  } catch { teacher.value = null }
+  } catch {
+    if (courseLoadCurrent) teacher.value = null
+  } finally {
+    if (courseLoadCurrent) studentsLoading.value = false
+  }
 }
 </script>
 

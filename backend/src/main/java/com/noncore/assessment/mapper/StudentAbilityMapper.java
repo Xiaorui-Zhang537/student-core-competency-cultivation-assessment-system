@@ -7,6 +7,7 @@ import org.apache.ibatis.annotations.Param;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 学生能力记录Mapper接口
@@ -53,6 +54,12 @@ public interface StudentAbilityMapper {
      * 根据维度ID查询所有学生的能力记录
      */
     List<StudentAbility> selectByDimensionId(@Param("dimensionId") Long dimensionId);
+
+    /**
+     * 查询班级统计所需的字段。超大名单由调用端继续按原名单过滤。
+     */
+    List<StudentAbility> selectClassStatsRows(@Param("dimensionId") Long dimensionId,
+                                             @Param("studentIds") Set<Long> studentIds);
 
     /**
      * 分页查询学生能力记录

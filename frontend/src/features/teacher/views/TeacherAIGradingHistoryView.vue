@@ -37,15 +37,15 @@
               </tr>
             </thead>
             <tbody>
-              <tr v-for="it in items" :key="it.id" class="border-t border-white/10">
+              <tr v-for="{ it, score } in displayRows" :key="it.id" class="border-t border-white/10">
                 <td class="py-2 pr-4 truncate max-w-[240px]" :title="it.fileName">{{ it.fileName || '-' }}</td>
                 <td class="py-2 pr-4">{{ it.model || '-' }}</td>
                 <td class="py-2 pr-4">
-                  <div v-if="hasScore(it)" class="flex items-center gap-2 w-40">
+                  <div v-if="score !== null" class="flex items-center gap-2 w-40">
                     <div class="h-2 flex-1 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
-                    <div class="h-full" data-gradient="overall" :style="{ width: (resolveFinalScore(it)*20)+'%' }"></div>
+                    <div class="h-full" data-gradient="overall" :style="{ width: (score*20)+'%' }"></div>
                     </div>
-                    <span class="text-xs text-gray-700 dark:text-gray-300">{{ resolveFinalScore(it).toFixed(1) }}</span>
+                    <span class="text-xs text-gray-700 dark:text-gray-300">{{ score.toFixed(1) }}</span>
                   </div>
                   <span v-else>-</span>
                 </td>
@@ -87,7 +87,7 @@
       @cancel="confirmDialog.onCancel"
     />
 
-    <glass-modal v-if="detail" :title="detail.fileName || '记录'" size="xl" :hideScrollbar="true" heightVariant="max" @close="detail=null">
+    <glass-modal v-if="detail" :title="detail.fileName || '记录'" size="xl" :hideScrollbar="true" heightVariant="max" @close="closeDetail">
       <div v-if="parsed" ref="detailRef" data-export-root="1" class="space-y-4">
         <card padding="sm" tint="secondary">
           <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.overall') }}</h4>
@@ -134,7 +134,7 @@
         <Button size="sm" variant="primary" @click="exportDetailAsText" :disabled="!parsed"><arrow-down-tray-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.exportText') || '导出文本' }}</Button>
         <Button size="sm" variant="success" @click="exportDetailAsPng" :disabled="!parsed"><arrow-down-tray-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.exportPng') || '导出 PNG' }}</Button>
         <Button size="sm" variant="purple" @click="exportDetailAsPdf" :disabled="!parsed"><arrow-down-tray-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.exportPdf') || '导出 PDF' }}</Button>
-        <Button size="sm" variant="secondary" @click="detail=null"><x-mark-icon class="w-4 h-4 mr-1" />{{ t('teacher.aiGrading.picker.close') || '关闭' }}</Button>
+        <Button size="sm" variant="secondary" @click="closeDetail"><x-mark-icon class="w-4 h-4 mr-1" />{{ t('teacher.aiGrading.picker.close') || '关闭' }}</Button>
       </template>
     </glass-modal>
   </div>
@@ -170,6 +170,8 @@ const q = ref('')
 const total = ref(0)
 const { page, pageSize: size } = usePagination(total, { initialPage: 1, initialPageSize: 20 })
 const items = ref<any[]>([])
+// 仅保留当前列表的展示分数；详情、导出和删除仍使用原记录。
+const displayRows = computed(() => items.value.map(it => ({ it, score: historyListScore(it) })))
 const detail = ref<any|null>(null)
 const deleting = ref(false)
 const detailRef = ref<HTMLElement | null>(null)
@@ -189,8 +191,12 @@ const parsed = computed(() => {
   } catch { return null }
 })
 
+// 同一页面上，只有最近一次发起的列表请求可以更新记录和总数。
+let latestListRequest = 0
 const load = async () => {
+  const request = ++latestListRequest
   const resp: any = await aiGradingApi.listHistory({ q: q.value, page: page.value, size: size.value })
+  if (request !== latestListRequest) return
   const data = resp?.data ?? resp
   total.value = Number(data?.total || 0)
   items.value = data?.items || data?.list || []
@@ -205,9 +211,16 @@ async function onPageSizeChange(s: number) {
   page.value = 1
   await load()
 }
+// 手动选择或关闭详情后，较早的响应不能再打开弹窗。
+let detailIntent = 0
+function closeDetail() {
+  ++detailIntent
+  detail.value = null
+}
 const openDetail = async (it: any) => {
+  const intent = ++detailIntent
   const resp: any = await aiGradingApi.getHistoryDetail(it.id)
-  detail.value = (resp?.data ?? resp) || it
+  if (intent === detailIntent) detail.value = (resp?.data ?? resp) || it
 }
 function goBack(){
   const q: any = {}
@@ -249,21 +262,12 @@ async function confirmDelete(it: any) {
   }
 }
 
-function hasScore(row: any): boolean {
-  if (typeof row?.finalScore === 'number') return true
-  // 尝试从 rawJson 中解析 overall.final_score
-  try {
-    const obj = row?.rawJson ? normalizeAssessment(safeJsonParseLoose(String(row.rawJson))) : null
-    const s = overallScore(obj)
-    return Number.isFinite(s)
-  } catch { return false }
-}
-function resolveFinalScore(row: any): number {
-  if (typeof row?.finalScore === 'number') return Number(row.finalScore)
+function historyListScore(row: any): number | null {
+  if (typeof row?.finalScore === 'number') return row.finalScore
   try {
     const obj = row?.rawJson ? normalizeAssessment(safeJsonParseLoose(String(row.rawJson))) : null
     return overallScore(obj)
-  } catch { return 0 }
+  } catch { return null }
 }
 
 function formatTime(v: any): string {
@@ -712,14 +716,15 @@ function buildHolisticFeedback(out: any): string {
 }
 
 onMounted(async () => {
+  const intent = detailIntent
   await load()
   // 若从评分页带入 openId，则自动打开详情
   const q = router.currentRoute.value.query as any
   const openId = q?.openId
-  if (openId) {
+  if (openId && intent === detailIntent) {
     try {
       const resp: any = await aiGradingApi.getHistoryDetail(String(openId))
-      detail.value = (resp?.data ?? resp)
+      if (intent === detailIntent) detail.value = (resp?.data ?? resp)
     } catch {}
   }
 })

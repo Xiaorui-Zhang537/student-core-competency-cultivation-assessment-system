@@ -11,6 +11,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.scheduling.annotation.Scheduled;
 
 import java.time.LocalDateTime;
@@ -142,20 +144,41 @@ public class NotificationServiceImpl implements NotificationService {
         }).collect(Collectors.toList());
 
         int successCount = notificationMapper.batchInsertNotifications(notifications);
-        
-        // Invalidate cache for all affected users
-        recipientIds.forEach(id -> cacheService.delete(UNREAD_COUNT_CACHE_PREFIX + id));
-
-        if (successCount > 0 && sseService != null) {
-            for (Notification n : notifications) {
-                try {
-                    sseService.sendToUser(n.getRecipientId(), "new", n);
-                    sseService.sendToUser(n.getRecipientId(), "stats", "refresh");
-                } catch (Exception ignore) {}
+        if (successCount > 0) {
+            // 只推送已提交的通知；客户端可用数据库主键在现有列表中插入和标记已读。
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        publishCommittedBatch(notifications);
+                    }
+                });
+            } else {
+                publishCommittedBatch(notifications);
             }
         }
 
         return Map.of("successCount", successCount, "failCount", recipientIds.size() - successCount);
+    }
+
+    private void publishCommittedBatch(List<Notification> notifications) {
+        for (Notification notification : notifications) {
+            Long recipientId = notification.getRecipientId();
+            try {
+                cacheService.delete(UNREAD_COUNT_CACHE_PREFIX + recipientId);
+            } catch (RuntimeException ex) {
+                // 写入已提交，缓存清理失败不能把成功变成可以误重试的 HTTP 失败。
+                logger.warn("批量通知未读缓存清理失败", ex);
+            }
+            if (sseService != null) {
+                try {
+                    sseService.sendToUser(recipientId, "new", notification);
+                    sseService.sendToUser(recipientId, "stats", "refresh");
+                } catch (RuntimeException ex) {
+                    logger.debug("批量通知实时推送失败", ex);
+                }
+            }
+        }
     }
 
     @Override
@@ -621,13 +644,11 @@ public class NotificationServiceImpl implements NotificationService {
     @Override
     public int markConversationAsRead(Long userId, Long peerId, Long courseId) {
         logger.info("标记会话已读：userId={}, peerId={}, courseId={}", userId, peerId, courseId);
-        // 简化处理：取我作为接收者的未读消息，逐条标记
-        List<Notification> mine = notificationMapper.selectConversationBetween(userId, peerId, 0, Integer.MAX_VALUE, courseId);
+        // 只取本人的入站未读 ID；保留逐条更新与后续未读刷新行为。
+        List<Long> unreadIds = notificationMapper.selectUnreadConversationIds(userId, peerId, courseId);
         int count = 0;
-        for (Notification n : mine) {
-            if (Boolean.FALSE.equals(n.getIsRead()) && userId.equals(n.getRecipientId())) {
-                count += notificationMapper.markAsRead(n.getId());
-            }
+        for (Long notificationId : unreadIds) {
+            count += notificationMapper.markAsRead(notificationId);
         }
         if (count > 0) {
             // 重算该会话在成员表的未读（若能定位 conversationId）

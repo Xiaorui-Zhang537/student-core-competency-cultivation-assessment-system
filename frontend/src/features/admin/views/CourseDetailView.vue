@@ -29,8 +29,8 @@
       class="mt-4"
       :title="String(t('common.error') || '加载失败')"
       :message="courseError"
-      :actionText="String(t('common.retry') || '重试')"
-      @action="reloadCourse"
+      :retry-label="String(t('common.retry') || '重试')"
+      @retry="reloadCourse"
     />
 
     <div v-else class="mt-4 space-y-6">
@@ -185,14 +185,10 @@ type TabOption = {
 }
 const activeTab = ref<TabKey>('students')
 
-const studentsCounts = ref<{ total: number; averageProgress: number | null; averageGrade: number | null; activeStudents: number | null }>({
-  total: 0,
-  averageProgress: null,
-  averageGrade: null,
-  activeStudents: null,
-})
-function onStudentStats(v: { total: number; averageProgress: number | null; averageGrade: number | null; activeStudents: number | null }) {
-  studentsCounts.value = { ...studentsCounts.value, ...(v || {}) }
+const overviewStudentTotal = ref(0)
+const rosterStudentTotal = ref<number | null>(null)
+function onStudentStats(v: { total: number }) {
+  rosterStudentTotal.value = v.total
 }
 
 const gradesCounts = ref<{ totalAssignments: number; totalStudents: number }>({ totalAssignments: 0, totalStudents: 0 })
@@ -220,7 +216,7 @@ const tabOptions = computed<TabOption[]>(() => {
       label: String(t('admin.courses.tabs.students') || '学生'),
       description: String(t('admin.courses.tabs.studentsDesc') || '表现与画像'),
       icon: UsersIcon,
-      count: studentsCounts.value.total || null,
+      count: (rosterStudentTotal.value ?? overviewStudentTotal.value) || null,
       tone: 'blue',
     },
     {
@@ -250,7 +246,7 @@ function onPickTab(v: string) {
   activeTab.value = v
 }
 
-const courseLoading = ref(false)
+const courseLoading = ref(true)
 const courseError = ref<string | null>(null)
 const course = ref<any>(null)
 const activeEnrollments = ref<number | null>(null)
@@ -290,7 +286,6 @@ function onContentCounts(v: { lessonCount: number; chapterCount: number; materia
 async function preloadTabCounts() {
   const results = await Promise.allSettled([
     lessonApi.getLessonsByCourse(courseId),
-    teacherApi.getCourseStudentPerformance(courseId, { page: 1, size: 1 }),
     teacherApi.getCourseAnalytics(courseId),
     adminApi.pageAbilityReports({ page: 1, size: 1, courseId: Number(courseId) }),
   ])
@@ -304,22 +299,18 @@ async function preloadTabCounts() {
     }
   }
 
-  const studentsRes = results[1]
-  if (studentsRes.status === 'fulfilled') {
-    const raw: any = studentsRes.value
-    const total = Number(raw?.total ?? 0)
-    if (Number.isFinite(total)) studentsCounts.value.total = total
-  }
-
-  const gradesRes = results[2]
+  const gradesRes = results[1]
   if (gradesRes.status === 'fulfilled') {
     const raw: any = gradesRes.value
     const data = raw?.data ?? raw
+    // 课程分析与未筛选的学生表现列表共用同一批选课学生。
+    const totalStudents = Number(data?.totalStudents ?? 0)
+    if (Number.isFinite(totalStudents)) overviewStudentTotal.value = totalStudents
     const totalAssignments = Number(data?.totalAssignments ?? data?.assignmentCount ?? 0)
     if (Number.isFinite(totalAssignments)) gradesCounts.value.totalAssignments = totalAssignments
   }
 
-  const reportsRes = results[3]
+  const reportsRes = results[2]
   if (reportsRes.status === 'fulfilled') {
     const raw: any = reportsRes.value
     const total = Number(raw?.total ?? 0)
@@ -348,11 +339,14 @@ function statusVariant(v: any) {
   return 'info'
 }
 
+let disposed = false
+
 async function reloadCourse() {
   courseLoading.value = true
   courseError.value = null
   try {
     const res: any = await adminApi.getCourse(courseId)
+    if (disposed) return
     course.value = res?.course || res
     activeEnrollments.value = Number(res?.activeEnrollments ?? null)
     await loadCover()
@@ -400,16 +394,19 @@ async function loadCover() {
   }
   try {
     const blob: any = await apiClient.get(`/files/${encodeURIComponent(String(v))}/preview`, { responseType: 'blob' })
+    if (disposed) return
     clearCoverSrc()
     coverObjectUrl = URL.createObjectURL(blob)
     coverSrc.value = coverObjectUrl
   } catch {
+    if (disposed) return
     clearCoverSrc()
     coverSrc.value = `${String(baseURL || '/api').replace(/\/+$/, '')}/files/${encodeURIComponent(String(v))}/preview`
   }
 }
 
 onUnmounted(() => {
+  disposed = true
   clearCoverSrc()
 })
 

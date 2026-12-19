@@ -100,7 +100,10 @@
         <!-- 资料 -->
         <card padding="md" class="space-y-3" tint="info">
           <h4 class="font-medium mb-4">{{ t('student.lesson.materialsTitle') || t('student.courses.detail.materials') }}</h4>
-            <template v-if="materials.length">
+            <p v-if="materialsLoadFailed" role="status" class="text-sm">
+              {{ t('student.lesson.materialsLoadFailed') }}
+            </p>
+            <template v-else-if="materials.length">
               <ul class="space-y-3">
                 <li v-for="f in materials" :key="f.id">
                   <div class="space-y-2">
@@ -255,6 +258,23 @@ const savedLessonRating = ref(0)
 const ratingSaving = ref(false)
 const videoRef = ref<HTMLVideoElement | null>(null)
 const videoSrc = ref<string>('')
+const videoRequest = new AbortController()
+let ownedVideoUrl: string | undefined
+
+function releaseVideoUrl() {
+  if (!ownedVideoUrl) return
+  URL.revokeObjectURL(ownedVideoUrl)
+  ownedVideoUrl = undefined
+}
+
+function setVideoBlob(blob: Blob, type: string) {
+  if (videoRequest.signal.aborted) return
+  releaseVideoUrl()
+  ownedVideoUrl = URL.createObjectURL(blob)
+  videoSrc.value = ownedVideoUrl
+  videoType.value = type
+  videoError.value = ''
+}
 const videoType = ref<string>('video/mp4')
 const videoError = ref('')
 const videoProgress = ref(0)
@@ -263,6 +283,12 @@ const videoWatchedSeconds = ref(0)
 let fileObserver: IntersectionObserver | null = null
 const requiredWatchPercent = 0.98
 let hls: any = null
+
+function releaseHls() {
+  const player = hls
+  hls = null
+  try { player?.destroy() } catch {}
+}
 let lastAllowedTime = 0
 let guardsBoundForSrc = ''
 
@@ -324,9 +350,13 @@ function guessMimeFromUrl(url: string): string {
   return 'video/mp4'
 }
 
+const materialsLoadFailed = ref(false)
+let materialsKnown = false
+let lessonActive = true
 let watchTimer: number | undefined
 function startAutoReport() {
   stopAutoReport()
+  if (!lessonActive || !materialsKnown) return
   watchTimer = window.setInterval(async () => {
     try {
       const vid = videoRef.value
@@ -355,34 +385,33 @@ async function loadAll(lessonId: string) {
   loading.value = true
   try {
     const data: any = await lessonApi.getLesson(lessonId)
+    // 离开课节后不再发起旧页面的后续读取；已经发出的请求正常结束。
+    if (!lessonActive) return
     lesson.value = data
     // 先读取后端持久化进度，避免初次进入显示为 0 的闪烁
     try { await syncStoredProgressOnce(String(lessonId)) } catch {}
+    if (!lessonActive) return
     try {
       const noteResp: any = await lessonApi.getLessonNotes(String(lessonId))
       notes.value = String(noteResp?.data?.notes || noteResp?.notes || '')
     } catch {
       notes.value = ''
     }
-    // 初始化材料勾选状态
-    try {
-      const res: any = await lessonApi.getLessonMaterials(String(lessonId))
-      const list = res?.data || res || []
-      for (const it of (Array.isArray(list)?list:[])) {
-        materialsChecked.value[String(it.id)] = false
-      }
-    } catch {}
+    if (!lessonActive) return
+    // 成功时使用同一清单渲染和初始化阅读状态；仅在读取失败时再试一次。
+    let materialList: any[] | undefined
+    try { materialList = await readMaterials(lessonId) } catch {}
+    if (!lessonActive) return
     // 如果 videoUrl 是文件ID，则尝试预览接口优先
     if (lesson.value?.videoUrl && /^\d+$/.test(String(lesson.value.videoUrl))) {
       const id = String(lesson.value.videoUrl)
       // 直接使用 /download 播放通常可行；部分环境下需要带 token 的 blob URL
       try {
         const blob: Blob = await fetchVideoBlob(String(id))
-        videoType.value = blob.type || 'video/mp4'
-        const url = URL.createObjectURL(blob)
-        videoSrc.value = url
-        videoError.value = ''
+        setVideoBlob(blob, blob.type || 'video/mp4')
+        if (!lessonActive) return
       } catch {
+        if (!lessonActive) return
         videoSrc.value = buildAuthedFileUrl(`/files/${encodeURIComponent(String(id))}/preview?inline=1`)
         videoType.value = 'video/mp4'
         videoError.value = ''
@@ -395,10 +424,10 @@ async function loadAll(lessonId: string) {
         try {
           const id = m[1]
           const blob: Blob = await fetchVideoBlob(String(id))
-          videoType.value = blob.type || guessMimeFromUrl(direct)
-          videoSrc.value = URL.createObjectURL(blob)
-          videoError.value = ''
+          setVideoBlob(blob, blob.type || guessMimeFromUrl(direct))
+          if (!lessonActive) return
         } catch {
+          if (!lessonActive) return
           const id = m[1]
           videoSrc.value = buildAuthedFileUrl(`/files/${encodeURIComponent(String(id))}/stream`)
           videoType.value = guessMimeFromUrl(direct)
@@ -419,12 +448,14 @@ async function loadAll(lessonId: string) {
       }
     }
     await nextTick()
+    if (!lessonActive) return
     attachVideoGuards()
     // 加载目录（同课程其他节次）
     try {
       const list: any = await lessonApi.getLessonsByCourse(String(data.courseId))
       toc.value = Array.isArray(list) ? list : (list?.items || [])
     } catch { toc.value = [] }
+    if (!lessonActive) return
     // 读取课程标题用于面包屑
     try {
       if (data?.courseId) {
@@ -433,6 +464,7 @@ async function loadAll(lessonId: string) {
         if (ct) courseTitle.value = String(ct)
       }
     } catch { courseTitle.value = '' }
+    if (!lessonActive) return
     // 加载学生在本课程下的进度列表（与本地合并取最大，避免回退）
     try {
       if (data?.courseId) {
@@ -452,13 +484,20 @@ async function loadAll(lessonId: string) {
         progressMap.value = merged
       }
     } catch { progressMap.value = {} }
-    // 加载资料（方案A：走 /lessons/{id}/materials）
-    try {
-      const res: any = await lessonApi.getLessonMaterials(String(lessonId))
-      materials.value = res?.data || res || []
-    } catch { materials.value = [] }
-    // 依据内容与已存进度进行一次和解：
-    try { await reconcileStoredProgressWithContent() } catch {}
+    if (!lessonActive) return
+    if (materialList === undefined) {
+      try { materialList = await readMaterials(lessonId) } catch {}
+    }
+    if (!lessonActive) return
+    if (materialList !== undefined) {
+      materialsChecked.value = Object.fromEntries(materialList.map(item => [String(item.id), false]))
+      materials.value = materialList
+      materialsKnown = true
+      try { await reconcileStoredProgressWithContent() } catch {}
+    } else {
+      materialsLoadFailed.value = true
+    }
+    if (!lessonActive) return
     // 加载关联作业（按课程取，再按 lessonId 过滤）
     try {
       if (data?.courseId) {
@@ -476,7 +515,15 @@ async function loadAll(lessonId: string) {
   }
 }
 
+async function readMaterials(lessonId: string): Promise<any[]> {
+  const response: any = await lessonApi.getLessonMaterials(lessonId)
+  const list = response?.data ?? response
+  if (!Array.isArray(list)) throw new Error('Invalid lesson material list')
+  return list
+}
+
 async function reconcileStoredProgressWithContent() {
+  if (!lessonActive || !materialsKnown) return
   const id = String(lesson.value?.id || '')
   if (!id) return
   // 后端存量
@@ -489,6 +536,7 @@ async function reconcileStoredProgressWithContent() {
       if (Number.isFinite(pv)) stored = Math.round(pv)
     } catch { stored = 0 as any }
   }
+  if (!lessonActive) return
   const hasVideo = !!String(lesson.value?.videoUrl || '')
   const hasMaterials = (materials.value || []).length > 0
   const currentSig = computeContentSignature()
@@ -575,7 +623,13 @@ onMounted(() => {
   const id = String(route.params.id || '')
   if (id) loadAll(id)
 })
-onBeforeUnmount(stopAutoReport)
+onBeforeUnmount(() => {
+  lessonActive = false
+  videoRequest.abort()
+  releaseVideoUrl()
+  releaseHls()
+  stopAutoReport()
+})
 onBeforeUnmount(() => { if (fileObserver) { try { fileObserver.disconnect() } catch {} fileObserver = null } })
 
 function onVideoClick() {
@@ -660,13 +714,8 @@ watch(() => [lesson.value?.allowScrubbing, lesson.value?.allowSpeedChange, video
   attachVideoGuards()
 })
 
-// 当内容结构变化（视频地址或资料数量），触发一次持久化和解（用于“后期新增内容则重算”）
-watch(() => [String(lesson.value?.videoUrl || ''), (materials.value || []).length], async () => {
-  await nextTick()
-  try { await reconcileStoredProgressWithContent() } catch {}
-})
-
 async function onVideoError() {
+  if (!lessonActive) return
   try {
     const v = String(lesson.value?.videoUrl || '')
     if (!v) return
@@ -674,18 +723,16 @@ async function onVideoError() {
     if (!/^blob:/.test(videoSrc.value)) {
       if (/^\d+$/.test(v)) {
         const blob: Blob = await fetchVideoBlob(String(v))
-        videoType.value = blob.type || 'video/mp4'
-        videoSrc.value = URL.createObjectURL(blob)
-        videoError.value = ''
+        setVideoBlob(blob, blob.type || 'video/mp4')
+        if (!lessonActive) return
         await nextTick(); videoRef.value?.load?.()
         return
       }
       const m = v.match(/\/files\/(\d+)\/(?:download|preview|stream)(\b|$)/)
       if (v.startsWith(baseURL) && m && m[1]) {
         const blob: Blob = await fetchVideoBlob(String(m[1]))
-        videoType.value = blob.type || guessMimeFromUrl(v)
-        videoSrc.value = URL.createObjectURL(blob)
-        videoError.value = ''
+        setVideoBlob(blob, blob.type || guessMimeFromUrl(v))
+        if (!lessonActive) return
         await nextTick(); videoRef.value?.load?.()
         return
       }
@@ -693,16 +740,18 @@ async function onVideoError() {
     // HLS 回退提示
     if (/\.m3u8(\?|$)/i.test(v)) {
       const ok = await trySetupHls(v)
-      if (!ok) videoError.value = (t('student.courses.video.hlsNotSupported') as any) || '该浏览器不支持 HLS 播放，请尝试使用 Safari 或更换视频格式。'
+      if (lessonActive && !ok) videoError.value = (t('student.courses.video.hlsNotSupported') as any) || '该浏览器不支持 HLS 播放，请尝试使用 Safari 或更换视频格式。'
     } else {
       videoError.value = (t('student.courses.video.playFailed') as any) || '视频播放失败，请检查网络或文件格式。'
     }
   } catch {
+    if (!lessonActive) return
     videoError.value = (t('student.courses.video.playFailed') as any) || '视频播放失败，请检查网络或文件格式。'
   }
 }
 
 async function trySetupHls(url: string): Promise<boolean> {
+  if (!lessonActive) return false
   try {
     // 若浏览器原生支持（如 Safari），无需 HLS.js
     const v = videoRef.value
@@ -716,12 +765,18 @@ async function trySetupHls(url: string): Promise<boolean> {
       if (!ok) return false
       HlsCtor = (window as any).Hls
     }
-    if (hls) { try { hls.destroy() } catch {} hls = null }
+    if (!lessonActive || videoRef.value !== v) return false
+    releaseHls()
     if (HlsCtor && HlsCtor.isSupported && HlsCtor.isSupported()) {
-      hls = new HlsCtor()
-      hls.loadSource(url)
-      hls.attachMedia(v)
-      return true
+      const player = new HlsCtor()
+      hls = player
+      try {
+        player.loadSource(url)
+        player.attachMedia(v)
+        return true
+      } catch {
+        releaseHls()
+      }
     }
     return false
   } catch {
@@ -754,9 +809,11 @@ async function fetchVideoBlob(id: string): Promise<Blob> {
     `/files/${encodeURIComponent(id)}/download`
   ]
   let lastErr: any = null
+  const signal = videoRequest.signal
   for (const path of tries) {
+    signal.throwIfAborted()
     try {
-      const resp: any = await client.get(path, { responseType: 'blob' })
+      const resp: any = await client.get(path, { responseType: 'blob', signal })
       const blob: Blob = resp instanceof Blob ? resp : new Blob([resp])
       if (blob && blob.size > 0) return blob
     } catch (e) {
@@ -857,6 +914,7 @@ function computeCombinedProgress(): number {
 }
 
 async function reportProgressImmediate(reason?: string) {
+  if (!lessonActive || !materialsKnown) return
   try {
     const progress = Math.min(100, Math.max(0, computeCombinedProgress()))
     const curId = String(lesson.value?.id || '')
@@ -900,21 +958,24 @@ const groupedChapters = computed(() => {
   }
   const chapterKeys = Object.keys(buckets).filter(k => k !== '__ungrouped__')
   const orderOf = (it: any) => Number(it?.orderIndex ?? it?.order ?? it?.id ?? 0)
+  const sorted = Object.fromEntries(Object.entries(buckets).map(([key, items]) =>
+    [key, [...items].sort((a, b) => orderOf(a) - orderOf(b))]
+  ))
   chapterKeys.sort((a, b) => {
-    const la = [...buckets[a]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))[0]
-    const lb = [...buckets[b]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))[0]
+    const la = sorted[a][0]
+    const lb = sorted[b][0]
     return orderOf(la) - orderOf(lb)
   })
   const list: Array<{ key: string, title: string, items: any[] }> = []
   for (let i = 0; i < chapterKeys.length; i++) {
     const k = chapterKeys[i]
-    const items = [...buckets[k]].sort((x:any,y:any)=> orderOf(x) - orderOf(y))
+    const items = sorted[k]
     const title = `第${i + 1}章`
     list.push({ key: k, title, items })
   }
   const ungrouped = buckets['__ungrouped__'] || []
   if (ungrouped.length) {
-    const items = [...ungrouped].sort((x:any,y:any)=> orderOf(x) - orderOf(y))
+    const items = sorted.__ungrouped__
     list.push({ key: '__ungrouped__', title: (t('student.courses.detail.noChapter') as any) || '未分组', items })
   }
   return list

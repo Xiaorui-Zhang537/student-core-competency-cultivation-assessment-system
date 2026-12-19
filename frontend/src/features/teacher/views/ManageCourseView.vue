@@ -210,7 +210,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount, computed } from 'vue';
 import { useCourseStore } from '@/stores/course';
 import { useAuthStore } from '@/stores/auth';
 import { useRouter, useRoute } from 'vue-router';
@@ -299,6 +299,13 @@ const uploadHeaders = {
 
 // 封面预览：支持外链URL与受保护预览（以blob方式加载避免<img>不带Authorization）
 const coverSrcMap = reactive<Record<string, string>>({});
+// 只合并进行中的预览；失败后，下次渲染仍可重试。
+const pendingCovers = new Set<string>();
+let coversActive = true;
+onBeforeUnmount(() => {
+  coversActive = false;
+  for (const url of Object.values(coverSrcMap)) URL.revokeObjectURL(url);
+});
 const isHttpUrl = (v?: string) => !!v && /^(http|https):\/\//i.test(v);
 const getCoverSrc = (course: Course) => {
   const v: any = (course as any).coverImage;
@@ -307,16 +314,20 @@ const getCoverSrc = (course: Course) => {
   if (isHttpUrl(v)) return '';
   const key = String(v);
   if (coverSrcMap[key]) return coverSrcMap[key];
+  if (!coversActive || pendingCovers.has(key)) return '';
+  pendingCovers.add(key);
   // 延迟加载blob
   apiClient
     .get(`/files/${encodeURIComponent(key)}/preview`, { responseType: 'blob' })
     .then((res) => {
+      if (!coversActive) return;
       const url = URL.createObjectURL(res as any);
       coverSrcMap[key] = url;
     })
     .catch(() => {
       // ignore
-    });
+    })
+    .finally(() => pendingCovers.delete(key));
   return '';
 };
 

@@ -1,7 +1,12 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.LessonProgress;
+import com.noncore.assessment.dto.response.TeacherStudentActivityResponse.RecentLessonDto;
+import java.time.LocalDateTime;
 import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
+import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
+import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
+import com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -50,11 +55,21 @@ public interface LessonProgressMapper {
     List<LessonProgress> selectByStudentAndCourse(@Param("studentId") Long studentId, 
                                                  @Param("courseId") Long courseId);
 
+    /** 批量汇总课程报表的进度记录，不读取笔记正文。 */
+    List<StudentLessonActivityGroup> selectLessonActivityGroups(@Param("studentIds") List<Long> studentIds,
+                                                                 @Param("courseId") Long courseId);
+
     /**
      * 获取最近学习的章节
      */
     List<Map<String, Object>> selectRecentStudiedLessons(@Param("studentId") Long studentId, 
                                                          @Param("limit") Integer limit);
+
+    /** 本教师与学生共同课程内，落在时间窗中的最近学习章节。 */
+    List<RecentLessonDto> selectTeacherRecentLessons(@Param("teacherId") Long teacherId,
+                                                     @Param("studentId") Long studentId,
+                                                     @Param("cutoff") LocalDateTime cutoff,
+                                                     @Param("limit") int limit);
 
     /**
      * 计算学生总学习时长
@@ -81,6 +96,10 @@ public interface LessonProgressMapper {
      */
     java.math.BigDecimal calculateCourseCompletionRate(@Param("studentId") Long studentId, 
                                                       @Param("courseId") Long courseId);
+
+    /** 批量读取课程报表完成率，只返回有进度记录的学生。 */
+    List<StudentCourseCompletion> selectCourseCompletionRates(@Param("studentIds") List<Long> studentIds,
+                                                               @Param("courseId") Long courseId);
 
     /**
      * 获取学习热力图数据
@@ -125,6 +144,9 @@ public interface LessonProgressMapper {
     int deleteByCourseId(@Param("courseId") Long courseId);
 
     Long calculateWeeklyStudyTime(@Param("studentId") Long studentId);
+
+    /** 批量读取报表中按全课程统计的近七天观看时长。 */
+    List<StudentWeeklyWatchTime> selectWeeklyWatchTime(@Param("studentIds") List<Long> studentIds);
 
     Double getAverageRatingByTeacher(@Param("teacherId") Long teacherId);
 

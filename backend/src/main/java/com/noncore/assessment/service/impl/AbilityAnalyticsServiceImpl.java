@@ -1,5 +1,7 @@
 package com.noncore.assessment.service.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.noncore.assessment.dto.request.AbilityRadarQuery;
 import com.noncore.assessment.dto.request.UpdateAbilityWeightsRequest;
 import com.noncore.assessment.dto.request.AbilityCompareQuery;
@@ -28,10 +30,14 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.*;
+import java.util.regex.Pattern;
 
 @Service
 @Transactional(readOnly = true)
 public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
+
+    private static final ObjectReader RADAR_JSON_READER = new ObjectMapper().readerFor(Object.class);
+    private static final Pattern RADAR_NON_ASCII_LETTERS = Pattern.compile("[^A-Z]");
 
     private static final List<String> DIMENSIONS = List.of(
             "道德认知", "学习态度", "学习能力", "学习方法", "学习成绩"
@@ -640,15 +646,15 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         if (courseId == null) {
             return Collections.emptyMap();
         }
-        List<AbilityReport> reports = abilityReportMapper.selectReportsForRadar(studentId, courseId, start, end, assignmentIds);
+        List<AbilityReportMapper.RadarReportPayload> reports = abilityReportMapper.selectReportsForRadar(studentId, courseId, start, end, assignmentIds);
         if (reports == null || reports.isEmpty()) {
             return Collections.emptyMap();
         }
         Map<String, List<Double>> bucket = new HashMap<>();
-        for (AbilityReport report : reports) {
-            Map<String, Double> extracted = extractDimensionPercentages(report.getTrendsAnalysis());
+        for (AbilityReportMapper.RadarReportPayload report : reports) {
+            Map<String, Double> extracted = extractDimensionPercentages(report.trendsAnalysis());
             if (extracted.isEmpty()) {
-                extracted = extractDimensionPercentages(report.getDimensionScores());
+                extracted = extractDimensionPercentages(report.dimensionScores());
             }
             if (extracted.isEmpty()) {
                 continue;
@@ -930,7 +936,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
     private Map<String, Double> loadFourDimsFromLatestReport(Long studentId, Long courseId, Long assignmentId, Long submissionId) {
         Map<String, Double> out = new HashMap<>();
         try {
-            com.noncore.assessment.entity.AbilityReport rep = abilityService.getLatestAbilityReportByContext(studentId, courseId, assignmentId, submissionId);
+            AbilityReport rep = abilityService.getLatestAbilityReportByContext(studentId, courseId, assignmentId, submissionId);
             if (rep == null) {
                 return out;
             }
@@ -969,7 +975,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
             return result;
         }
         try {
-            Object parsed = new com.fasterxml.jackson.databind.ObjectMapper().readValue(rawJson, Object.class);
+            Object parsed = RADAR_JSON_READER.readValue(rawJson);
             Map<?, ?> dims = resolveDimensionMap(parsed);
             mergeDimensionEntries(result, dims);
         } catch (Exception ignored) {}
@@ -1043,7 +1049,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         if ("学习方法".equals(key)) return "LEARNING_METHOD";
         if ("学习成绩".equals(key)) return "ACADEMIC_GRADE";
         String upper = key.toUpperCase(java.util.Locale.ROOT);
-        String ascii = upper.replaceAll("[^A-Z]", "");
+        String ascii = RADAR_NON_ASCII_LETTERS.matcher(upper).replaceAll("");
         return switch (ascii) {
             case "MORALCOGNITION", "MORALREASONING", "MORALREASONINGSCORE", "MORALITY" -> "MORAL_COGNITION";
             case "LEARNINGATTITUDE", "ATTITUDE", "ATTITUDEDEVELOPMENT" -> "LEARNING_ATTITUDE";

@@ -32,9 +32,11 @@
               <h2 class="text-xl font-semibold">{{ t('student.assignments.submit.uploadTitle') }}</h2>
             </template>
             <file-upload v-if="!readOnly"
+              ref="attachmentPicker"
               :accept="'*'"
               :multiple="true"
               :showPreview="true"
+              :disabled="submissionStore.loading"
               :compact="false"
               :dense="false"
               @files-selected="onFilesSelected"
@@ -72,7 +74,7 @@
             </template>
             {{ t('student.assignments.submit.saveDraft') }}
           </Button>
-          <Button variant="primary" @click="handleSubmit" :disabled="disableActions || pastDue || !form.content">
+          <Button variant="primary" @click="handleSubmit" :disabled="disableActions || isUploading || pastDue || !form.content">
             <template #icon>
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7" /></svg>
             </template>
@@ -175,7 +177,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue';
+import { ref, reactive, onBeforeUnmount, onMounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAssignmentStore } from '@/stores/assignment';
 import { useSubmissionStore } from '@/stores/submission';
@@ -219,7 +221,9 @@ const form = reactive({
 });
 
 const uploadedFiles = ref<FileInfo[]>([]);
-const isUploading = ref(false);
+const attachmentPicker = ref<InstanceType<typeof FileUpload> | null>(null);
+const pendingUploadBatches = ref(0);
+const isUploading = computed(() => pendingUploadBatches.value > 0);
 const grade = ref<any | null>(null);
 const teacherAttachments = ref<any[]>([])
 const latestReport = ref<any|null>(null)
@@ -264,7 +268,17 @@ async function downloadSubmissionFile(file: any) {
   }
 }
 
-const assignment = computed(() => assignmentStore.selectedAssignment);
+// Keep a cached detail only when it belongs to this route (or its resolved legacy ID).
+// The server binds numeric route IDs as Long (e.g. "00701" and "701" are the same).
+const detailKey = (id: unknown) => {
+  const key = String(id)
+  return /^\+?\d+$/.test(key) ? key.replace(/^\+?0*(?=\d)/, '') : key
+}
+const detailId = ref(detailKey(route.params.id))
+const assignment = computed(() => {
+  const detail = assignmentStore.selectedAssignment
+  return detail && detailKey(detail.id) === detailId.value ? detail : null
+})
 const submission = computed(() => {
     const assignmentId = route.params.id as string;
     return submissionStore.submissions.get(assignmentId);
@@ -414,21 +428,26 @@ const statusText = (status: string | undefined) => {
 const onFilesSelected = async (files: File[]) => {
   if (!files || files.length === 0) return;
   const assignmentId = route.params.id as string;
-  isUploading.value = true;
+  pendingUploadBatches.value += 1;
+  let hadFailure = false;
   try {
-    // 顺序上传，收集返回的 fileId
-    for (const f of files) {
-      const info = await fileApi.uploadFile(f, { purpose: 'submission', relatedId: assignmentId });
-      if (info) {
-        uploadedFiles.value.push(info as FileInfo);
-        const newId = String((info as any).id ?? (info as any).fileId ?? '');
-        if (newId) form.fileIds.push(newId);
+    for (const file of files) {
+      try {
+        const info = await fileApi.uploadFile(file, { purpose: 'submission', relatedId: assignmentId });
+        const id = String(info?.id ?? info?.fileId ?? '');
+        if (!info || !id) throw new Error('Missing uploaded file ID');
+        uploadedFiles.value.push(info);
+        form.fileIds.push(id);
+      } catch {
+        hadFailure = true;
+        attachmentPicker.value?.forgetSelectedFile(file);
       }
     }
-  } catch (e) {
-    uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.uploadFailedTitle') as string, message: t('student.assignments.submit.errors.uploadFailedMsg') as string });
+    if (hadFailure) {
+      uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.uploadFailedTitle') as string, message: t('student.assignments.submit.errors.uploadFailedMsg') as string });
+    }
   } finally {
-    isUploading.value = false;
+    pendingUploadBatches.value -= 1;
   }
 };
 
@@ -461,6 +480,7 @@ const handleSaveDraft = async () => {
 };
 
 const handleSubmit = async () => {
+  if (isUploading.value || submissionStore.loading) return;
   if (!form.content) {
     uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.contentEmptyTitle') as string, message: t('student.assignments.submit.errors.contentEmptyMsg') as string });
     return;
@@ -472,42 +492,57 @@ const handleSubmit = async () => {
   }
 };
 
+// 只停止已离开页面的初始化后续读取，不取消在途请求或用户发起的提交。
+let mountActive = true
+onBeforeUnmount(() => { mountActive = false })
+
 onMounted(async () => {
   const assignmentId = route.params.id as string;
   let resolvedId = assignmentId
+  const fetchDetail = (id: string) => {
+    detailId.value = detailKey(id)
+    return assignmentStore.fetchAssignmentById(id, () => mountActive)
+  }
   try {
-    await assignmentStore.fetchAssignmentById(resolvedId);
+    await fetchDetail(resolvedId);
   } catch (e) {
+    if (!mountActive) return
     // 兜底：若当作作业ID获取失败，尝试将路由参数当作“gradeId”，反查 assignmentId 后重定向
     try {
       const gr: any = await gradeApi.getGradeById(assignmentId)
+      if (!mountActive) return
       const aid = String((gr as any)?.assignmentId || (gr as any)?.assignment_id || '')
       if (aid) {
         resolvedId = aid
-        await assignmentStore.fetchAssignmentById(resolvedId)
-        if (resolvedId !== assignmentId) router.replace(`/student/assignments/${resolvedId}/submit`)
+        await fetchDetail(resolvedId)
+        if (mountActive && resolvedId !== assignmentId) router.replace(`/student/assignments/${resolvedId}/submit`)
       }
     } catch {}
     // 若不是成绩ID，再尝试按提交ID反查作业ID
+    if (!mountActive) return
     if (!assignment.value) {
       try {
         const sres: any = await submissionApi.getSubmissionById(assignmentId)
+        if (!mountActive) return
         const sidData = (sres && sres.data !== undefined) ? sres.data : sres
         const aid2 = String((sidData as any)?.assignmentId || (sidData as any)?.assignment_id || '')
         if (aid2) {
           resolvedId = aid2
-          await assignmentStore.fetchAssignmentById(resolvedId)
-          if (resolvedId !== assignmentId) router.replace(`/student/assignments/${resolvedId}/submit`)
+          await fetchDetail(resolvedId)
+          if (mountActive && resolvedId !== assignmentId) router.replace(`/student/assignments/${resolvedId}/submit`)
         }
       } catch {}
     }
   }
+  if (!mountActive) return
   if (!assignment.value) {
     uiStore.showNotification({ type: 'error', title: i18nText('student.assignments.detail.notFoundTitle', '作业不存在'), message: i18nText('student.assignments.detail.notFoundMsg', '该作业可能已被删除或不可访问。') })
     return router.push('/student/assignments')
   }
   await loadLessonBreadcrumbTitle()
+  if (!mountActive) return
   await submissionStore.fetchSubmissionForAssignment(resolvedId);
+  if (!mountActive) return
 
   // 拉取教师附件
   try {
@@ -515,6 +550,7 @@ onMounted(async () => {
     teacherAttachments.value = res?.data || res || []
   } catch {}
 
+  if (!mountActive) return
   if (submission.value) {
     form.content = (submission.value as any)?.content || '';
     const ids = (submission.value as any)?.fileIds;
@@ -526,6 +562,7 @@ onMounted(async () => {
       uploadedFiles.value = (fileInfos as any[]).filter(Boolean) as any;
       } catch {}
     }
+    if (!mountActive) return
     // 无 fileIds 或补充：直接按 submission 关联读取（确保刷新后也能看到附件）
     try {
       const sid = String((submission.value as any)?.id || '')
@@ -539,11 +576,13 @@ onMounted(async () => {
       }
     } catch {}
   }
+  if (!mountActive) return
   // 拉取成绩（用于判断是否被打回/重交截止，以及展示成绩）
   try {
       const sid = authStore.user?.id
       if (sid) {
         const res: any = await gradeApi.getGradeForStudentAssignment(String(sid), resolvedId)
+        if (!mountActive) return
         grade.value = (res && res.data !== undefined) ? res.data : res
       if (displayStatus.value === 'GRADED') {
         const target = Number((grade.value as any)?.score || 0)
@@ -560,6 +599,7 @@ onMounted(async () => {
     }
   } catch {}
 
+  if (!mountActive) return
   // 拉取最新能力报告供展示（若存在）
   try {
     // 优先按上下文获取与本作业/提交关联的最新AI报告
@@ -572,6 +612,7 @@ onMounted(async () => {
     try {
       rep = await abilityApi.getStudentLatestReportByContext(ctxParams)
     } catch {
+      if (!mountActive) return
       rep = await abilityApi.getStudentLatestReport()
     }
     const data = (rep && rep.data !== undefined) ? rep.data : rep

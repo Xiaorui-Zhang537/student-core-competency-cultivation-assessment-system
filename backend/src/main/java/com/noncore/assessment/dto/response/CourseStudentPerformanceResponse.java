@@ -1,5 +1,6 @@
 package com.noncore.assessment.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -18,6 +19,10 @@ public class CourseStudentPerformanceResponse {
     private Integer page;
     private Integer size;
     private List<CourseStudentPerformanceItem> items;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private List<StudentOption> studentOptions;
+
+    public record StudentOption(Long studentId, String studentName) {}
 
     // Aggregated stats for the current filtered result set (not just current page)
     private Integer averageProgress; // 0-100

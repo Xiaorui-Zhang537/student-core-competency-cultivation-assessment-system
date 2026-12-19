@@ -470,7 +470,9 @@ const auth = useAuthStore()
 const behaviorRange = ref<'7d' | '30d'>('30d')
 
 type Point = { x: string; y: number }
-const initialAnalysisReady = ref(false)
+// 首次作业请求由挂载流程负责；后续选择（包括切回原课程）交给 watcher。
+let initialCourseVersion: number | null = null
+let viewActive = true
 
 type EnrolledCourseItem = { id: string; title: string }
 
@@ -490,6 +492,13 @@ const insightsItems = ref<any[]>([])
 let radarRefreshScheduled = false
 const radarRef = ref<any>(null)
 const latestFeedback = ref<{ title: string; feedback: string; gradedAt?: string } | null>(null)
+// 两种反馈来源共享同一张卡片；快速切回原课程也不能接受上一轮响应。
+let courseSelectionVersion = 0
+watch(selectedCourseId, () => {
+  courseSelectionVersion++
+  latestFeedback.value = null
+  trends.value.score = []
+}, { flush: 'sync' })
 const themeVersion = ref(0)
 let themeListenerBound = false
 let themeChangedHandler: (() => void) | null = null
@@ -572,18 +581,19 @@ const courseAvgScore = computed(() => {
 async function fetchCourseAssignments() {
   courseAssignments.value = []
   if (!selectedCourseId.value) return
+  const version = courseSelectionVersion
   try {
     const courseIdStr = String(selectedCourseId.value)
-    // 并行：课程作业 + 该课程下我的成绩
+    // 成绩返回后再取作业，避免展示较早的作业快照。
     const [{ assignmentApi }, gradesResp] = await Promise.all([
       import('@/api/assignment.api'),
-      auth.user?.id ? gradeApi.getGradesByStudent(String(auth.user.id), { page: 1, size: 500, courseId: selectedCourseId.value as any }) : Promise.resolve(null as any)
+      auth.user?.id ? gradeApi.getGradesByStudent(String(auth.user.id), { page: 1, size: 500, courseId: courseIdStr }) : Promise.resolve(null as any)
     ])
 
-    const [assignRes, gradeRes] = await Promise.all([
-      assignmentApi.getAssignmentsByCourse(courseIdStr, { page: 1, size: 1000 } as any),
-      Promise.resolve(gradesResp)
-    ])
+    if (version !== courseSelectionVersion) return
+    const assignRes = await assignmentApi.getAssignmentsByCourse(courseIdStr, { page: 1, size: 1000 } as any)
+    const gradeRes = gradesResp
+    if (version !== courseSelectionVersion) return
 
     const unwrapItems = (res: any) => res?.data?.items?.items ?? res?.data?.items ?? res?.items ?? (Array.isArray(res) ? res : [])
 
@@ -621,6 +631,7 @@ async function fetchCourseAssignments() {
     })
     latestFeedback.value = latest
   } catch {
+    if (version !== courseSelectionVersion) return
     courseAssignments.value = []
     latestFeedback.value = null
   }
@@ -1021,12 +1032,13 @@ function getOverall(obj: any): any {
   return null
 }
 
-async function fetchLatestAiFeedback() {
+async function fetchLatestAiFeedback(version: number) {
   try {
-    if (!selectedCourseId.value) { return }
+    if (version !== courseSelectionVersion || !selectedCourseId.value) return
     const selectedId = String(selectedCourseId.value)
     const ctx: any = { courseId: selectedId }
     const rep: any = await abilityApi.getStudentLatestReportByContext(ctx)
+    if (version !== courseSelectionVersion) return
     const data: any = (rep && rep.data !== undefined) ? rep.data : rep
     if (!data) { return }
     // 若后端返回了 courseId 且与当前选择不一致，则不展示
@@ -1225,18 +1237,22 @@ function runIdle(task: () => void) {
 
 // 课程切换：刷新作业与趋势（仪表盘交由 GaugeChart 自身监听大小/可见性）
 watch(() => selectedCourseId.value, async () => {
-  if (!initialAnalysisReady.value) return
+  const version = courseSelectionVersion
+  if (initialCourseVersion === null || initialCourseVersion === version) return
   await fetchCourseAssignments()
-  loadScoreTrend()
+  if (version !== courseSelectionVersion) return
+  loadScoreTrend(version)
   runIdle(() => { loadHoursTrend() })
-  runIdle(() => { fetchLatestAiFeedback() })
+  runIdle(() => { fetchLatestAiFeedback(version) })
 })
 
-async function loadScoreTrend() {
+async function loadScoreTrend(version: number) {
+  if (version !== courseSelectionVersion) return
   try {
     const studentId = auth.user?.id
     if (!studentId || !selectedCourseId.value) { trends.value.score = []; return }
-    const resp: any = await gradeApi.getGradesByStudent(String(studentId), { page: 1, size: 1000, courseId: selectedCourseId.value as any })
+    const resp: any = await gradeApi.getGradesByStudent(String(studentId), { page: 1, size: 1000, courseId: selectedCourseId.value })
+    if (version !== courseSelectionVersion) return
     const unwrap = (r: any) => r?.data?.items?.items ?? r?.data?.items ?? r?.items ?? (Array.isArray(r) ? r : [])
     const list = unwrap(resp) as any[]
 
@@ -1261,7 +1277,7 @@ async function loadScoreTrend() {
       y: Number(g?.score ?? g?.percentage ?? 0) || 0
     }))
   } catch {
-    trends.value.score = []
+    if (version === courseSelectionVersion) trends.value.score = []
   }
 }
 
@@ -1323,8 +1339,10 @@ onMounted(async () => {
   const locRaw = String(i18n.global.locale.value)
   const loc = (locRaw === 'zh' ? 'zh-CN' : (locRaw === 'en' ? 'en-US' : (locRaw as 'zh-CN' | 'en-US')))
   await loadLocaleMessages(loc, ['student'])
+  if (!viewActive) return
   // 仅加载学生自己报名课程，同时预载能力目标所需字典和目标列表
   await Promise.all([fetchEnrolledCourses(), loadGoalDimensions(), loadGoals()])
+  if (!viewActive) return
   if (!selectedCourseId.value) {
     selectedCourseId.value = enrolledCourses.value[0] ? String(enrolledCourses.value[0].id) : null
   }
@@ -1332,18 +1350,27 @@ onMounted(async () => {
   if (!courseStore.courses.length) {
     try { await courseStore.fetchCourses({ page: 1, size: 100 }) } catch {}
   }
+  if (!viewActive) return
+  const version = courseSelectionVersion
+  initialCourseVersion = version
   await fetchCourseAssignments()
+  if (!viewActive) return
   // 先不急于渲染，等待一次 tick 确保容器挂载
   await nextTick()
+  if (!viewActive) return
   await Promise.all([load(), loadRadar(), loadInsights()])
   // 数据入位后再次稳态渲染（避免首次 loading 切换造成实例被销毁）
   await nextTick()
+  if (!viewActive) return
   observeLazySections()
   await scrollToGoalsSection(false)
-  await loadScoreTrend()
-  runIdle(() => { loadHoursTrend() })
-  runIdle(() => { fetchLatestAiFeedback() })
-  initialAnalysisReady.value = true
+  if (!viewActive) return
+  await loadScoreTrend(version)
+  if (!viewActive) return
+  if (version === courseSelectionVersion) {
+    runIdle(() => { loadHoursTrend() })
+    runIdle(() => { fetchLatestAiFeedback(version) })
+  }
   // 监听全局主题事件：切换中隐藏可能的 tooltip；切换完成后重绘仪表并重算颜色
   if (!themeListenerBound) {
     themeChangedHandler = () => { themeVersion.value++ }
@@ -1394,6 +1421,8 @@ watch(
 )
 
 onUnmounted(() => {
+  viewActive = false
+  courseSelectionVersion++
   if (lazySectionObserver) {
     try { lazySectionObserver.disconnect() } catch {}
     lazySectionObserver = null

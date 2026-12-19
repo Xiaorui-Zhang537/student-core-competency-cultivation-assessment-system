@@ -9,7 +9,7 @@ export const courseApi = {
     return api.get('/courses', { params });
   },
 
-  getCourseById: (id: number): Promise<CourseDetailed> => {
+  getCourseById: (id: number | string): Promise<CourseDetailed> => {
     return api.get(`/courses/${id}`);
   },
 

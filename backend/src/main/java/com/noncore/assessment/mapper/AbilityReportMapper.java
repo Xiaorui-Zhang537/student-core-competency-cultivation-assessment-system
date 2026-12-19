@@ -125,7 +125,9 @@ public interface AbilityReportMapper {
     /**
      * 雷达统计使用：按课程/学生/作业筛选AI报告
      */
-    List<AbilityReport> selectReportsForRadar(@Param("studentId") Long studentId,
+    record RadarReportPayload(Long id, String dimensionScores, String trendsAnalysis) {}
+
+    List<RadarReportPayload> selectReportsForRadar(@Param("studentId") Long studentId,
                                               @Param("courseId") Long courseId,
                                               @Param("start") LocalDateTime start,
                                               @Param("end") LocalDateTime end,

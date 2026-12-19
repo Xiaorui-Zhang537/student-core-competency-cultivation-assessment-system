@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref, computed } from 'vue';
+import { ref } from 'vue';
 import { teacherApi } from '@/api/teacher.api';
 import type { CourseAnalyticsData, ClassPerformanceData } from '@/types/teacher';
 import { useUIStore } from './ui';
@@ -41,32 +41,30 @@ export const useTeacherStore = defineStore('teacher', () => {
   // State
   const courseAnalytics = ref<CourseAnalyticsData>({ ...defaultCourseAnalytics });
   const classPerformance = ref<ClassPerformanceData>({ ...defaultClassPerformance });
-  const loading = computed(() => uiStore.loading);
+  const loading = ref(false);
+  const overviewReady = ref(false);
+  let overviewSequence = 0;
 
-  // Actions
-  // 移除学生进度分页逻辑，统一使用课程学生表现端点
+  const fetchCourseOverview = async (courseId: string) => {
+    const sequence = ++overviewSequence;
+    loading.value = true;
+    overviewReady.value = false;
+    courseAnalytics.value = { ...defaultCourseAnalytics };
+    classPerformance.value = { ...defaultClassPerformance };
 
-  const fetchCourseAnalytics = async (courseId: string) => {
-    const response = await handleApiCall(
-      () => teacherApi.getCourseAnalytics(courseId),
-      uiStore,
-      '获取课程分析数据失败'
-    );
-    if (response) {
-      const data = unwrap<CourseAnalyticsData>(response);
-      courseAnalytics.value = { ...defaultCourseAnalytics, ...data };
-    }
-  };
-
-  const fetchClassPerformance = async (courseId: string) => {
-    const response = await handleApiCall(
-      () => teacherApi.getClassPerformance(courseId),
-      uiStore,
-      '获取班级表现数据失败'
-    );
-    if (response) {
-      const data = unwrap<ClassPerformanceData>(response);
-      classPerformance.value = { ...defaultClassPerformance, ...data };
+    // 指标卡和图表作为一组，只接受最后一次切课的结果。
+    try {
+      const [analytics, performance] = await Promise.all([
+        handleApiCall(() => teacherApi.getCourseAnalytics(courseId), uiStore, '获取课程分析数据失败'),
+        handleApiCall(() => teacherApi.getClassPerformance(courseId), uiStore, '获取班级表现数据失败'),
+      ]);
+      if (sequence !== overviewSequence) return false;
+      overviewReady.value = Boolean(analytics);
+      if (analytics) courseAnalytics.value = { ...defaultCourseAnalytics, ...unwrap<CourseAnalyticsData>(analytics) };
+      if (performance) classPerformance.value = { ...defaultClassPerformance, ...unwrap<ClassPerformanceData>(performance) };
+      return true;
+    } finally {
+      if (sequence === overviewSequence) loading.value = false;
     }
   };
 
@@ -74,7 +72,7 @@ export const useTeacherStore = defineStore('teacher', () => {
     courseAnalytics,
     classPerformance,
     loading,
-    fetchCourseAnalytics,
-    fetchClassPerformance,
+    overviewReady,
+    fetchCourseOverview,
   };
 });

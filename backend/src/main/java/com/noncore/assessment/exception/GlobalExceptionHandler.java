@@ -86,7 +86,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<ApiResponse<Object>> handleValidationException(MethodArgumentNotValidException e) {
-        logger.warn("参数验证失败: {}", e.getMessage());
+        logger.warn("参数验证失败: 错误数={}", e.getBindingResult().getErrorCount());
         
         Map<String, String> errors = new HashMap<>();
         e.getBindingResult().getAllErrors().forEach(error -> {
@@ -104,7 +104,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(BindException.class)
     public ResponseEntity<ApiResponse<Object>> handleBindException(BindException e) {
-        logger.warn("参数绑定失败: {}", e.getMessage());
+        logger.warn("参数绑定失败: 错误数={}", e.getErrorCount());
         
         Map<String, String> errors = new HashMap<>();
         e.getBindingResult().getAllErrors().forEach(error -> {
@@ -122,10 +122,10 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(ConstraintViolationException.class)
     public ResponseEntity<ApiResponse<Object>> handleConstraintViolationException(ConstraintViolationException e) {
-        logger.warn("约束验证失败: {}", e.getMessage());
-        
-        Map<String, String> errors = new HashMap<>();
         Set<ConstraintViolation<?>> violations = e.getConstraintViolations();
+        logger.warn("约束验证失败: 错误数={}", violations.size());
+
+        Map<String, String> errors = new HashMap<>();
         for (ConstraintViolation<?> violation : violations) {
             String fieldName = violation.getPropertyPath().toString();
             String errorMessage = violation.getMessage();
@@ -144,8 +144,7 @@ public class GlobalExceptionHandler {
         Class<?> requiredType = e.getRequiredType();
         String typeName = requiredType != null ? requiredType.getSimpleName() : "未知类型";
         
-        logger.warn("参数类型不匹配: {} - 期望类型: {}, 实际值: {}", 
-                   e.getName(), typeName, e.getValue());
+        logger.warn("参数类型不匹配");
         
         String message = String.format("参数 '%s' 类型错误，期望 %s 类型", 
                                      e.getName(), typeName);

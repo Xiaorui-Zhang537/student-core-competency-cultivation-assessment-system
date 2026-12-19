@@ -61,6 +61,8 @@ export interface CourseStudentPerformanceItem {
   radarClassification?: string;
 }
 
+export type CourseStudentOption = Pick<CourseStudentPerformanceItem, 'studentId' | 'studentName'>;
+
 export interface CourseStudentPerformanceResponse {
   courseId: number;
   courseTitle: string;
@@ -68,6 +70,7 @@ export interface CourseStudentPerformanceResponse {
   page: number;
   size: number;
   items: CourseStudentPerformanceItem[];
+  studentOptions?: CourseStudentOption[];
   averageProgress?: number;
   averageGrade?: number;
   activeStudents?: number;
