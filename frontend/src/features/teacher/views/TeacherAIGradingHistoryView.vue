@@ -87,7 +87,7 @@
       @cancel="confirmDialog.onCancel"
     />
 
-    <glass-modal v-if="detail" :title="detail.fileName || '记录'" size="xl" :hideScrollbar="true" heightVariant="max" @close="detail=null">
+    <glass-modal v-if="detail" :title="detail.fileName || '记录'" size="xl" :hideScrollbar="true" heightVariant="max" @close="closeDetail">
       <div v-if="parsed" ref="detailRef" data-export-root="1" class="space-y-4">
         <card padding="sm" tint="secondary">
           <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.overall') }}</h4>
@@ -134,7 +134,7 @@
         <Button size="sm" variant="primary" @click="exportDetailAsText" :disabled="!parsed"><arrow-down-tray-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.exportText') || '导出文本' }}</Button>
         <Button size="sm" variant="success" @click="exportDetailAsPng" :disabled="!parsed"><arrow-down-tray-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.exportPng') || '导出 PNG' }}</Button>
         <Button size="sm" variant="purple" @click="exportDetailAsPdf" :disabled="!parsed"><arrow-down-tray-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.exportPdf') || '导出 PDF' }}</Button>
-        <Button size="sm" variant="secondary" @click="detail=null"><x-mark-icon class="w-4 h-4 mr-1" />{{ t('teacher.aiGrading.picker.close') || '关闭' }}</Button>
+        <Button size="sm" variant="secondary" @click="closeDetail"><x-mark-icon class="w-4 h-4 mr-1" />{{ t('teacher.aiGrading.picker.close') || '关闭' }}</Button>
       </template>
     </glass-modal>
   </div>
@@ -209,9 +209,16 @@ async function onPageSizeChange(s: number) {
   page.value = 1
   await load()
 }
+// 手动选择或关闭详情后，较早的响应不能再打开弹窗。
+let detailIntent = 0
+function closeDetail() {
+  ++detailIntent
+  detail.value = null
+}
 const openDetail = async (it: any) => {
+  const intent = ++detailIntent
   const resp: any = await aiGradingApi.getHistoryDetail(it.id)
-  detail.value = (resp?.data ?? resp) || it
+  if (intent === detailIntent) detail.value = (resp?.data ?? resp) || it
 }
 function goBack(){
   const q: any = {}
@@ -716,14 +723,15 @@ function buildHolisticFeedback(out: any): string {
 }
 
 onMounted(async () => {
+  const intent = detailIntent
   await load()
   // 若从评分页带入 openId，则自动打开详情
   const q = router.currentRoute.value.query as any
   const openId = q?.openId
-  if (openId) {
+  if (openId && intent === detailIntent) {
     try {
       const resp: any = await aiGradingApi.getHistoryDetail(String(openId))
-      detail.value = (resp?.data ?? resp)
+      if (intent === detailIntent) detail.value = (resp?.data ?? resp)
     } catch {}
   }
 })
