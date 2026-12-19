@@ -167,7 +167,7 @@
               <div class="flex items-center gap-2">
                 <badge v-if="isEnrollClosed(course)" size="sm" variant="warning">{{ t('student.courses.enrollClosed') || '报名已截止' }}</badge>
                 <Button
-                  v-if="isEnrolled(String(course.id))"
+                  v-if="enrolledCourseIds.has(String(course.id))"
                   size="sm"
                   variant="danger"
                   :loading="enrollingId === `un-${String(course.id)}`"
@@ -402,10 +402,7 @@ const confirmEnrollWithKey = async () => {
   }
 }
 
-const isEnrolled = (courseId: string) => {
-  // Assuming myCourses contains course objects with string IDs
-  return coursesSafe.value.some((c: StudentCourse) => String(c.id) === courseId);
-};
+const enrolledCourseIds = computed(() => new Set(coursesSafe.value.map(course => String(course.id))));
 
 function isEnrollClosed(course: any): boolean {
   try {
