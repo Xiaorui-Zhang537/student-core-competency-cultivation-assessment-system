@@ -1,0 +1,138 @@
+"""Native classroom report parity on dated synthetic radar history and mixed cache paths."""
+import argparse
+from pathlib import Path
+import shutil
+import signal
+import tempfile
+
+import check
+import course_report
+import journey
+from profile_report_selects import select_count
+
+
+def seed(mysql):
+    course_report.add_pagination_roster(mysql)
+    mysql.sql("""INSERT INTO courses(id,title,teacher_id,status)
+        VALUES (8,'Independent course fixture',9,'published');
+        INSERT INTO assignments(id,course_id,teacher_id,title,status,assignment_type)
+        VALUES (2058,8,9,'Independent exercise', 'published','normal');
+        INSERT INTO submissions(id,assignment_id,student_id,content,status)
+        VALUES (3103,1058,2003,'Synthetic submission link','submitted');
+        INSERT INTO grades(student_id,assignment_id,score,max_score,status)
+        VALUES (2001,1058,45,60,'published'),(2005,1058,72,80,'published'),
+               (2006,2058,99,100,'published');
+        INSERT INTO ability_dimensions(id,name,code,category)
+        VALUES (8101,'学习态度','LEARNING_ATTITUDE','soft')
+        ON DUPLICATE KEY UPDATE code=code;
+        INSERT INTO student_abilities(student_id,dimension_id,current_score)
+        SELECT 2004,id,4.20 FROM ability_dimensions WHERE code='LEARNING_ATTITUDE';
+        INSERT INTO ability_reports
+          (student_id,report_type,title,overall_score,report_period_start,report_period_end,
+           dimension_scores,trends_analysis,course_id,assignment_id,submission_id,created_at)
+        VALUES
+        (2001,'ai','Direct report A',80,CURRENT_DATE,CURRENT_DATE,
+         JSON_OBJECT('moral_reasoning',4,'attitude',71),NULL,7,1058,NULL,'2026-01-01 12:00:00'),
+        (2001,'ai','Direct report B',80,CURRENT_DATE,CURRENT_DATE,
+         JSON_OBJECT('moral_reasoning',90,'attitude',10),
+         JSON_OBJECT('overall',JSON_OBJECT('dimension_averages',JSON_OBJECT('moral_reasoning',100,'attitude',89))),
+         7,1058,NULL,'2026-01-02 12:00:00'),
+        (2002,'ai','Legacy via assignment',80,CURRENT_DATE,CURRENT_DATE,
+         JSON_OBJECT('学习能力',82),NULL,NULL,1058,NULL,'2026-01-02 12:00:00'),
+        (2002,'ai','Nonmatching course',80,CURRENT_DATE,CURRENT_DATE,
+         JSON_OBJECT('学习能力',99),NULL,8,2058,NULL,'2026-01-03 12:00:00'),
+        (2003,'ai','Legacy via submission',80,CURRENT_DATE,CURRENT_DATE,
+         JSON_OBJECT('strategy',3.80),NULL,NULL,NULL,3103,'2026-01-02 12:00:00'),
+        (2004,'ai','Partial snapshot and legacy supplement',80,CURRENT_DATE,CURRENT_DATE,
+         JSON_OBJECT('attitude',99,'strategy',70),NULL,NULL,1058,NULL,'2026-01-02 12:00:00'),
+        (2006,'ai','Other course only',80,CURRENT_DATE,CURRENT_DATE,
+         JSON_OBJECT('学习方法',99),NULL,8,2058,NULL,'2026-01-02 12:00:00'),
+        (2007,'monthly','Not an AI report',80,CURRENT_DATE,CURRENT_DATE,
+         JSON_OBJECT('学习方法',99),NULL,7,1058,NULL,'2026-01-02 12:00:00');""".encode())
+
+
+def verify(port, db):
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    route = course_report.REPORT
+    expected = {
+        2001: (90, 80, 0, 0, 75),   # mean of both direct reports, trend-over-raw priority, 45/60
+        2002: (0, 0, 82, 0, 0),    # legacy assignment, ignore newer other-course report
+        2003: (0, 0, 0, 76, 0),    # legacy submission, 3.8 -> 76
+        2004: (0, 84, 0, 70, 0),   # snapshot wins existing field; latest supplies missing field
+        2005: (0, 0, 0, 0, 90),    # grade only, 72/80
+        2006: (0, 0, 0, 0, 0),     # unrelated history and grade
+        2007: (0, 0, 0, 0, 0),     # monthly isn't an AI report
+    }
+
+    def measure(read):
+        prior = select_count(db)
+        value = read()
+        return value, select_count(db) - prior
+
+    by_role = []
+    metrics = {}
+    for login, uid, role in [("fixtureteacher", 9, "teacher"), ("fixtureadmin", 101, "admin")]:
+        tok = journey.login(login, uid, role)
+        page = lambda: journey.api(route + "?sortBy=radar&size=20", tok)
+        prior_bytes = sent_bytes(db)
+        first, cold = measure(page)
+        delta_bytes = sent_bytes(db) - prior_bytes
+        warm_result, warm = measure(page)
+        csv = course_report.download(route + "/export?sortBy=radar", tok)
+        assert first == warm_result and first["total"] == len(csv) == 11
+        assert 0 < warm < cold, (role, cold, warm)
+        assert [str(row["studentId"]) for row in first["items"]] == [row["studentId"] for row in csv]
+        for item, line in zip(first["items"], csv):
+            sid = int(item["studentId"])
+            want = expected.get(sid, (0, 0, 0, 0, 0))
+            codes = course_report.DIMENSIONS
+            assert tuple(item["dimensionScores"][code] for code in codes) == want, (role, sid, item)
+            assert tuple(float(line[f"{code}_score"]) for code in codes) == want
+            assert item["averageGrade"] == float(line["averageGrade"]) == want[-1]
+        by_role.append((first, csv))
+        metrics[role] = (cold, warm, delta_bytes)
+        print(f"PASS {role}: native cold/warm SELECT {cold}/{warm}; API, CSV and seven history cases match")
+    assert by_role[0] == by_role[1], "Teacher and administrator report outputs differ"
+    return by_role[0], metrics
+
+
+def sent_bytes(db):
+    key, value = db.sql(b"SHOW GLOBAL STATUS LIKE 'Bytes_sent';").split("\t")
+    assert key == "Bytes_sent"
+    return int(value)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("jar", type=Path)
+    p.add_argument("--sha", required=True)
+    p.add_argument("--java", required=True)
+    p.add_argument("--image", required=True)
+    args = p.parse_args()
+    check.require(__debug__, "Run with assertions enabled.")
+    with tempfile.TemporaryDirectory(prefix="stucore-mixed-radar-") as tmp:
+        root = Path(tmp)
+        jar = root / "candidate.jar"
+        shutil.copyfile(args.jar.resolve(strict=True), jar)
+        schema = check.preflight(jar, args.sha)
+        db = check.DisposableMySql(root, args.image)
+        env = check.clean_environment(root)
+        try:
+            jdbc = db.create()
+            check.initialize(db, *schema)
+            seed(db)
+            java_tmp, cfg = check.app_options(root)
+            cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
+            with check.application(args.java, [f"-Djava.io.tmpdir={java_tmp}", "-jar", str(jar), *cfg],
+                                   check.database_environment(env, jdbc, db.app_pass), root) as port:
+                verify(port, db)
+        finally:
+            db.close()
+    print("PASS mixed radar baseline with exact role/cache/CSV parity")
+
+
+if __name__ == "__main__":
+    def stop(_number, _frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)
+    main()

@@ -1,0 +1,176 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
+index a4eda17..d910749 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
+@@ -4,2 +4,3 @@ import com.noncore.assessment.entity.LessonProgress;
+ import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
++import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
+ import org.apache.ibatis.annotations.Mapper;
+@@ -52,2 +53,6 @@ public interface LessonProgressMapper {
+
++    /** 批量汇总课程报表的进度记录，不读取笔记正文。 */
++    List<StudentLessonActivityGroup> selectLessonActivityGroups(@Param("studentIds") List<Long> studentIds,
++                                                                 @Param("courseId") Long courseId);
++
+     /**
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentLessonActivityGroup.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentLessonActivityGroup.java
+new file mode 100644
+index 0000000..7e5550b
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentLessonActivityGroup.java
+@@ -0,0 +1,8 @@
++package com.noncore.assessment.mapper.projection;
++
++import java.time.LocalDateTime;
++
++/** Keep the same JDBC Boolean conversion as the original detailed result. */
++public record StudentLessonActivityGroup(Long studentId, Boolean completed, Long rowCount,
++                                         LocalDateTime lastStudiedAt) {
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
+index 87a375e..5dedb71 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
+@@ -17,2 +17,3 @@ import com.noncore.assessment.mapper.*;
+ import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
++import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
+ import com.noncore.assessment.service.AbilityAnalyticsService;
+@@ -220,2 +221,3 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+         Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
++        Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
+
+@@ -238,14 +240,5 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+             Integer totalLessons = lessonMapper.countLessonsByCourse(courseId);
+-            // 统计完成章节数
+-            List<com.noncore.assessment.entity.LessonProgress> lpList = lessonProgressMapper.selectByStudentAndCourse(s.getId(), courseId);
+-            Integer completedLessons = 0;
+-            java.time.LocalDateTime lpLastStudiedAt = null;
+-            if (lpList != null && !lpList.isEmpty()) {
+-                completedLessons = (int) lpList.stream().filter(p -> Boolean.TRUE.equals(p.getCompleted())).count();
+-                lpLastStudiedAt = lpList.stream()
+-                        .map(com.noncore.assessment.entity.LessonProgress::getLastStudiedAt)
+-                        .filter(Objects::nonNull)
+-                        .max(java.time.LocalDateTime::compareTo)
+-                        .orElse(null);
+-            }
++            ReportLessonActivity activityRow = lessonActivity.getOrDefault(s.getId(), EMPTY_LESSON_ACTIVITY);
++            int completedLessons = activityRow.completedCount();
++            LocalDateTime lpLastStudiedAt = activityRow.lastStudiedAt();
+
+@@ -423,2 +416,27 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+
++    private static final ReportLessonActivity EMPTY_LESSON_ACTIVITY = new ReportLessonActivity(0, null);
++
++    private record ReportLessonActivity(int completedCount, LocalDateTime lastStudiedAt) {
++        ReportLessonActivity merge(ReportLessonActivity other) {
++            LocalDateTime latest = lastStudiedAt == null
++                    || (other.lastStudiedAt != null && other.lastStudiedAt.isAfter(lastStudiedAt))
++                    ? other.lastStudiedAt : lastStudiedAt;
++            return new ReportLessonActivity(completedCount + other.completedCount, latest);
++        }
++    }
++
++    private Map<Long, ReportLessonActivity> collectLessonActivity(Long courseId, List<User> students) {
++        List<Long> ids = students.stream().map(User::getId).distinct().toList();
++        Map<Long, ReportLessonActivity> activity = new HashMap<>();
++        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
++            List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
++            for (StudentLessonActivityGroup group : lessonProgressMapper.selectLessonActivityGroups(batch, courseId)) {
++                int completed = Boolean.TRUE.equals(group.completed()) ? group.rowCount().intValue() : 0;
++                activity.merge(group.studentId(), new ReportLessonActivity(completed, group.lastStudiedAt()),
++                        ReportLessonActivity::merge);
++            }
++        }
++        return activity;
++    }
++
+     private Map<Long, LocalDateTime> latestSubmissions(List<User> students, Set<Long> assignmentIds) {
+diff --git a/backend/src/main/resources/mapper/LessonProgressMapper.xml b/backend/src/main/resources/mapper/LessonProgressMapper.xml
+index a99f16a..5b56e4e 100644
+--- a/backend/src/main/resources/mapper/LessonProgressMapper.xml
++++ b/backend/src/main/resources/mapper/LessonProgressMapper.xml
+@@ -25,2 +25,12 @@
+
++    <resultMap id="StudentLessonActivityGroupMap"
++               type="com.noncore.assessment.mapper.projection.StudentLessonActivityGroup">
++        <constructor>
++            <arg column="student_id" javaType="java.lang.Long"/>
++            <arg column="completed" javaType="java.lang.Boolean"/>
++            <arg column="row_count" javaType="java.lang.Long"/>
++            <arg column="last_studied_at" javaType="java.time.LocalDateTime"/>
++        </constructor>
++    </resultMap>
++
+     <!-- 基础字段 -->
+@@ -91,2 +101,11 @@
+
++    <select id="selectLessonActivityGroups" resultMap="StudentLessonActivityGroupMap">
++        SELECT student_id, completed, COUNT(*) AS row_count, MAX(last_studied_at) AS last_studied_at
++        FROM lesson_progress
++        WHERE course_id = #{courseId}
++          AND student_id IN
++          <foreach collection="studentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
++        GROUP BY student_id, completed
++    </select>
++
+     <!-- 最近学习章节列表 -->
+diff --git a/backend/src/test/java/com/noncore/assessment/mapper/StudentLessonActivityGroupsTest.java b/backend/src/test/java/com/noncore/assessment/mapper/StudentLessonActivityGroupsTest.java
+new file mode 100644
+index 0000000..32aa478
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/mapper/StudentLessonActivityGroupsTest.java
+@@ -0,0 +1,54 @@
++package com.noncore.assessment.mapper;
++
++import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
++import org.apache.ibatis.builder.xml.XMLMapperBuilder;
++import org.apache.ibatis.io.Resources;
++import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
++import org.apache.ibatis.mapping.Environment;
++import org.apache.ibatis.session.Configuration;
++import org.apache.ibatis.session.SqlSessionFactoryBuilder;
++import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
++import org.junit.jupiter.api.Test;
++
++import java.time.LocalDateTime;
++import java.util.List;
++import java.util.Set;
++import java.util.UUID;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++
++class StudentLessonActivityGroupsTest {
++    @Test
++    void keepsNullAndIncompleteGroupsForLastActivityAndScopesByRosterAndCourse() throws Exception {
++        var db = new UnpooledDataSource("org.h2.Driver",
++                "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL", "sa", "");
++        try (var keeper = db.getConnection(); var sql = keeper.createStatement()) {
++            sql.execute("CREATE TABLE lesson_progress (student_id BIGINT, course_id BIGINT,"
++                    + " completed BOOLEAN, last_studied_at DATETIME)");
++            sql.execute("""
++                    INSERT INTO lesson_progress VALUES
++                    (1,7,TRUE,'2026-01-02 12:00:00'),
++                    (1,7,TRUE,'2026-01-01 12:00:00'),
++                    (1,7,FALSE,NULL),
++                    (1,7,NULL,'2026-01-04 12:00:00'),
++                    (1,8,TRUE,'2027-01-01 12:00:00'),
++                    (3,7,TRUE,'2027-01-02 12:00:00')
++                    """);
++            var config = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
++            String resource = "mapper/LessonProgressMapper.xml";
++            try (var xml = Resources.getResourceAsStream(resource)) {
++                new XMLMapperBuilder(xml, config, resource, config.getSqlFragments()).parse();
++            }
++            try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
++                var mapper = session.getMapper(LessonProgressMapper.class);
++                var rows = mapper.selectLessonActivityGroups(List.of(1L, 2L), 7L);
++                assertEquals(3, rows.size());
++                assertEquals(Set.of(
++                        new StudentLessonActivityGroup(1L, true, 2L, LocalDateTime.parse("2026-01-02T12:00")),
++                        new StudentLessonActivityGroup(1L, false, 1L, null),
++                        new StudentLessonActivityGroup(1L, null, 1L, LocalDateTime.parse("2026-01-04T12:00"))
++                ), Set.copyOf(rows));
++            }
++        }
++    }
++}

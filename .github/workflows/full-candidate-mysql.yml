@@ -1,0 +1,182 @@
+name: Full candidate MySQL acceptance (isolated)
+# Validate administrator report viewer request ownership.
+
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/full-candidate-mysql.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  classroom:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - name: Reassemble exact draft candidate without an old overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          mkdir -p "$root/git" "$root/app" "$root/old" "$root/verify" "$root/front-before" "$root/teacher-before"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          submission=390b3c4b4d7ed4005e48cfef60d524a917b94585
+          teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
+          frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
+          earlier=151cde61d42a1d76ec80c0236183e348452d1344
+          earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
+          expected_tree=5adf0723f15981a8e5669c8ba67db70ce81b9396
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
+          x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
+          combined=$(printf '%s\n' 'Ephemeral candidate merge' | git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$x" -p "$reconstruction" -p "$grading")
+          tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
+          test "$tree" = "$expected_tree"
+          echo "Verified combined source tree: $tree"
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 00d0b92102ddbcceb273dc6fc41fc078aa87b352
+          git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
+          frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
+          test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
+          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:frontend")" = ecc64ea30d3aca6b0e03e6017ba9eb703b94d031
+          # Both administrator bundles use the same running candidate backend.
+          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:backend")" = 3e810ce019ee29cb80b2318901b8ddeb2ff82ee7
+          git -C "$root/git" archive "$frontend_baseline_tree" frontend | tar -x -C "$root/front-before"
+          teacher_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$teacher_before")
+          test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
+          # Only the teacher baseline frontend is built; both bundles use the candidate server.
+          test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 9b5104692bccbd3fd74d54551612ac04a86b8e53
+          git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
+          old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
+          test "$old" = "$earlier_tree"
+          echo "Verified earlier combined source tree: $old"
+          git -C "$root/git" archive "$old" backend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql scripts/engineering/teacher-roster-browser.cjs scripts/engineering/teacher-roster.cjs | tar -x -C "$root/verify"
+
+      - name: Build and preflight both complete Spring Boot JARs
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test -x "$JAVA_HOME/bin/java"
+          java -version
+          mvn -B -ntp -f "$root/app/backend/pom.xml" clean verify
+          mvn -B -ntp -f "$root/old/backend/pom.xml" clean verify
+          sha256sum "$root/old/backend/target/student-assessment-system-1.0.5.jar" | cut -d ' ' -f1 > "$root/old.sha256"
+          jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
+          sha=$(sha256sum "$jar" | cut -d ' ' -f1)
+          printf '%s\n' "$sha" > "$root/jar.sha256"
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          python3 -m unittest discover -s "$kit" -p 'test_*.py' -v
+          python3 "$kit/check.py" "$jar" --expected-sha256 "$sha"
+          python3 "$kit/check_openapi.py" --java "$JAVA_HOME_17_X64/bin/java" --jar "$jar" --sha256 "$sha" --expect generated --require-dialect 3.0.1
+
+      - name: Build the exact Vue bundle for teaching and report browser verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          node --version
+          npm --version
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          printf '%s\n' "$chrome" > "$root/chrome.path"
+          cd "$root/app/frontend"
+          cmp package-lock.json "$root/front-before/frontend/package-lock.json"
+          cmp package.json "$root/front-before/frontend/package.json"
+          # Switch only the download host in the throwaway lock copy; preserve pins and SRI.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          VITE_API_BASE_URL=/api npm run build
+          (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend.sha256"
+          wc -l "$root/frontend.sha256"
+          sha256sum "$root/frontend.sha256"
+          cd "$root/front-before/frontend"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          VITE_API_BASE_URL=/api npm run build
+          (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend-before.sha256"
+          sha256sum "$root/frontend-before.sha256"
+          cd "$root/teacher-before/frontend"
+          # The admin baseline lock was already compared to the unmodified candidate lock.
+          cmp package-lock.json "$root/front-before/frontend/package-lock.json"
+          cmp package.json "$root/app/frontend/package.json"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          VITE_API_BASE_URL=/api npm run build
+          cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
+          npm ci --ignore-scripts --no-audit --no-fund
+          # The fixture uses two synthetic courses and intercepted responses only.
+          chrome=$(cat "$root/chrome.path")
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../drawer-contact-order.cjs "$root/app/frontend/dist"
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../drawer-same-course.cjs "$root/app/frontend/dist"
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../drawer-course-array.cjs "$root/app/frontend/dist" --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../grading-history-order.cjs "$root/app/frontend/dist" --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../grading-history-detail.cjs "$root/app/frontend/dist" --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../grading-history-score.cjs "$root/app/frontend/dist" --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../teacher-course-covers.cjs "$root/app/frontend/dist" after
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../admin-course-cover.cjs "$root/app/frontend/dist" after --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../admin-courses-list-retry.cjs "$root/app/frontend/dist" after --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../admin-report-group-order.cjs "$root/app/frontend/dist" after --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../admin-report-query-order.cjs "$root/app/frontend/dist" after --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../admin-report-viewer-order.cjs "$root/app/frontend/dist" after --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../community-pages.cjs "$root/app/frontend/dist" after --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../community-pages.cjs "$root/app/frontend/dist" after --smoke --search-enter
+
+      - name: Verify administrator radar and classroom regressions after restore and rollback on disposable MySQL 8.4.13
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          # Pull the pinned image while the last read-only frontend fixture runs.
+          # Neither starts MySQL. Join both and preserve the roster failure first.
+          chrome=$(cat "$root/chrome.path")
+          (
+            cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver" &&
+            CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+              node ../../teacher-roster-browser.cjs "$root/app/frontend/dist" filter-fixed --smoke
+          ) >"$root/teacher-roster.log" 2>&1 &
+          roster_pid=$!
+          pull_rc=0
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref" || pull_rc=$?
+          roster_rc=0
+          wait "$roster_pid" || roster_rc=$?
+          cat "$root/teacher-roster.log"
+          if ((roster_rc != 0)); then exit "$roster_rc"; fi
+          if ((pull_rc != 0)); then exit "$pull_rc"; fi
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Pinned MySQL manifest: $image_ref; local ID: $image_id"
+          python3 "$root/verify/scripts/engineering/full-candidate-mysql/check.py" \
+            "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
+            --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java" --verify-restore \
+            --rollback-jar "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
+            --rollback-sha256 "$(cat "$root/old.sha256")" \
+            --verify-course-report --verify-teacher-selection --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
+            --browser-admin-baseline-dist "$root/front-before/frontend/dist" --browser-teacher-baseline-dist "$root/teacher-before/frontend/dist" \
+            --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          python3 -u "$kit/report_radar_history.py" "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
+            --sha "$(cat "$root/jar.sha256")" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
