@@ -14,7 +14,7 @@ jobs:
   classroom:
     if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 14
     steps:
       - name: Reassemble exact draft candidate without an old overlay
         shell: bash
