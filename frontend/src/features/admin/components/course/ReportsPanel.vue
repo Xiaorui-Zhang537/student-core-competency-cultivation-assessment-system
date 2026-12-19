@@ -334,13 +334,12 @@ const groupedReportGroups = computed<ReportGroup[]>(() => {
 
   const groups: ReportGroup[] = []
   for (const [key, values] of groupsMap.entries()) {
-    const sorted = [...values].sort((a, b) => toTime(b) - toTime(a))
-    if (sorted.length === 0) continue
+    if (values.length === 0) continue
     groups.push({
       key,
-      assignmentId: sorted[0].assignmentId,
-      latest: sorted[0],
-      history: sorted.slice(1),
+      assignmentId: values[0].assignmentId,
+      latest: values[0],
+      history: values.slice(1),
     })
   }
 
