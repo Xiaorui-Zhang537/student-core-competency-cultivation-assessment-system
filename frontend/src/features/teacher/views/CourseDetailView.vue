@@ -575,6 +575,7 @@ const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
 };
 const coverSrc = ref('');
+let coverGeneration = 0
 let coverObjectUrl: string | null = null
 const isHttpUrl = (v?: string) => !!v && /^(http|https):\/\//i.test(v);
 const clearCoverSrc = () => {
@@ -585,22 +586,25 @@ const clearCoverSrc = () => {
   coverSrc.value = ''
 }
 const loadCover = async () => {
+  const generation = ++coverGeneration
   const v: any = course.value?.coverImage;
   if (!v) { clearCoverSrc(); return; }
   // 外链在本地网络环境可能被拦截，直接不加载，由占位显示
   if (isHttpUrl(v)) { clearCoverSrc(); return; }
   try {
     const blob: any = await apiClient.get(`/files/${encodeURIComponent(String(v))}/preview`, { responseType: 'blob' });
+    if (generation !== coverGeneration) return
     clearCoverSrc()
     coverObjectUrl = URL.createObjectURL(blob)
     coverSrc.value = coverObjectUrl
   } catch {
-    clearCoverSrc()
+    if (generation === coverGeneration) clearCoverSrc()
   }
 };
 watch(() => course.value?.coverImage, () => loadCover(), { immediate: true });
 
 onUnmounted(() => {
+  ++coverGeneration
   clearCoverSrc()
 })
 
