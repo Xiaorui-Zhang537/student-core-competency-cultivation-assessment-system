@@ -29,8 +29,8 @@
       class="mt-4"
       :title="String(t('common.error') || '加载失败')"
       :message="courseError"
-      :actionText="String(t('common.retry') || '重试')"
-      @action="reloadCourse"
+      :retry-label="String(t('common.retry') || '重试')"
+      @retry="reloadCourse"
     />
 
     <div v-else class="mt-4 space-y-6">
