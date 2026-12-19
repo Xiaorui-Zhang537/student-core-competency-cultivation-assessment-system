@@ -1,4 +1,4 @@
-// node community-pages.cjs DIST before|after [--smoke]; synthetic, read-only.
+// node community-pages.cjs DIST before|after [--smoke] [--search-enter]; synthetic, read-only.
 const assert=require('node:assert/strict'), path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const dist=path.resolve(process.argv[2]), before=process.argv[3]==='before';
@@ -41,6 +41,47 @@ async function run(browser,role,smoke){
   };
   await get(()=>p.goto(origin+({TEACHER:'/teacher/community',STUDENT:'/student/community',ADMIN:'/admin/moderation/center'}[role]),{waitUntil:'domcontentloaded'}),1);
   await heading('Class post 1');
+  if(process.argv.includes('--search-enter')){
+   // For this mode, "before" is the already-fixed category pagination baseline.
+   const search=p.getByPlaceholder('搜索帖子...');
+   const category={category:'学习讨论'}, keyword='Class post 2';
+   const quiet=async action=>{
+    const n=qs.length; await action();
+    await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+    assert.equal(qs.length,n);
+   };
+   await get(()=>click('学习讨论'),1,category); await heading('Class post 10');
+   await get(()=>click('下一页'),2,category); await heading('Class post 11');
+   await quiet(()=>search.fill(keyword));
+   for(const flags of [{isComposing:true},{keyCode:229},{repeat:true}]){
+    await quiet(()=>search.dispatchEvent('keydown',{key:'Enter',code:'Enter',...flags}));
+   }
+   const n=qs.length;
+   if(before){
+    await quiet(()=>search.press('Enter')); await heading('Class post 11');
+   }else{
+    await get(()=>search.press('Enter'),1,{...category,keyword}); await heading(keyword);
+    assert.equal(await p.getByRole('heading',{name:'Class post 11',exact:true}).count(),0);
+   }
+   const enterReads=qs.length-n;
+   await get(()=>click('清空'),1,category); await heading('Class post 10');
+   assert.equal(await search.inputValue(),'');
+   if(!smoke){
+    // Empty Enter on a selected topic keeps its exact tag, not a keyword search.
+    await get(()=>p.getByText('#'+tag,{exact:true}).first().click(),1,{...category,tag});
+    if(before) await quiet(()=>search.press('Enter'));
+    else await get(()=>search.press('Enter'),1,{...category,tag});
+    await quiet(()=>search.fill('Class post 4'));
+    if(before) await quiet(()=>search.press('Enter'));
+    else {
+     await get(()=>search.press('Enter'),1,{...category,keyword:'Class post 4'});
+     await heading('Class post 4');
+    }
+    await get(()=>search.fill(''),1,category); await heading('Class post 10');
+   }
+   assert.deepEqual(errors,[]);assert.deepEqual(writes,[]);
+   console.log('PASS community search Enter',role,{enterReads,clearReads:1,errors,writes});return;
+  }
   await get(()=>click('学习讨论'),1,{category:'学习讨论'});await heading('Class post 10');
   await get(()=>click('下一页'),2,{category:before?'study':'学习讨论'});await heading(before?'暂无帖子':'Class post 11');
   if(!before){await heading('Class post 12');assert.equal(await p.getByRole('button',{name:'下一页',exact:true}).isDisabled(),true);await get(()=>click('上一页'),1,{category:'学习讨论'});await heading('Class post 1')}
