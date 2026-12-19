@@ -66,6 +66,22 @@ class CommunityListLikesTest {
         assertEquals(List.of(), empty.getCommentList(1L, 1, 20, 19L, null, "time").getItems());
     }
 
+    @Test
+    void onlyNormalizesLookupKeysAndKeepsEveryRow() {
+        var posts = List.of(post(12), new Post(), post(10), post(12));
+        var comments = List.of(comment(12), new PostComment(), comment(10), comment(12));
+        Function<Object[], Object> lookup = args -> {
+            assertEquals(List.of(12L, 10L), args[0]);
+            return List.of(12L);
+        };
+        var service = fixture(posts, comments, stub(PostLikeMapper.class, "selectLikedPostIds", lookup),
+                stub(CommentLikeMapper.class, "selectLikedCommentIds", lookup));
+        var postResult = service.getPostList(1, 20, null, null, "latest", 19L);
+        var commentResult = service.getCommentList(1L, 1, 20, 19L, null, "time");
+        assertEquals(List.of(true, false, false, true), postResult.getItems().stream().map(Post::getLiked).toList());
+        assertEquals(List.of(true, false, false, true), commentResult.getItems().stream().map(PostComment::getLiked).toList());
+    }
+
     private static CommunityService fixture(List<Post> posts, List<PostComment> comments,
                                             PostLikeMapper likes, CommentLikeMapper commentLikes) {
         var postMapper = stub(PostMapper.class, "selectDetailList", args -> posts);

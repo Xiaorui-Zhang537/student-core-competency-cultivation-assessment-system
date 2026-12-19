@@ -176,7 +176,7 @@ public class CommunityServiceImpl implements CommunityService {
 
         var pageIds = posts.stream().map(Post::getId).filter(Objects::nonNull).distinct().toList();
         Set<Long> likedPostIds = userId == null ? Set.of()
-                : findLikedIds(pageIds, userId, postLikeMapper::selectLikedPostIds);
+                : findLikedPageIds(pageIds, userId, postLikeMapper::selectLikedPostIds);
         Map<Long, List<Tag>> tagsByPost = findPageTags(pageIds);
         // 设置标签和点赞状态
         for (Post post : posts) {
@@ -277,8 +277,8 @@ public class CommunityServiceImpl implements CommunityService {
 
         // 标记当前用户是否点赞过该评论，避免前端状态与后端不一致导致首次点击出现相反增减
         if (userId != null && comments != null && !comments.isEmpty()) {
-            Set<Long> likedCommentIds = findLikedIds(comments.stream().map(PostComment::getId).toList(),
-                    userId, commentLikeMapper::selectLikedCommentIds);
+            var pageIds = comments.stream().map(PostComment::getId).filter(Objects::nonNull).distinct().toList();
+            Set<Long> likedCommentIds = findLikedPageIds(pageIds, userId, commentLikeMapper::selectLikedCommentIds);
             comments.forEach(comment -> comment.setLiked(likedCommentIds.contains(comment.getId())));
         }
 
@@ -297,9 +297,9 @@ public class CommunityServiceImpl implements CommunityService {
         return tags;
     }
 
-    private static Set<Long> findLikedIds(List<Long> ids, Long userId,
-                                          BiFunction<List<Long>, Long, List<Long>> lookup) {
-        var pageIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+    // Callers supply non-null, distinct IDs in page order.
+    private static Set<Long> findLikedPageIds(List<Long> pageIds, Long userId,
+                                              BiFunction<List<Long>, Long, List<Long>> lookup) {
         Set<Long> liked = new HashSet<>();
         for (int start = 0; start < pageIds.size(); start += PAGE_LOOKUP_BATCH_SIZE) {
             int end = Math.min(start + PAGE_LOOKUP_BATCH_SIZE, pageIds.size());
