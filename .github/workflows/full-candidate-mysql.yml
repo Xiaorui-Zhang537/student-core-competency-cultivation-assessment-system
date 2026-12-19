@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Re-run exact candidate after removing duplicate community lookup-key normalization.
+# Re-run exact candidate after skipping the all-roster filter pass.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=1edbd569bcb04b1beda22013a1a85f001287e560
+          submission=e86b652862f76ff89bda5db304ceba5f18c249c2
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=a711cd8d0b0077b68389893f59dd89f1cf8fdd33
+          expected_tree=d635560311ef8d5f7f3fd92ac37ed9108cea9432
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 9a499c86dfdf41425e2ecc9e46138b5c8570740f
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = e832cf4040876db54d8ef5b8aca2afce1128e7d1
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -58,7 +58,7 @@ jobs:
           test "$old" = "$earlier_tree"
           echo "Verified earlier combined source tree: $old"
           git -C "$root/git" archive "$old" backend | tar -x -C "$root/old"
-          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql scripts/engineering/teacher-roster-browser.cjs scripts/engineering/teacher-roster.cjs | tar -x -C "$root/verify"
 
       - name: Build and preflight both complete Spring Boot JARs
         shell: bash
@@ -133,6 +133,8 @@ jobs:
             node ../community-pages.cjs "$root/app/frontend/dist" after --smoke
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             node ../community-pages.cjs "$root/app/frontend/dist" after --smoke --search-enter
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../../teacher-roster-browser.cjs "$root/app/frontend/dist" filter-fixed --smoke
 
       - name: Verify administrator radar and classroom regressions after restore and rollback on disposable MySQL 8.4.13
         shell: bash

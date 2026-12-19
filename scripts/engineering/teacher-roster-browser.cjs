@@ -1,15 +1,17 @@
 // node teacher-roster-browser.cjs frontend/dist [state-before|state-fixed|fallback-before|fallback-fixed]
+// Optional filter-before|filter-fixed [--smoke] counts full-roster filter results in the UI.
 // Optional state modes isolate first load, failed statistics and measured zeros.
 // Fully intercepted synthetic UI including reminder success/failure. No server or accounts.
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { chromium } = require('playwright')
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const fixture = require('./teacher-roster.cjs')
 const dist = path.resolve(process.argv[2])
 const origin = 'http://127.0.0.1:39839'
 const stateMode = process.argv[3]
 const fallback = ['fallback-before', 'fallback-fixed'].includes(stateMode)
-if (stateMode) assert.ok(fallback || ['state-before', 'state-fixed'].includes(stateMode))
+const filterProbe = ['filter-before', 'filter-fixed'].includes(stateMode)
+if (stateMode) assert.ok(filterProbe || fallback || ['state-before', 'state-fixed'].includes(stateMode))
 const fixed = stateMode === 'state-fixed'
 const base = '/assignments/71'
 const reads = ['submissions', 'stats', 'roster', 'grades']
@@ -19,8 +21,11 @@ const api = {
 }
 const labels = { submitted: '已提交', graded: '已评分', returned: '已退回', unsubmitted: '未提交', all: '全部' }
 async function main() {
-  const bin = (await import(require.resolve('@sparticuz/chromium'))).default
-  const browser = await chromium.launch({ executablePath: await bin.executablePath(), args: bin.args, headless: true })
+  const bin = process.env.CHROMIUM_EXECUTABLE ? null : (await import(require.resolve('@sparticuz/chromium'))).default
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_EXECUTABLE || await bin.executablePath(),
+    args: bin ? bin.args : ['--no-sandbox', '--disable-dev-shm-usage'], headless: true
+  })
   const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } })
   page.setDefaultTimeout(45000)
   const root = page.locator('main.flex-1')
@@ -113,6 +118,19 @@ async function main() {
   }
   page.on('pageerror', e => errors.push(e.message))
   try {
+    if (filterProbe) await page.addInitScript(() => {
+      const original = Array.prototype.filter
+      window.rosterFilterTrace = []
+      Array.prototype.filter = function(callback, thisArg) {
+        const result = original.call(this, callback, thisArg)
+        const sample = this[0]
+        if (sample && typeof sample._searchKey === 'string' && typeof sample.key === 'string' &&
+            typeof sample.studentId === 'string' && typeof sample.status === 'string') {
+          window.rosterFilterTrace.push([this.length, result.length])
+        }
+        return result
+      }
+    })
     await page.addInitScript(host => {
       if (location.origin !== host) return
       localStorage.setItem('locale', 'zh-CN')
@@ -152,6 +170,43 @@ async function main() {
       }
       return status === 200 ? ok(payload) : route.fulfill({ status, json: { message: 'Fixture unavailable' } })
     })
+    if (filterProbe) {
+      const before = stateMode === 'filter-before'
+      const trace = () => page.evaluate(() => window.rosterFilterTrace.splice(0))
+      for (const n of (process.argv.includes('--smoke') ? [200] : [200, 501])) {
+        await open(n)
+        const all = data.expected
+        const search = root.getByPlaceholder('搜索学生姓名')
+        async function verifyFilter(tag, expected, active) {
+          await check(expected)
+          const got = await trace()
+          const want = active || before ? [[n, expected.length]] : []
+          assert.deepEqual(got, want, tag)
+          console.log('PASS', tag, n, JSON.stringify(got))
+        }
+        await verifyFilter('initial', all, false)
+        await nav(2); await check(all, 2)
+        assert.deepEqual(await trace(), [], 'pagination should reuse computed rows')
+        const graded = all.filter(r => r[1] === 'graded')
+        await choose(0, labels.graded)
+        await verifyFilter('graded', graded, true)
+        await choose(0, labels.all)
+        await verifyFilter('clear-status', all, false)
+        const match = n === 200 ? all[2] : all.at(-1)
+        const name = match[0]
+        await search.fill('  ' + name.toUpperCase() + ' ')
+        await verifyFilter('search', [match], true)
+        await choose(0, labels.graded)
+        await verifyFilter('combined', graded.filter(r => r[0] === name), true)
+        await search.fill('   ')
+        await verifyFilter('clear-keyword-with-status', graded, true)
+        await choose(0, labels.all)
+        await verifyFilter('clear-both', all, false)
+        four(1)
+      }
+      assert.deepEqual(errors, [])
+      return
+    }
     if (fallback) {
       const corrected = stateMode === 'fallback-fixed'
       // One grade-only non-roster student must not gain a row. A duplicate
