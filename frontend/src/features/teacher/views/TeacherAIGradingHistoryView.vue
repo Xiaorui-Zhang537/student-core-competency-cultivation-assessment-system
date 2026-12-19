@@ -189,8 +189,12 @@ const parsed = computed(() => {
   } catch { return null }
 })
 
+// 同一页面上，只有最近一次发起的列表请求可以更新记录和总数。
+let latestListRequest = 0
 const load = async () => {
+  const request = ++latestListRequest
   const resp: any = await aiGradingApi.listHistory({ q: q.value, page: page.value, size: size.value })
+  if (request !== latestListRequest) return
   const data = resp?.data ?? resp
   total.value = Number(data?.total || 0)
   items.value = data?.items || data?.list || []
