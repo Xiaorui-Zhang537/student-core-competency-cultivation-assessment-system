@@ -133,8 +133,6 @@ jobs:
             node ../community-pages.cjs "$root/app/frontend/dist" after --smoke
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             node ../community-pages.cjs "$root/app/frontend/dist" after --smoke --search-enter
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../../teacher-roster-browser.cjs "$root/app/frontend/dist" filter-fixed --smoke
 
       - name: Verify administrator radar and classroom regressions after restore and rollback on disposable MySQL 8.4.13
         shell: bash
@@ -142,7 +140,22 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/stucore-full-mysql"
           image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
-          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          # Pull the pinned image while the last read-only frontend fixture runs.
+          # Neither starts MySQL. Join both and preserve the roster failure first.
+          chrome=$(cat "$root/chrome.path")
+          (
+            cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver" &&
+            CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+              node ../../teacher-roster-browser.cjs "$root/app/frontend/dist" filter-fixed --smoke
+          ) >"$root/teacher-roster.log" 2>&1 &
+          roster_pid=$!
+          pull_rc=0
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref" || pull_rc=$?
+          roster_rc=0
+          wait "$roster_pid" || roster_rc=$?
+          cat "$root/teacher-roster.log"
+          if ((roster_rc != 0)); then exit "$roster_rc"; fi
+          if ((pull_rc != 0)); then exit "$pull_rc"; fi
           image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
           [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "Pinned MySQL manifest: $image_ref; local ID: $image_id"
