@@ -378,7 +378,13 @@ async function loadAssignments() {
   }
 }
 
+// Requests for one query may complete together (including the initial reloads).
+// Only a change of selection, page or mounted panel invalidates their results.
+let reportScope = 0
+watch([search, assignmentId, page, pageSize], () => { reportScope++ }, { flush: 'sync' })
+
 async function loadReports() {
+  const scope = reportScope
   loading.value = true
   error.value = null
   try {
@@ -390,26 +396,28 @@ async function loadReports() {
       assignmentId: assignmentId.value ? Number(assignmentId.value) : undefined,
       search: kw || undefined,
     })
+    if (scope !== reportScope) return
     reports.value = res?.items || []
     historyExpanded.value = {}
     total.value = Number(res?.total || 0)
     totalPages.value = Number(res?.totalPages || Math.max(1, Math.ceil(total.value / Math.max(1, pageSize.value))))
     emit('counts', { totalReports: total.value })
   } catch (e: any) {
-    error.value = e?.message || 'Failed to load'
+    if (scope === reportScope) error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (scope === reportScope) loading.value = false
   }
 }
 
 async function reloadAll() {
+  const scope = reportScope
   loading.value = true
   error.value = null
   try {
     await loadAssignments()
-    await loadReports()
+    if (scope === reportScope) await loadReports()
   } finally {
-    loading.value = false
+    if (scope === reportScope) loading.value = false
   }
 }
 
@@ -507,6 +515,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  reportScope++
   if (searchTimer) clearTimeout(searchTimer)
 })
 </script>
