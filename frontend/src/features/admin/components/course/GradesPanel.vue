@@ -599,8 +599,7 @@ watch(
   () => props.active,
   (v) => {
     if (v) reloadAll()
-  },
-  { immediate: true }
+  }
 )
 
 watch(compareEnabled, () => {
