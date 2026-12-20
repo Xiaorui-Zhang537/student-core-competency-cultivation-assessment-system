@@ -703,7 +703,7 @@ const loadLessons = async (source: 'mount' | 'reload') => {
     ...x,
     _weight: x.weight ?? 1.0,
     _videoUrl: x.videoUrl || '',
-    _assignmentId: '',
+    _assignmentId: assignmentIdByLesson.value.get(String(x.id)) ?? '',
     _chapterId: x.chapterId ? String(x.chapterId) : '',
     _content: x.content || x.description || '',
     _allowScrubbing: x.allowScrubbing !== false,
@@ -727,25 +727,27 @@ const loadLessons = async (source: 'mount' | 'reload') => {
   } catch {}
 };
 
+// Lesson rows and assignment bindings are fetched separately. Either read can finish last.
+const assignmentIdByLesson = computed(() => {
+  const bindings = new Map<string, string>();
+  for (const a of Array.isArray(courseAssignments.value) ? courseAssignments.value : []) {
+    const lessonId = a?.lessonId ?? a?.lesson_id;
+    if (lessonId != null && String(lessonId) !== '') {
+      bindings.set(String(lessonId), String(a.id ?? a.assignmentId ?? ''));
+    }
+  }
+  return bindings;
+});
+
 const reloadAssignments = async () => {
   const courseId = getCourseId();
   if (!courseId) return;
   const res: any = await assignmentApi.getAssignmentsByCourse(courseId, { page: 1, size: 100 });
   const items = res?.items || res?.data?.items || res?.data || res || [];
   courseAssignments.value = items;
-  // 将已绑定的作业回填到对应节次上，避免刷新后显示未绑定
-  try {
-    const list = Array.isArray(courseAssignments.value) ? courseAssignments.value : []
-    const map = new Map<string, any>();
-    for (const a of list) {
-      const lid = (a && (a.lessonId ?? a.lesson_id)) != null ? String(a.lessonId ?? a.lesson_id) : ''
-      if (lid) map.set(lid, a)
-    }
-    for (const l of lessons.value) {
-      const hit = map.get(String(l.id))
-      l._assignmentId = hit ? String(hit.id ?? hit.assignmentId ?? '') : ''
-    }
-  } catch {}
+  for (const l of lessons.value) {
+    l._assignmentId = assignmentIdByLesson.value.get(String(l.id)) ?? '';
+  }
 };
 
 const saveWeight = async (l: any) => {
