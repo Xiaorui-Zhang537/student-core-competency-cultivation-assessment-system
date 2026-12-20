@@ -549,11 +549,18 @@ function createGoalFormState(): GoalFormState {
 
 const goalForm = ref<GoalFormState>(createGoalFormState())
 
-const goalStats = computed(() => ({
-  active: goals.value.filter(goal => goal.status === 'active' && !isGoalOverdue(goal)).length,
-  overdue: goals.value.filter(goal => isGoalOverdue(goal)).length,
-  achieved: goals.value.filter(goal => goal.status === 'achieved').length
-}))
+const goalStats = computed(() => {
+  const counts = { active: 0, overdue: 0, achieved: 0 }
+  for (const goal of goals.value) {
+    if (goal.status === 'active') {
+      if (isGoalOverdue(goal)) counts.overdue++
+      else counts.active++
+    } else if (goal.status === 'achieved') {
+      counts.achieved++
+    }
+  }
+  return counts
+})
 
 const goalDimensionOptions = computed(() => abilityDimensions.value.map(dim => ({
   label: dim.name,
