@@ -499,7 +499,11 @@ watch([pageLoaded, courseCoverKeys, filteredCourses, () => authStore.user?.id], 
   if (ready && own) for (const course of visible) void loadCover(course)
 }, { flush: 'post' })
 
-onBeforeUnmount(() => pruneCovers(new Set()))
+let pageActive = true
+onBeforeUnmount(() => {
+  pageActive = false
+  pruneCovers(new Set())
+})
 
 function formatDateOnly(v: any): string {
   try {
@@ -525,6 +529,7 @@ function toTagArray(raw: any): string[] {
 // Lifecycle Hooks
 onMounted(async () => {
   await studentStore.fetchMyCourses({ page: 1, size: 12, q: '' });
+  if (!pageActive) return;
   pageLoaded.value = true;
   // 课程商店数据异步加载，不影响我的课程首屏
   void courseStore.fetchCourses({ page: 1, size: 20 });

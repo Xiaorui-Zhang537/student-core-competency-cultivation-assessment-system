@@ -28,6 +28,7 @@ export const useStudentStore = defineStore('student', () => {
   const myCourses = ref<StudentCourse[]>([]);
   const loading = computed(() => uiStore.loading);
   let dashboardLoadVersion = 0;
+  let myCoursesLoadVersion = 0;
 
   // Actions
   const fetchDashboardData = async (canStartFallback: () => boolean = () => true) => {
@@ -108,6 +109,7 @@ export const useStudentStore = defineStore('student', () => {
   };
 
   const fetchMyCourses = async (params?: { page?: number; size?: number; q?: string }) => {
+    const loadVersion = ++myCoursesLoadVersion;
     // 仅在 q 为非空字符串时传递，避免后端将空串当作过滤条件
     const p: { page?: number; size?: number; q?: string } = { page: params?.page, size: params?.size }
     if (params?.q && params.q.trim().length > 0) p.q = params.q.trim()
@@ -117,6 +119,7 @@ export const useStudentStore = defineStore('student', () => {
       uiStore,
       '获取我的课程失败'
     );
+    if (loadVersion !== myCoursesLoadVersion) return;
     if (response) {
       const items = (response as any)?.items ?? (Array.isArray(response) ? response : []);
       myCourses.value = (items || []).map((c: any) => ({
