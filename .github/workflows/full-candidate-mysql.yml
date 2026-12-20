@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after teacher course difficulty sort change; manual browser check accompanies.
+# Pin candidate after admin content chapter indexing; manual browser check accompanies.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=81c75ab2f44b5cf42cfcc70b28d83801b4db987c
+          submission=0a9df0fab66a346306fe039b7ff24cb968f5d6e3
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=3451037f9c72f801192c2dae69fe1a7b082b8fcb
+          expected_tree=97977ca216e3cad4c3ae0a2993ef5912c4153310
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 9895fbebf17128e547a265241827333f8f452b72
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 7d86dfdcea7e744b20538c5d89094fe57474b015
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
