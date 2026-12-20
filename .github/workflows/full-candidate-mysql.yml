@@ -115,58 +115,40 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           # The fixture uses two synthetic courses and intercepted responses only.
           chrome=$(cat "$root/chrome.path")
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../drawer-contact-order.cjs "$root/app/frontend/dist"
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../drawer-same-course.cjs "$root/app/frontend/dist"
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../drawer-course-array.cjs "$root/app/frontend/dist" --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../grading-history-order.cjs "$root/app/frontend/dist" --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../grading-history-detail.cjs "$root/app/frontend/dist" --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../grading-history-score.cjs "$root/app/frontend/dist" --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../teacher-grading-queue-selection.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../notification-list-order.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../admin-help-category-index.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../teacher-course-card-labels.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../student-goal-stats.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../admin-recipient-search.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../teacher-roster-date-sort.cjs "$root/app/frontend/dist" after
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../teacher-course-covers.cjs "$root/app/frontend/dist" after
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../teacher-course-detail-cover.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../student-assignment-filter-page.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../teacher-assignment-edit-attachments.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../student-lesson-metadata-retry.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../student-course-store-membership.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../admin-course-cover.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../admin-courses-list-retry.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../admin-report-group-order.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../admin-report-query-order.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../admin-report-viewer-order.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../community-pages.cjs "$root/app/frontend/dist" after --smoke
-          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
-            node ../community-pages.cjs "$root/app/frontend/dist" after --smoke --search-enter
+          run_browser_fixture() {
+            local script=$1 label="$*" started=$SECONDS rc=0
+            shift
+            CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+              node "$script" "$root/app/frontend/dist" "$@" || rc=$?
+            printf 'Browser fixture: %s (%ss, exit %s)\n' "$label" "$((SECONDS - started))" "$rc"
+            return "$rc"
+          }
+          run_browser_fixture ../drawer-contact-order.cjs
+          run_browser_fixture ../drawer-same-course.cjs
+          run_browser_fixture ../drawer-course-array.cjs --smoke
+          run_browser_fixture ../grading-history-order.cjs --smoke
+          run_browser_fixture ../grading-history-detail.cjs --smoke
+          run_browser_fixture ../grading-history-score.cjs --smoke
+          run_browser_fixture ../teacher-grading-queue-selection.cjs after --smoke
+          run_browser_fixture ../notification-list-order.cjs after --smoke
+          run_browser_fixture ../admin-help-category-index.cjs after --smoke
+          run_browser_fixture ../teacher-course-card-labels.cjs after --smoke
+          run_browser_fixture ../student-goal-stats.cjs after --smoke
+          run_browser_fixture ../admin-recipient-search.cjs after --smoke
+          run_browser_fixture ../teacher-roster-date-sort.cjs after
+          run_browser_fixture ../teacher-course-covers.cjs after
+          run_browser_fixture ../teacher-course-detail-cover.cjs after --smoke
+          run_browser_fixture ../student-assignment-filter-page.cjs after --smoke
+          run_browser_fixture ../teacher-assignment-edit-attachments.cjs after --smoke
+          run_browser_fixture ../student-lesson-metadata-retry.cjs after --smoke
+          run_browser_fixture ../student-course-store-membership.cjs after --smoke
+          run_browser_fixture ../admin-course-cover.cjs after --smoke
+          run_browser_fixture ../admin-courses-list-retry.cjs after --smoke
+          run_browser_fixture ../admin-report-group-order.cjs after --smoke
+          run_browser_fixture ../admin-report-query-order.cjs after --smoke
+          run_browser_fixture ../admin-report-viewer-order.cjs after --smoke
+          run_browser_fixture ../community-pages.cjs after --smoke
+          run_browser_fixture ../community-pages.cjs after --smoke --search-enter
 
       - name: Verify administrator radar and classroom regressions after restore and rollback on disposable MySQL 8.4.13
         shell: bash
