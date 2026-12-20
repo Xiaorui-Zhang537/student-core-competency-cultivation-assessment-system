@@ -378,7 +378,7 @@ async function loadAssignments() {
   }
 }
 
-// Requests for one query may complete together (including the initial reloads).
+// Requests for one query may complete together (for example, search and refresh).
 // Only a change of selection, page or mounted panel invalidates their results.
 let reportScope = 0
 watch([search, assignmentId, page, pageSize], () => { reportScope++ }, { flush: 'sync' })
@@ -511,8 +511,7 @@ watch(
   () => props.active,
   (v) => {
     if (v) reloadAll()
-  },
-  { immediate: true }
+  }
 )
 
 onMounted(() => {
