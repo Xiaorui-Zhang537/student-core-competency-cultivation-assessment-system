@@ -238,11 +238,6 @@ const lessonsFlat = computed(() => {
   return list.sort((a, b) => orderOf(a) - orderOf(b))
 })
 
-function chapterTitleOf(chapterId: string) {
-  const c = chapters.value.find(x => String(x?.id) === String(chapterId))
-  return String(c?.title || '')
-}
-
 const groupedChapters = computed(() => {
   const buckets: Record<string, any[]> = {}
   for (const l of lessonsFlat.value) {
@@ -251,15 +246,25 @@ const groupedChapters = computed(() => {
     buckets[key].push(l)
   }
   const chapterKeys = Object.keys(buckets).filter(k => k !== '__ungrouped__')
+  // 仅索引一次；重复 ID 与原先的 find 一样取首项，缺失章节仍使用原有回退值。
+  const chapterById = new Map<string, any>()
+  if (chapterKeys.length) {
+    const missing = new Set(chapterKeys)
+    for (const chapter of chapters.value) {
+      const id = String(chapter?.id)
+      if (missing.delete(id)) chapterById.set(id, chapter)
+      if (!missing.size) break
+    }
+  }
   const orderOfChapter = (id: string) => {
-    const c = chapters.value.find(x => String(x?.id) === String(id))
+    const c = chapterById.get(id)
     return Number(c?.orderIndex ?? c?.order ?? c?.id ?? 0)
   }
   chapterKeys.sort((a, b) => orderOfChapter(a) - orderOfChapter(b))
   const list: Array<{ key: string; title: string; items: any[] }> = []
   for (let i = 0; i < chapterKeys.length; i++) {
     const k = chapterKeys[i]
-    const title = chapterTitleOf(k) || `第${i + 1}章`
+    const title = String(chapterById.get(k)?.title || '') || `第${i + 1}章`
     list.push({ key: k, title, items: buckets[k] || [] })
   }
   const ungrouped = buckets['__ungrouped__'] || []
