@@ -496,8 +496,7 @@ watch(
   () => props.active,
   (v) => {
     if (v && !chapters.value.length && !lessons.value.length && !loading.value) reloadAll()
-  },
-  { immediate: true }
+  }
 )
 
 onMounted(() => {
