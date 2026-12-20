@@ -1,9 +1,11 @@
-// Synthetic read-only administrator report tab. node admin-report-query-order.cjs DIST before|after [--smoke]
+// Synthetic read-only administrator report tab. node admin-report-query-order.cjs DIST before|after [--smoke] [--single-start]
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const dist=path.resolve(process.argv[2]), before=process.argv[3]==='before'
 assert(['before','after'].includes(process.argv[3]))
+const singleStart=process.argv.includes('--single-start'), starts=singleStart?1:2
+assert(!(singleStart&&before),'Single-start applies only after the startup deduplication')
 const origin='http://127.0.0.1:39631'
 const gate=()=>{let open;return {wait:new Promise(r=>open=r),open:()=>open()}}
 async function main(){
@@ -21,6 +23,18 @@ async function main(){
       async function until(fn){for(let i=0;i<300;i++){if(await fn())return;await p.waitForTimeout(20)}throw Error(mode+' wait, reads '+JSON.stringify(reads))}
       try{
         await p.addInitScript(()=>{localStorage.setItem('locale','zh-CN');localStorage.setItem('token','fixture');window.EventSource=class{addEventListener(){}close(){}}})
+        if(singleStart&&mode==='same-scope')await p.addInitScript(()=>{
+          // Gate just the search debounce to order two genuine UI actions deterministically.
+          const set=window.setTimeout.bind(window), clear=window.clearTimeout.bind(window)
+          let slot=null
+          window.holdSearch=false
+          window.setTimeout=(fn,ms,...args)=>{
+            if(!window.holdSearch||ms!==350)return set(fn,ms,...args)
+            slot=()=>fn(...args);return -1
+          }
+          window.clearTimeout=id=>{if(id===-1)slot=null;else clear(id)}
+          window.fireSearch=()=>{const cb=slot;slot=null;if(cb)cb();return Boolean(cb)}
+        })
         p.on('pageerror',e=>errors.push(e.message))
         await p.routeWebSocket('**/*',ws=>ws.close())
         await p.route('**/*',async r=>{
@@ -40,11 +54,11 @@ async function main(){
             if(size===1)return ok({items:[],total:25,totalPages:25})
             const key=q+':'+pg, n=reads.filter(k=>key===k).length+1
             reads.push(key)
-            const firstOld=key==='A:1'&&n===1 || mode==='page-search'&&pg===2 || mode==='same-scope'&&q==='empty'&&n===1
+            const firstOld=key==='A:1'&&n===1 || mode==='page-search'&&pg===2 || mode==='same-scope'&&q===(singleStart?'B':'empty')&&n===1
             if(firstOld)await old.wait
             if(mode==='pending'&&q==='B')await cur.wait
             if((firstOld&&['late-error','same-scope'].includes(mode))||(q==='B'&&mode==='new-error'))return r.fulfill({status:503,json:{message:q+' synthetic failure'}})
-            const title=key+'-'+(key==='empty:1'?2:n)
+            const title=key+'-'+(key==='empty:1'?starts:n)
             return ok({items:[{id:101,title,studentId:1,assignmentId:1,createdAt:'2022-01-01'}],total:firstOld?777:25,totalPages:3})
           }
           return ok(/unread.*count/i.test(k)?0:[])
@@ -55,18 +69,25 @@ async function main(){
         const refresh=root.getByRole('button',{name:'刷新',exact:true}).last()
         const alert=root.getByRole('alert')
         if(mode==='assignment-tail'){
-          await until(()=>assignmentReads===2)
+          await until(()=>assignmentReads===starts)
           await search.fill('B');await row('B:1-1').waitFor()
           const responded=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/assignments')
           old.open();await (await responded).finished();await frames()
           if(before)await until(()=>reads.length===3)
           assert.equal(reads.length,before?3:1)
         }else{
-          await until(()=>reads.filter(x=>x==='empty:1').length===2)
-          await row('empty:1-2').waitFor()
+          await until(()=>reads.filter(x=>x==='empty:1').length===starts)
+          await row('empty:1-'+starts).waitFor()
           if(mode==='same-scope'){
+            if(singleStart){
+              await p.evaluate(()=>{window.holdSearch=true})
+              await search.fill('B');await refresh.click()
+              await until(()=>reads.includes('B:1'))
+              assert.equal(await p.evaluate(()=>window.fireSearch()),true)
+              await row('B:1-2').waitFor()
+            }
             old.open();await alert.waitFor()
-            assert.deepEqual(reads,['empty:1','empty:1'])
+            assert.deepEqual(reads,singleStart?['empty:1','B:1','B:1']:['empty:1','empty:1'])
           }else{
             if(mode==='page-search'){await root.locator('.pg-btn').nth(2).click();await until(()=>reads.includes('empty:2'))}
             else {await search.fill('A');await until(()=>reads.includes('A:1'))}
@@ -87,7 +108,7 @@ async function main(){
               const want=before?(mode==='page-search'?'empty:2-1':'A:1-1'):(mode==='aba'?'A:1-2':'B:1-1')
               await row(want).waitFor()
             }
-            assert.equal(reads.length,mode==='aba'?5:4)
+            assert.equal(reads.length,starts+(mode==='aba'?3:2))
           }
         }
         assert.deepEqual(writes,[]);assert.deepEqual(errors,[])
