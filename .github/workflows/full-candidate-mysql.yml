@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Fail promptly if the same-course drawer paint barrier stalls.
+# Verify student resume waits for lesson progress.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=562019497b167b4301de280ecf13fe2a6afc92f1
+          submission=6c78654328a14eec1eda90cc280e979dcf0501d1
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=27fd1ecf7b150528a9a6be54b528bd13896cf72f
+          expected_tree=f883353125a83c0f93acd8a7f2b8e1dbc21f3d6c
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 24eb8a43a95fb43241531a91fae99087f7f464e0
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = c45c07e20f8930f4116f646250fdeecde7895a76
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -136,6 +136,7 @@ jobs:
           run_browser_fixture ../student-goal-stats.cjs after --smoke
           run_browser_fixture ../admin-recipient-search.cjs after --smoke
           run_browser_fixture ../teacher-roster-date-sort.cjs after
+          run_browser_fixture ../student-course-resume.cjs after --smoke
           run_browser_fixture ../teacher-course-covers.cjs after
           run_browser_fixture ../teacher-course-detail-cover.cjs after --smoke
           run_browser_fixture ../student-assignment-filter-page.cjs after --smoke
