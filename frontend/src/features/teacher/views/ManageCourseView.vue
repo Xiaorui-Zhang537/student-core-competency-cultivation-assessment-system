@@ -647,8 +647,8 @@ const applyFilters = debounce(fetchTeacherCourses, 300);
 
 // 展示用排序（按难度）
 const displayedCourses = computed(() => {
-  const list = Array.isArray(courseStore.courses) ? [...courseStore.courses] : []
-  if (difficultyOrder.value === 'none') return list
+  const list = Array.isArray(courseStore.courses) ? courseStore.courses : []
+  if (difficultyOrder.value === 'none' || list.length < 2) return [...list]
   const rank = (d?: string) => {
     const v = String(d || '').toLowerCase()
     if (v.startsWith('beginner') || v.includes('入门') || v.includes('初级')) return 1
@@ -656,12 +656,12 @@ const displayedCourses = computed(() => {
     if (v.startsWith('advanced') || v.includes('高级')) return 3
     return 0
   }
-  list.sort((a: any, b: any) => {
-    const ra = rank((a.difficulty || (a as any).level))
-    const rb = rank((b.difficulty || (b as any).level))
-    return difficultyOrder.value === 'asc' ? (ra - rb) : (rb - ra)
-  })
-  return list
+  // 四个固定难度分组，每门课程只判定一次；同级始终保留当前页顺序。
+  const groups: (typeof list)[] = [[], [], [], []]
+  for (const course of list) {
+    groups[rank(course.difficulty || (course as any).level)].push(course)
+  }
+  return (difficultyOrder.value === 'asc' ? groups : groups.reverse()).flat()
 })
 
 const clearFilters = () => {
