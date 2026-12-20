@@ -666,13 +666,20 @@ const filteredStudents = computed(() => {
   }
   // 排序
   const by = sortBy.value
+  if (arr.length < 2) return arr
+  if (by === 'lastActive' || by === 'joinDate') {
+    const field = by === 'lastActive' ? 'lastActiveAt' : 'joinedAt'
+    // 只解析各行时间一次，保留原比较器对相同或无效时间的处理。
+    return arr
+      .map(student => ({ student, time: new Date(student[field] || 0).getTime() }))
+      .sort((a, b) => b.time - a.time)
+      .map(row => row.student)
+  }
   arr.sort((a: any, b: any) => {
     switch (by) {
       case 'radar': return Number(b.radarArea || 0) - Number(a.radarArea || 0)
       case 'progress': return Number(b.progress || 0) - Number(a.progress || 0)
       case 'grade': return Number(b.averageGrade || 0) - Number(a.averageGrade || 0)
-      case 'lastActive': return new Date(b.lastActiveAt || 0).getTime() - new Date(a.lastActiveAt || 0).getTime()
-      case 'joinDate': return new Date(b.joinedAt || 0).getTime() - new Date(a.joinedAt || 0).getTime()
       default: return String(a.name || '').localeCompare(String(b.name || ''))
     }
   })
