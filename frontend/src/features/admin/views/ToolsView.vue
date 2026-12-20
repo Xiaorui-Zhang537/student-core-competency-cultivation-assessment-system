@@ -1587,9 +1587,18 @@ const resetHelpArticleForm = () => {
   helpArticleForm.publishState = 'published'
 }
 
+// Article cards reuse the category index; keep the first match, as Array.find did.
+const helpCategoryNames = computed(() => {
+  const names = new Map<number, string>()
+  for (const category of helpCategories.value) {
+    if (!names.has(category.id)) names.set(category.id, category.name)
+  }
+  return names
+})
+
 const helpCategoryName = (categoryId?: number) => {
   if (!categoryId) return copy.value.common.notAvailable
-  return helpCategories.value.find(item => item.id === categoryId)?.name || `#${categoryId}`
+  return helpCategoryNames.value.get(categoryId) || `#${categoryId}`
 }
 
 const helpArticlePreview = (article: HelpArticle) => {
