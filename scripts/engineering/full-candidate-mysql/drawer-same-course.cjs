@@ -68,7 +68,8 @@ async function run(browser,mode){
     const row=name=>dlg.locator('.chatlist-surface').getByText(name,{exact:true}).locator('xpath=ancestor::button[1]')
     const complete=async(count=1)=>{
       fin+=count;await p.waitForFunction(n=>window.finishedRoster>=n,fin)
-      await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+      // The two-frame paint barrier also uses the page's existing 25s timeout.
+      await p.waitForFunction(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
     }
     const snap=()=>p.evaluate(()=>({groups:window.__chat.contactGroups.map(g=>g.courseName),ids:window.__chat.contacts.map(s=>s.id),avatars:window.__chat.contacts.map(s=>s.avatar)}))
     await p.goto(origin+'/teacher/courses',{waitUntil:'domcontentloaded'})
