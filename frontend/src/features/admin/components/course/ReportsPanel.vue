@@ -36,7 +36,7 @@
     </filter-bar>
 
     <loading-overlay v-if="loading" :text="String(t('common.loading') || '加载中…')" />
-    <error-state v-else-if="error" :title="String(t('common.error') || '加载失败')" :message="error" :actionText="String(t('common.retry') || '重试')" @action="reloadAll" />
+    <error-state v-else-if="error" :title="String(t('common.error') || '加载失败')" :message="error" :retry-label="String(t('common.retry') || '重试')" @retry="reloadAll" />
 
     <div v-else>
       <glass-table>

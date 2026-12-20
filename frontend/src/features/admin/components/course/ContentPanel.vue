@@ -9,8 +9,8 @@
       v-else-if="error"
       :title="String(t('common.error') || '加载失败')"
       :message="error"
-      :actionText="String(t('common.retry') || '重试')"
-      @action="reloadAll"
+      :retry-label="String(t('common.retry') || '重试')"
+      @retry="reloadAll"
     />
 
     <div v-else class="grid grid-cols-1 lg:grid-cols-4 gap-6">
