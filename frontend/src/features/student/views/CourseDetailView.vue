@@ -72,7 +72,9 @@
                 <span class="text-xs text-muted">({{ course.reviewCount ?? 0 }} {{ t('student.courses.detail.ratingVotes') }})</span>
               </div>
               <div class="mt-3 flex flex-wrap items-center gap-2">
-                <Button variant="primary" size="sm" @click="continueLearning">
+                <Button variant="primary" size="sm"
+                        :loading="lessons.length > 0 && !lessonProgressReady"
+                        :disabled="lessons.length === 0" @click="continueLearning">
                   {{ t('student.courses.detail.continueLearning') || '继续学习' }}
                 </Button>
                 <Button variant="secondary" size="sm" @click="goCourseAssignments">
@@ -357,6 +359,7 @@ const detailLoading = ref(false)
 const course = ref<CourseDetailed | null>(null)
 const lessons = ref<StudentLesson[]>([])
 const progressMap = ref<Record<string, number>>({})
+const lessonProgressReady = ref(false)
 const completedByProgressCount = computed(() => {
   return (lessons.value || []).filter((l: any) => {
     const id = String((l as any)?.id || '')
@@ -651,6 +654,8 @@ async function loadStudentProgress(courseId: string) {
     progressMap.value = map
   } catch {
     if (courseLoadCurrent) progressMap.value = {}
+  } finally {
+    if (courseLoadCurrent) lessonProgressReady.value = true
   }
 }
 
