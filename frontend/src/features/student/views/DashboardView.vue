@@ -177,29 +177,32 @@ const weeklyStudyHours = computed(() => {
 // 从“即将到期作业”生成未来 7 天窗口的日历数据（遵循主题色显示）
 const calendarData = computed(() => {
   const list = upcomingAssignments.value || []
-  const byDate: Record<string, any[]> = {}
-  for (const a of list) {
-    const d = new Date(a?.dueDate)
-    if (isNaN(d.getTime())) continue
-    const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-    if (!byDate[key]) byDate[key] = []
-    byDate[key].push(a)
-  }
-  const out: Array<{ month: string; date: number; day: string; events?: { title: string; day: string; time: string }[] }> = []
+  type CalendarEvent = { title: string; day: string; time: string }
+  type CalendarDay = { month: string; date: number; day: string; events?: CalendarEvent[] }
+  const keyOf = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+  const byDate = new Map<string, CalendarDay>()
+  const out: CalendarDay[] = []
   const now = new Date()
   const months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC']
   const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
   for (let i = 0; i < 7; i++) {
     const d = new Date(now)
     d.setDate(now.getDate() + i)
-    const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-    const events = (byDate[key] || []).map((a:any) => {
-      const dt = new Date(a?.dueDate)
-      const hh = String(dt.getHours()).padStart(2,'0')
-      const mm = String(dt.getMinutes()).padStart(2,'0')
-      return { title: a?.title || 'Assignment', day: days[dt.getDay()], time: `${hh}:${mm}` }
-    })
-    out.push({ month: months[d.getMonth()], date: d.getDate(), day: days[d.getDay()], events: events.length ? events : undefined })
+    const key = keyOf(d)
+    const slot = byDate.get(key) ?? { month: months[d.getMonth()], date: d.getDate(), day: days[d.getDay()] }
+    byDate.set(key, slot)
+    out.push(slot)
+  }
+  // 只给窗口内的日期添加事件；分组和显示时间共用同一次解析。
+  for (const a of list) {
+    const d = new Date(a?.dueDate)
+    if (isNaN(d.getTime())) continue
+    const slot = byDate.get(keyOf(d))
+    if (!slot) continue
+    const hh = String(d.getHours()).padStart(2,'0')
+    const mm = String(d.getMinutes()).padStart(2,'0')
+    const events = slot.events ?? (slot.events = [])
+    events.push({ title: a?.title || 'Assignment', day: days[d.getDay()], time: `${hh}:${mm}` })
   }
   return out
 })
