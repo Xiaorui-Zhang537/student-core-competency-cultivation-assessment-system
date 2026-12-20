@@ -437,13 +437,16 @@ async function trySetupHls(url: string): Promise<boolean> {
   }
 }
 
-async function reloadMaterialsForLesson(lessonId: string) {
+async function loadLessonMaterials(lessonId: string) {
   try {
     const res: any = await lessonApi.getLessonMaterials(String(lessonId))
-    materials.value = res?.data || res || []
+    return res?.data || res || []
   } catch {
-    materials.value = []
+    return []
   }
+}
+
+function emitMaterialCounts() {
   emit('counts', {
     lessonCount: Array.isArray(lessons.value) ? lessons.value.length : 0,
     chapterCount: Array.isArray(chapters.value) ? chapters.value.length : 0,
@@ -454,13 +457,21 @@ async function reloadMaterialsForLesson(lessonId: string) {
 
 watch(
   () => selectedLessonId.value,
-  async (id) => {
+  async (id, _previous, onCleanup) => {
+    let current = true
+    onCleanup(() => { current = false })
+    // 切换时不显示上一节的资料；旧请求即使晚到也不更新当前节次。
+    materials.value = []
     if (!id) return
-    await reloadMaterialsForLesson(id)
+    const rows = await loadLessonMaterials(id)
+    if (!current) return
+    materials.value = rows
+    emitMaterialCounts()
     videoError.value = ''
     const url = videoResolvedUrl.value
     videoType.value = guessMimeFromUrl(url)
     await nextTick()
+    if (!current) return
     const v = videoRef.value
     if (!v || !url) return
     if (isHls(url)) {
