@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Verify teacher roster date sort ordering and parsing work.
+# Fail promptly if the same-course drawer paint barrier stalls.
 
 on:
   push:
