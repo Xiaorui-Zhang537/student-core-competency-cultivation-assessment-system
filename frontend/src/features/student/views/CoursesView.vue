@@ -11,9 +11,9 @@
 
     <!-- Stats (StatCard, 复用工作台四卡样式) -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-      <start-card :label="t('student.courses.active') as string" :value="activeCoursesCount" tone="blue" :icon="AcademicCapIcon" />
-      <start-card :label="t('student.courses.completed') as string" :value="completedCoursesCount" tone="emerald" :icon="CheckCircleIcon" />
-      <start-card :label="t('student.courses.avgProgress') as string" :value="`${averageProgress.toFixed(1)}%`" tone="violet" :icon="ChartBarIcon" />
+      <start-card :label="t('student.courses.active') as string" :value="courseStats.active" tone="blue" :icon="AcademicCapIcon" />
+      <start-card :label="t('student.courses.completed') as string" :value="courseStats.completed" tone="emerald" :icon="CheckCircleIcon" />
+      <start-card :label="t('student.courses.avgProgress') as string" :value="`${courseStats.average.toFixed(1)}%`" tone="violet" :icon="ChartBarIcon" />
     </div>
 
     <!-- Search and Filter (aligned with Assignments FilterBar) -->
@@ -307,13 +307,17 @@ const { myCourses } = storeToRefs(studentStore);
 // 兜底：确保所有计算均基于数组
 const coursesSafe = computed(() => Array.isArray(myCourses.value) ? myCourses.value : []);
 
-const activeCoursesCount = computed(() => coursesSafe.value.filter((c: StudentCourse) => Number(c.progress || 0) < 100).length);
-const completedCoursesCount = computed(() => coursesSafe.value.filter((c: StudentCourse) => Number(c.progress || 0) === 100).length);
-const averageProgress = computed(() => {
-  if (coursesSafe.value.length === 0) return 0;
-  const total = coursesSafe.value.reduce((sum: number, course: StudentCourse) => sum + Number(course.progress || 0), 0);
-  return total / coursesSafe.value.length;
-});
+const courseStats = computed(() => {
+  const courses = coursesSafe.value
+  let active = 0, completed = 0, total = 0
+  for (const course of courses) {
+    const progress = Number(course.progress || 0)
+    if (progress < 100) active++
+    else if (progress === 100) completed++
+    total += progress
+  }
+  return { active, completed, average: courses.length ? total / courses.length : 0 }
+})
 
 const categories = computed(() => {
   const cats = new Set(coursesSafe.value.map((c: StudentCourse) => c.category).filter(Boolean));
