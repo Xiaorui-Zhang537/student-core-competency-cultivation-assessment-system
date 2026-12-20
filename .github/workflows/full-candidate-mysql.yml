@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Validate notification list ordering when switching filters.
+# Validate administrator help article category label indexing.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=4e6b147b4427274d20921c75ad2dc4a822960486
+          submission=333f79a08360000f4ce811302bb739bbd46774af
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=9dfd8ef7b4ec08d4588a5c8014f33109abaec7ec
+          expected_tree=4891981da46f42f4ead1592e895ad7ab8f87bc62
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 667c5867f07062963d0a28078fc49cc1f2d107ea
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = abe94f4e4df23ac5c28ef8cd2b96e2b4f6eed99a
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -131,6 +131,8 @@ jobs:
             node ../teacher-grading-queue-selection.cjs "$root/app/frontend/dist" after --smoke
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             node ../notification-list-order.cjs "$root/app/frontend/dist" after --smoke
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            node ../admin-help-category-index.cjs "$root/app/frontend/dist" after --smoke
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             node ../teacher-course-covers.cjs "$root/app/frontend/dist" after
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
