@@ -1,9 +1,10 @@
-// Read-only student assignments: node student-assignment-filter-page.cjs DIST before|after [--smoke]
+// Read-only student assignments: node student-assignment-filter-page.cjs DIST before|after [--smoke] [--badge-baseline|--reuse-badges]
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const dist = path.resolve(process.argv[2]), before = process.argv[3] === 'before'
 assert(['before','after'].includes(process.argv[3]))
+const badgeMode = process.argv.includes('--reuse-badges') ? 'reuse' : process.argv.includes('--badge-baseline') ? 'baseline' : ''
 const origin = 'http://127.0.0.1:39887'
 const data = Array.from({length:25},(_,i)=>({id:i+1,courseId:i<12?101:102,
   title:(i===0?'Needle':'Lecture')+' '+String(i+1).padStart(2,'0'),status:i<11?'published':'closed',courseTitle:i<12?'Class A':'Class B'}))
@@ -13,10 +14,11 @@ async function main(){
   const browser = await chromium.launch(exe?{executablePath:exe,headless:true}:{executablePath:await bin.executablePath(),args:bin.args,headless:true})
   try {
     const cases = process.argv.includes('--smoke')?['course','search']:['course','search','status','pending','size','deep','stale','first','retry']
+    if (badgeMode) cases.push('badge-reload')
     for(const mode of cases) {
       const page=await browser.newPage({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:1280,height:800}})
       page.setDefaultTimeout(25000)
-      const reads=[], errors=[], writes=[]
+      const reads=[], errors=[], writes=[], badges=[]
       let release,seen,retried=false
       const gate=new Promise(r=>release=r), held=new Promise(r=>seen=r)
       try{
@@ -39,12 +41,25 @@ async function main(){
             if(mode==='stale' && params.page==='2' && !params.q){seen();await gate}
             if(mode==='retry'&&params.q &&!retried){retried=true;return route.fulfill({status:503,json:{message:'Fixture retry'}})}
             let rows=data.filter(row=>(!params.courseId||row.courseId===Number(params.courseId))&&(!params.status||row.status===params.status)&&(!params.q||row.title.includes(params.q))&&(params.onlyPending!=='true'||row.id===1))
+            if (mode==='badge-reload' && reads.length===1) rows=rows.map(row=>row.id===10?{...row,status:'scheduled',publishAt:'2100-01-01T00:00:00Z'}:row)
             const totalPages=Math.ceil(rows.length/Number(params.size))
             // PageHelper reasonable=true returns last page when requested page is beyond the end.
             const n=Math.max(1,Math.min(Number(params.page),totalPages)), start=(n-1)*Number(params.size)
             return ok({page:n,size:Number(params.size),total:rows.length,totalPages,items:rows.slice(start,start+Number(params.size))})
           }
-          if(/^\/api\/assignments\/\d+\/submission$/.test(p))return ok(null)
+          const badge=p.match(/^\/api\/assignments\/(\d+)\/submission$/)
+          if(badge){
+            const id=Number(badge[1])
+            badges.push(id)
+            if(mode==='badge-reload'){
+              if(reads.length===1 && ((id===3 && badges.filter(x=>x===3).length===1)||id===4||id===10)){
+                return route.fulfill({status:503,json:{message:'fixture temporary badge error'}})
+              }
+              if(id===1)return ok({status:reads.length===1?'submitted':'graded',content:'fixture'})
+              if(id===3)return ok({status:'graded',content:'fixture'})
+            }
+            return ok(null)
+          }
           return ok(/unread.*count/i.test(p)?0:[])
         })
         const root=page.locator('main.flex-1'), spinner=root.locator('[role=status] .loading-spinner'), current=root.locator('.pg-current')
@@ -57,8 +72,25 @@ async function main(){
         const isDeep=mode==='deep'
         await page.goto(origin+'/student/assignments'+(isDeep?'?courseId=101':''),{waitUntil:'domcontentloaded'})
         await wait('Needle 01',isDeep?12:25,1)
+        if(badgeMode && mode!=='badge-reload'){
+          const n=badgeMode==='reuse'?1:2
+          assert.deepEqual([...badges].sort((a,b)=>a-b),Array.from({length:10},(_,i)=>Array(n).fill(i+1)).flat())
+        }
         const expected=[params(1,10,isDeep?{courseId:'101'}:{})]
-        if(isDeep){await root.getByRole('button',{name:'Class A',exact:true}).waitFor()}
+        if(mode==='badge-reload'){
+          const card=id=>root.locator('div.relative').filter({has:page.getByText(data[id-1].title,{exact:true})}).last()
+          const action=async(id,label)=>card(id).getByRole('button',{name:label,exact:true}).waitFor()
+          await action(1,'查看'); await action(2,'提交'); await action(3,'查看评分'); await action(4,'提交')
+          assert.equal(await root.getByText('Lecture 10',{exact:true}).count(),0)
+          const readsById=Array.from({length:10},(_,i)=>badges.filter(id=>id===i+1).length)
+          assert.deepEqual(readsById,badgeMode==='reuse'?[1,1,2,2,1,1,1,1,1,1]:[2,2,2,2,2,2,2,2,2,1])
+          const start=badges.length
+          await search(); await wait('Needle 01',1,1); await action(1,'查看评分')
+          assert.deepEqual(badges.slice(start),badgeMode==='reuse'?[1]:[1,1])
+          expected.push(params(1,10,{q:'Needle'}))
+          console.log('PASS badge first attempts/retries per ID and fresh lookup',JSON.stringify(readsById),badges.length-start)
+        }
+        else if(isDeep){await root.getByRole('button',{name:'Class A',exact:true}).waitFor()}
         else{
           let size=10
           if(mode==='size'){
