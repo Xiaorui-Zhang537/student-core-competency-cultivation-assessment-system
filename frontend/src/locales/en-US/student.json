@@ -41,6 +41,7 @@
       "statusAll": "All",
       "allCategories": "All Categories",
       "loading": "Loading my courses...",
+      "loadFailed": "Could not load your courses",
       "emptyTitle": "No courses found",
       "emptyDesc": "You haven't enrolled in any course or none matches the filters.",
       "goStore": "Go to Course Store",

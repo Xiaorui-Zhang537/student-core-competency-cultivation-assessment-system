@@ -26,6 +26,7 @@ export const useStudentStore = defineStore('student', () => {
 
   const dashboardData = ref<StudentDashboardData>(defaultDashboardData);
   const myCourses = ref<StudentCourse[]>([]);
+  const myCoursesReadFailed = ref(false);
   const loading = computed(() => uiStore.loading);
   let dashboardLoadVersion = 0;
   let myCoursesLoadVersion = 0;
@@ -120,6 +121,7 @@ export const useStudentStore = defineStore('student', () => {
       '获取我的课程失败'
     );
     if (loadVersion !== myCoursesLoadVersion) return;
+    myCoursesReadFailed.value = response === null;
     if (response) {
       const items = (response as any)?.items ?? (Array.isArray(response) ? response : []);
       myCourses.value = (items || []).map((c: any) => ({
@@ -139,6 +141,7 @@ export const useStudentStore = defineStore('student', () => {
   return {
     dashboardData,
     myCourses,
+    myCoursesReadFailed,
     loading,
     fetchDashboardData,
     fetchMyCourses,

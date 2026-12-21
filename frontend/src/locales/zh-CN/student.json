@@ -42,6 +42,7 @@
       "statusAll": "全部",
       "allCategories": "全部分类",
       "loading": "正在加载我的课程...",
+      "loadFailed": "暂时无法加载我的课程",
       "emptyTitle": "没有找到课程",
       "emptyDesc": "您还没有报名任何课程，或者没有匹配筛选条件的课程。",
       "goStore": "去课程商店看看",

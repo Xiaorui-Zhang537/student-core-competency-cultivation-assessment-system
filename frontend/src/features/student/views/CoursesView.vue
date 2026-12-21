@@ -69,6 +69,12 @@
     <div v-if="!pageLoaded" class="text-center py-12">
       <p>{{ t('student.courses.loading') }}</p>
     </div>
+    <error-state
+      v-else-if="studentStore.myCoursesReadFailed && coursesSafe.length === 0"
+      :title="t('student.courses.loadFailed')"
+      :retry-label="t('common.retry')"
+      @retry="retryMyCourses"
+    />
     <card v-else-if="filteredCourses.length === 0" class="text-center py-12" tint="info">
       <h3 class="text-lg font-medium">{{ t('student.courses.emptyTitle') }}</h3>
       <p class="text-gray-500 mt-2">{{ t('student.courses.emptyDesc') }}</p>
@@ -229,6 +235,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import ErrorState from '@/components/ui/ErrorState.vue';
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router';
 import { useStudentStore } from '@/stores/student';
@@ -530,9 +537,20 @@ function toTagArray(raw: any): string[] {
   return []
 }
 
+const readMyCoursesPage = () => studentStore.fetchMyCourses({ page: 1, size: 12, q: '' })
+async function retryMyCourses() {
+  if (!pageLoaded.value) return
+  pageLoaded.value = false
+  try {
+    await readMyCoursesPage()
+  } finally {
+    if (pageActive) pageLoaded.value = true
+  }
+}
+
 // Lifecycle Hooks
 onMounted(async () => {
-  await studentStore.fetchMyCourses({ page: 1, size: 12, q: '' });
+  await readMyCoursesPage();
   if (!pageActive) return;
   pageLoaded.value = true;
   // 课程商店数据异步加载，不影响我的课程首屏
