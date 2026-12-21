@@ -70,7 +70,7 @@ async function run(browser,name){
   assert.deepEqual(await readCSV(),fixed?null:csv(rc,101,1,102));assert.equal(await label('insight-I101v'+(compare?2:1)).count(),0)
   if(name==='unmount'){
    await p.evaluate(()=>document.querySelector('#app').__vue_app__.config.globalProperties.$router.push('/student/courses'))
-   await p.waitForURL('**/student/courses')
+   await p.waitForURL('**/student/courses');await csvBtn.waitFor({state:'detached'})
   }else if(name!=='current503'&&name!=='pending'){
    await choose(103);await settled(rc+'103v1','I103v1');await label('insight-I103v1').waitFor();assert.deepEqual(await readCSV(),csv(rc,103,1))
    if(name==='ABA'){await choose(102);await settled('R102v2','I102v2');await label('insight-I102v2').waitFor()}
