@@ -424,7 +424,7 @@ function renderStatus(a: any) {
   return k
 }
 
-const statsCache = reactive<Record<string, { gradedCount?: number; ungradedCount?: number; submittedCount?: number }>>({})
+const statsCache = reactive<Record<string, { readSequence: number; gradedCount?: number; ungradedCount?: number; submittedCount?: number }>>({})
 
 function isPastDue(a: any): boolean {
   const dv = a?.dueDate || a?.dueAt
@@ -436,15 +436,20 @@ function isPastDue(a: any): boolean {
 
 // 仅合并同一行渲染时的并发读取；列表重载后，即使 ID 相同也允许新行请求。
 const pendingStats = new WeakSet<object>()
+// 只用更新的成功读取替换同一作业的统计；失败不丢弃已有结果。
+let nextStatsRead = 0
 
 async function ensureStats(a: any) {
   const id = String(a?.id || '')
   if (!id || statsCache[id] || pendingStats.has(a)) return
   pendingStats.add(a)
+  const readSequence = ++nextStatsRead
   try {
     const res: any = await assignmentApi.getAssignmentSubmissionStats(id)
+    if ((statsCache[id]?.readSequence ?? 0) > readSequence) return
     const d: any = res?.data || res || {}
     statsCache[id] = {
+      readSequence,
       gradedCount: Number(d?.gradedCount || 0),
       ungradedCount: Number(d?.ungradedCount || Math.max(0, Number(d?.submittedCount || 0) - Number(d?.gradedCount || 0))),
       submittedCount: Number(d?.submittedCount || 0),
