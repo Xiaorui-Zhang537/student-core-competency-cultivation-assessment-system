@@ -254,10 +254,13 @@ async function loadList() {
     if (version !== listVersion) return
     const items = res?.items || res?.data?.items || res || []
     const rawList = Array.isArray(items) ? items : (items.items || [])
-    // 先拉取本页所有作业的提交记录，便于基于“我是否提交过”进行可见性判断
+    // 成功（含尚无提交）的查询在本轮复用；下一次列表加载仍重新读取。
+    const checked = new Set<string>()
     try {
       const idsAll: string[] = (rawList || []).map((a: any) => String(a.id)).filter(Boolean)
-      await Promise.allSettled(idsAll.map((id: string) => submissionStore.fetchSubmissionForAssignment(id)))
+      await Promise.allSettled(idsAll.map(async (id: string) => {
+        if (await submissionStore.fetchSubmissionForAssignment(id)) checked.add(id)
+      }))
     } catch {}
     if (version !== listVersion) return
     // 仅展示可见作业：
@@ -276,9 +279,9 @@ async function loadList() {
     })
     // 取消前端提交状态过滤，改由后端 onlyPending 控制；已保留最小可见性过滤（草稿若“我”提交过则显示；未到发布时间隐藏）
     list.value = visible
-    // 再次保证徽章数据完整（已提前拉取，这里冗余兜底）
+    // 可见作业首次读取失败时仍补查一次。
     try {
-      const ids: string[] = (visible || []).map((a: any) => String(a.id))
+      const ids: string[] = (visible || []).map((a: any) => String(a.id)).filter((id: string) => !checked.has(id))
       await Promise.allSettled(ids.map((id: string) => submissionStore.fetchSubmissionForAssignment(id)))
     } catch {}
     if (version !== listVersion) return
