@@ -463,8 +463,8 @@ def after_restore(java, root, env, cfg, image, source, observed, table_count, ol
         if browser:
             if browser_course:
                 target.sql(b"""
-                  INSERT INTO courses(id,title,teacher_id,status,enrollment_count)
-                  VALUES (8,'Synthetic browser course',9,'published',0);
+                  INSERT INTO courses(id,title,teacher_id,status,enrollment_count,difficulty)
+                  VALUES (8,'Synthetic browser course',9,'published',0,'advanced');
                   INSERT INTO lessons(id,course_id,title,order_index,weight)
                   VALUES (8101,8,'Synthetic browser lesson one',1,1),
                          (8102,8,'Synthetic browser lesson two',2,1);

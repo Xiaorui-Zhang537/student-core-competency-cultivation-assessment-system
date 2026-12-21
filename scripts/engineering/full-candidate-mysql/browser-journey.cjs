@@ -1000,8 +1000,23 @@ let stage='startup', browser, contexts=[];
     stage='render latest complete/undo values in the enrolled course card';
     await progressAction(8101,'complete');
     await progressAction(8102,'complete');
-    await student.reload({waitUntil:'domcontentloaded'});
+    const [ownPage] = await Promise.all([
+      student.waitForResponse(r=>is(r,'GET','/api/students/my-courses/paged') && new URL(r.url()).searchParams.get('size')==='12'),
+      student.reload({waitUntil:'domcontentloaded'})
+    ]);
+    const ownRows = (await good(ownPage)).items;
+    assert.deepEqual(Object.fromEntries(ownRows.map(r=>[r.id,r.difficulty])), {'7':'beginner','8':'advanced'});
     await card.getByText('100%',{exact:true}).waitFor();
+    const courseTitles = student.locator('main .cursor-pointer.group.rounded-2xl h3');
+    async function sortAndCheck(from, to, expected) {
+      await student.getByRole('main').getByRole('button',{name:from,exact:true}).click();
+      await student.locator('.ui-popover-menu').getByRole('button',{name:to,exact:true}).click();
+      await student.getByRole('main').getByRole('button',{name:to,exact:true}).waitFor();
+      assert.deepEqual(await courseTitles.allTextContents(), expected);
+    }
+    await sortAndCheck('默认','难度从低到高',['Synthetic test course',title]);
+    await sortAndCheck('难度从低到高','难度从高到低',[title,'Synthetic test course']);
+    console.log('PASS same enrolled page projects real course difficulties and both student sort directions');
     await progressAction(8101,'incomplete');
     await student.reload({waitUntil:'domcontentloaded'});
     await card.getByText('50%',{exact:true}).waitFor();

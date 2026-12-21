@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after adding the student course-list retry; manual browser check accompanies.
+# Pin candidate after restoring the student course difficulty field; manual browser check accompanies.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=c1579c5b6ec1bedfae1b04e82d7913fc4e01a33f
+          submission=40b4a980ce60477edf5df0014530588b32295640
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=582774d38631e2ab80fcc31ba58915b77cb179b4
+          expected_tree=d4907c531ff649d0c7da358a14e733c6dcfeb99d
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = fd4dc78e5a56b7573624784b7981cd36bf7986c1
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = fe0a070fb462b1a1d72850a1c0151fbc64d4c652
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -52,7 +52,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 9b5104692bccbd3fd74d54551612ac04a86b8e53
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 92e21b9e0a010ea6c9513a9d126aec6761ecc8eb
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
