@@ -8,21 +8,21 @@
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
       <start-card
         :label="copy.summary.pendingLabel"
-        :value="pendingTicketCount"
+        :value="ticketCounts.pending"
         :description="copy.summary.pendingDesc"
         tone="amber"
         :icon="InboxStackIcon"
       />
       <start-card
         :label="copy.summary.inProgressLabel"
-        :value="inProgressTicketCount"
+        :value="ticketCounts.inProgress"
         :description="copy.summary.inProgressDesc"
         tone="blue"
         :icon="ClockIcon"
       />
       <start-card
         :label="copy.summary.resolvedLabel"
-        :value="resolvedTicketCount"
+        :value="ticketCounts.resolved"
         :description="copy.summary.resolvedDesc"
         tone="emerald"
         :icon="CheckCircleIcon"
@@ -1413,9 +1413,18 @@ const helpArticlePublishOptions = computed(() => [
   { label: copy.value.helpDocs.draft, value: 'draft' }
 ])
 
-const pendingTicketCount = computed(() => tickets.value.filter(item => item.status === 'open').length)
-const inProgressTicketCount = computed(() => tickets.value.filter(item => item.status === 'in_progress').length)
-const resolvedTicketCount = computed(() => tickets.value.filter(item => item.status === 'resolved' || item.status === 'closed').length)
+const ticketCounts = computed(() => {
+  const counts = { pending: 0, inProgress: 0, resolved: 0 }
+  for (const ticket of tickets.value) {
+    switch (ticket.status) {
+      case 'open': counts.pending++; break
+      case 'in_progress': counts.inProgress++; break
+      case 'resolved':
+      case 'closed': counts.resolved++; break
+    }
+  }
+  return counts
+})
 const helpArticleListSummary = computed(() => `${copy.value.helpDocs.listSummary}: ${adminHelpArticles.value.length}`)
 
 const broadcastAudienceValue = computed(() => {
