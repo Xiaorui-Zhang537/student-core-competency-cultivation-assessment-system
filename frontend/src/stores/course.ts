@@ -33,8 +33,8 @@ export const useCourseStore = defineStore('course', {
         this.loading = true;
         const uiStore = useUIStore();
         const response = await handleApiCall(() => courseApi.getCourses(params), uiStore, '获取课程列表失败');
-        if (response) {
-            const data = unwrap<PaginatedResponse<Course>>(response);
+        const data = response ? unwrap<PaginatedResponse<Course>>(response) : null;
+        if (data) {
             this.courses = data.items;
             this.pagination = {
                 page: data.page,
@@ -44,6 +44,7 @@ export const useCourseStore = defineStore('course', {
             };
         }
         this.loading = false;
+        return data?.items ?? null;
     },
 
     async fetchCourseById(id: string) {

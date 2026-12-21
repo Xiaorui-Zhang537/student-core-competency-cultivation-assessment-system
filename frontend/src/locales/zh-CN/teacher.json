@@ -32,6 +32,7 @@
 				}
 			},
 			"errors": {
+				"courses": "课程列表加载失败",
 				"analytics": "课程统计加载失败",
 				"performance": "班级成绩分布加载失败"
 			},

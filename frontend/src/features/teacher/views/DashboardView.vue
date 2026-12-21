@@ -11,6 +11,7 @@
               <glass-popover-select
                 v-model="selectedCourseId"
                 :options="teacherCourseOptions"
+                :disabled="courseListStatus !== 'ready'"
                 :placeholder="t('teacher.dashboard.course.select.placeholder') as string"
                 size="md"
                 :fullWidth="false"
@@ -31,11 +32,9 @@
       </template>
     </page-header>
 
-    <!-- Course Selector -->
-    
-
-    <!-- Loading State -->
-    <div v-if="teacherStore.loading" class="text-center py-12">
+    <ErrorState v-if="courseListStatus === 'error'"
+      :title="t('teacher.dashboard.errors.courses')" :retry-label="t('common.retry')" @retry="loadDashboardCourses" />
+    <div v-else-if="courseListStatus !== 'ready' || teacherStore.loading" role="status" class="text-center py-12">
         <p>{{ t('app.loading.title') }}</p>
       </div>
 
@@ -75,11 +74,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, watch, onUnmounted } from 'vue'
+import { ref, shallowRef, onMounted, computed, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUIStore } from '@/stores/ui'
 import { useTeacherStore } from '@/stores/teacher'
 import { useCourseStore } from '@/stores/course'
+import type { Course } from '@/types/course'
 import { useAuthStore } from '@/stores/auth' // 1. 导入 useAuthStore
 import type * as echarts from 'echarts'
 import { resolveEChartsTheme, glassTooltipCss, resolveThemePalette } from '@/charts/echartsTheme'
@@ -116,10 +116,12 @@ function gradeDistributionKey(dist: any[]): string {
   return arr.map(d => `${String(d?.gradeLevel ?? d?.level ?? '')}:${Number(d?.count ?? 0)}`).join('|')
 }
 
-// 3. 创建 teacherCourses 计算属性
+// 当前页面只使用本次成功取得的课程，不从共享列表推断请求是否成功。
+const dashboardCourses = shallowRef<Course[]>([])
+const courseListStatus = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 const teacherCourses = computed(() => {
   if (!authStore.user?.id) return []
-  return courseStore.courses.filter(course => String(course.teacherId) === String(authStore.user?.id))
+  return dashboardCourses.value.filter(course => String(course.teacherId) === String(authStore.user?.id))
 })
 
 const teacherCourseOptions = computed(() =>
@@ -275,19 +277,30 @@ watch(
   { flush: 'post' }
 )
 
+async function loadDashboardCourses() {
+  if (!active || courseListStatus.value === 'loading') return
+  courseListStatus.value = 'loading'
+  const courses = await courseStore.fetchCourses({ page: 1, size: 100 })
+  if (!active) return
+  if (courses === null) {
+    courseListStatus.value = 'error'
+    return
+  }
+  dashboardCourses.value = courses
+  courseListStatus.value = 'ready'
+  if (teacherCourses.value.length) {
+    selectedCourseId.value = String(teacherCourses.value[0].id)
+    await onCourseSelect()
+  }
+}
+
 onMounted(async () => {
   // 确保在获取课程之前，用户信息是可用的
   if (!authStore.user) {
     await authStore.fetchUser()
   }
   if (!active) return
-  await courseStore.fetchCourses({ page: 1, size: 100 })
-  if (!active) return
-  // 5. 使用过滤后的列表
-  if (teacherCourses.value.length) {
-    selectedCourseId.value = String(teacherCourses.value[0].id)
-    await onCourseSelect()
-  }
+  await loadDashboardCourses()
   // 预加载教师端命名空间
   if (!active) return
   await loadLocaleMessages(locale.value as 'zh-CN' | 'en-US', ['teacher'])

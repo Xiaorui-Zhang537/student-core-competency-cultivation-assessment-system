@@ -32,6 +32,7 @@
 				}
 			},
 			"errors": {
+				"courses": "Could not load the course list",
 				"analytics": "Could not load course statistics",
 				"performance": "Could not load the class score distribution"
 			},
