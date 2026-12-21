@@ -1,10 +1,11 @@
-// node admin-report-group-order.cjs FRONTEND_DIST before|after [--smoke]
+// node admin-report-group-order.cjs FRONTEND_DIST before|after [--smoke] [--parse-baseline|--parse-once]
 // Synthetic report-tab navigation; intercepts all network reads and rejects writes.
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const dist=path.resolve(process.argv[2]), before=process.argv[3]==='before', smoke=process.argv.includes('--smoke')
 assert(['before','after'].includes(process.argv[3]))
+const parseMode = process.argv.includes('--parse-once') ? 'once' : process.argv.includes('--parse-baseline') ? 'baseline' : ''
 const origin='http://127.0.0.1:39631'
 const dates=['invalid','2020-01-01T00:00:00Z','2021-01-01T00:00:00Z','2021-01-01T00:00:00Z','1970-01-01T00:00:00Z',undefined,'1969-12-31T00:00:00Z','invalid','2023-01-01T00:00:00Z','invalid']
 const rows=Array.from({length:60},(_,i)=>{
@@ -33,17 +34,33 @@ async function main(){
     const p=await browser.newPage({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:1280,height:900}})
     p.setDefaultTimeout(12000)
     const writes=[],errors=[],reads=[]
-    await p.addInitScript(()=>{
+    await p.addInitScript((measureParses)=>{
       localStorage.setItem('locale','zh-CN');localStorage.setItem('token','fixture')
       window.EventSource=class{addEventListener(){}close(){}}
       window.reportSorts=[]
+      // Only count parsing inside this synthetic report/group sort, not dates elsewhere in the app.
+      let current=null
+      if(measureParses){
+        window.reportParseSorts=[]
+        const parse=Date.parse
+        Date.parse=(raw)=>{if(current)current.keys.push(raw);return parse(raw)}
+      }
       const original=Array.prototype.sort
       Array.prototype.sort=function(compare){
-        if(typeof compare!=='function'||!String(this[0]?.title||'').startsWith('Fixture report '))return original.call(this,compare)
-        const entry={length:this.length,comparisons:0};window.reportSorts.push(entry)
-        return original.call(this,(a,b)=>{entry.comparisons++;return compare(a,b)})
+        const isRows=String(this[0]?.title||'').startsWith('Fixture report ')
+        const isGroups=measureParses && String(this[0]?.latest?.title||'').startsWith('Fixture report ')
+        if(typeof compare!=='function'||(!isRows && !isGroups))return original.call(this,compare)
+        const entry={length:this.length,comparisons:0}
+        if(isRows)window.reportSorts.push(entry)
+        const previous=current
+        if(measureParses){
+          current={kind:isRows?'rows':'groups',length:this.length,keys:[]}
+          window.reportParseSorts.push(current)
+        }
+        try{return original.call(this,(a,b)=>{entry.comparisons++;return compare(a,b)})}
+        finally{current=previous}
       }
-    })
+    },Boolean(parseMode))
     p.on('pageerror',e=>errors.push(e.message))
     await p.routeWebSocket('**/*',ws=>ws.close())
     await p.route('**/*',async route=>{
@@ -92,11 +109,25 @@ async function main(){
     assert.equal(extra.reduce((n,e)=>n+e.length,0),before?50:0)
     assert.equal(extra.some(e=>e.comparisons>0),before)
     console.log('PASS 50 reports',JSON.stringify(measured))
+    if(parseMode){
+      const passes=await p.evaluate(()=>window.reportParseSorts.slice(window.reportParseSorts.findLastIndex(e=>e.kind==='rows' && e.length===50)))
+      assert.deepEqual(passes.map(e=>e.kind),['rows','groups'])
+      const keys=passes.flatMap(e=>e.keys), unique=[...new Set(dates.map(d=>String(d??'')))].sort()
+      assert.deepEqual([...new Set(keys)].sort(),unique)
+      if(parseMode==='once')assert.equal(keys.length,unique.length)
+      else assert(keys.length>50)
+      console.log('PASS 50 reports timestamp parses',keys.length,'distinct values',unique.length)
+    }
     if(!smoke){
       await p.locator('.pg-btn').nth(2).click()
       await verify(2,50)
       await p.locator('.pg-btn').nth(1).click()
       await verify(1,50)
+    }
+    if(parseMode){
+      // Parent overview and first list fetch can overlap; later reads follow picker/pager actions.
+      assert.deepEqual(reads.slice(0,2).sort((a,b)=>a[1]-b[1]),[[1,1],[1,10]])
+      assert.deepEqual(reads.slice(2),smoke?[[1,50]]:[[1,50],[2,50],[1,50]])
     }
     assert.deepEqual(errors,[]);assert.deepEqual(writes,[])
     console.log('PASS headers/latest/expanded histories, same-time, invalid/missing/epoch/pre-epoch, reads',JSON.stringify(reads))

@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after scoping student detail grade reads to the latest request.
+# Pin candidate after memoizing report timestamps within each grouping computation.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=e3e9c279142abeba40b0f649fa4ddb4aca39ac07
+          submission=74f4a1457224033c7a98ea632b6ed5f95f957a2e
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=b4ba47e1b610a7217f01f300612c927b1c652557
+          expected_tree=3b266cfb629928d2e33f1a6839020c19801e90fb
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = a44cf11ac961055d2c7c5987d9d1a4c78bd0b8c3
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = fae2020a0e6faf2c03d5a6a2c7af60525d3a839a
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -165,7 +165,7 @@ jobs:
               "$root/app/frontend/dist" after late-success
           run_browser_fixture ../admin-course-cover.cjs after --smoke
           run_browser_fixture ../admin-courses-list-retry.cjs after --smoke
-          run_browser_fixture ../admin-report-group-order.cjs after --smoke
+          run_browser_fixture ../admin-report-group-order.cjs after --smoke --parse-once
           run_browser_fixture ../admin-report-query-order.cjs after --smoke --single-start
           run_browser_fixture ../admin-report-viewer-order.cjs after --smoke
           run_browser_fixture ../community-pages.cjs after --smoke
