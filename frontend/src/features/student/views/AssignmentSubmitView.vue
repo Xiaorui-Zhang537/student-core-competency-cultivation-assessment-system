@@ -459,11 +459,12 @@ const onFileRemoved = async (_file: File, _index: number) => {
   } catch {}
 };
 
-const removeFile = async (fileId: string) => {
+const removeFile = async (fileId: string | number) => {
+  const id = String(fileId);
   try {
-    await fileApi.deleteFile(fileId);
-    uploadedFiles.value = uploadedFiles.value.filter(f => f.id !== fileId);
-    form.fileIds = form.fileIds.filter(id => id !== fileId);
+    await fileApi.deleteFile(id);
+    uploadedFiles.value = uploadedFiles.value.filter(f => String(f.id) !== id);
+    form.fileIds = form.fileIds.filter(selectedId => selectedId !== id);
   } catch (error) {
      uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.deleteFailedTitle') as string, message: t('student.assignments.submit.errors.deleteFailedMsg') as string });
   }
