@@ -504,6 +504,11 @@ const latestFeedback = ref<{ title: string; feedback: string; gradedAt?: string 
 let courseSelectionVersion = 0
 watch(selectedCourseId, () => {
   courseSelectionVersion++
+  // 换课时先清空上一门课的雷达和评语，不能把旧结果显示在新课程下。
+  rawRadarDimensions.value = []
+  radarIndicators.value = []
+  radarSeries.value = []
+  insightsItems.value = []
   latestFeedback.value = null
   trends.value.score = []
 }, { flush: 'sync' })
@@ -1000,7 +1005,6 @@ function onCourseChange() {
   // 清理对比参数与结果，避免切换课程造成权限错误
   assignmentIdsA.value = []
   assignmentIdsB.value = []
-  insightsItems.value = []
   // 若当前处于对比模式，刷新可选作业集合
   if (compareEnabled.value) fetchAssignmentsForCourse()
   // 合并雷达与评语刷新，避免重复触发
@@ -1111,11 +1115,13 @@ async function fetchAssignmentsForCourse() {
 const assignmentSelectOptions = computed(() => assignmentOptions.value.map(a => ({ label: a.title, value: a.id })))
 
 async function loadRadar() {
+  const version = courseSelectionVersion
   if (!selectedCourseId.value) { radarIndicators.value = []; radarSeries.value = []; return }
   try {
     if (!compareEnabled.value) {
       // 与教师端口径保持一致：默认不带日期过滤，避免把历史 assessed_at 为空/较早的数据过滤掉
       const r: any = await abilityApi.getStudentRadar({ courseId: selectedCourseId.value })
+      if (version !== courseSelectionVersion || !viewActive) return
       const data: any = r?.data ?? r
       const dims: string[] = data?.dimensions || []
       const nextDims = [...dims]
@@ -1137,6 +1143,7 @@ async function loadRadar() {
       if (assignmentIdsA.value?.length) body.assignmentIdsA = assignmentIdsA.value.map(id => Number(id))
       if (assignmentIdsB.value?.length) body.assignmentIdsB = assignmentIdsB.value.map(id => Number(id))
       const rCmp: any = await abilityApi.postStudentRadarCompare(body)
+      if (version !== courseSelectionVersion || !viewActive) return
       const dCmp = rCmp?.data ?? rCmp
       const dims: string[] = dCmp?.dimensions || []
       const nextDims = [...dims]
@@ -1158,12 +1165,14 @@ async function loadRadar() {
       if (!sameSeries) radarSeries.value = series
     }
   } catch {
+    if (version !== courseSelectionVersion || !viewActive) return
     radarIndicators.value = []
     radarSeries.value = []
   }
 }
 
 async function loadInsights() {
+  const version = courseSelectionVersion
   if (!selectedCourseId.value) { insightsItems.value = []; return }
   try {
     const body: any = { courseId: selectedCourseId.value, includeClassAvg: includeClassAvg.value }
@@ -1175,12 +1184,14 @@ async function loadInsights() {
       body.assignmentIdsB = assignmentIdsA.value && assignmentIdsA.value.length ? assignmentIdsA.value : undefined
     }
     const r: any = await abilityApi.postStudentDimensionInsights(body)
+    if (version !== courseSelectionVersion || !viewActive) return
     const list = (r?.data?.data?.items ?? r?.data?.items ?? r?.items ?? []) as any[]
     insightsItems.value = (list || []).map((it: any) => {
       const texts = getInsightTexts(it)
       return { ...it, analysisText: texts.analysis || it.analysis, suggestionText: texts.suggestion || it.suggestion }
     })
   } catch (e: any) {
+    if (version !== courseSelectionVersion || !viewActive) return
     // 对 400 权限错误静默处理（仅本人课程）
     insightsItems.value = []
   }
