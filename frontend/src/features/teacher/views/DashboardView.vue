@@ -40,9 +40,12 @@
       </div>
 
     <!-- Analytics Content -->
-    <div v-else-if="selectedCourseId && teacherStore.overviewReady" class="space-y-8">
+    <div v-else-if="selectedCourseId" class="space-y-8">
         <!-- Stats Cards -->
-        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+        <p v-if="teacherStore.sectionStatus.analytics === 'loading'" role="status">{{ t('app.loading.title') }}</p>
+        <ErrorState v-else-if="teacherStore.sectionStatus.analytics === 'error'"
+          :title="t('teacher.dashboard.errors.analytics')" :retry-label="t('common.retry')" @retry="retrySection('analytics')" />
+        <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
           <start-card :label="t('teacher.dashboard.cards.totalStudents') as string" :value="n(safeAnalytics.totalStudents, 'integer')" tone="blue" :icon="UserGroupIcon" />
           <start-card :label="t('teacher.dashboard.cards.completionRate') as string" :value="n((safeAnalytics.completionRate || 0) / 100, 'percent')" tone="emerald" :icon="CheckCircleIcon" />
           <start-card :label="t('teacher.dashboard.cards.averageScore') as string" :value="(safeAnalytics.averageScore || 0).toFixed(1)" tone="violet" :icon="StarIcon" />
@@ -55,7 +58,10 @@
             <h2 class="text-xl font-semibold text-base-content">{{ t('teacher.dashboard.chart.title') }}</h2>
             <span class="text-xs text-subtle">{{ t('teacher.dashboard.chart.subtitle') }}</span>
           </div>
-          <div ref="chartRef" class="h-[32rem] w-full"></div>
+          <p v-if="teacherStore.sectionStatus.performance === 'loading'" role="status">{{ t('app.loading.title') }}</p>
+          <ErrorState v-else-if="teacherStore.sectionStatus.performance === 'error'"
+            :title="t('teacher.dashboard.errors.performance')" :retry-label="t('common.retry')" @retry="retrySection('performance')" />
+          <div v-else ref="chartRef" class="h-[32rem] w-full"></div>
         </card>
     </div>
 
@@ -83,6 +89,7 @@ import { useI18n } from 'vue-i18n'
 import { loadLocaleMessages } from '@/i18n'
 import { PlusIcon, CheckBadgeIcon, UserGroupIcon, CheckCircleIcon, StarIcon, ClipboardDocumentListIcon } from '@heroicons/vue/24/outline'
 import Button from '@/components/ui/Button.vue'
+import ErrorState from '@/components/ui/ErrorState.vue'
 import Card from '@/components/ui/Card.vue'
 import StartCard from '@/components/ui/StartCard.vue'
 import GlassPopoverSelect from '@/components/ui/filters/GlassPopoverSelect.vue'
@@ -132,6 +139,11 @@ const safeAnalytics = computed(() => ({
 const onCourseSelect = async () => {
   const courseId = selectedCourseId.value
   if (courseId && active) await teacherStore.fetchCourseOverview(courseId)
+}
+
+const retrySection = (section: 'analytics' | 'performance') => {
+  const courseId = selectedCourseId.value
+  if (courseId) void teacherStore.retryOverviewSection(courseId, section, () => active && selectedCourseId.value === courseId)
 }
 
 const goPublishAssignment = () => {

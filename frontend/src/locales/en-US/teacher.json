@@ -31,6 +31,10 @@
 					"unknown": "Unknown"
 				}
 			},
+			"errors": {
+				"analytics": "Could not load course statistics",
+				"performance": "Could not load the class score distribution"
+			},
 			"empty": {
 				"title": "Select a course",
 				"description": "Stats and charts will appear after selecting a course"

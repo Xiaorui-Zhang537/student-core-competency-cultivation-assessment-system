@@ -31,6 +31,10 @@
 					"unknown": "未知"
 				}
 			},
+			"errors": {
+				"analytics": "课程统计加载失败",
+				"performance": "班级成绩分布加载失败"
+			},
 			"empty": {
 				"title": "请选择一门课程",
 				"description": "选择一门课程后，将显示相关的统计数据与图表"
