@@ -515,6 +515,12 @@ let themeChangedHandler: (() => void) | null = null
 const compareEnabled = ref<boolean>(false)
 const includeClassAvg = ref<'none'|'A'|'B'|'both'>('both')
 const assignmentOptions = ref<{ id: string; title: string }[]>([])
+// 对比作业列表只依赖课程和开关；切换集合或班级均值不应作废正在加载的选项。
+let assignmentOptionsVersion = 0
+watch([selectedCourseId, compareEnabled], () => {
+  assignmentOptionsVersion++
+  assignmentOptions.value = []
+}, { flush: 'sync' })
 const assignmentIdsA = ref<string[]>([])
 const assignmentIdsB = ref<string[]>([])
 // 参数改变时立即作废旧请求（也包括切回同一组参数），刷新仍由原有调度合并。
@@ -1089,16 +1095,21 @@ async function fetchLatestAiFeedback(version: number) {
 function onCompareParamsChange() { scheduleRadarRefresh() }
 
 async function fetchAssignmentsForCourse() {
-  if (!selectedCourseId.value) { assignmentOptions.value = []; return }
+  const courseId = selectedCourseId.value
+  if (!courseId || !compareEnabled.value || !viewActive) return
+  const version = assignmentOptionsVersion
+  const isCurrent = () => viewActive && version === assignmentOptionsVersion
   try {
     // 学生端应使用本人可见的作业列表或“我的提交”，避免权限导致取不到
-    const res: any = await studentApi.getAssignments({ courseId: String(selectedCourseId.value), page: 1, size: 1000 } as any)
+    const res: any = await studentApi.getAssignments({ courseId: String(courseId), page: 1, size: 1000 } as any)
+    if (!isCurrent()) return
     const unwrap = (r: any) => r?.data?.items?.items ?? r?.data?.items ?? r?.items ?? (Array.isArray(r) ? r : [])
     let items: any[] = unwrap(res)
     // 兜底：若接口未返回或权限受限，回退到“我的提交”列表提取 assignmentId
     if (!items || items.length === 0) {
       try {
-        const ms: any = await studentApi.getMySubmissions({ courseId: String(selectedCourseId.value) })
+        const ms: any = await studentApi.getMySubmissions({ courseId: String(courseId) })
+        if (!isCurrent()) return
         const subs = unwrap(ms)
         const map = new Map<string, { id: string; title: string }>()
         for (const s of subs || []) {
@@ -1110,9 +1121,10 @@ async function fetchAssignmentsForCourse() {
         items = Array.from(map.values())
       } catch { /* ignore */ }
     }
+    if (!isCurrent()) return
     assignmentOptions.value = (items || []).map((it: any) => ({ id: String(it.id), title: it.title || (`#${it.id}`) }))
   } catch {
-    assignmentOptions.value = []
+    if (isCurrent()) assignmentOptions.value = []
   }
 }
 
