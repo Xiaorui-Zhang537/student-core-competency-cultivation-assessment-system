@@ -111,7 +111,7 @@
             <div class="flex items-center gap-4 flex-nowrap whitespace-nowrap overflow-x-auto no-scrollbar">
               <label class="text-sm text-gray-600 whitespace-nowrap pr-2">{{ t('teacher.studentDetail.filter.label') }}</label>
               <glass-popover-select
-                v-model="selectedCourseId"
+                :model-value="selectedCourseId"
                 :options="[{ label: t('teacher.studentDetail.filter.all') as string, value: '' }, ...studentCourses.map((c:any)=>({ label: String(c.title||c.id), value: String(c.id) }))]"
                 size="sm"
                 width="18rem"
@@ -536,10 +536,15 @@ function handleGradePageSizeChange(size: number) {
   fetchPage(1)
 }
 
-function onCourseChange() {
-  fetchPage(1);
-  fetchAbilityRadar();
-  fetchActivity();
+function onCourseChange(value: string | number | boolean | null) {
+  const previousContext = courseContextId.value
+  selectedCourseId.value = String(value ?? '')
+  fetchPage(1)
+  // 就绪后不同课程由上下文监听器刷新；重选及首次加载期间仍保留显式刷新。
+  if (!initialDataReady.value || courseContextId.value === previousContext) {
+    fetchAbilityRadar()
+    fetchActivity()
+  }
 }
 
 function onBehaviorRangeChange() {
