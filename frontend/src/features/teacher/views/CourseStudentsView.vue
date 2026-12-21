@@ -1153,20 +1153,26 @@ const syncDebouncedSearch = debounce(() => {
   debouncedSearchQuery.value = String(searchQuery.value || '').trim().toLowerCase()
 }, 200)
 
-watch(currentPage, () => {
+function scheduleRosterRefresh() {
+  // 防抖只延迟下一次读取；之前的响应从查询条件改变时起就不再适用。
+  ++fetchSeq
   debouncedFetchStudents()
+}
+
+watch(currentPage, () => {
+  scheduleRosterRefresh()
 })
 
 watch([pageSize, sortBy, progressFilter, gradeFilter, activityFilter], () => {
   // 过滤/排序/每页条数改变时回到第一页，减少“空页”与无意义请求
   currentPage.value = 1
-  debouncedFetchStudents()
+  scheduleRosterRefresh()
 })
 
 watch(searchQuery, () => {
   currentPage.value = 1
   syncDebouncedSearch()
-  debouncedFetchStudents()
+  scheduleRosterRefresh()
 })
 
 onUnmounted(() => {
