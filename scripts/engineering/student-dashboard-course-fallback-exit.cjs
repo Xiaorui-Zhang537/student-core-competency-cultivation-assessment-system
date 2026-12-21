@@ -1,8 +1,8 @@
 // Production SPA with intercepted loopback routes and synthetic data only.
-// NODE_PATH=... node student-dashboard-course-fallback-exit.cjs dist base|after
+// NODE_PATH=... node student-dashboard-course-fallback-exit.cjs dist base|after|after-primary-retry
 const assert=require('node:assert/strict'), fs=require('node:fs/promises'), path=require('node:path');
 const {chromium}=require('playwright');
-const dist=path.resolve(process.argv[2]), mode=process.argv[3], after=mode==='after';
+const dist=path.resolve(process.argv[2]), mode=process.argv[3], usesPrimaryRetry=mode==='after-primary-retry', after=mode==='after'||usesPrimaryRetry;
 assert.ok(after||mode==='base');
 const origin='http://127.0.0.1:4173';
 const mime={'.css':'text/css','.js':'application/javascript','.html':'text/html','.svg':'image/svg+xml','.woff':'font/woff','.woff2':'font/woff2','.jpg':'image/jpeg','.png':'image/png','.webp':'image/webp','.ico':'image/x-icon'};
@@ -86,8 +86,11 @@ async function main(){
  await run('active fallback 503 keeps primary stats and notice',[snapshot('',59)],[fail('Fixture fallback failed')],async({enter,waitUI,count})=>{
   await enter();await waitUI('Fixture fallback failed');await waitUI('59.00%');assert.equal(await count(courses,'5'),1);
  });
- await run('active primary 503 and later successful remount',[fail('Fixture primary failed'),snapshot('Fixture recovered course')],[],async({enter,waitUI,count,leave,back})=>{
-  await enter();await waitUI('Fixture primary failed');await waitUI('0.00%');await leave();await back();await waitUI('Fixture recovered course');assert.equal(await count(courses,'5'),0);
+ await run('active primary 503 and later successful remount',[fail('Fixture primary failed'),snapshot('Fixture recovered course')],[],async({enter,waitUI,count,leave,back,p})=>{
+  await enter();await waitUI('Fixture primary failed');
+  if(usesPrimaryRetry){await p.locator('main [role=alert]').getByRole('button',{name:'重试'}).waitFor();assert.equal(await p.getByText('0.00%',{exact:true}).count(),0);}
+  else await waitUI('0.00%');
+  await leave();await back();await waitUI('Fixture recovered course');assert.equal(await count(courses,'5'),0);
  });
  {const a=gate();await run('exit with nonempty primary still warms cache',[a.promise,fail('Fixture refresh failed')],[],async({enter,leave,back,waitUI,wait,count,settle})=>{
   await enter();await leave();a.release(snapshot('Fixture warm primary',49,503));await wait(agg,1);await settle();await back();await waitUI('Fixture refresh failed');await waitUI('Fixture warm primary');await waitUI('49.00%');await wait('/api/assignments/503/submission',1);assert.equal(await count(courses,'5'),0);
