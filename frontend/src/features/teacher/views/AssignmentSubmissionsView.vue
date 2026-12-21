@@ -201,16 +201,18 @@ function formatDate(d?: string) {
   return d ? new Date(d).toLocaleString('zh-CN') : '-';
 }
 // removed duplicate locale hook to avoid redeclare of t
+// 按行只翻译实际展示的标签；不缓存译文，切换语言和更新词条立即生效。
+const submissionStatusKeys = new Map([
+  ['submitted', 'teacher.submissions.status.submitted'],
+  ['graded', 'teacher.submissions.status.graded'],
+  ['returned', 'teacher.submissions.status.returned'],
+  ['draft', 'teacher.submissions.status.draft'],
+  ['late', 'teacher.submissions.status.late'],
+  ['unsubmitted', 'teacher.submissions.status.unsubmitted'],
+])
 function statusText(s?: string) {
-  const map: Record<string, string> = {
-    submitted: t('teacher.submissions.status.submitted') as string,
-    graded: t('teacher.submissions.status.graded') as string,
-    returned: t('teacher.submissions.status.returned') as string,
-    draft: t('teacher.submissions.status.draft') as string,
-    late: t('teacher.submissions.status.late') as string,
-    unsubmitted: t('teacher.submissions.status.unsubmitted') as string,
-  };
-  return map[(s||'').toLowerCase()] || s || '-';
+  const key = submissionStatusKeys.get((s || '').toLowerCase())
+  return (key && t(key)) || s || '-'
 }
 function badgeClass(s?: string) {
   const t = (s||'').toLowerCase();
