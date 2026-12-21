@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 00:25（香港时间）
+## 当前候选：2026-12-22 01:23（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50854615112/job/156960193423)固定 #5 `228fb39b9a6a101b5422ed28aec45d12c56aac7d`、工作流 `49d84d8a9ffe4fe472586ccaaa7267b51c807b84`、组合树 `ebfcf2e4218b767040629e2e154091819b8ddd75`，前端 210 文件清单 SHA-256 为 `524a5c4bc29588b4e241bbff2ef64e015e7f0feda5a5617202c29dc4eadd7845`。
+
+- 新增教师工作台的两条失败重试冒烟：只重试失败的课程统计或成绩分布，不重读另一项。真实空数据仍按原样显示；同课程重新选择或离开再回来时，迟到的重试不能覆盖新结果。[完整本地对照](../scripts/engineering/full-candidate-mysql/teacher-dashboard-section-retry.cjs)前后各 9 组，含中文、英文、连续失败、切课和离页；原图表生命周期输出一致。仅用合成业务响应，不改后端、评分、权限或火山。
+- 54 项 Java、26 项 Python、原有 27 条浏览器检查、三种切课对比作业场景及两条新重试冒烟通过。一次性 MySQL 8.4.13 冷恢复含启动用时 19.5 秒；较早版本仍能读回提交、成绩、评语和附件。隔离报表角色、缓存和 CSV 对照通过。
+- 运行日志不是可下载的发布产物。该次运行未列出留存产物。 试点仍须签认真实角色与数据范围，由维护人复验恢复和回滚，并从获准位置独立取回、核对同一候选产物。未触及生产或主分支。
+
+## 上一候选：2026-12-22 00:25（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50842654345/job/156918609155)固定 #5 `4c92b4600d87566dc75c130ac44de450ec10b9c8`、工作流 `41f09350cebfa31a38e02e2439381910d60e4e08`、组合树 `394dc900f8bf51bb3b16ef67219312b5e5a32d07`，前端 210 文件清单 SHA-256 为 `016bb5d14bfac6044567280b3c83f5d53f2644d02dbf59570adb2de2433bbaec`。
 
