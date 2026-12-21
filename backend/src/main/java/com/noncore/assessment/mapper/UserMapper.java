@@ -86,6 +86,8 @@ public interface UserMapper {
      */
     List<User> selectStudentsByCourseId(Long courseId);
 
+    int countAnalyticsCourseStudents(@Param("courseId") Long courseId);
+
     /**
      * 根据课程ID查询学生（带搜索）
      */

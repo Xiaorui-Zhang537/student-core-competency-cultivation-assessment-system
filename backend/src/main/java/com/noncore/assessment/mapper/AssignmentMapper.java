@@ -65,6 +65,8 @@ public interface AssignmentMapper {
      */
     List<Assignment> selectAssignmentsByCourseId(@Param("courseId") Long courseId);
 
+    int countAnalyticsCourseAssignments(@Param("courseId") Long courseId);
+
     /** 仅供学习分析按课程读取完成率与趋势所需的状态和日期。 */
     List<Assignment> selectAnalysisAssignmentsByCourseId(@Param("courseId") Long courseId);
 

@@ -108,6 +108,12 @@
         ORDER BY a.created_at DESC
     </select>
 
+    <select id="countAnalyticsCourseAssignments" parameterType="long" resultType="int">
+        SELECT COUNT(*)
+        FROM assignments
+        WHERE course_id = #{courseId} AND deleted = false
+    </select>
+
     <select id="selectAnalysisAssignmentsByCourseId" parameterType="long" resultMap="AssignmentResultMap">
         SELECT id, status, deleted, created_at, due_date
         FROM assignments

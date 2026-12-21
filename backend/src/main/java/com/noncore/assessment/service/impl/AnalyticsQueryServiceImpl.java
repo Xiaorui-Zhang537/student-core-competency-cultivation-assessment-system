@@ -110,8 +110,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
 
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
-        List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
+        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
+        int totalAssignments = assignmentMapper.countAnalyticsCourseAssignments(courseId);
         List<Map<String, Object>> timeSeriesData = generateTimeSeriesData(timeRange);
 
         // 课程成绩统计（用于平均分与完成率计算）
@@ -131,8 +131,6 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             }
         }
 
-        int totalStudents = students.size();
-        int totalAssignments = assignments.size();
         BigDecimal completionRate = BigDecimal.ZERO;
         long denominator = (long) totalStudents * (long) totalAssignments;
         if (denominator > 0) {
@@ -192,14 +190,14 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
         
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
+        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
         Map<String, Object> gradeStats = gradeMapper.getCourseGradeStats(courseId);
         List<Map<String, Object>> gradeDistribution = gradeMapper.getCourseGradeDistribution(courseId);
         Map<String, Object> activityStats = generateActivityStats(courseId, timeRange);
         
         return ClassPerformanceResponse.builder()
             .course(course)
-            .totalStudents(students.size())
+            .totalStudents(totalStudents)
             .gradeStats(gradeStats)
             .activityStats(activityStats)
             .gradeDistribution(gradeDistribution)
