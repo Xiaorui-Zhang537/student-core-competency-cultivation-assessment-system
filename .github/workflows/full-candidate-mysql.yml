@@ -143,6 +143,10 @@ jobs:
           run_browser_fixture ../teacher-assignment-edit-attachments.cjs after --smoke
           run_browser_fixture ../student-lesson-metadata-retry.cjs after --smoke
           run_browser_fixture ../student-course-store-membership.cjs after --smoke
+          # Smoke the stale course result, obsolete fallback, and legitimate fallback.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../student-analysis-compare-options-order.cjs \
+              "$root/app/frontend/dist" after ABA empty currentFallback
           run_browser_fixture ../admin-course-cover.cjs after --smoke
           run_browser_fixture ../admin-courses-list-retry.cjs after --smoke
           run_browser_fixture ../admin-report-group-order.cjs after --smoke
