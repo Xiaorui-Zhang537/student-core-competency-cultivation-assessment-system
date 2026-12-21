@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 05:21（香港时间）
+## 当前候选：2026-12-22 06:12（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50909320723/job/157149637626) 固定 #5 `0ecca632937bd69e3ef65ac40f374364a91428e7`、工作流 `3b3f406f6c1dde282387b922e130b586e65c7e6a`、组合树 `75fcd6d609098976f573d7edf05bc30ff51cfeca`，前端 210 文件清单 SHA-256 为 `c976524d76f75da265f785580b4b00688bef61d7c3de6a6606a2c03b974ba096`。
+
+- 管理员工具页三张工单统计卡改为一次遍历。[浏览器对照](../scripts/engineering/full-candidate-mysql/admin-recipient-search.cjs) 中，20 条合成工单的统计遍历由 60 次行访问降为 20 次。混合、空列表和刷新后的统计值相同，列表及详情读取次数与参数不变。仅减少前端工作，不代表接口或生产延迟下降。
+- 54 项 Java、26 项 Python、27 条原有浏览器检查及已追加的专项冒烟通过，新统计断言并入原有收件人搜索检查。隔离 MySQL 8.4.13 冷恢复含启动 14.8 秒，较早版本回滚及雷达角色、缓存、CSV 对照通过。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 05:21（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收第 2 次作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50898687127/job/157117592851) 固定 #5 `74f4a1457224033c7a98ea632b6ed5f95f957a2e`、工作流 `fc74931a2257d43938da68bfebfd0568be4a4401`、组合树 `3b266cfb629928d2e33f1a6839020c19801e90fb`，前端 210 文件清单 SHA-256 为 `1ab730fd0bb82d68c159b7081ef9cb9ae6a597fca17f94447acfa013205de2bd`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、27 条浏览器检查和已追加的专项冒烟均通过，新断言复用原有报表检查；MySQL 8.4.13 冷恢复含启动 14.6 秒，较早版本回滚及隔离雷达的角色、缓存和 CSV 对照通过。首次作业在下载依赖时遇到 Maven Central 429；冷却后原样重试通过，未改依赖或校验。
 - 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 04:16（香港时间）
+## 较早候选：2026-12-22 04:16（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50887388780/job/157074480547) 固定 #5 `e3e9c279142abeba40b0f649fa4ddb4aca39ac07`、工作流 `2ac8e94051925538a49d8c2c57f22beb8a472ba9`、组合树 `b4ba47e1b610a7217f01f300612c927b1c652557`，前端 210 文件清单 SHA-256 为 `87770ca456a2fc7c6795d01f26361248b9508cdd0d80133fc9db7118e9f414af`。
 
