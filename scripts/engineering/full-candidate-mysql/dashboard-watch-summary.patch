@@ -1,0 +1,90 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
+index 578fa17..e66fffd 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
+@@ -5,6 +5,7 @@ import com.noncore.assessment.dto.response.TeacherStudentActivityResponse.Recent
+ import java.time.LocalDateTime;
+ import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
+ import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
++import com.noncore.assessment.mapper.projection.StudentDashboardWatchTime;
+ import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
+ import com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime;
+ import org.apache.ibatis.annotations.Mapper;
+@@ -145,6 +146,9 @@ public interface LessonProgressMapper {
+
+     Long calculateWeeklyStudyTime(@Param("studentId") Long studentId);
+
++    /** 仪表盘一次读取全时段及近七天的观看时长。 */
++    StudentDashboardWatchTime selectDashboardWatchTime(@Param("studentId") Long studentId);
++
+     /** 批量读取报表中按全课程统计的近七天观看时长。 */
+     List<StudentWeeklyWatchTime> selectWeeklyWatchTime(@Param("studentIds") List<Long> studentIds);
+
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentDashboardWatchTime.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentDashboardWatchTime.java
+new file mode 100644
+index 0000000..88a5bda
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentDashboardWatchTime.java
+@@ -0,0 +1,5 @@
++package com.noncore.assessment.mapper.projection;
++
++/** Watch totals in seconds; preserve the legacy JDBC integer read for the all-time sum. */
++public record StudentDashboardWatchTime(Integer totalSeconds, Long weeklySeconds) {
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/DashboardServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/DashboardServiceImpl.java
+index 4c53f10..de7055a 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/DashboardServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/DashboardServiceImpl.java
+@@ -3,6 +3,7 @@ package com.noncore.assessment.service.impl;
+ import com.noncore.assessment.dto.response.StudentDashboardResponse;
+ import com.noncore.assessment.dto.response.TeacherDashboardResponse;
+ import com.noncore.assessment.mapper.*;
++import com.noncore.assessment.mapper.projection.StudentDashboardWatchTime;
+ import com.noncore.assessment.service.DashboardService;
+ import org.springframework.stereotype.Service;
+
+@@ -61,8 +62,9 @@ public class DashboardServiceImpl implements DashboardService {
+         }
+         long pendingAssignmentsCount = assignmentMapper.countPendingAssignments(studentId);
+         BigDecimal averageScore = Optional.ofNullable(gradeMapper.calculateAverageScore(studentId)).orElse(BigDecimal.ZERO);
+-        long totalStudyTime = Optional.ofNullable(lessonProgressMapper.calculateTotalStudyTime(studentId, null)).orElse(0);
+-        long weeklyStudyTime = Optional.ofNullable(lessonProgressMapper.calculateWeeklyStudyTime(studentId)).orElse(0L);
++        var watchTime = Optional.ofNullable(lessonProgressMapper.selectDashboardWatchTime(studentId));
++        long totalStudyTime = watchTime.map(StudentDashboardWatchTime::totalSeconds).orElse(0);
++        long weeklyStudyTime = watchTime.map(StudentDashboardWatchTime::weeklySeconds).orElse(0L);
+         Double overallProgress = Optional.ofNullable(lessonProgressMapper.calculateOverallProgress(studentId)).map(java.math.BigDecimal::doubleValue).orElse(0.0);
+         long unreadNotifications = Optional.ofNullable(notificationMapper.countUnreadByRecipient(studentId))
+                 .map(Long::valueOf).orElse(0L);
+diff --git a/backend/src/main/resources/mapper/LessonProgressMapper.xml b/backend/src/main/resources/mapper/LessonProgressMapper.xml
+index 06fe2e0..d4ef7e3 100644
+--- a/backend/src/main/resources/mapper/LessonProgressMapper.xml
++++ b/backend/src/main/resources/mapper/LessonProgressMapper.xml
+@@ -33,6 +33,14 @@
+         </constructor>
+     </resultMap>
+
++    <resultMap id="StudentDashboardWatchTimeMap"
++               type="com.noncore.assessment.mapper.projection.StudentDashboardWatchTime">
++        <constructor>
++            <arg column="total_seconds" javaType="java.lang.Integer"/>
++            <arg column="weekly_seconds" javaType="java.lang.Long"/>
++        </constructor>
++    </resultMap>
++
+     <resultMap id="StudentWeeklyWatchTimeMap"
+                type="com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime">
+         <constructor>
+@@ -353,6 +361,13 @@
+           AND updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+     </select>
+
++    <select id="selectDashboardWatchTime" resultMap="StudentDashboardWatchTimeMap">
++        SELECT COALESCE(SUM(watch_time), 0) AS total_seconds,
++               COALESCE(SUM(CASE WHEN updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
++                                 THEN watch_time ELSE 0 END), 0) AS weekly_seconds
++        FROM lesson_progress WHERE student_id = #{studentId}
++    </select>
++
+     <select id="selectWeeklyWatchTime" resultMap="StudentWeeklyWatchTimeMap">
+         SELECT student_id, COALESCE(SUM(watch_time), 0) AS watch_time
+         FROM lesson_progress
