@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after adding in-place retry for transient student course detail errors.
+# Pin the candidate with the corrected local student course-detail smoke test.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=8a7f5d8165f5b2c3fad06065c35b1112cf9113fe
+          submission=aa570fca26e1e853787aee8f4825d4ca0f55ca72
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=a42871acc2aaaa022df9a07207acbee66119f2ac
+          expected_tree=f88ac77700ed33af210d5f715276d8883864bad8
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
