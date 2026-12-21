@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after restoring in-place retry for the student dashboard primary read.
+# Pin candidate after consolidating dashboard study time reads.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=d9fcc76de683f583b3960adeac840f573429981a
+          submission=8c614bb947774a8580931a5a5f2597fc6d532605
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=436be438b210e106497326ab5c939de4b3986d99
+          expected_tree=f5b9afae424a53187045fc8426b19aed339a57ff
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -52,7 +52,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 92e21b9e0a010ea6c9513a9d126aec6761ecc8eb
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = a491c9095e8fe309f7720d6d6f09b56052c325e7
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
