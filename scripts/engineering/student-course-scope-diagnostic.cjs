@@ -1,4 +1,4 @@
-// Usage: node student-course-scope-diagnostic.cjs <dist> [--before].
+// Usage: node student-course-scope-diagnostic.cjs <dist> [--before | --retry-detail].
 // Playwright 1.65.2 + @sparticuz/chromium 158.0.1 or CHROMIUM_EXECUTABLE.
 // All traffic intercepted. Remounts use actual UI, same-record jumps use Vue Router.
 const assert = require('node:assert/strict');
@@ -6,6 +6,8 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 const dist = path.resolve(process.argv[2]);
 const before = process.argv.includes('--before');
+const retryDetail = process.argv.includes('--retry-detail');
+assert(!(before && retryDetail), 'choose one historical mode or --retry-detail');
 const origin = 'http://127.0.0.1:39834';
 const coursePath = id => '/student/courses/' + id;
 const rows = [101, 102, 103, 104, 105].map(id => ({ id, title: 'Course ' + id, progress: 0 }));
@@ -241,11 +243,21 @@ async function main() {
         await visible('Detail-101-1');
         await visible('Lesson-102-1');
       } else {
-        await visible('课程不存在');
+        await visible(retryDetail ? '暂时无法加载这门课程。' : '课程不存在');
         assert.doesNotMatch(await page.locator('main.flex-1').innerText(), /Detail-|Lesson-/);
         assert.equal(count('aggregate', 102), 0);
-        await button('返回课程列表').click();
-        await page.waitForURL(origin + '/student/courses');
+        if (retryDetail) {
+          failed.delete('detail102');
+          await button('重试').click();
+          await visible('Detail-102-2');
+          await visible('Lesson-102-2');
+          await visible('Profile-102-1');
+          assert.equal(count('aggregate', 102), 1);
+          assert.equal(new URL(page.url()).pathname, coursePath(102));
+        } else {
+          await button('返回课程列表').click();
+          await page.waitForURL(origin + '/student/courses');
+        }
       }
     });
   } finally { await browser.close(); }
