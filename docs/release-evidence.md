@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 04:16（香港时间）
+## 当前候选：2026-12-22 05:21（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收第 2 次作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50898687127/job/157117592851) 固定 #5 `74f4a1457224033c7a98ea632b6ed5f95f957a2e`、工作流 `fc74931a2257d43938da68bfebfd0568be4a4401`、组合树 `3b266cfb629928d2e33f1a6839020c19801e90fb`，前端 210 文件清单 SHA-256 为 `1ab730fd0bb82d68c159b7081ef9cb9ae6a597fca17f94447acfa013205de2bd`。
+
+- 管理员课程报告每轮分组内复用相同原始时间的解析结果。[浏览器对照](../scripts/engineering/full-candidate-mysql/admin-report-group-order.cjs) 使用 50 条含重复时间的合成报告，实际日期解析 438 → 7 次，行比较仍为 217 次，分组、历史、并列顺序、分页和读取请求一致。50 个不同时间的独立对照为 452 → 50 次。不改变排序规则，不代表线上时延。
+- 54 项 Java、26 项 Python、27 条浏览器检查和已追加的专项冒烟均通过，新断言复用原有报表检查；MySQL 8.4.13 冷恢复含启动 14.6 秒，较早版本回滚及隔离雷达的角色、缓存和 CSV 对照通过。首次作业在下载依赖时遇到 Maven Central 429；冷却后原样重试通过，未改依赖或校验。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 04:16（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50887388780/job/157074480547) 固定 #5 `e3e9c279142abeba40b0f649fa4ddb4aca39ac07`、工作流 `2ac8e94051925538a49d8c2c57f22beb8a472ba9`、组合树 `b4ba47e1b610a7217f01f300612c927b1c652557`，前端 210 文件清单 SHA-256 为 `87770ca456a2fc7c6795d01f26361248b9508cdd0d80133fc9db7118e9f414af`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、27 条原有浏览器检查、三条切课对比作业、三条工作台重试及两条学生详情冒烟均通过。一次性 MySQL 8.4.13 冷恢复含启动 14.9 秒；较早版本仍能读回提交、成绩、评语和附件。隔离报表角色、缓存和 CSV 对照通过。
 - 运行日志不是可下载的发布产物。该次运行未列出留存产物。 试点仍须签认真实角色与数据范围，由维护人复验恢复和回滚，并从获准位置独立取回、核对同一候选产物。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 03:24（香港时间）
+## 较早候选：2026-12-22 03:24（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50877837722/job/157041327137) 固定 #5 `bd5d29b335e88b0b2ef4dbd699381865d20a0026`、工作流 `cd0f99a78243de38a802d4d79b676a2548da2240`、组合树 `862add133cf92bb2ee984cf278679bd323eac335`，前端 210 文件清单 SHA-256 为 `608e0e7ab570924ff451b1bcd6728b4134efa079eefc0344e3f2e4b7da111c5f`。
 
