@@ -1,14 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-21 21:19（香港时间）
+## 当前候选：2026-12-21 22:20（香港时间）
 
-**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50807488063/job/156796841909)固定 #5 `50bb9cf9d149ff6a5cf992f02b3f517f18ca6a59`、工作流 `f08c685d1ecc57320622f6a3c693679b06e01d20`、组合树 `0cc1ef798e63256260f7ed55e16c61c6fe17e677`，前端 210 文件清单 SHA-256 为 `74f85ca28aca7cdb27d95f9c203830d3277af7586e04a15fb659299389240e67`。
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50817869976/job/156832471936)固定 #5 `d9fcc76de683f583b3960adeac840f573429981a`、工作流 `6ddf3f35c7a452e3496383e3fca55543f86f7755`、组合树 `436be438b210e106497326ab5c939de4b3986d99`，前端 210 文件清单 SHA-256 为 `016bb5d14bfac6044567280b3c83f5d53f2644d02dbf59570adb2de2433bbaec`。
 
-- 54 项 Java、26 项 Python、原有 27 条浏览器检查及三种切课对比作业场景通过。一次性 MySQL 8.4.13 冷恢复含启动用时 16.0 秒；较早版本仍能读回提交、成绩、评语和附件。隔离报表角色、缓存和 CSV 对照通过。
-- 另行运行的[删除附件浏览器对照](../scripts/engineering/full-candidate-mysql/student-submission-removed-file.cjs)前后各 9 组通过。删除成功后提交请求只带保留的文件编号；删除失败保留文件，手动重试成功才移除。专项拦截合成接口，不算上述托管检查，也不证明真实记录曾受影响。
+- 54 项 Java、26 项 Python、原有 27 条浏览器检查及三种切课对比作业场景通过。一次性 MySQL 8.4.13 冷恢复含启动用时 18.4 秒；较早版本仍能读回提交、成绩、评语和附件。隔离报表角色、缓存和 CSV 对照通过。
+- 另行运行的[工作台重试对照](../scripts/engineering/full-candidate-mysql/student-dashboard-primary-retry.cjs)前后各 9 组通过：首次读取失败可重试且不会显示假零值；有缓存则保留上次数据并标明未刷新。15 组既有课程回退检查保持原请求次数。专项使用合成接口，不计入上述托管检查。
 - 运行日志不是可下载的发布产物。该次运行未列出留存产物。试点仍须签认真实角色与数据范围，由维护人复验恢复和回滚，并从获准位置独立取回、核对同一候选产物。未使用真实学生数据和模型网关，主分支、火山与生产未改。
 
-> [上一候选](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50797316478)已通过三种切课对比场景。下文为 2026-12-17 至 12-18 的历史证据，“最新”指当时；另见[当时的候选验收交接单](candidate-handoff-2026-12-18.md)，不据此放行新版本。
+> [上一候选](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50807488063)已完成附件删除修复验收。下文为 2026-12-17 至 12-18 的历史证据，“最新”指当时；另见[当时的候选验收交接单](candidate-handoff-2026-12-18.md)，不据此放行新版本。
 
 ## 先确认是哪一版
 
