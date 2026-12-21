@@ -1,14 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-21 23:26（香港时间）
+## 当前候选：2026-12-22 00:25（香港时间）
 
-**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50830753529/job/156877032848)固定 #5 `8c614bb947774a8580931a5a5f2597fc6d532605`、工作流 `34e3b54d0b34490cee2035bff8c76687936a2bc3`、组合树 `f5b9afae424a53187045fc8426b19aed339a57ff`，前端 210 文件清单 SHA-256 为 `016bb5d14bfac6044567280b3c83f5d53f2644d02dbf59570adb2de2433bbaec`。
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50842654345/job/156918609155)固定 #5 `4c92b4600d87566dc75c130ac44de450ec10b9c8`、工作流 `41f09350cebfa31a38e02e2439381910d60e4e08`、组合树 `394dc900f8bf51bb3b16ef67219312b5e5a32d07`，前端 210 文件清单 SHA-256 为 `016bb5d14bfac6044567280b3c83f5d53f2644d02dbf59570adb2de2433bbaec`。
 
-- 54 项 Java、26 项 Python、原有 27 条浏览器检查及三种切课对比作业场景通过。一次性 MySQL 8.4.13 冷恢复含启动用时 19.2 秒；较早版本仍能读回提交、成绩、评语和附件。隔离报表角色、缓存和 CSV 对照通过。
-- [原生接口对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50829961644)前后完整响应一致：8 组成功请求各由 14 次 SELECT 降为 13 次，两组整数超界控制仍返回同样的错误。独立映射探针验证总时长和近七天时长由两次读取合为一次。这是隔离查询计数，不是线上延迟或扫描量结果。
+- 54 项 Java、26 项 Python、原有 27 条浏览器检查及三种切课对比作业场景通过。一次性 MySQL 8.4.13 冷恢复含启动用时 21.4 秒；较早版本仍能读回提交、成绩、评语和附件。隔离报表角色、缓存和 CSV 对照通过。
+- [教师工作台接口对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50842039428)前后 8 组完整响应一致。混合合成班级中，课程指标读取的名单与作业结果行数从 33+17 变为两个计数，班级表现从 33 行变为一个计数。查询条数没变；空列表的计数仍各返回一行。这不是数据库扫描量或线上速度结论。
 - 运行日志不是可下载的发布产物。该次运行未列出留存产物。试点仍须签认真实角色与数据范围，由维护人复验恢复和回滚，并从获准位置独立取回、核对同一候选产物。未使用真实学生数据和模型网关，主分支、火山与生产未改。
 
-> [上一候选](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50817869976)已完成工作台重试修复验收。下文为 2026-12-17 至 12-18 的历史证据，“最新”指当时；另见[当时的候选验收交接单](candidate-handoff-2026-12-18.md)，不据此放行新版本。
+> [上一候选](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50830753529)已完成学生工作台时长查询优化验收。下文为 2026-12-17 至 12-18 的历史证据，“最新”指当时；另见[当时的候选验收交接单](candidate-handoff-2026-12-18.md)，不据此放行新版本。
 
 ## 先确认是哪一版
 
