@@ -25,6 +25,8 @@ export const useStudentStore = defineStore('student', () => {
   };
 
   const dashboardData = ref<StudentDashboardData>(defaultDashboardData);
+  const hasDashboardSnapshot = ref(false);
+  const dashboardReadFailed = ref(false);
   const myCourses = ref<StudentCourse[]>([]);
   const myCoursesReadFailed = ref(false);
   const loading = computed(() => uiStore.loading);
@@ -41,6 +43,10 @@ export const useStudentStore = defineStore('student', () => {
     );
     // 从其他页面返回时，旧请求仍可能在途。不要让它启动备用查询或覆盖本轮数据。
     if (loadVersion !== dashboardLoadVersion) return;
+    if (response === null) {
+      dashboardReadFailed.value = true;
+      return;
+    }
     if (response) {
       // 适配后端 StudentDashboardResponse 到前端期望结构
       const stats = (response as any)?.stats || {};
@@ -106,6 +112,8 @@ export const useStudentStore = defineStore('student', () => {
       }
 
       dashboardData.value = { ...defaultDashboardData, ...mapped };
+      hasDashboardSnapshot.value = true;
+      dashboardReadFailed.value = false;
     }
   };
 
@@ -141,6 +149,8 @@ export const useStudentStore = defineStore('student', () => {
 
   return {
     dashboardData,
+    hasDashboardSnapshot,
+    dashboardReadFailed,
     myCourses,
     myCoursesReadFailed,
     loading,

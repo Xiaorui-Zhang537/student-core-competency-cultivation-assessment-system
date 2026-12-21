@@ -14,6 +14,7 @@
       "noRecentGrades": "No recent grades.",
       "errorTitle": "Failed to load dashboard",
       "errorDesc": "Please try again later.",
+      "staleDesc": "The dashboard below shows the last successful update. Retry to refresh it.",
       "goDo": "Start",
       "continue": "Continue",
       "cards": {

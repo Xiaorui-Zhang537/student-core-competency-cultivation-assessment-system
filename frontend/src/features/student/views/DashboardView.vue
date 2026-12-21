@@ -5,8 +5,16 @@
     <!-- Loading State -->
     <loading-overlay v-if="studentStore.loading" :text="String(t('student.dashboard.loading'))" />
 
+    <error-state
+      v-else-if="studentStore.dashboardReadFailed"
+      :title="String(t('student.dashboard.errorTitle'))"
+      :message="String(t(studentStore.hasDashboardSnapshot ? 'student.dashboard.staleDesc' : 'student.dashboard.errorDesc'))"
+      :retry-label="String(t('teacher.submissions.retry') || '重试')"
+      @retry="loadDashboard"
+    />
+
     <!-- Main Content -->
-    <div v-else-if="dashboardReady && !studentStore.loading" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+    <div v-if="!studentStore.loading && (!studentStore.dashboardReadFailed || studentStore.hasDashboardSnapshot)" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
       <!-- Top KPI Cards (full width) -->
       <div class="lg:col-span-3">
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-2">
@@ -89,14 +97,6 @@
         </card>
       </div>
     </div>
-     <!-- Empty State -->
-    <error-state
-      v-else
-      :title="String(t('student.dashboard.errorTitle'))"
-      :message="String(t('student.dashboard.errorDesc'))"
-      :retry-label="String(t('teacher.submissions.retry') || '重试')"
-      @retry="loadDashboard"
-    />
   </div>
 </template>
 
@@ -123,9 +123,6 @@ const studentStore = useStudentStore()
 const submissionStore = useSubmissionStore()
 const { t } = useI18n()
 const router = useRouter()
-
-// 渲染所需派生状态，避免模板直接访问未定义属性
-const dashboardReady = computed(() => !studentStore.loading)
 
 // 工具函数：是否已过期（截至时间已到或已过）
 const isOverdue = (dueDate?: string) => {
@@ -215,7 +212,16 @@ const getScoreColor = (score: number) => {
 }
 
 let dashboardActive = true
-const loadDashboard = () => studentStore.fetchDashboardData(() => dashboardActive)
+let dashboardInFlight = false
+const loadDashboard = async () => {
+  if (!dashboardActive || dashboardInFlight) return
+  dashboardInFlight = true
+  try {
+    await studentStore.fetchDashboardData(() => dashboardActive)
+  } finally {
+    dashboardInFlight = false
+  }
+}
 onMounted(loadDashboard)
 onBeforeUnmount(() => { dashboardActive = false })
 
