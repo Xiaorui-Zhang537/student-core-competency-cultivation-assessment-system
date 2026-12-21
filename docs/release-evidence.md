@@ -1,14 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-21 香港时间
+## 当前候选：2026-12-21 21:19（香港时间）
 
-**离线验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50797316478/job/156762362552)固定 #5 `bbf32086147d48f2f43e03d75af0cff8106c9ba8`、工作流 `8ff3ac52b6309cc3e3a3a3a3a289926203f8fdba`、组合树 `0559ea3ba342074fd5d22d6322341562ac2996b2`，前端 210 文件清单 SHA-256 为 `ce8b21a116fe9391ca90bd2d7b5f3d38ef6f7ad4e1c156667ffbea080ee99dbd`。
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50807488063/job/156796841909)固定 #5 `50bb9cf9d149ff6a5cf992f02b3f517f18ca6a59`、工作流 `f08c685d1ecc57320622f6a3c693679b06e01d20`、组合树 `0cc1ef798e63256260f7ed55e16c61c6fe17e677`，前端 210 文件清单 SHA-256 为 `74f85ca28aca7cdb27d95f9c203830d3277af7586e04a15fb659299389240e67`。
 
-- 54 项 Java、26 项 Python 检查、原有 27 条浏览器检查及新增三种切课对比作业场景通过。新增场景覆盖切回原课、忽略旧课空响应触发的多余查询、保留当前课程正常回退。
-- 一次性 MySQL 8.4.13 冷恢复含启动用时 14.2 秒；旧版回滚仍能读回提交、成绩、评语和附件。隔离报表的角色、缓存和 CSV 对照通过。没有使用真实账号、真实学生记录或模型网关。
-- 运行日志不是可下载的发布产物。该次运行未列出留存产物；正式试点仍须逐项签认真实角色和数据范围、由维护人复验恢复与回滚，以及从获准位置独立取回并核对同一候选产物。主分支、火山配置和生产未变。
+- 54 项 Java、26 项 Python、原有 27 条浏览器检查及三种切课对比作业场景通过。一次性 MySQL 8.4.13 冷恢复含启动用时 16.0 秒；较早版本仍能读回提交、成绩、评语和附件。隔离报表角色、缓存和 CSV 对照通过。
+- 另行运行的[删除附件浏览器对照](../scripts/engineering/full-candidate-mysql/student-submission-removed-file.cjs)前后各 9 组通过。删除成功后提交请求只带保留的文件编号；删除失败保留文件，手动重试成功才移除。专项拦截合成接口，不算上述托管检查，也不证明真实记录曾受影响。
+- 运行日志不是可下载的发布产物。该次运行未列出留存产物。试点仍须签认真实角色与数据范围，由维护人复验恢复和回滚，并从获准位置独立取回、核对同一候选产物。未使用真实学生数据和模型网关，主分支、火山与生产未改。
 
-> 下文是 2026-12-17 至 12-18 的历史证据，“最新”均指当时；另见[当时的候选验收交接单](candidate-handoff-2026-12-18.md)，不据此放行新版本。
+> [上一候选](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50797316478)已通过三种切课对比场景。下文为 2026-12-17 至 12-18 的历史证据，“最新”指当时；另见[当时的候选验收交接单](candidate-handoff-2026-12-18.md)，不据此放行新版本。
 
 ## 先确认是哪一版
 
