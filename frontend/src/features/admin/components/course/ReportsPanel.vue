@@ -318,10 +318,16 @@ type ReportGroup = {
 
 const groupedReportGroups = computed<ReportGroup[]>(() => {
   const list = Array.isArray(reports.value) ? [...reports.value] : []
+  // Keep the parse cache within this computation so edited timestamps are read on the next run.
+  const times = new Map<string, number>()
   const toTime = (r: AbilityReport) => {
     const raw = String(r?.createdAt ?? '')
+    const cached = times.get(raw)
+    if (cached !== undefined) return cached
     const num = Date.parse(raw)
-    return Number.isNaN(num) ? 0 : num
+    const time = Number.isNaN(num) ? 0 : num
+    times.set(raw, time)
+    return time
   }
   list.sort((a, b) => toTime(b) - toTime(a))
 
