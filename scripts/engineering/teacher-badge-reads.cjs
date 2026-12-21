@@ -1,11 +1,13 @@
-// node teacher-badge-reads.cjs <path-to-dist> before|after
+// node teacher-badge-reads.cjs <path-to-dist> before|after [--latest]
 // Real local Vue bundle and controls. Synthetic, intercepted GETs only.
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { chromium } = require('playwright')
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const dist = path.resolve(process.argv[2])
 assert.ok(['before', 'after'].includes(process.argv[3]))
 const before = process.argv[3] === 'before'
+const latest = process.argv.includes('--latest')
+assert.ok(!latest || !before)
 const reads = before ? 2 : 1
 const origin = 'http://127.0.0.1:31000'
 const courses = [{ id: '51', teacherId: '12', title: 'Course A' }, { id: '52', teacherId: '12', title: 'Course B' }]
@@ -33,8 +35,9 @@ function gate() {
   return {wait,release}
 }
 async function main() {
-  const bin = (await import(require.resolve('@sparticuz/chromium'))).default
-  const browser = await chromium.launch({ executablePath: await bin.executablePath(), args: bin.args, headless: true })
+  const exe = process.env.CHROMIUM_EXECUTABLE
+  const bin = !exe && (await import(require.resolve('@sparticuz/chromium'))).default
+  const browser = await chromium.launch(exe ? {executablePath:exe,headless:true} : {executablePath:await bin.executablePath(),args:bin.args,headless:true})
   const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } })
   page.setDefaultTimeout(12000)
   const root = page.locator('main.flex-1')
@@ -116,7 +119,7 @@ async function main() {
       const req = route.request()
       const {origin: host, pathname: p, searchParams} = new URL(req.url())
       if (req.method() !== 'GET') { errors.push(req.method() + ' ' + p); return route.abort() }
-      if (host !== origin) return route.abort()
+      if (host !== origin) { errors.push('Unexpected origin '+host); return route.abort() }
       if (!p.startsWith('/api/')) {
         const file = path.resolve(dist, path.extname(p) ? '.' + p : 'index.html')
         return file.startsWith(dist + path.sep) ? route.fulfill({ path: file }).catch(() => route.abort()) : route.abort()
@@ -274,8 +277,41 @@ async function main() {
     await resolveAll(stats.slice(n),()=>done)
     await badges([ended])
     await resolveAll(stats.slice(0,n),()=>open)
-    await badges([pending])
-    group('late old success is still the last write across separate list objects')
+    await badges([latest?ended:pending])
+    group(latest?'late old success cannot replace new success':'historical late old success overwrites separate list object')
+
+    if (!before) {
+      // An older usable result is still displayed while a newer read is pending.
+      await visit([row(0)]);await checkList([courseQuery]);holds(0,1)
+      const older=stats.slice()
+      await choose(1,'全部');await checkList([courseQuery,courseQuery])
+      const newer=stats.slice(older.length);holds(0,1,newer)
+      await resolveAll(older,()=>done);await badges([ended])
+      await resolveAll(newer,()=>open);await badges([pending])
+      group('old success shown while waiting, newer success can reopen badge')
+
+      // Same ID refresh, interleaved with an unrelated row. While row 0 waits,
+      // row 1 must still accept its own latest result and keep the successful cache.
+      await visit([row(0),row(1)])
+      await checkList([courseQuery]);holds(0,2)
+      await resolveAll(stats.filter(r=>r.i===1),()=>done)
+      await badges([pending,ended])
+      const first=stats.filter(r=>r.i===0)
+      await choose(1,'全部');await checkList([courseQuery,courseQuery])
+      const second=stats.filter(r=>r.i===0&&!first.includes(r))
+      assert.equal(second.length,1);assert.equal(stats.filter(r=>r.i===1).length,1)
+      await resolveAll(second,()=>503)
+      await badges([pending,ended])
+      await resolveAll(first,()=>done)
+      await badges([ended,ended])
+      const start=stats.length
+      await choose(1,'全部');await checkList([courseQuery,courseQuery,courseQuery])
+      const retry=stats.slice(start)
+      assert.equal(retry.length,0)
+      await drain(()=>done)
+      await badges([ended,ended])
+      group('newer failure retains late old successful fallback and independent cached row')
+    }
 
     await visit([row(0)])
     await checkList([courseQuery])
