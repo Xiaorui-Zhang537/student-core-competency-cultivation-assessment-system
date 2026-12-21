@@ -8,6 +8,7 @@ export interface StudentCourse {
   description: string;
   teacherName: string;
   category: string;
+  difficulty?: string | null;
   coverImageUrl?: string;
   progress: number; // Student's progress in this course
   enrolledAt: string;

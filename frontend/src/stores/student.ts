@@ -130,6 +130,7 @@ export const useStudentStore = defineStore('student', () => {
         description: c.description || '',
         teacherName: c.teacherName || '',
         category: c.category || '',
+        difficulty: c.difficulty ?? null,
         // 优先教师端上传封面（coverImage 为文件ID），否则退到外链/后台提供的 URL
         coverImageUrl: c.coverImage || c.coverImageUrl || '',
         progress: Number(c.progress ?? 0),

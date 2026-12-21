@@ -280,6 +280,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
                 .title((String) m.get("title"))
                 .description((String) m.get("description"))
                 .category((String) m.get("category"))
+                .difficulty((String) m.get("difficulty"))
                 .coverImageUrl((String) m.get("coverImageUrl"))
                 .teacherName((String) m.get("teacherName"))
                 .progress(castDouble(m.get("progress")))

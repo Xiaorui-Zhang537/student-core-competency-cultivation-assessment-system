@@ -259,6 +259,7 @@
                c.title            AS title,
                c.description      AS description,
                c.category         AS category,
+               c.difficulty       AS difficulty,
                c.cover_image      AS coverImageUrl,
                CASE
                    WHEN (COALESCE(t.last_name, '') != '' OR COALESCE(t.first_name, '') != '')

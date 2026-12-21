@@ -16,6 +16,7 @@ public class StudentCourseResponse {
     private String title;
     private String description;
     private String category;
+    private String difficulty;
     private String coverImageUrl;
     private String teacherName;
     /** 0-100 之间的进度百分比 */
