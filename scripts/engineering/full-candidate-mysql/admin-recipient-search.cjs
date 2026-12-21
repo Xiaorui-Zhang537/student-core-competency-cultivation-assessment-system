@@ -1,5 +1,5 @@
 // Synthetic read-only, loopback SPA comparison: admin Tools > Specific members.
-// Usage: node admin-recipient-search.cjs /path/to/dist before|after [--smoke]
+// Usage: node admin-recipient-search.cjs /path/to/dist before|after [--smoke] [--ticket-counts|--ticket-counts-baseline]
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
@@ -7,6 +7,8 @@ const dist = path.resolve(process.argv[2]), mode = process.argv[3]
 assert(['before','after'].includes(mode))
 const before = mode === 'before', origin = 'http://127.0.0.1:39186'
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+const ticketMode = process.argv.includes('--ticket-counts') ? 'once' :
+  process.argv.includes('--ticket-counts-baseline') ? 'baseline' : ''
 async function main() {
   const browser = await chromium.launch({executablePath: process.env.CHROMIUM_EXECUTABLE, headless:true})
   try {
@@ -26,6 +28,32 @@ async function main() {
         return send.apply(this,args)
       }
     })
+    const ticketReads = []
+    let ticketPage = 0
+    if (ticketMode) await p.addInitScript(() => {
+      // Count visits by filter and for-of only for this fixture's 20 ticket rows.
+      window.ticketSummaryVisits = { filter: 0, iterator: 0 }
+      const marked = rows => rows?.length === 20 && rows[0]?.fixtureTally === true
+      const filter = Array.prototype.filter, iterate = Array.prototype[Symbol.iterator]
+      Array.prototype.filter = function (fn, ctx) {
+        if (!marked(this)) return filter.call(this, fn, ctx)
+        return filter.call(this, (item, i, list) => {
+          window.ticketSummaryVisits.filter++
+          return fn.call(ctx, item, i, list)
+        })
+      }
+      Array.prototype[Symbol.iterator] = function () {
+        const it = iterate.call(this)
+        if (!marked(this)) return it
+        const next = it.next.bind(it)
+        it.next = () => {
+          const result = next()
+          if (!result.done) window.ticketSummaryVisits.iterator++
+          return result
+        }
+        return it
+      }
+    })
     p.on('pageerror',e=>errors.push(e.message))
     await p.routeWebSocket('**/*',ws=>ws.close())
     await p.route('**/*',async r=>{
@@ -42,11 +70,43 @@ async function main() {
         return
       }
       if(k==='/api/users/profile')return ok(r,{id:12,role:'ADMIN',username:'Fixture'})
+      if (ticketMode && k === '/api/admin/help/tickets') {
+        ticketReads.push(u.pathname + u.search)
+        const statuses = ['open','open','open','open','open','open','open','in_progress','in_progress','in_progress',
+          'resolved','resolved','resolved','resolved','closed','closed','other','OPEN',null,undefined]
+        const visible = ticketPage === 0 ? statuses : ticketPage === 1 ? [] : ['closed','in_progress']
+        const items = visible.map((status, i) => ({id: 100+i, title: 'Ticket fixture '+i, status, fixtureTally: true}))
+        return ok(r, {items,total:items.length,page:1,size:20,totalPages:items.length ? 1 : 0})
+      }
+      if (ticketMode && k === '/api/admin/help/tickets/100') {
+        ticketReads.push(k)
+        return ok(r, {ticket:{id:100,title:'Selected fixture',status:ticketPage===0?'open':'closed'},messages:[]})
+      }
       if(k.includes('/tickets'))return ok(r,{items:[],total:0,page:1,size:20,totalPages:0})
       if(k.includes('unread'))return ok(r,0)
       return ok(r,[])
     })
     await p.goto(origin+'/admin/tools',{waitUntil:'domcontentloaded'})
+    if (ticketMode) {
+      const values = p.locator('main .grid').first().locator('.text-3xl')
+      async function checkCards(expected) {
+        await p.waitForFunction(expected => {
+          const cards = document.querySelector('main .grid')?.querySelectorAll('.text-3xl')
+          return cards?.length === 4 && expected.every((v,i) => cards[i].textContent.trim() === String(v))
+        }, expected)
+        assert.deepEqual((await values.allTextContents()).slice(0,3).map(s => Number(s.trim())), expected)
+      }
+      await checkCards([7,3,6]); await p.getByText('Selected fixture',{exact:true}).waitFor()
+      const measured = await p.evaluate(() => window.ticketSummaryVisits)
+      assert.deepEqual(measured, ticketMode === 'once' ? {filter:0,iterator:20} : {filter:60,iterator:0})
+      const refresh = btn('Refresh queue')
+      ticketPage = 1; await refresh.click(); await checkCards([0,0,0])
+      ticketPage = 2; await refresh.click(); await checkCards([0,1,1])
+      await p.getByText('Selected fixture',{exact:true}).waitFor()
+      const list = '/api/admin/help/tickets?page=1&size=20', detail = '/api/admin/help/tickets/100'
+      assert.deepEqual(ticketReads,[list,detail,list,list,detail])
+      console.log('PASS ticket cards mixed/empty/replacement', JSON.stringify({measured,ticketReads}))
+    }
     const choose=async(from,to)=>{
       await btn(from).click()
       await p.locator('.ui-popover-menu').getByRole('button',{name:to,exact:true}).click()
