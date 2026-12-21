@@ -239,12 +239,12 @@
                 <span class="text-sm text-gray-500 dark:text-gray-400">
                   {{ t('teacher.studentDetail.stats.graded') }}: {{ gradedAssignmentsCount }} · {{ t('teacher.studentDetail.stats.average') }}: {{ averageScore.toFixed(1) }}
                 </span>
-                <span v-if="gradeStore.loading" class="text-xs text-gray-400">{{ t('teacher.studentDetail.loading') }}</span>
+                <span v-if="gradesLoading" class="text-xs text-gray-400">{{ t('teacher.studentDetail.loading') }}</span>
               </div>
             </div>
 
             <div class="overflow-x-auto no-scrollbar rounded-xl overflow-hidden glass-regular glass-interactive border border-gray-200/40 dark:border-gray-700/40">
-              <div v-if="gradeStore.loading" class="text-center p-6 text-sm text-gray-500">{{ t('teacher.studentDetail.loading') }}</div>
+              <div v-if="gradesLoading" class="text-center p-6 text-sm text-gray-500">{{ t('teacher.studentDetail.loading') }}</div>
               <table v-else class="min-w-full divide-y divide-white/10">
                 <thead class="bg-white/5 dark:bg-white/5 backdrop-blur-sm">
                   <tr>
@@ -314,7 +314,7 @@
               </table>
             </div>
 
-            <div v-if="!gradeStore.loading && grades.length === 0" class="text-center p-8 text-sm text-gray-500">
+            <div v-if="!gradesLoading && grades.length === 0" class="text-center p-8 text-sm text-gray-500">
               {{ t('teacher.studentDetail.table.empty') }}
             </div>
 
@@ -325,7 +325,7 @@
               :page-size="pageSize"
               :total-pages="totalPages"
               :total-items="total"
-              :disabled="gradeStore.loading"
+              :disabled="gradesLoading"
               :page-size-options="[10, 20, 50]"
               @update:page="handleGradePageChange"
               @update:pageSize="handleGradePageSizeChange"
@@ -340,9 +340,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, computed, ref, watch, nextTick, defineAsyncComponent } from 'vue';
+import { onBeforeUnmount, onMounted, computed, ref, watch, nextTick, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { useGradeStore } from '@/stores/grade';
+import type { Grade } from '@/types/grade';
 
 import { useCourseStore } from '@/stores/course';
 import { useAuthStore } from '@/stores/auth';
@@ -373,7 +373,6 @@ const BehaviorEvidenceSection = defineAsyncComponent(() => import('@/features/sh
 const BehaviorInsightSection = defineAsyncComponent(() => import('@/features/shared/views/BehaviorInsightSection.vue'))
 const route = useRoute();
 const router = useRouter();
-const gradeStore = useGradeStore();
 const courseStore = useCourseStore();
 const authStore = useAuthStore();
 const { t, locale } = useI18n()
@@ -428,7 +427,11 @@ async function ensureReportExportLibs() {
   await exportLibsLoading
 }
 
-const grades = computed(() => gradeStore.grades);
+const grades = ref<Grade[]>([]);
+const gradesLoading = ref(false);
+let lastGradeRead: { sid: string; courseId?: string; page: number; size: number } | undefined;
+let gradeViewActive = true;
+onBeforeUnmount(() => { gradeViewActive = false });
 
 // 选中课程下的过滤视图统计
 const filteredGrades = computed(() => {
@@ -453,7 +456,7 @@ const courseProgress = computed(() => {
 
 const currentPage = ref(1);
 const pageSize = ref(10);
-const total = computed(() => gradeStore.totalGrades);
+const total = ref(0);
 const totalPages = computed(() => Math.max(1, Math.ceil((total.value || 0) / pageSize.value)));
 const selectedCourseId = ref<string>('');
 const courseContextId = computed(() => selectedCourseId.value || (route.query.courseId ? String(route.query.courseId) : undefined))
@@ -519,9 +522,33 @@ watch(
 )
 
 async function fetchPage(page: number) {
-  if (!studentId.value) return;
+  const sid = studentId.value;
+  if (!sid || !gradeViewActive) return;
+  const courseId = courseContextId.value || undefined;
+  const size = pageSize.value;
+  const previous = lastGradeRead;
+  const read = { sid, courseId, page, size };
+  lastGradeRead = read;
+  const isCurrent = () => gradeViewActive && read === lastGradeRead &&
+    sid === studentId.value && courseId === courseContextId.value;
+  const sameCourse = previous?.sid === sid && previous.courseId === courseId;
+  if (!sameCourse) total.value = 0;
+  if (!sameCourse || previous.page !== page || previous.size !== size) grades.value = [];
   currentPage.value = page;
-  await gradeStore.fetchGradesByStudent(studentId.value, { page: currentPage.value, size: pageSize.value, courseId: courseContextId.value || undefined });
+  gradesLoading.value = true;
+  try {
+    // 同时兼容 PageResult 和 Spring Page；只有最新页面请求可以覆盖表格。
+    const data: { items?: Grade[]; content?: Grade[]; total?: number; totalElements?: number } =
+      await gradeApi.getGradesByStudent(sid, { page, size, courseId });
+    if (isCurrent() && data) {
+      grades.value = data.items || data.content || [];
+      total.value = data.total ?? data.totalElements ?? 0;
+    }
+  } catch (error: any) {
+    if (isCurrent()) uiStore.showNotification({ type: 'error', title: t('app.notifications.error.title'), message: error?.response?.data?.message || error?.message || '获取学生成绩失败' });
+  } finally {
+    if (gradeViewActive && read === lastGradeRead) gradesLoading.value = false;
+  }
 }
 
 function handleGradePageChange(page: number) {
