@@ -282,6 +282,12 @@
     </div>
 
     <error-state
+      v-else-if="detailReadFailed"
+      :title="t('student.courses.detail.loadFailed')"
+      :retry-label="t('common.retry')"
+      @retry="loadCourseDetail"
+    />
+    <error-state
       v-else
       :title="String(t('student.courses.detail.notFoundTitle'))"
       :message="String(t('student.courses.detail.notFoundDesc'))"
@@ -356,6 +362,7 @@ const assignmentSummary = ref({ total: 0, pending: 0 })
 
 // 详情仅读取当前页的数据。共享 store 的旧请求可能在新课程挂载后才完成。
 const detailLoading = ref(false)
+const detailReadFailed = ref(false)
 const course = ref<CourseDetailed | null>(null)
 const lessons = ref<StudentLesson[]>([])
 const progressMap = ref<Record<string, number>>({})
@@ -580,16 +587,24 @@ watch([() => route.path, () => auth.user?.id], () => {
 }, { flush: 'sync' })
 onBeforeUnmount(() => { courseLoadCurrent = false })
 
-onMounted(async () => {
+onMounted(loadCourseDetail)
+
+async function loadCourseDetail() {
   const courseId = route.params.id as string
-  if (!courseId || !courseLoadCurrent) return
+  if (!courseId || !courseLoadCurrent || detailLoading.value) return
+  detailReadFailed.value = false
   detailLoading.value = true
   // 保留当前课程的错误提示，但过期请求不能弹通知或改变其他页面的加载状态。
-  async function read(request: Promise<any>, fallback: string) {
+  async function read(request: Promise<any>, fallback: string, isDetail = false) {
     try {
       return await request
     } catch (error: any) {
-      if (courseLoadCurrent) ui.showNotification({
+      if (!courseLoadCurrent) return null
+      if (isDetail) {
+        const code = error?.code
+        detailReadFailed.value = code === 0 || code === 408 || code === 429 || (code >= 500 && code < 600)
+      }
+      ui.showNotification({
         type: 'error', title: String(t('app.notifications.error.title')),
         message: error?.response?.data?.message || error?.message || fallback
       })
@@ -597,7 +612,7 @@ onMounted(async () => {
     }
   }
   const [detail, list] = await Promise.all([
-    read(courseApi.getCourseById(courseId), '获取课程详情失败'),
+    read(courseApi.getCourseById(courseId), '获取课程详情失败', true),
     read(lessonApi.getLessonsByCourse(courseId), '获取课时列表失败')
   ])
   if (!courseLoadCurrent) return
@@ -612,7 +627,7 @@ onMounted(async () => {
     loadCourseMaterials(courseId),
     loadCourseParticipants(courseId)
   ])
-})
+}
 
 async function loadCourseProgress(courseId: string) {
   // 课时进度和整体进度独立读取；仅整体进度失败时等待课时数据用于兜底。

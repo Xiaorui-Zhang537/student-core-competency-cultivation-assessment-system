@@ -98,6 +98,7 @@
         "viewProfile": "View Profile",
         "contact": "Contact",
         "noEnrolled": "No enrolled students",
+        "loadFailed": "Could not load this course.",
         "notFoundTitle": "Course Not Found",
         "notFoundDesc": "Sorry, the course you visited does not exist or has been removed.",
         "backToList": "Back to Courses",

@@ -99,6 +99,7 @@
         "viewProfile": "查看资料",
         "contact": "联系TA",
         "noEnrolled": "暂无报名学生",
+        "loadFailed": "暂时无法加载这门课程。",
         "notFoundTitle": "课程不存在",
         "notFoundDesc": "抱歉，您访问的课程不存在或已被删除。",
           "backToList": "返回课程列表",
