@@ -3,6 +3,7 @@ package com.noncore.assessment.service.impl;
 import com.noncore.assessment.dto.response.StudentDashboardResponse;
 import com.noncore.assessment.dto.response.TeacherDashboardResponse;
 import com.noncore.assessment.mapper.*;
+import com.noncore.assessment.mapper.projection.StudentDashboardWatchTime;
 import com.noncore.assessment.service.DashboardService;
 import org.springframework.stereotype.Service;
 
@@ -61,8 +62,9 @@ public class DashboardServiceImpl implements DashboardService {
         }
         long pendingAssignmentsCount = assignmentMapper.countPendingAssignments(studentId);
         BigDecimal averageScore = Optional.ofNullable(gradeMapper.calculateAverageScore(studentId)).orElse(BigDecimal.ZERO);
-        long totalStudyTime = Optional.ofNullable(lessonProgressMapper.calculateTotalStudyTime(studentId, null)).orElse(0);
-        long weeklyStudyTime = Optional.ofNullable(lessonProgressMapper.calculateWeeklyStudyTime(studentId)).orElse(0L);
+        var watchTime = Optional.ofNullable(lessonProgressMapper.selectDashboardWatchTime(studentId));
+        long totalStudyTime = watchTime.map(StudentDashboardWatchTime::totalSeconds).orElse(0);
+        long weeklyStudyTime = watchTime.map(StudentDashboardWatchTime::weeklySeconds).orElse(0L);
         Double overallProgress = Optional.ofNullable(lessonProgressMapper.calculateOverallProgress(studentId)).map(java.math.BigDecimal::doubleValue).orElse(0.0);
         long unreadNotifications = Optional.ofNullable(notificationMapper.countUnreadByRecipient(studentId))
                 .map(Long::valueOf).orElse(0L);

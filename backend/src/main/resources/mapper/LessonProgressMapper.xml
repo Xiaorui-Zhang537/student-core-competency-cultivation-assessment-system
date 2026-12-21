@@ -33,6 +33,14 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="StudentDashboardWatchTimeMap"
+               type="com.noncore.assessment.mapper.projection.StudentDashboardWatchTime">
+        <constructor>
+            <arg column="total_seconds" javaType="java.lang.Integer"/>
+            <arg column="weekly_seconds" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="StudentWeeklyWatchTimeMap"
                type="com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime">
         <constructor>
@@ -351,6 +359,13 @@
         FROM lesson_progress
         WHERE student_id = #{studentId}
           AND updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+    </select>
+
+    <select id="selectDashboardWatchTime" resultMap="StudentDashboardWatchTimeMap">
+        SELECT COALESCE(SUM(watch_time), 0) AS total_seconds,
+               COALESCE(SUM(CASE WHEN updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                                 THEN watch_time ELSE 0 END), 0) AS weekly_seconds
+        FROM lesson_progress WHERE student_id = #{studentId}
     </select>
 
     <select id="selectWeeklyWatchTime" resultMap="StudentWeeklyWatchTimeMap">
