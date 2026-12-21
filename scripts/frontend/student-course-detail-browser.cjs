@@ -115,7 +115,11 @@ async function main() {
         assert.deepEqual(calls, ['lesson progress']);
       } else {
         await Promise.all([attachments.waitFor(), classmate.waitFor(), teacher.waitFor(), assignmentSummary.waitFor()]);
-        assert(!calls.includes('overall progress'), 'independent panels render while lesson progress is held');
+        await until(() => calls.includes('overall progress'), 'overall progress starts while lesson progress is held');
+        if (!failed) {
+          // A zero aggregate can resolve via its own percentage endpoint before lesson progress settles.
+          await page.locator('div.h-2 > div[style="width: 73%;"]').first().waitFor();
+        }
       }
       releaseProgress();
       await Promise.all([attachments.waitFor(), classmate.waitFor(), teacher.waitFor(), assignmentSummary.waitFor()]);
