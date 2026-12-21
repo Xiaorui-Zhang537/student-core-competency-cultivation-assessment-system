@@ -145,6 +145,7 @@
     "analysis": {
       "title": "Performance Analysis",
       "subtitle": "See your growth in numbers—and keep going.",
+      "summaryUnavailable": "Could not load your learning summary.",
       "kpiAvgScore": "Avg Score",
       "kpiCompletion": "Completion",
       "kpiHours": "Study Hours",

@@ -2,11 +2,18 @@
   <div class="p-6">
     <page-header :title="t('student.analysis.title')" :subtitle="t('student.analysis.subtitle')" />
 
-    <loading-overlay v-if="loading" :text="String(t('student.analysis.loading'))" />
+    <loading-overlay v-if="summaryState === 'loading'" :text="String(t('student.analysis.loading'))" />
 
     <div v-else class="space-y-8">
-      <!-- KPIs -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 perf-section perf-section--small">
+      <!-- 只重试汇总，不重新挂载课程筛选、图表和目标。 -->
+      <loading-overlay v-if="summaryState === 'retrying'" :text="t('student.analysis.loading')" />
+      <error-state
+        v-else-if="summaryState === 'failed'"
+        :title="t('student.analysis.summaryUnavailable')"
+        :retry-label="t('common.retry')"
+        @retry="loadSummary"
+      />
+      <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 perf-section perf-section--small">
         <start-card :label="t('student.analysis.kpiAvgScore')" :value="formatScore(kpi.avgScore)" tone="blue" :icon="StarIcon" />
         <start-card :label="t('student.analysis.kpiCompletion')" :value="formatPercent(kpi.completionRate)" tone="emerald" :icon="CheckCircleIcon" />
         <start-card :label="t('student.analysis.kpiHours')" :value="String(kpi.studyHours)" tone="violet" :icon="ClockIcon" />
@@ -446,6 +453,7 @@ import GlassSwitch from '@/components/ui/inputs/GlassSwitch.vue'
 import AbilityRadarLegend from '@/shared/views/AbilityRadarLegend.vue'
 import { getThemeCoreColors, rgba } from '@/utils/theme'
 import EmptyState from '@/components/ui/EmptyState.vue'
+import ErrorState from '@/components/ui/ErrorState.vue'
 import LoadingOverlay from '@/components/ui/LoadingOverlay.vue'
 import GlassModal from '@/components/ui/GlassModal.vue'
 import GlassInput from '@/components/ui/inputs/GlassInput.vue'
@@ -476,7 +484,7 @@ let viewActive = true
 
 type EnrolledCourseItem = { id: string; title: string }
 
-const loading = ref(false)
+const summaryState = ref<'idle' | 'loading' | 'failed' | 'retrying'>('idle')
 const kpi = ref<{ avgScore: number; completionRate: number; studyHours: number; activeDays: number }>({ avgScore: 0, completionRate: 0, studyHours: 0, activeDays: 0 })
 const trends = ref<{ score: Point[]; completion: Point[]; hours: Point[] }>({ score: [], completion: [], hours: [] })
 
@@ -959,14 +967,17 @@ const hoursSeriesPoints = computed(() => {
 })
 const hoursXAxis = computed(() => toXAxis(trends.value.hours))
 
-const load = async () => {
-  loading.value = true
-  const res: any = await studentApi.getAnalysis()
-  loading.value = false
-  if (!res) return
-  const data = res
-  kpi.value = data.kpi || kpi.value
-  // 不再用聚合接口覆盖趋势，趋势改为严格按课程在 loadScoreTrend/loadHoursTrend 中加载
+async function loadSummary() {
+  if (!viewActive || summaryState.value === 'loading' || summaryState.value === 'retrying') return
+  summaryState.value = summaryState.value === 'failed' ? 'retrying' : 'loading'
+  try {
+    const data = await studentApi.getAnalysis()
+    if (!viewActive) return
+    if (data?.kpi) kpi.value = data.kpi
+    summaryState.value = 'idle'
+  } catch {
+    if (viewActive) summaryState.value = 'failed'
+  }
 }
 
 const formatScore = (v: number) => `${Math.round(Number(v || 0))}`
@@ -1365,7 +1376,7 @@ onMounted(async () => {
   // 先不急于渲染，等待一次 tick 确保容器挂载
   await nextTick()
   if (!viewActive) return
-  await Promise.all([load(), loadRadar(), loadInsights()])
+  await Promise.all([loadSummary(), loadRadar(), loadInsights()])
   // 数据入位后再次稳态渲染（避免首次 loading 切换造成实例被销毁）
   await nextTick()
   if (!viewActive) return

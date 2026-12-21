@@ -146,6 +146,7 @@
     "analysis": {
       "title": "成绩分析",
       "subtitle": "用数据看见你的进步，下一步更稳。",
+      "summaryUnavailable": "暂时无法加载学习概况。",
       "kpiAvgScore": "平均分",
       "kpiCompletion": "完成率",
       "kpiHours": "学习时长(小时)",
