@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin post-handoff candidate reusing escaped help search highlight patterns.
+# Pin the post-handoff community list ordering and exact retry candidate.
 
 on:
   push:
