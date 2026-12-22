@@ -1,3 +1,5 @@
+import type { CourseStudentOption } from '@/types/teacher'
+
 type TranslateFn = (key: string) => string
 
 export const formatRadarArea = (area?: number): string => {
@@ -29,3 +31,9 @@ export const formatRadarValue = (value?: number): string => {
   if (!Number.isFinite(Number(value))) return '--'
   return Number(value).toFixed(1)
 }
+
+// The first (clear) option uses the null model value supported by GlassPopoverSelect.
+export const buildRadarStudentOptions = (students: readonly CourseStudentOption[], placeholder: string) => [
+  { label: placeholder, value: null as any },
+  ...students.map(({ studentId, studentName }) => ({ label: studentName, value: String(studentId) })),
+]

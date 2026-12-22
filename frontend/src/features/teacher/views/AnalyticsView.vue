@@ -286,6 +286,7 @@ import { downloadCsv } from '@/utils/download'
 import { useCourseAssignmentsOptions } from '@/features/teacher/composables/useCourseAssignmentsOptions'
 import { debounce } from '@/shared/utils/debounce'
 import {
+  buildRadarStudentOptions,
   formatRadarArea,
   getRadarBadgeVariant,
   formatRadarBadgeLabel as formatRadarBadgeLabelByLocale,
@@ -504,20 +505,11 @@ const teacherCourses = computed(() => {
 })
 
 const courseSelectOptions = computed(() => teacherCourses.value.map((c: any) => ({ label: String(c.title || ''), value: String(c.id) })))
-// 学生下拉选项：对 1000 条 map 做简单缓存，避免频繁重算造成卡顿
-const studentOptionsCache = ref<{ key: string; options: Array<{ label: string; value: any }> }>({ key: '', options: [] })
-function studentListKey(list: CourseStudentOption[]): string {
-  // 仅用 studentId 作为稳定 key，降低计算成本
-  return (list || []).map(s => String(s?.studentId ?? '')).join('|')
-}
-const studentSelectOptions = computed(() => {
-  const base = (radarStudentPool.value.length ? radarStudentPool.value : topStudents.value)
-  const k = `${String(locale.value)}::${studentListKey(base)}`
-  if (studentOptionsCache.value.key === k && studentOptionsCache.value.options.length) return studentOptionsCache.value.options
-  const options = [{ label: t('teacher.analytics.charts.selectStudent') as string, value: null as any }, ...base.map(s => ({ label: s.studentName, value: String(s.studentId) }))]
-  studentOptionsCache.value = { key: k, options }
-  return options
-})
+const studentSelectOptions = computed(() => buildRadarStudentOptions(
+  radarStudentPool.value.length ? radarStudentPool.value : topStudents.value,
+  t('teacher.analytics.charts.selectStudent')
+))
+
 const assignmentSelectOptions = computed(() => assignmentOptions.value.map((a: { id: string; title: string }) => ({ label: a.title, value: String(a.id) })))
 
 const route = useRoute()

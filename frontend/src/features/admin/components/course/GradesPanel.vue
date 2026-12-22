@@ -247,6 +247,7 @@ import { downloadCsv } from '@/utils/download'
 import { useUIStore } from '@/stores/ui'
 import { ArrowPathIcon, CheckCircleIcon, DocumentArrowDownIcon, UserIcon } from '@heroicons/vue/24/outline'
 import {
+  buildRadarStudentOptions,
   formatRadarArea,
   getRadarBadgeVariant,
   formatRadarBadgeLabel as formatRadarBadgeLabelByLocale,
@@ -257,7 +258,7 @@ import {
 const props = withDefaults(defineProps<{ courseId: string; active?: boolean }>(), { active: true })
 const emit = defineEmits<{ (e: 'counts', v: { totalAssignments: number; totalStudents: number }): void }>()
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const uiStore = useUIStore()
 
 const loading = ref(false)
@@ -362,18 +363,10 @@ function normalizeScores(raw: any): number[] {
   })
 }
 
-const studentOptionsCache = ref<{ key: string; options: Array<{ label: string; value: any }> }>({ key: '', options: [] })
-function studentListKey(list: CourseStudentPerformanceItem[]): string {
-  return (list || []).map((s) => String(s?.studentId ?? '')).join('|')
-}
-const studentSelectOptions = computed(() => {
-  const base = topStudents.value as CourseStudentPerformanceItem[]
-  const k = `${String(locale.value)}::${studentListKey(base)}`
-  if (studentOptionsCache.value.key === k && studentOptionsCache.value.options.length) return studentOptionsCache.value.options
-  const options = [{ label: t('teacher.analytics.charts.selectStudent') as string, value: null as any }, ...base.map((s) => ({ label: s.studentName, value: String(s.studentId) }))]
-  studentOptionsCache.value = { key: k, options }
-  return options
-})
+const studentSelectOptions = computed(() => buildRadarStudentOptions(
+  topStudents.value,
+  t('teacher.analytics.charts.selectStudent')
+))
 
 async function loadStudentRanking() {
   rankingLoading.value = true
