@@ -608,8 +608,8 @@ const fetchCourseStudents = async () => {
       averageGrade: i.averageGrade ?? undefined,
       activityLevel: i.activityLevel || 'medium',
       studyTime: i.studyTimePerWeek || 0,
-      lastActiveAt: i.lastActiveAt || new Date().toISOString(),
-      joinedAt: new Date().toISOString(),
+      // 名单接口允许最后活动为空，且不提供入课时间；不要用读取时刻冒充。
+      lastActiveAt: i.lastActiveAt ?? '',
       radarArea: i.radarArea ?? 0,
       radarClassification: i.radarClassification || 'D',
       dimensionScores: i.dimensionScores || {}
@@ -785,9 +785,10 @@ const buildStudentIdentifier = (user: any) => {
 }
 
 const formatRelativeTime = (timestamp: string) => {
-  const now = new Date()
+  if (!timestamp) return '--'
   const time = new Date(timestamp)
-  const diff = now.getTime() - time.getTime()
+  if (!Number.isFinite(time.getTime())) return '--'
+  const diff = Date.now() - time.getTime()
   const minutes = Math.floor(diff / 60000)
   const hours = Math.floor(minutes / 60)
   const days = Math.floor(hours / 24)
