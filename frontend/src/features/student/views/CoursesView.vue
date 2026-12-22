@@ -348,23 +348,21 @@ const filteredCourses = computed(() => {
         : Number(course.progress || 0) < 100
     return searchMatch && categoryMatch && statusMatch;
   });
-  // sort by difficulty if needed
-  if (difficultyOrder.value !== 'none') {
-    const order = difficultyOrder.value
-    const rank = (d?: string) => {
-      const v = String(d || '').toLowerCase()
-      if (v.startsWith('beginner') || v.includes('入门') || v.includes('初级')) return 1
-      if (v.startsWith('intermediate') || v.includes('中级')) return 2
-      if (v.startsWith('advanced') || v.includes('高级')) return 3
-      return 0
-    }
-    filtered.sort((a: any, b: any) => {
-      const ra = rank((a.difficulty || a.level))
-      const rb = rank((b.difficulty || b.level))
-      return order === 'asc' ? (ra - rb) : (rb - ra)
-    })
+  const order = difficultyOrder.value
+  if (order === 'none' || filtered.length < 2) return filtered
+  const rank = (d?: string) => {
+    const v = String(d || '').toLowerCase()
+    if (v.startsWith('beginner') || v.includes('入门') || v.includes('初级')) return 1
+    if (v.startsWith('intermediate') || v.includes('中级')) return 2
+    if (v.startsWith('advanced') || v.includes('高级')) return 3
+    return 0
   }
-  return filtered
+  // 只对筛选后的当前页分组；反转分组而不反转组内课程，保留同级顺序。
+  const groups: (typeof filtered)[] = [[], [], [], []]
+  for (const course of filtered) {
+    groups[rank(course.difficulty || (course as { level?: string }).level)].push(course)
+  }
+  return (order === 'asc' ? groups : groups.reverse()).flat()
 });
 
 // Methods
