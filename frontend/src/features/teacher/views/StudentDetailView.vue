@@ -430,8 +430,8 @@ async function ensureReportExportLibs() {
 const grades = ref<Grade[]>([]);
 const gradesLoading = ref(false);
 let lastGradeRead: { sid: string; courseId?: string; page: number; size: number } | undefined;
-let gradeViewActive = true;
-onBeforeUnmount(() => { gradeViewActive = false });
+let detailViewActive = true;
+onBeforeUnmount(() => { detailViewActive = false });
 
 // 选中课程下的过滤视图统计
 const filteredGrades = computed(() => {
@@ -523,13 +523,13 @@ watch(
 
 async function fetchPage(page: number) {
   const sid = studentId.value;
-  if (!sid || !gradeViewActive) return;
+  if (!sid || !detailViewActive) return;
   const courseId = courseContextId.value || undefined;
   const size = pageSize.value;
   const previous = lastGradeRead;
   const read = { sid, courseId, page, size };
   lastGradeRead = read;
-  const isCurrent = () => gradeViewActive && read === lastGradeRead &&
+  const isCurrent = () => detailViewActive && read === lastGradeRead &&
     sid === studentId.value && courseId === courseContextId.value;
   const sameCourse = previous?.sid === sid && previous.courseId === courseId;
   if (!sameCourse) total.value = 0;
@@ -547,7 +547,7 @@ async function fetchPage(page: number) {
   } catch (error: any) {
     if (isCurrent()) uiStore.showNotification({ type: 'error', title: t('app.notifications.error.title'), message: error?.response?.data?.message || error?.message || '获取学生成绩失败' });
   } finally {
-    if (gradeViewActive && read === lastGradeRead) gradesLoading.value = false;
+    if (detailViewActive && read === lastGradeRead) gradesLoading.value = false;
   }
 }
 
@@ -1207,12 +1207,17 @@ async function fetchActivity() {
   }
 }
 
-async function fetchAbilityRadar() {
+function currentRadarCourseId() {
+  return String(courseContextId.value || '').trim() || String(studentCourses.value?.[0]?.id || '').trim()
+}
+
+let radarReadVersion = 0
+async function fetchAbilityRadar(deferredFallback = false) {
+  const version = ++radarReadVersion
+  const sid = studentId.value
   try {
     // 优先按课程上下文拉取；管理员模式必须带 courseId，避免后端 500。
-    const routeCourseId = String(courseContextId.value || '').trim()
-    const fallbackCourseId = String((studentCourses.value?.[0] as any)?.id || '').trim()
-    const courseId = routeCourseId || fallbackCourseId
+    const courseId = currentRadarCourseId()
     if (!studentId.value) return
     let resp: any = null
     if (isAdminView.value) {
@@ -1226,6 +1231,8 @@ async function fetchAbilityRadar() {
       if (!courseId) return
       resp = await teacherApi.getAbilityRadar({ courseId, studentId: String(studentId.value) })
     }
+    if (deferredFallback && (!detailViewActive || version !== radarReadVersion ||
+        sid !== studentId.value || courseId !== currentRadarCourseId())) return
     const data: any = (resp as any)?.data?.data ?? (resp as any)?.data ?? resp
     const dims: string[] = data.dimensions || []
     const nextIndicators = dims.map((name:string) => ({ name, max: 100 }))
@@ -1383,6 +1390,8 @@ onMounted(async () => {
           if (resolvedName) studentName.value = resolvedName
         } catch {}
         // 并行拉取，减少首帧阻塞；失败不阻断其他任务
+        // 无课程参数的教师详情需要课程列表的首项来确定雷达范围。其他读取保持并行。
+        const radarNeedsCourseList = !isAdminView.value && !courseContextId.value
         const tasks: Array<Promise<any>> = [
           (async () => {
             try {
@@ -1390,11 +1399,15 @@ onMounted(async () => {
                 // 管理员课程列表已由 admin student detail 聚合接口返回，这里不再做前端拼接查询。
               } else {
                 studentCourses.value = await teacherStudentApi.getStudentCourses(sid)
+                // 已在下拉框选课时，onCourseChange 已发起该课程的读取。
+                if (radarNeedsCourseList && detailViewActive && studentId.value === sid && !selectedCourseId.value) {
+                  void fetchAbilityRadar(true)
+                }
               }
             } catch {}
           })(),
           (async () => { try { await fetchActivity() } catch {} })(),
-          (async () => { try { await fetchAbilityRadar() } catch {} })(),
+          ...(radarNeedsCourseList ? [] : [fetchAbilityRadar()]),
           (async () => { try { await fetchPage(1) } catch {} })()
         ]
         await Promise.allSettled(tasks)
