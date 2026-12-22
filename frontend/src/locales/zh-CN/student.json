@@ -63,6 +63,7 @@
       "enrollClosed": "报名已截止",
       "confirmUnenroll": "确定要退课吗？",
       "detail": {
+        "lessonListLoadFailed": "课时目录暂时无法加载。",
         "contents": "课程内容",
         "completed": "已完成",
         "markCompleted": "标记完成",

@@ -199,7 +199,12 @@
               <span class="text-sm text-muted">{{ completedByProgressCount }} / {{ lessons.length }} {{ t('student.courses.detail.completed') }}</span>
             </div>
             <div class="p-4 space-y-3">
-              <template v-if="groupedChapters.length">
+              <div v-if="lessonListRetrying" role="status" class="text-sm text-muted">{{ t('common.loading') }}</div>
+              <error-state v-else-if="lessonListReadFailed"
+                           :title="t('student.courses.detail.contents')"
+                           :message="t('student.courses.detail.lessonListLoadFailed')"
+                           :retry-label="t('common.retry')" @retry="retryLessonList" />
+              <template v-else-if="groupedChapters.length">
                 <div v-for="group in groupedChapters" :key="group.key" class="space-y-2">
                   <div class="flex items-center justify-between">
                     <div class="text-sm font-semibold text-strong">{{ group.title }}</div>
@@ -363,6 +368,8 @@ const assignmentSummary = ref({ total: 0, pending: 0 })
 // 详情仅读取当前页的数据。共享 store 的旧请求可能在新课程挂载后才完成。
 const detailLoading = ref(false)
 const detailReadFailed = ref(false)
+const lessonListReadFailed = ref(false)
+const lessonListRetrying = ref(false)
 const course = ref<CourseDetailed | null>(null)
 const lessons = ref<StudentLesson[]>([])
 const progressMap = ref<Record<string, number>>({})
@@ -589,37 +596,53 @@ onBeforeUnmount(() => { courseLoadCurrent = false })
 
 onMounted(loadCourseDetail)
 
+// Only transient read failures get a retry; keep the existing notification for other errors.
+async function readCoursePart(request: Promise<any>, fallback: string, failed: typeof detailReadFailed) {
+  failed.value = false
+  try {
+    return await request
+  } catch (error: any) {
+    if (!courseLoadCurrent) return null
+    const code = error?.code
+    failed.value = code === 0 || code === 408 || code === 429 || (code >= 500 && code < 600)
+    ui.showNotification({
+      type: 'error', title: String(t('app.notifications.error.title')),
+      message: error?.response?.data?.message || error?.message || fallback
+    })
+    return null
+  }
+}
+
+async function readLessonList(courseId: string) {
+  const list = await readCoursePart(lessonApi.getLessonsByCourse(courseId), '获取课时列表失败', lessonListReadFailed)
+  return Array.isArray(list) ? list : (list?.items || [])
+}
+
+async function retryLessonList() {
+  const courseId = route.params.id as string
+  if (!courseId || !courseLoadCurrent || !lessonListReadFailed.value || lessonListRetrying.value) return
+  lessonListRetrying.value = true
+  try {
+    const list = await readLessonList(courseId)
+    if (courseLoadCurrent && route.params.id === courseId) lessons.value = list
+  } finally {
+    if (courseLoadCurrent) lessonListRetrying.value = false
+  }
+}
+
 async function loadCourseDetail() {
   const courseId = route.params.id as string
   if (!courseId || !courseLoadCurrent || detailLoading.value) return
-  detailReadFailed.value = false
   detailLoading.value = true
-  // 保留当前课程的错误提示，但过期请求不能弹通知或改变其他页面的加载状态。
-  async function read(request: Promise<any>, fallback: string, isDetail = false) {
-    try {
-      return await request
-    } catch (error: any) {
-      if (!courseLoadCurrent) return null
-      if (isDetail) {
-        const code = error?.code
-        detailReadFailed.value = code === 0 || code === 408 || code === 429 || (code >= 500 && code < 600)
-      }
-      ui.showNotification({
-        type: 'error', title: String(t('app.notifications.error.title')),
-        message: error?.response?.data?.message || error?.message || fallback
-      })
-      return null
-    }
-  }
   const [detail, list] = await Promise.all([
-    read(courseApi.getCourseById(courseId), '获取课程详情失败', true),
-    read(lessonApi.getLessonsByCourse(courseId), '获取课时列表失败')
+    readCoursePart(courseApi.getCourseById(courseId), '获取课程详情失败', detailReadFailed),
+    readLessonList(courseId)
   ])
   if (!courseLoadCurrent) return
   detailLoading.value = false
   course.value = detail?.data !== undefined ? detail.data : detail
   if (!course.value) return
-  lessons.value = Array.isArray(list) ? list : (list?.items || [])
+  lessons.value = list
   // 作业、资料和参与者互不依赖，不需等待进度接口返回。
   await Promise.all([
     loadCourseProgress(courseId),
