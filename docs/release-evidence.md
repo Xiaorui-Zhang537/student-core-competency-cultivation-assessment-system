@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 07:18（香港时间）
+## 当前候选：2026-12-22 08:20（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50931510900/job/157224775711) 固定 #5 `a744d35ee79a6fd1523446782e0740a017b33658`、工作流 `5c157d1e95c9f57705117157cccaa37c64d9593c`、组合树 `e043e5797ccaf6f3a397f3b8a29294b5fd79f275`，前端 210 文件清单 SHA-256 为 `e037dd94ea8f96f85a3f4216f046a1e0c2a8854ab789fe623a9c0067c65dc80b`。
+
+- 学生「我的课程」只对筛选后的当前页每门课判定一次难度，保留同难度次序。[浏览器对照](../scripts/engineering/full-candidate-mysql/student-my-courses-difficulty.cjs) 中，12 门合成课升序从 60 次判定降到 12 次，降序从 58 次降到 12 次；缩至 6 门时分别从 22 和 16 降到 6。默认顺序和单门课仍不判定。卡片、顺序、未知难度规则和六条非轮询读取不变，切换排序或分类不发新请求。不是生产延迟测量。
+- 54 项 Java、26 项 Python、27 条原有浏览器检查及附加专项均通过，包含新课程排序冒烟。隔离 MySQL 8.4.13 冷恢复含启动 18.2 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 07:18（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50921252010/job/157190271976) 固定 #5 `72e2148f3da8524b6b2279b97ec401ac2524ab83`、工作流 `1cc8667a9e8c465ab3a534c8e98136217617186b`、组合树 `7d1dd2dfc4abb540cdb605e608d1d987b129f79b`，前端 210 文件清单 SHA-256 为 `97bd086a5e47591b247e5d400afa9dfa3b3dcb3f8174d1eb8843c2bf6981ff34`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、27 条原有浏览器检查及已追加的专项冒烟通过，提交状态断言并入现有筛选检查。隔离 MySQL 8.4.13 冷恢复含启动 22.6 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
 - 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 06:12（香港时间）
+## 较早候选：2026-12-22 06:12（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50909320723/job/157149637626) 固定 #5 `0ecca632937bd69e3ef65ac40f374364a91428e7`、工作流 `3b3f406f6c1dde282387b922e130b586e65c7e6a`、组合树 `75fcd6d609098976f573d7edf05bc30ff51cfeca`，前端 210 文件清单 SHA-256 为 `c976524d76f75da265f785580b4b00688bef61d7c3de6a6606a2c03b974ba096`。
 
