@@ -29,22 +29,21 @@ export const useCommunityStore = defineStore('community', () => {
   const loading = computed(() => uiStore.loading);
 
   // Actions
-  const fetchPosts = async (params: {
-    page?: number;
-    size?: number;
-    category?: string;
-    keyword?: string;
-    tag?: string;
-    orderBy?: 'latest' | 'popular' | 'hot' | 'comments' | 'likes' | 'views';
-  }) => {
+  type PostsQuery = Parameters<typeof communityApi.getPosts>[0];
+  const postsLoading = ref(false);
+  const postsError = ref<string | null>(null);
+  let postsRead = 0;
+  let lastPostsQuery: PostsQuery = {};
+  const fetchPosts = async (params: PostsQuery) => {
+    const read = ++postsRead;
+    lastPostsQuery = { ...params };
+    postsLoading.value = true;
+    postsError.value = null;
     // 兼容后端排序参数：将 popular 映射为 hot
     const orderBy = params?.orderBy === 'popular' ? 'hot' : params?.orderBy;
-    const response = await handleApiCall(
-      () => communityApi.getPosts({ ...params, orderBy }),
-      uiStore,
-      '获取帖子列表失败'
-    );
-    if (response) {
+    try {
+      const response = await communityApi.getPosts({ ...params, orderBy });
+      if (read !== postsRead) return;
       const data = response as unknown as PaginatedResponse<any>;
       // 字段兼容映射
       const normalizeAuthor = (obj: any) => {
@@ -76,6 +75,10 @@ export const useCommunityStore = defineStore('community', () => {
         } as Post
       });
       totalPosts.value = data.total;
+    } catch (e: any) {
+      if (read === postsRead) postsError.value = e?.response?.data?.message || e?.message || '获取帖子列表失败';
+    } finally {
+      if (read === postsRead) postsLoading.value = false;
     }
   };
 
@@ -291,6 +294,9 @@ export const useCommunityStore = defineStore('community', () => {
     activeUsers,
     loading,
     fetchPosts,
+    postsLoading,
+    postsError,
+    retryPosts: () => fetchPosts(lastPostsQuery),
     fetchPostById,
     createPost,
     toggleLikePost,

@@ -99,7 +99,7 @@
               <template #left>
                 <div class="flex items-center gap-2 min-w-0">
                   <h2 class="text-base md:text-lg font-semibold text-base-content truncate">{{ currentCategoryName }}</h2>
-                  <span class="text-xs text-subtle whitespace-nowrap">{{ t('shared.community.list.total', { count: totalPosts }) }}</span>
+                  <span v-if="!listBusy && !postsError" class="text-xs text-subtle whitespace-nowrap">{{ t('shared.community.list.total', { count: totalPosts }) }}</span>
                   <span
                     v-if="selectedTopicTag"
                     class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-soft-primary text-strong ring-soft-primary"
@@ -136,7 +136,7 @@
             </filter-bar>
 
             <!-- Posts List -->
-            <div v-if="!loading && posts.length" class="space-y-4">
+            <div v-if="!listBusy && !postsError && posts.length" class="space-y-4">
               <div
                 v-for="post in posts"
                 :key="post.id"
@@ -233,12 +233,20 @@
             </div>
 
             <!-- Loading State -->
-             <div v-if="loading" class="text-center py-12">
+             <div v-if="listBusy" class="text-center py-12">
               <p>{{ t('shared.community.detail.loading') }}</p>
             </div>
 
+            <error-state
+              v-else-if="postsError"
+              :title="t('common.error')"
+              :message="postsError"
+              :retry-label="t('common.retry')"
+              @retry="communityStore.retryPosts"
+            />
+
             <!-- Empty State -->
-            <div v-if="!loading && !posts.length" class="text-center py-12">
+            <div v-else-if="!posts.length" class="text-center py-12">
               <chat-bubble-left-icon class="w-16 h-16 text-gray-400 mx-auto mb-4" />
               <h3 class="text-lg font-medium text-base-content mb-2">{{ t('shared.community.list.emptyTitle') }}</h3>
               <p class="text-subtle mb-4">
@@ -251,7 +259,7 @@
             </div>
 
             <!-- Pagination -->
-            <div v-if="!loading && totalPosts > filterOptions.size" class="mt-6 flex justify-between items-center">
+            <div v-if="!listBusy && !postsError && totalPosts > filterOptions.size" class="mt-6 flex justify-between items-center">
                <span class="text-sm text-subtle">{{ t('shared.community.list.total', { count: totalPosts }) }}</span>
               <div class="flex space-x-1">
                 <Button size="sm" variant="outline" @click="changePage(filterOptions.page - 1)" :disabled="filterOptions.page === 1">{{ t('shared.community.list.prev') }}</Button>
@@ -304,7 +312,7 @@
         </form>
         <template #footer>
           <Button type="button" variant="secondary" @click="showCreatePostModal = false">{{ t('shared.community.modal.cancel') }}</Button>
-          <Button type="submit" form="createPostForm" variant="primary" :disabled="loading">{{ t('shared.community.modal.publish') }}</Button>
+          <Button type="submit" form="createPostForm" variant="primary" :disabled="listBusy">{{ t('shared.community.modal.publish') }}</Button>
         </template>
       </glass-modal>
 
@@ -365,7 +373,7 @@
         </form>
         <template #footer>
           <Button type="button" variant="secondary" @click="editModal.visible = false">{{ t('shared.community.modal.cancel') }}</Button>
-          <Button type="submit" :disabled="loading" form="editPostForm" variant="primary">{{ t('shared.community.modal.save') }}</Button>
+          <Button type="submit" :disabled="listBusy" form="editPostForm" variant="primary">{{ t('shared.community.modal.save') }}</Button>
         </template>
       </glass-modal>
 
@@ -386,7 +394,7 @@
         </div>
         <template #footer>
           <Button type="button" variant="secondary" @click="closeBlockModal">{{ t('common.cancel') || '取消' }}</Button>
-          <Button type="button" variant="danger" :disabled="!adminBlock.reason.trim() || loading" @click="confirmBlockPost">
+          <Button type="button" variant="danger" :disabled="!adminBlock.reason.trim() || listBusy" @click="confirmBlockPost">
             <shield-exclamation-icon class="w-4 h-4 mr-1" />
             {{ t('admin.moderation.confirmBlock') || '确认屏蔽' }}
           </Button>
@@ -418,6 +426,7 @@ import Badge from '@/components/ui/Badge.vue'
 import GlassSearchInput from '@/components/ui/inputs/GlassSearchInput.vue'
 import GlassTagsInput from '@/components/ui/inputs/GlassTagsInput.vue'
 import { resolveUserDisplayName } from '@/shared/utils/user'
+import ErrorState from '@/components/ui/ErrorState.vue'
 import FilterBar from '@/components/ui/filters/FilterBar.vue'
 
 import { useAuthStore } from '@/stores/auth';
@@ -438,7 +447,9 @@ import { useI18n } from 'vue-i18n'
 const { t, locale } = useI18n()
 
 
-const { posts, totalPosts, stats, hotTopics, activeUsers, loading } = storeToRefs(communityStore);
+const { posts, totalPosts, postsLoading, postsError, stats, hotTopics, activeUsers, loading } = storeToRefs(communityStore);
+// Keep mutation busy states while giving the current list request its own lifetime.
+const listBusy = computed(() => loading.value || postsLoading.value);
 const isAdminModeration = computed(() =>
   authStore.userRole === 'ADMIN' && String(route.path || '').startsWith('/admin/moderation/center')
 )
