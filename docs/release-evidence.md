@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 09:17（香港时间）
+## 当前候选：2026-12-22 10:23（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50951528315/job/157291832768) 固定 #5 `32eaea6a1bc9bd8cd0581e6572a9b72a73f6eddc`、工作流 `4c9018fd50b5ff36fd9f2a4a87dfeaae8409cf5a`、组合树 `90c6dfd91df2abbcad81349f4b286e9d8a328503`，前端 210 文件清单 SHA-256 为 `41cd4fde7f1038c5a45fd44e141dc23b0851baecff96513f13c100fd86bbde4c`。
+
+- 学生学习分析只读取已选课程的编号，复用原有课程 ID 查询。已有学习进度同步也沿用该查询；课程条件与逐课程作业读取不改。[独立 MySQL 对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50951128991/job/157290500828) 比较同一合成数据集的 8 组完整 HTTP 响应（7 天／30 天），结果一致。每门课程读取字段从 26 列减为 1 列；三门课共 78 → 3 个 JDBC 结果值，两门课 52 → 2，空及筛除课程仍为 0。课程查询仍一次，逐课程作业读取及完成率、趋势不变。未测数据库扫描、网络字节数或生产延迟。
+- 54 项 Java、26 项 Python、已有 27 条浏览器检查及追加专项均通过。隔离 MySQL 8.4.13 冷恢复含启动 14.6 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 09:17（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50941144019/job/157257276309) 固定 #5 `df706d8a0ffcf6f7f717d5537589081ba6213e1a`、工作流 `8bb48610e7fdd93f322d1b843953e2c43720821d`、组合树 `c7865bfdbf04fce02c89e9bccbf7a35d2b94edf3`，前端 210 文件清单 SHA-256 为 `41cd4fde7f1038c5a45fd44e141dc23b0851baecff96513f13c100fd86bbde4c`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、27 条原有浏览器检查及已追加专项通过，包含新增首屏雷达和切课顺序检查。隔离 MySQL 8.4.13 冷恢复含启动 14.8 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
 - 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 08:20（香港时间）
+## 较早候选：2026-12-22 08:20（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50931510900/job/157224775711) 固定 #5 `a744d35ee79a6fd1523446782e0740a017b33658`、工作流 `5c157d1e95c9f57705117157cccaa37c64d9593c`、组合树 `e043e5797ccaf6f3a397f3b8a29294b5fd79f275`，前端 210 文件清单 SHA-256 为 `e037dd94ea8f96f85a3f4216f046a1e0c2a8854ab789fe623a9c0067c65dc80b`。
 
