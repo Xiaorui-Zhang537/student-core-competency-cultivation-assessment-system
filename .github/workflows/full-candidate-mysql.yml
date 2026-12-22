@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after protecting notes until a valid read succeeds.
+# Pin independent post-handoff candidate; preserve historical verification baselines.
 
 on:
   push:
@@ -27,20 +27,23 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=fd80c8a528ac40860cca61201704c47deb20c41f
+          submission=d273e304d09674702e8f3423137519151c04f865
+          handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=24d9363bef5f81da7d3ca02d4994c7e2ce22f6e4
+          expected_tree=82b1e8a423a3069104bb2747bc75972796f43595
           git -C "$root/git" init -q
-          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
+          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
           combined=$(printf '%s\n' 'Ephemeral candidate merge' | git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$x" -p "$reconstruction" -p "$grading")
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
+          git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
+          test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 560926547d34e013696b879abf4d65c333e1beaf
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 71b3e9c9d4b7dd711e4926a250c1e0b178dc2e9c
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -135,6 +138,7 @@ jobs:
               "$root/app/frontend/dist" after partial,no-submissions,empty-success
           run_browser_fixture ../teacher-grading-queue-selection.cjs after --smoke
           run_browser_fixture ../notification-list-order.cjs after --smoke
+          run_browser_fixture ../notification-detail-recovery.cjs after --smoke
           run_browser_fixture ../admin-help-category-index.cjs after --smoke
           run_browser_fixture ../teacher-course-card-labels.cjs after --smoke
           run_browser_fixture ../student-goal-stats.cjs after --smoke
