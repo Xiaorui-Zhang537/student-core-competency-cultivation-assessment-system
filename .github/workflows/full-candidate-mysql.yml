@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after recovering incomplete teacher submission rosters.
+# Pin candidate after protecting notes until a valid read succeeds.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=b9b45fb1ee353cb3e5c7cda652fa5e806ebd6d39
+          submission=fd80c8a528ac40860cca61201704c47deb20c41f
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=e85c5c43c3db854acdf5e76bbc86937fde60410e
+          expected_tree=24d9363bef5f81da7d3ca02d4994c7e2ce22f6e4
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 61e7fe143a8702ea332fdf7d943c7ca658b9edd1
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 560926547d34e013696b879abf4d65c333e1beaf
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -155,6 +155,10 @@ jobs:
           done
           run_browser_fixture ../student-assignment-filter-page.cjs after --smoke --reuse-badges
           run_browser_fixture ../teacher-assignment-edit-attachments.cjs after --smoke
+          # Protect saved notes after a failed read; all simulated note saves are intercepted locally.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../student-lesson-notes-recovery.cjs \
+              "$root/app/frontend/dist" after --smoke
           run_browser_fixture ../student-lesson-metadata-retry.cjs after --smoke
           run_browser_fixture ../student-course-store-membership.cjs after --smoke
           # Classify only the eligible courses on the synthetic current page.
