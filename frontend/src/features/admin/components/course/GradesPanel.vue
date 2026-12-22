@@ -130,13 +130,13 @@
                 <div class="flex items-center gap-2 shrink-0">
                   <span class="text-xs font-medium leading-tight text-gray-700 dark:text-gray-300">{{ t('teacher.analytics.settings.studentLabel') || '学生' }}</span>
                   <glass-popover-select
-                    v-model="selectedStudentId"
+                    :model-value="selectedStudentId"
                     :options="studentSelectOptions"
                     :placeholder="t('teacher.analytics.charts.selectStudent') as string"
                     size="sm"
                     width="200px"
                     tint="primary"
-                    @change="loadRadar"
+                    @change="pickStudent"
                   />
                 </div>
 
@@ -225,7 +225,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
@@ -425,8 +425,19 @@ function buildRadarSingleParams(): any {
   return params
 }
 
-async function loadRadarSingle() {
+let radarRead = 0
+let insightsRead = 0
+let disposed = false
+
+// Invalidate synchronously, before the next selection or mode schedules its reads.
+watch([() => props.courseId, selectedStudentId, compareEnabled], () => {
+  ++radarRead
+  ++insightsRead
+}, { flush: 'sync' })
+
+async function loadRadarSingle(read: number) {
   const r: any = await teacherApi.getAbilityRadar(buildRadarSingleParams())
+  if (read !== radarRead) return
   const data: any = r?.data?.data ?? r?.data ?? r
   setRadarDimensions(data?.dimensions || [])
   const student = normalizeScores(data?.studentScores)
@@ -447,9 +458,10 @@ function buildRadarCompareBody(): any {
   }
 }
 
-async function loadRadarCompare() {
+async function loadRadarCompare(read: number) {
   if (!selectedStudentId.value) return
   const r: any = await teacherApi.postAbilityRadarCompare(buildRadarCompareBody())
+  if (read !== radarRead) return
   const data: any = r?.data?.data ?? r?.data ?? r
   setRadarDimensions(data?.dimensions || [])
   const series: { name: string; values: number[] }[] = []
@@ -465,13 +477,16 @@ async function loadRadarCompare() {
 }
 
 async function loadRadar() {
+  if (disposed || !selectedStudentId.value) return false
+  const read = ++radarRead
   try {
-    if (!selectedStudentId.value) return
-    if (!compareEnabled.value) await loadRadarSingle()
-    else await loadRadarCompare()
+    if (!compareEnabled.value) await loadRadarSingle(read)
+    else await loadRadarCompare(read)
   } catch (e: any) {
+    if (read !== radarRead) return false
     uiStore.showNotification?.({ type: 'error', title: String(t('common.error') || '错误'), message: e?.message || 'Failed' })
   }
+  return read === radarRead
 }
 
 function buildInsightsBody(): any {
@@ -491,12 +506,14 @@ function buildInsightsBody(): any {
 }
 
 async function loadInsights() {
+  if (disposed || !selectedStudentId.value) return
+  const read = ++insightsRead
   try {
-    if (!selectedStudentId.value) return
     const r: any = await teacherApi.postAbilityDimensionInsights(buildInsightsBody())
+    if (read !== insightsRead) return
     insightsItems.value = (r?.data?.data?.items ?? r?.data?.items ?? r?.items ?? []) as any[]
   } catch {
-    insightsItems.value = []
+    if (read === insightsRead) insightsItems.value = []
   }
 }
 
@@ -535,8 +552,14 @@ function getInsightTexts(it: any): { analysis: string; suggestion: string } {
   }
 }
 
-function pickStudent(id: string) {
-  selectedStudentId.value = id
+function pickStudent(value: string | number | boolean | null) {
+  const id = value == null ? null : String(value)
+  if (id !== selectedStudentId.value) {
+    selectedStudentId.value = id
+    setRadarDimensions([])
+    radarSeries.value = []
+    insightsItems.value = []
+  }
   nextTick(() => loadRadar())
   nextTick(() => loadInsights())
 }
@@ -577,8 +600,7 @@ async function exportRadarCsvAll() {
 }
 
 async function onRefreshRadarAndInsights() {
-  await loadRadar()
-  await loadInsights()
+  if (await loadRadar()) await loadInsights()
 }
 
 async function reloadAll() {
@@ -586,8 +608,7 @@ async function reloadAll() {
   error.value = null
   try {
     await Promise.all([loadCore(), loadAssignments(), loadStudentRanking()])
-    await loadRadar()
-    await loadInsights()
+    if (await loadRadar()) await loadInsights()
   } catch (e: any) {
     error.value = e?.message || 'Failed to load'
   } finally {
@@ -610,6 +631,12 @@ watch(compareEnabled, () => {
 
 watch(selectedStudentId, () => {
   emit('counts', { totalAssignments: kpis.value.totalAssignments, totalStudents: kpis.value.totalStudents })
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  ++radarRead
+  ++insightsRead
 })
 
 onMounted(() => {
