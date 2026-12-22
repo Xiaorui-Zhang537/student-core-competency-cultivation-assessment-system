@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after sharing reactive student option labels.
+# Pin candidate after making administrator grade ranking reads retryable.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=81973743e41bcdf36e10b6a4a875956f2e3df33d
+          submission=e08eec9d9413ebe7c7684431797de1f476e6eed0
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=cc7f47df1064f802c872805e6a29e75ccb8ec65d
+          expected_tree=5d3769025a958cbafa63722ab415807d4df25944
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 37176ad98fe033d9a9edf53d896dfefca4fc46d5
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 12226333d1ec96d0364749f42d139613c5175a05
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -175,6 +175,10 @@ jobs:
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../analytics-student-option-labels.cjs \
               "$root/app/frontend/dist" after admin teacher
+          # Retry only the failed ranking read, preserving selection and pagination.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../admin-grades-ranking-retry.cjs \
+              "$root/app/frontend/dist" after initial page obsolete
           run_browser_fixture ../admin-course-cover.cjs after --smoke
           run_browser_fixture ../admin-courses-list-retry.cjs after --smoke
           run_browser_fixture ../admin-report-group-order.cjs after --smoke --parse-once
