@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 11:25（香港时间）
+## 当前候选：2026-12-22 12:17（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50968590355/job/157348155703) 固定 #5 `ddd7855a61883b997f38ee1ea31075420c184a45`、工作流 `a2ef194bd8701f07d7dc3ccddd4f6c8384851a92`、组合树 `a1597d722911ada9c6ed8f8c5c4887475c3c1a9a`，前端 210 文件清单 SHA-256 为 `5722d8b249c3b74ec0b0afbaf8b14fef4bcac7aecc0188adf5c08aa5d9a9453a`。
+
+- 管理员课程成绩面板从学生下拉框切换时，雷达和维度解析一起读取；旧学生、旧对比模式的迟到响应不覆盖当前结果。切换或清空学生立即移除前一学生的展示，已过时的串行刷新不再补发解析读取。[合成浏览器对照](../scripts/engineering/full-candidate-mysql/admin-grades-student-selection.cjs) 前后各 10 组，包含快速切换、清空、普通失败、比较模式、卸载及刷新；下拉切换全页请求 16→17（补齐当前学生的解析），重叠刷新 19→18（减少旧续读），其余八组计数不变，无非预期请求或页面错误。原 4 组首屏检查及同学生对比刷新通过。不改导出、排名、评分、权限或模型；不泛化到其他参数或页面。
+- 54 项 Java、26 项 Python、原有 27 条浏览器检查及追加专项通过，包含新增四个冒烟场景。隔离 MySQL 8.4.13 冷恢复含启动 14.9 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 11:25（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50960534982/job/157321596790) 固定 #5 `cce416af786af030b972cfdb684abab360b6216d`、工作流 `7a7c9500187a32d61b6e1ed159625fed384adcfb`、组合树 `24c37ea4eaaee1cd102ec59831dc98f61753f27e`，前端 210 文件清单 SHA-256 为 `41cd4fde7f1038c5a45fd44e141dc23b0851baecff96513f13c100fd86bbde4c`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、已有 27 条浏览器检查及追加专项均通过。隔离 MySQL 8.4.13 冷恢复含启动 20.3 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
 - 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 10:23（香港时间）
+## 较早候选：2026-12-22 10:23（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50951528315/job/157291832768) 固定 #5 `32eaea6a1bc9bd8cd0581e6572a9b72a73f6eddc`、工作流 `4c9018fd50b5ff36fd9f2a4a87dfeaae8409cf5a`、组合树 `90c6dfd91df2abbcad81349f4b286e9d8a328503`，前端 210 文件清单 SHA-256 为 `41cd4fde7f1038c5a45fd44e141dc23b0851baecff96513f13c100fd86bbde4c`。
 
