@@ -2,7 +2,7 @@ package com.noncore.assessment.service.impl;
 
 import com.noncore.assessment.dto.response.CourseParticipantsResponse;
 import com.noncore.assessment.entity.Assignment;
-import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.mapper.projection.CourseRosterHeader;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.CourseMapper;
@@ -57,7 +57,7 @@ public class StudentServiceImpl implements StudentService {
     public CourseParticipantsResponse getCourseParticipants(Long currentStudentId, Long courseId, String keyword) {
         logger.info("获取课程参与者: courseId={}, currentStudentId={}, keyword={}", courseId, currentStudentId, keyword);
 
-        Course course = courseMapper.selectCourseById(courseId);
+        CourseRosterHeader course = courseMapper.selectCourseRosterHeader(courseId);
         if (course == null) {
             return CourseParticipantsResponse.builder()
                     .teachers(java.util.Collections.emptyList())
@@ -66,7 +66,7 @@ public class StudentServiceImpl implements StudentService {
         }
 
         // 仅允许任课教师或已选该课的学生查看
-        boolean isTeacher = course.getTeacherId() != null && course.getTeacherId().equals(currentStudentId);
+        boolean isTeacher = course.teacherId() != null && course.teacherId().equals(currentStudentId);
         boolean isEnrolled = isTeacher || enrollmentMapper.checkEnrollmentExists(currentStudentId, courseId) > 0;
         if (!isEnrolled) {
             return CourseParticipantsResponse.builder()
@@ -76,7 +76,7 @@ public class StudentServiceImpl implements StudentService {
         }
 
         // 教师信息
-        User teacher = userMapper.selectUserById(course.getTeacherId());
+        User teacher = userMapper.selectUserById(course.teacherId());
         CourseParticipantsResponse.Person teacherDto = (teacher == null) ? null :
                 CourseParticipantsResponse.Person.builder()
                         .id(teacher.getId())
