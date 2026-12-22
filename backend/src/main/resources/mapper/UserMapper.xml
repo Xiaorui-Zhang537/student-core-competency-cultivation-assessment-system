@@ -272,16 +272,30 @@
     </select>
 
     <!-- 聊天联系人只需四个展示字段，学号和工号仅用于搜索。 -->
-    <select id="selectTeacherContactStudents" resultType="com.noncore.assessment.mapper.projection.TeacherContactStudent">
-        SELECT u.id, u.username, u.nickname, u.avatar
-        FROM users u
-        INNER JOIN enrollments e ON u.id = e.student_id
-        WHERE e.course_id = #{courseId} AND u.deleted = false AND e.status IN ('active','completed')
+    <sql id="teacherContactFilters">
+        AND u.deleted = false AND e.status IN ('active','completed')
         <if test="keyword != null">
           AND (u.nickname LIKE #{keyword} OR u.username LIKE #{keyword}
                OR u.student_no LIKE #{keyword} OR u.teacher_no LIKE #{keyword})
         </if>
+    </sql>
+
+    <select id="selectTeacherContactStudents" resultType="com.noncore.assessment.mapper.projection.TeacherContactStudent">
+        SELECT u.id, u.username, u.nickname, u.avatar
+        FROM users u
+        INNER JOIN enrollments e ON u.id = e.student_id
+        WHERE e.course_id = #{courseId} <include refid="teacherContactFilters"/>
         ORDER BY e.enrolled_at DESC
+    </select>
+
+    <select id="selectTeacherContactEnrollments" resultType="com.noncore.assessment.mapper.projection.TeacherContactEnrollment">
+        SELECT e.course_id AS courseId, u.id, u.username, u.nickname, u.avatar
+        FROM users u
+        INNER JOIN enrollments e ON u.id = e.student_id
+        WHERE e.course_id IN
+        <foreach collection="courseIds" item="courseId" open="(" separator="," close=")">#{courseId}</foreach>
+        <include refid="teacherContactFilters"/>
+        ORDER BY e.course_id, e.enrolled_at DESC
     </select>
 
     <!-- 批量更新用户状态 -->

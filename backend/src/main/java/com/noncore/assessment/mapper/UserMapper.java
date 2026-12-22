@@ -2,6 +2,7 @@ package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.mapper.projection.TeacherContactStudent;
+import com.noncore.assessment.mapper.projection.TeacherContactEnrollment;
 import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -96,6 +97,10 @@ public interface UserMapper {
     /** 教师聊天联系人；keyword 为空时返回课程内完整的联系人清单。 */
     List<TeacherContactStudent> selectTeacherContactStudents(@Param("courseId") Long courseId,
                                                             @Param("keyword") String keyword);
+
+    /** 仅查询本批教师课程；保留重复选课记录。 */
+    List<TeacherContactEnrollment> selectTeacherContactEnrollments(@Param("courseIds") List<Long> courseIds,
+                                                                   @Param("keyword") String keyword);
 
     /**
      * 根据课程ID查询学生（高级筛选与排序）
