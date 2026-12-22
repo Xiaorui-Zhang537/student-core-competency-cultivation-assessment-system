@@ -322,7 +322,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     @Override
     public int syncStudentCourseProgress(Long studentId) {
         logger.info("批量同步学生课程进度: studentId={}", studentId);
-        List<Long> courseIds = courseMapper.selectCourseIdsForProgressSync(studentId);
+        List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);
         int updated = 0;
         if (courseIds != null) {
             for (Long courseId : courseIds) {

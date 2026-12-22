@@ -167,7 +167,7 @@
         ORDER BY e.enrolled_at DESC
     </select>
 
-    <select id="selectCourseIdsForProgressSync" resultType="long">
+    <select id="selectCourseIdsByStudentId" resultType="long">
         SELECT c.id
         FROM courses c
         INNER JOIN enrollments e ON c.id = e.course_id

@@ -91,8 +91,8 @@ public interface CourseMapper {
      */
     List<Course> selectCoursesByStudentId(@Param("studentId") Long studentId);
 
-    /** 同步学习进度时只读取课程 ID，保留选课顺序及可能的重复行。 */
-    List<Long> selectCourseIdsForProgressSync(@Param("studentId") Long studentId);
+    /** 仅需已选课程 ID 时使用；保留选课顺序及可能的重复行。 */
+    List<Long> selectCourseIdsByStudentId(@Param("studentId") Long studentId);
 
     /**
      * 更新课程报名人数

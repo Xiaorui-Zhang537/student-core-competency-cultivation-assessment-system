@@ -9,7 +9,6 @@ import com.noncore.assessment.mapper.StudentAbilityMapper;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.entity.Assignment;
-import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.entity.Submission;
 import com.noncore.assessment.service.StudentAnalysisService;
 import org.springframework.stereotype.Service;
@@ -147,13 +146,13 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
     private List<Assignment> loadStudentAssignments(Long studentId) {
         List<Assignment> allAssignments = new ArrayList<>();
         try {
-            List<Course> myCourses = courseMapper.selectCoursesByStudentId(studentId);
-            if (myCourses == null || myCourses.isEmpty()) {
+            List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);
+            if (courseIds == null || courseIds.isEmpty()) {
                 return allAssignments;
             }
-            for (Course c : myCourses) {
-                if (c == null || c.getId() == null) continue;
-                List<Assignment> list = assignmentMapper.selectAnalysisAssignmentsByCourseId(c.getId());
+            for (Long courseId : courseIds) {
+                if (courseId == null) continue;
+                List<Assignment> list = assignmentMapper.selectAnalysisAssignmentsByCourseId(courseId);
                 if (list != null) {
                     allAssignments.addAll(list);
                 }
