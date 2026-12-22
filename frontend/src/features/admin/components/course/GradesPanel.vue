@@ -44,6 +44,7 @@
               <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('teacher.analytics.tables.studentRanking') || '学生排行' }}</h3>
             </template>
             <div v-if="rankingLoading" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('common.loading') || '加载中…' }}</div>
+            <error-state v-else-if="rankingError" :title="String(t('common.error'))" :message="rankingError" :retry-label="String(t('common.retry'))" @retry="retryStudentRanking" />
             <div v-else-if="!topStudents.length" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('common.empty') || '暂无数据' }}</div>
             <div v-else class="flex flex-col">
               <ul class="divide-y divide-gray-200 dark:divide-gray-700">
@@ -294,6 +295,8 @@ const rankingPage = ref(1)
 const rankingPageSize = ref(10)
 const rankingTotal = ref(0)
 const rankingLoading = ref(false)
+const rankingError = ref<string | null>(null)
+let rankingRequest = 0
 const rankingTotalPages = computed(() => {
   const total = Math.max(0, Number(rankingTotal.value || 0))
   const size = Math.max(1, Number(rankingPageSize.value || 1))
@@ -368,25 +371,42 @@ const studentSelectOptions = computed(() => buildRadarStudentOptions(
   t('teacher.analytics.charts.selectStudent')
 ))
 
-async function loadStudentRanking() {
+// Return true only when this read establishes the initially selected student.
+async function loadStudentRanking(): Promise<boolean> {
+  const request = ++rankingRequest
+  const courseId = props.courseId
+  const isCurrent = () => !disposed && request === rankingRequest && props.courseId === courseId
+  rankingError.value = null
   rankingLoading.value = true
   try {
-    const payload: any = await teacherApi.getCourseStudentPerformance(props.courseId, {
+    const payload: any = await teacherApi.getCourseStudentPerformance(courseId, {
       page: rankingPage.value,
       size: rankingPageSize.value,
       sortBy: 'radar',
     } as any)
+    if (!isCurrent()) return false
     const items = normalizePerformanceItems(payload?.items ?? [])
     topStudents.value = items
     rankingTotal.value = Number.isFinite(Number(payload?.total)) ? Number(payload?.total) : items.length
-    if (!selectedStudentId.value && items.length) selectedStudentId.value = String(items[0].studentId)
+    if (!selectedStudentId.value && items.length) {
+      selectedStudentId.value = String(items[0].studentId)
+      return true
+    }
+    return false
   } catch (e: any) {
-    topStudents.value = []
-    rankingTotal.value = 0
-    uiStore.showNotification?.({ type: 'error', title: String(t('common.error') || '错误'), message: e?.message || 'Failed' })
+    if (isCurrent()) {
+      rankingError.value = e?.message || String(t('common.error'))
+      topStudents.value = []
+      rankingTotal.value = 0
+    }
+    return false
   } finally {
-    rankingLoading.value = false
+    if (isCurrent()) rankingLoading.value = false
   }
+}
+
+async function retryStudentRanking() {
+  if (await loadStudentRanking()) await onRefreshRadarAndInsights()
 }
 
 async function loadCore() {
