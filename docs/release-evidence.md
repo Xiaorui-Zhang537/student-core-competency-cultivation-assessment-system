@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 08:20（香港时间）
+## 当前候选：2026-12-22 09:17（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50941144019/job/157257276309) 固定 #5 `df706d8a0ffcf6f7f717d5537589081ba6213e1a`、工作流 `8bb48610e7fdd93f322d1b843953e2c43720821d`、组合树 `c7865bfdbf04fce02c89e9bccbf7a35d2b94edf3`，前端 210 文件清单 SHA-256 为 `41cd4fde7f1038c5a45fd44e141dc23b0851baecff96513f13c100fd86bbde4c`。
+
+- 教师从学生名单打开未指定课程的详情时，列表回来后显示首门课程的能力雷达，而不是空白。仅补上现有首门课回退，不是全课程汇总；成绩、学习活动和下拉选择不改。已有课程链接仍并行加载，无课程、列表失败或离开页面不补读；切课后，迟到的首门课结果不会覆盖新图。[合成浏览器对照](../scripts/engineering/full-candidate-mysql/student-detail-course-reads.cjs) 前后各 8 组，每组只读一次课程列表，无写请求。
+- 54 项 Java、26 项 Python、27 条原有浏览器检查及已追加专项通过，包含新增首屏雷达和切课顺序检查。隔离 MySQL 8.4.13 冷恢复含启动 14.8 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 08:20（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50931510900/job/157224775711) 固定 #5 `a744d35ee79a6fd1523446782e0740a017b33658`、工作流 `5c157d1e95c9f57705117157cccaa37c64d9593c`、组合树 `e043e5797ccaf6f3a397f3b8a29294b5fd79f275`，前端 210 文件清单 SHA-256 为 `e037dd94ea8f96f85a3f4216f046a1e0c2a8854ab789fe623a9c0067c65dc80b`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、27 条原有浏览器检查及附加专项均通过，包含新课程排序冒烟。隔离 MySQL 8.4.13 冷恢复含启动 18.2 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
 - 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 07:18（香港时间）
+## 较早候选：2026-12-22 07:18（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50921252010/job/157190271976) 固定 #5 `72e2148f3da8524b6b2279b97ec401ac2524ab83`、工作流 `1cc8667a9e8c465ab3a534c8e98136217617186b`、组合树 `7d1dd2dfc4abb540cdb605e608d1d987b129f79b`，前端 210 文件清单 SHA-256 为 `97bd086a5e47591b247e5d400afa9dfa3b3dcb3f8174d1eb8843c2bf6981ff34`。
 
