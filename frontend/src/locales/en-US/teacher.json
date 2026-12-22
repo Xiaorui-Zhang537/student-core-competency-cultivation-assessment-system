@@ -371,6 +371,7 @@
 				"aiApplied": "AI suggestions applied",
 				"aiAppliedMsg": "Filled AI suggestions into the form",
 				"filePreview": "File Preview",
+				"attachmentMismatch": "Could not match the displayed attachment. Refresh and try again.",
 				"downloading": "Download started",
 				"draftSaved": "Draft saved",
 				"draftSavedMsg": "Grading draft saved",

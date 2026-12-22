@@ -175,10 +175,11 @@ public class AiLiveWebSocketHandler extends TextWebSocketHandler {
         live.connect(model, mode, locale, scenario)
                 .whenComplete((ok, ex) -> {
                     if (ex != null) {
-                        sendError(session, "CONNECT_FAILED", ex.getMessage() != null ? ex.getMessage() : "连接失败");
-                        liveSessions.remove(session.getId());
+                        if (liveSessions.remove(session.getId(), live)) {
+                            sendError(session, "CONNECT_FAILED", ex.getMessage() != null ? ex.getMessage() : "连接失败");
+                        }
                         try { live.close(); } catch (Exception ignore) {}
-                    } else {
+                    } else if (liveSessions.get(session.getId()) == live) {
                         sendOk(session, "started", Map.of("mode", mode, "model", model));
                     }
                 });
