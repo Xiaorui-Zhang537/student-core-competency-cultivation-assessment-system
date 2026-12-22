@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin the post-handoff moderation count recovery candidate.
+# Pin the post-handoff assignment submission breadcrumb candidate.
 
 on:
   push:
@@ -27,13 +27,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=5a93bcd7391a35dc8867966fc31576304f3c0b1b
+          submission=5abb7141ff5b85496ac76c11b4bba11559d6188a
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=ec0c7165e1c5db79b6475699d0f307cbae0e86d8
+          expected_tree=58856c5ed732a97dc738aec629aaee2ecf4a5e8f
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -43,7 +43,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 877bea8a654b0a6f84a1c3741365cfdf14a9245f
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 2104b3a91a1af6d85ea4a02abb2ab7c62c407cad
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -162,6 +162,7 @@ jobs:
                 "$root/app/frontend/dist" after "$scenario"
           done
           run_browser_fixture ../student-assignment-filter-page.cjs after --smoke --reuse-badges
+          run_browser_fixture ../student-submit-breadcrumb-read.cjs after --smoke
           run_browser_fixture ../teacher-assignment-edit-attachments.cjs after --smoke
           # Protect saved notes after a failed read; all simulated note saves are intercepted locally.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
