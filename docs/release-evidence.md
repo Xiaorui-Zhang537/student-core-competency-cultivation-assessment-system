@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 10:23（香港时间）
+## 当前候选：2026-12-22 11:25（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50960534982/job/157321596790) 固定 #5 `cce416af786af030b972cfdb684abab360b6216d`、工作流 `7a7c9500187a32d61b6e1ed159625fed384adcfb`、组合树 `24c37ea4eaaee1cd102ec59831dc98f61753f27e`，前端 210 文件清单 SHA-256 为 `41cd4fde7f1038c5a45fd44e141dc23b0851baecff96513f13c100fd86bbde4c`。
+
+- 课程参与者接口复用原有课程头查询，不再读取完整课程及教师显示名。[独立 MySQL 对照](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50960179843/job/157320396682) 比较 9 组普通任课教师或选课学生的完整 HTTP 响应，课程查询每次仍一次，JDBC 结果由 26 列减至 3 列；原选课检查、教师和同学查询、搜索、姓名与列表顺序、空名单均一致。不改权限或评分，未测扫描量、网络字节或生产延迟。另经审查保留教师排名原逐人读取，不改变其原有并发成绩发布可见性。
+- 54 项 Java、26 项 Python、已有 27 条浏览器检查及追加专项均通过。隔离 MySQL 8.4.13 冷恢复含启动 20.3 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 10:23（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50951528315/job/157291832768) 固定 #5 `32eaea6a1bc9bd8cd0581e6572a9b72a73f6eddc`、工作流 `4c9018fd50b5ff36fd9f2a4a87dfeaae8409cf5a`、组合树 `90c6dfd91df2abbcad81349f4b286e9d8a328503`，前端 210 文件清单 SHA-256 为 `41cd4fde7f1038c5a45fd44e141dc23b0851baecff96513f13c100fd86bbde4c`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、已有 27 条浏览器检查及追加专项均通过。隔离 MySQL 8.4.13 冷恢复含启动 14.6 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
 - 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 09:17（香港时间）
+## 较早候选：2026-12-22 09:17（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50941144019/job/157257276309) 固定 #5 `df706d8a0ffcf6f7f717d5537589081ba6213e1a`、工作流 `8bb48610e7fdd93f322d1b843953e2c43720821d`、组合树 `c7865bfdbf04fce02c89e9bccbf7a35d2b94edf3`，前端 210 文件清单 SHA-256 为 `41cd4fde7f1038c5a45fd44e141dc23b0851baecff96513f13c100fd86bbde4c`。
 
