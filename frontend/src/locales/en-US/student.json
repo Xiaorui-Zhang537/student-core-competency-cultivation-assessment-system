@@ -263,6 +263,8 @@
         "readOnlyBannerDue": "Past due. Editing and submission are disabled.",
         "readOnlyBannerSubmitted": "Already submitted or graded. View only.",
         "errors": {
+          "attachmentReadFailed": "Your saved attachments could not be loaded. Retry before editing.",
+          "draftReadFailed": "Your saved submission could not be loaded. Retry before editing.",
           "uploadFailedTitle": "Upload Failed",
           "uploadFailedMsg": "File upload failed, please try again.",
           "deleteFailedTitle": "Delete Failed",

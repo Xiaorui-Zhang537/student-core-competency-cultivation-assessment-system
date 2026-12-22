@@ -19,7 +19,7 @@ export const useSubmissionStore = defineStore('submission', () => {
   }
 
   // Actions
-  const fetchSubmissionForAssignment = async (assignmentId: string) => {
+  const readSubmissionForAssignment = async (assignmentId: string) => {
     const result = await handleApiCall(
       async () => ({ submission: await submissionApi.getSubmissionForAssignment(assignmentId) }),
       uiStore,
@@ -28,8 +28,12 @@ export const useSubmissionStore = defineStore('submission', () => {
     if (result?.submission) {
       rememberSubmission(assignmentId, result.submission);
     }
-    // 成功且无提交也是一次有效查询，不能与网络失败混淆。
-    return result !== null;
+    // 编辑器需要这次响应的快照，而不是列表之前缓存的记录。
+    return result;
+  };
+
+  const fetchSubmissionForAssignment = async (assignmentId: string) => {
+    return (await readSubmissionForAssignment(assignmentId)) !== null;
   };
 
   const submitAssignment = async (assignmentId: string, data: SubmissionRequest) => {
@@ -63,6 +67,7 @@ export const useSubmissionStore = defineStore('submission', () => {
   return {
     submissions,
     loading,
+    readSubmissionForAssignment,
     fetchSubmissionForAssignment,
     submitAssignment,
     saveDraft,
