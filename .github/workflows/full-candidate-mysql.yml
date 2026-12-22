@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after grouping the filtered student course page by difficulty rank.
+# Pin candidate after restoring the teacher detail radar without a course parameter.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=a744d35ee79a6fd1523446782e0740a017b33658
+          submission=df706d8a0ffcf6f7f717d5537589081ba6213e1a
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=e043e5797ccaf6f3a397f3b8a29294b5fd79f275
+          expected_tree=c7865bfdbf04fce02c89e9bccbf7a35d2b94edf3
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 5a986551d0309c0d8efe42ed7ac877ad787780d5
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 186271422afa5e9980774e1153956628d2877ecb
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -162,7 +162,7 @@ jobs:
           # Keep one activity/radar pair per course switch in the shared detail view.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../student-detail-course-reads.cjs \
-              "$root/app/frontend/dist" after admin-smoke
+              "$root/app/frontend/dist" after admin-smoke mount-default mount-watch
           # A slow previous course cannot replace newer grade rows or pagination.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../student-detail-grade-order.cjs \

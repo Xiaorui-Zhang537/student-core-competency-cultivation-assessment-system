@@ -1,4 +1,4 @@
-// Usage: timeout -k 5s 180s node student-detail-course-reads.cjs DIST before|after [teacher|admin|preReady|fallback|admin-smoke ...]
+// Usage: timeout -k 5s 180s node student-detail-course-reads.cjs DIST before|after [teacher|admin|preReady|fallback|admin-smoke|mount-default|mount-empty|mount-error|mount-deep|mount-route|mount-leave|mount-picker|mount-watch ...]
 // Normal synthetic detail-page reads only; all requests intercepted, no app backend or model.
 const assert = require('node:assert/strict')
 const fs = require('node:fs'),
@@ -19,7 +19,9 @@ const gate = () => {
 }
 async function run(browser, name) {
   const smoke = name === 'admin-smoke'
-  assert.ok(smoke || cases.includes(name))
+  const mount = ['mount-default', 'mount-empty', 'mount-error', 'mount-deep', 'mount-route', 'mount-leave', 'mount-picker', 'mount-watch'].includes(name)
+  const heldFallback = name === 'mount-picker' || name === 'mount-watch'
+  assert.ok(mount || smoke || cases.includes(name))
   const admin = name === 'admin' || smoke,
     pre = name === 'preReady',
     role = admin ? 'ADMIN' : 'TEACHER',
@@ -35,6 +37,7 @@ async function run(browser, name) {
     fail = false
   const pending = gate(),
     firstGrade = gate(),
+    heldRadar = gate(),
     rows = [],
     other = [],
     errors = [],
@@ -84,6 +87,7 @@ async function run(browser, name) {
       const scope = params.courseId || ''
       if (key === (admin ? '/api/admin/ability/radar' : '/api/teachers/ability/radar')) {
         rows.push([action, 'radar', scope])
+        if (heldFallback && scope === '70') await heldRadar.wait
         assert.deepEqual(params, { studentId: '42', courseId: scope })
         return fail
           ? rt.fulfill({ status: 503, json: { message: 'fixture offline' } })
@@ -124,7 +128,14 @@ async function run(browser, name) {
       other.push([action, key + u.search])
       if (key === '/api/users/profile') return ok({ id: 9, username: 'Fixture', role })
       if (key === '/api/teachers/students/42') return ok(profile)
-      if (key === '/api/teachers/students/42/courses') return ok(courses)
+      if (key === '/api/teachers/students/42/courses') {
+        if (mount) {
+          await pending.wait
+          if (name === 'mount-error') return rt.fulfill({ status: 503, json: { message: 'fixture offline' } })
+          if (name === 'mount-empty') return ok([])
+        }
+        return ok(courses)
+      }
       return ok(/unread.*count/i.test(key) ? 0 : key.endsWith('/history') ? { items: [], total: 0 } : {})
     })
     const doPick = async (from, to) => {
@@ -163,6 +174,57 @@ async function run(browser, name) {
       if (readGrade) await shown('Fixture grade ' + label)
       await chart(s)
       await waitPaint()
+    }
+    if (mount) {
+      const deep = name === 'mount-deep',
+        roster = '/api/teachers/students/42/courses',
+        radar = '/api/teachers/ability/radar',
+        scopes = () => rows.filter(([, kind]) => kind === 'radar').map(([, , scope]) => scope)
+      const rosterRequest = p.waitForRequest((r) => new URL(r.url()).pathname === roster)
+      await p.goto(origin + base + (deep ? '?courseId=70' : ''), { waitUntil: 'domcontentloaded' })
+      await rosterRequest
+      // These panels must finish while the course list is still held.
+      await shown('Fixture grade initial')
+      await shown('Fixture event initial')
+      if (deep) await chart(70)
+      assert.deepEqual(scopes(), deep ? ['70'] : [])
+      if (name === 'mount-route' || name === 'mount-leave') {
+        const target = name === 'mount-leave' ? '/teacher/courses' : { query: { courseId: '71' } }
+        await p.evaluate((to) => document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(to), target)
+        if (name === 'mount-leave') await p.waitForURL('**/teacher/courses')
+      }
+      const rosterDone = p.waitForResponse((r) => new URL(r.url()).pathname === roster)
+      const delayedRadar = heldFallback && after
+        ? p.waitForRequest((r) => new URL(r.url()).pathname === radar && new URL(r.url()).searchParams.get('courseId') === '70')
+        : null
+      pending.open()
+      await (await rosterDone).finished()
+      if (heldFallback) {
+        if (delayedRadar) await delayedRadar
+        await waitPaint()
+        action = 'pick71'
+        if (name === 'mount-picker') await pick('', '71')
+        else await p.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$router.push({ query: { courseId: '71' } }))
+        await chart(71)
+        const stale = after ? p.waitForResponse((r) => new URL(r.url()).pathname === radar && new URL(r.url()).searchParams.get('courseId') === '70') : null
+        heldRadar.open()
+        if (stale) await (await stale).finished()
+      }
+      await p.waitForLoadState('networkidle')
+      const expectedScopes = heldFallback ? (after ? ['70', '71'] : ['71']) :
+        deep || (after && name === 'mount-default') ? ['70'] : after && name === 'mount-route' ? ['71'] : []
+      assert.deepEqual(scopes(), expectedScopes)
+      if (expectedScopes.length) await chart(Number(expectedScopes.at(-1)))
+      else assert.equal(await p.locator('.radar-chart').count(), 0)
+      assert.equal(other.filter(([, endpoint]) => endpoint === roster).length, 1)
+      assert.deepEqual(rows.filter(([, kind]) => kind === 'activity').map(([, , scope]) => scope),
+        heldFallback ? ['', ''] : [''])
+      assert.deepEqual(rows.filter(([, kind]) => kind === 'grades').map(([, , scope]) => scope),
+        name === 'mount-picker' ? ['', '71'] : [deep ? '70' : ''])
+      assert.deepEqual(writes, [])
+      assert.deepEqual(errors, [])
+      console.log(JSON.stringify({ mode, name, scopes: scopes(), rosterReads: 1, rows, writes, errors }))
+      return
     }
     await p.goto(origin + base + '?courseId=70', { waitUntil: 'domcontentloaded' })
     if (pre) {
@@ -257,6 +319,7 @@ async function run(browser, name) {
     throw err
   } finally {
     pending.open()
+    heldRadar.open()
     await ctx.close()
   }
 }
