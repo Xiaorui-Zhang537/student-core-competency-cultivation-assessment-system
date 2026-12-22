@@ -540,7 +540,9 @@ onMounted(async () => {
     uiStore.showNotification({ type: 'error', title: i18nText('student.assignments.detail.notFoundTitle', '作业不存在'), message: i18nText('student.assignments.detail.notFoundMsg', '该作业可能已被删除或不可访问。') })
     return router.push('/student/assignments')
   }
-  await loadLessonBreadcrumbTitle()
+  // 普通入口无需等待面包屑标题；旧链接重定向时仍等待原页面退出。
+  const breadcrumbLoad = loadLessonBreadcrumbTitle()
+  if (resolvedId !== assignmentId) await breadcrumbLoad
   if (!mountActive) return
   await submissionStore.fetchSubmissionForAssignment(resolvedId);
   if (!mountActive) return
@@ -650,9 +652,9 @@ async function loadLessonBreadcrumbTitle() {
   try {
     const res: any = await lessonApi.getLesson(lid)
     const row = (res?.data || res || {}) as any
-    lessonBreadcrumbTitle.value = String(row?.title || '').trim()
+    if (mountActive && courseBoundLessonId.value === lid) lessonBreadcrumbTitle.value = String(row?.title || '').trim()
   } catch {
-    lessonBreadcrumbTitle.value = ''
+    if (mountActive && courseBoundLessonId.value === lid) lessonBreadcrumbTitle.value = ''
   }
 }
 
