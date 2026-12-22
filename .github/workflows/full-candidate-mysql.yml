@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin post-handoff candidate with roster activity timestamp fidelity.
+# Pin post-handoff candidate preserving server-side roster activity order.
 
 on:
   push:
@@ -27,13 +27,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=ba346e57261f8d1116ee08da355855c4361fb28b
+          submission=550aa2a7696a9929f50615282c9df287e2731f7a
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=35f56b3fe87d69fed1d9ebec441b0781e13fbaf0
+          expected_tree=57b06c00fa30f18b8c2ce02e99280fbedd805667
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -43,7 +43,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 7010ab0cf6e3e180975f4da03487a4717c274a75
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = c85945abb9f12574b3f851fb3cf82efb22f52888
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -146,6 +146,7 @@ jobs:
           run_browser_fixture ../admin-recipient-search.cjs after --smoke --ticket-counts
           run_browser_fixture ../teacher-roster-date-sort.cjs after
           run_browser_fixture ../teacher-roster-activity-time.cjs after
+          run_browser_fixture ../teacher-roster-activity-sort.cjs after
           # Retry the lesson directory and preserve effective progress.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../student-course-lesson-list-retry.cjs \
