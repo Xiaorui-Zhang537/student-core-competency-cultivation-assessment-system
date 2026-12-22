@@ -231,6 +231,7 @@
                         "subtitle": "View and go to grading",
                         "back": "Back to Assignments",
                         "loading": "Loading...",
+                        "rosterUnavailable": "The course roster could not be loaded. Some students may be missing from this list.",
                         "retry": "Retry",
                         "searchPlaceholder": "Search by student name",
                         "empty": "No submissions",

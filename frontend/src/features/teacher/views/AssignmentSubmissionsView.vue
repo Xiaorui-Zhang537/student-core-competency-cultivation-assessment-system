@@ -80,8 +80,12 @@
            {{ t('teacher.submissions.retry') }}
          </Button>
       </card>
-      <card v-else-if="displayRows.length === 0" padding="md" tint="info" class="text-center text-gray-500">{{ t('teacher.submissions.empty') }}</card>
-      <div v-else class="space-y-3">
+      <card v-if="rosterUnavailable && !errorMessage" padding="md" tint="warning" class="mb-3">
+        <div role="status">{{ t('teacher.submissions.rosterUnavailable') }}</div>
+        <Button size="sm" variant="info" :disabled="rosterRetrying" @click="retryRoster">{{ t('teacher.submissions.retry') }}</Button>
+      </card>
+      <card v-if="!errorMessage && !rosterUnavailable && displayRows.length === 0" padding="md" tint="info" class="text-center text-gray-500">{{ t('teacher.submissions.empty') }}</card>
+      <div v-else-if="!errorMessage && displayRows.length" class="space-y-3">
         <card v-for="row in displayRows" :key="row.key" padding="md" tint="secondary" class="relative">
           <div class="flex items-center gap-3 pr-40 min-w-0">
             <div class="w-9 h-9">
@@ -169,6 +173,8 @@ const loading = ref(true);
 const errorMessage = ref('');
 let activeView = true
 let loadVersion = 0
+const rosterUnavailable = ref(false)
+const rosterRetrying = ref(false)
 const currentPage = ref(1);
 const pageSize = ref(10);
 const courseId = ref<string | null>(null)
@@ -268,9 +274,26 @@ async function loadAssignmentGrades() {
   }
 }
 
+// 只重试缺失的课程名单；较新的整页读取优先。
+async function retryRoster() {
+  if (!activeView || loading.value || !rosterUnavailable.value || rosterRetrying.value) return
+  const version = loadVersion
+  rosterRetrying.value = true
+  try {
+    const roster = await loadCourseRoster()
+    if (version === loadVersion && roster !== undefined) {
+      students.value = roster
+      rosterUnavailable.value = false
+    }
+  } finally {
+    if (version === loadVersion) rosterRetrying.value = false
+  }
+}
+
 async function fetch() {
   if (!activeView) return
   const version = ++loadVersion
+  rosterRetrying.value = false
   loading.value = true
   errorMessage.value = ''
   try {
@@ -284,6 +307,7 @@ async function fetch() {
     const payload: any = (res as any)?.data ?? res
     const items = payload?.items ?? payload?.data ?? payload?.list ?? payload ?? []
     submissions.value = Array.isArray(items) ? items : []
+    rosterUnavailable.value = !!courseId.value && roster === undefined
     if (roster !== undefined) students.value = roster
     if (grades !== undefined) gradesByStudent.value = grades
     if (newStats !== undefined) stats.value = newStats
