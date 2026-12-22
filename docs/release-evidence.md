@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 13:18（香港时间）
+## 当前候选：2026-12-22 14:19（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50986955482/job/157408137071) 固定 #5 `e08eec9d9413ebe7c7684431797de1f476e6eed0`、工作流 `fb098dd014ce45ec21e5496afa83e9ca3bb32cc0`、组合树 `5d3769025a958cbafa63722ab415807d4df25944`，前端 210 文件清单 SHA-256 为 `9fc993664d8d801b430caeaecd01000f9aa105fa765cdd4b02271efc7f67c387`。
+
+- 管理员课程成绩排行读取失败不再误显示无内容，支持原地重试；保留页码、每页数量和已选学生编号，排行失败仍清空旧列表；已有右侧分析不重复读取。首屏失败恢复有默认学生时补读一次雷达和解析，恢复为空不补读。[合成浏览器对照](../scripts/engineering/full-candidate-mysql/admin-grades-ranking-retry.cjs) 前后各 7 组，首屏、第二页、每页 20 条、恢复空、真实空及整页重试后迟到成功/失败，旧排行不覆盖新结果。重复失败及恢复仅重试原排行参数（首屏新增必要的默认学生分析），无非预期请求或页面错误；四组既有首屏检查与姓名刷新检查通过。不改导出、排名算法、评分、权限或模型。
+- 54 项 Java、26 项 Python、原有 27 条浏览器检查及追加专项通过，包含新增三个排行冒烟；隔离 MySQL 8.4.13 冷恢复含启动 15.0 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 13:18（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50977160117/job/157376274897) 固定 #5 `81973743e41bcdf36e10b6a4a875956f2e3df33d`、工作流 `22b698ccd6397aba82808ca07a67c37e55b0ed0f`、组合树 `cc7f47df1064f802c872805e6a29e75ccb8ec65d`，前端 210 文件清单 SHA-256 为 `5a636ed1fd2718ae7c4bcfdca1e9316d3b21598d2f9f96283527707309ef3bed`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、原有 27 条浏览器检查及追加专项通过，包含新增师生两角色冒烟；隔离 MySQL 8.4.13 冷恢复含启动 20.2 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
 - 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 12:17（香港时间）
+## 较早候选：2026-12-22 12:17（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50968590355/job/157348155703) 固定 #5 `ddd7855a61883b997f38ee1ea31075420c184a45`、工作流 `a2ef194bd8701f07d7dc3ccddd4f6c8384851a92`、组合树 `a1597d722911ada9c6ed8f8c5c4887475c3c1a9a`，前端 210 文件清单 SHA-256 为 `5722d8b249c3b74ec0b0afbaf8b14fef4bcac7aecc0188adf5c08aa5d9a9453a`。
 
