@@ -666,7 +666,8 @@ const filteredStudents = computed(() => {
   }
   // 排序
   const by = sortBy.value
-  if (arr.length < 2) return arr
+  // 活跃度已在服务端分页前排序；保留该页顺序，也保留同等级的先后顺序。
+  if (arr.length < 2 || by === 'activity') return arr
   if (by === 'lastActive' || by === 'joinDate') {
     const field = by === 'lastActive' ? 'lastActiveAt' : 'joinedAt'
     // 只解析各行时间一次，保留原比较器对相同或无效时间的处理。
