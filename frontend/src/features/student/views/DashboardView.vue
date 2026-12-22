@@ -5,8 +5,16 @@
     <!-- Loading State -->
     <loading-overlay v-if="studentStore.loading" :text="String(t('student.dashboard.loading'))" />
 
+    <error-state
+      v-else-if="studentStore.dashboardReadFailed"
+      :title="String(t('student.dashboard.errorTitle'))"
+      :message="String(t(studentStore.hasDashboardSnapshot ? 'student.dashboard.staleDesc' : 'student.dashboard.errorDesc'))"
+      :retry-label="String(t('teacher.submissions.retry') || '重试')"
+      @retry="loadDashboard"
+    />
+
     <!-- Main Content -->
-    <div v-else-if="dashboardReady && !studentStore.loading" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+    <div v-if="!studentStore.loading && (!studentStore.dashboardReadFailed || studentStore.hasDashboardSnapshot)" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
       <!-- Top KPI Cards (full width) -->
       <div class="lg:col-span-3">
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-2">
@@ -89,19 +97,11 @@
         </card>
       </div>
     </div>
-     <!-- Empty State -->
-    <error-state
-      v-else
-      :title="String(t('student.dashboard.errorTitle'))"
-      :message="String(t('student.dashboard.errorDesc'))"
-      :retry-label="String(t('teacher.submissions.retry') || '重试')"
-      @retry="studentStore.fetchDashboardData()"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, computed, watch } from 'vue'
+import { onBeforeUnmount, onMounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUIStore } from '@/stores/ui'
 import { useStudentStore } from '@/stores/student'
@@ -113,6 +113,7 @@ import Card from '@/components/ui/Card.vue'
 import Progress from '@/components/ui/Progress.vue'
 import SpringCalendar from '@/components/ui/SpringCalendar.vue'
 import { useSubmissionStore } from '@/stores/submission'
+import { createDashboardSubmissionChecks } from '../utils/dashboardSubmissionChecks'
 import Button from '@/components/ui/Button.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import LoadingOverlay from '@/components/ui/LoadingOverlay.vue'
@@ -122,9 +123,6 @@ const studentStore = useStudentStore()
 const submissionStore = useSubmissionStore()
 const { t } = useI18n()
 const router = useRouter()
-
-// 渲染所需派生状态，避免模板直接访问未定义属性
-const dashboardReady = computed(() => !studentStore.loading)
 
 // 工具函数：是否已过期（截至时间已到或已过）
 const isOverdue = (dueDate?: string) => {
@@ -176,29 +174,32 @@ const weeklyStudyHours = computed(() => {
 // 从“即将到期作业”生成未来 7 天窗口的日历数据（遵循主题色显示）
 const calendarData = computed(() => {
   const list = upcomingAssignments.value || []
-  const byDate: Record<string, any[]> = {}
-  for (const a of list) {
-    const d = new Date(a?.dueDate)
-    if (isNaN(d.getTime())) continue
-    const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-    if (!byDate[key]) byDate[key] = []
-    byDate[key].push(a)
-  }
-  const out: Array<{ month: string; date: number; day: string; events?: { title: string; day: string; time: string }[] }> = []
+  type CalendarEvent = { title: string; day: string; time: string }
+  type CalendarDay = { month: string; date: number; day: string; events?: CalendarEvent[] }
+  const keyOf = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+  const byDate = new Map<string, CalendarDay>()
+  const out: CalendarDay[] = []
   const now = new Date()
   const months = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC']
   const days = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
   for (let i = 0; i < 7; i++) {
     const d = new Date(now)
     d.setDate(now.getDate() + i)
-    const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
-    const events = (byDate[key] || []).map((a:any) => {
-      const dt = new Date(a?.dueDate)
-      const hh = String(dt.getHours()).padStart(2,'0')
-      const mm = String(dt.getMinutes()).padStart(2,'0')
-      return { title: a?.title || 'Assignment', day: days[dt.getDay()], time: `${hh}:${mm}` }
-    })
-    out.push({ month: months[d.getMonth()], date: d.getDate(), day: days[d.getDay()], events: events.length ? events : undefined })
+    const key = keyOf(d)
+    const slot = byDate.get(key) ?? { month: months[d.getMonth()], date: d.getDate(), day: days[d.getDay()] }
+    byDate.set(key, slot)
+    out.push(slot)
+  }
+  // 只给窗口内的日期添加事件；分组和显示时间共用同一次解析。
+  for (const a of list) {
+    const d = new Date(a?.dueDate)
+    if (isNaN(d.getTime())) continue
+    const slot = byDate.get(keyOf(d))
+    if (!slot) continue
+    const hh = String(d.getHours()).padStart(2,'0')
+    const mm = String(d.getMinutes()).padStart(2,'0')
+    const events = slot.events ?? (slot.events = [])
+    events.push({ title: a?.title || 'Assignment', day: days[d.getDay()], time: `${hh}:${mm}` })
   }
   return out
 })
@@ -210,25 +211,25 @@ const getScoreColor = (score: number) => {
   return 'text-red-600'
 }
 
-onMounted(() => {
-  studentStore.fetchDashboardData()
-})
+let dashboardActive = true
+let dashboardInFlight = false
+const loadDashboard = async () => {
+  if (!dashboardActive || dashboardInFlight) return
+  dashboardInFlight = true
+  try {
+    await studentStore.fetchDashboardData(() => dashboardActive)
+  } finally {
+    dashboardInFlight = false
+  }
+}
+onMounted(loadDashboard)
+onBeforeUnmount(() => { dashboardActive = false })
 
 // 拉取即将到期作业对应的提交记录，便于准确过滤（避免显示已提交或已评分）
-const fetchedSubmissionIds = new Set<string>()
+const checkDashboardSubmissions = createDashboardSubmissionChecks(submissionStore.fetchSubmissionForAssignment)
 watch(
   () => studentStore.dashboardData?.upcomingAssignments,
-  async (list) => {
-    try {
-      const items = Array.isArray(list) ? list : []
-      const ids = items.map((x: any) => String(x?.id)).filter(Boolean)
-      const toFetch = ids.filter(id => !fetchedSubmissionIds.has(id))
-      if (toFetch.length > 0) {
-        await Promise.allSettled(toFetch.map(id => submissionStore.fetchSubmissionForAssignment(id)))
-        toFetch.forEach(id => fetchedSubmissionIds.add(id))
-      }
-    } catch {}
-  },
-  { immediate: true, deep: false }
+  checkDashboardSubmissions,
+  { immediate: true }
 )
 </script>

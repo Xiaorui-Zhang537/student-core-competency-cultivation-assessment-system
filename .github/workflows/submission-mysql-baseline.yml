@@ -1,0 +1,167 @@
+name: Submission MySQL baseline
+on:
+  push:
+    branches: [dot/submission-baseline]
+    paths:
+      - '.github/workflows/submission-mysql-baseline.yml'
+      - 'scripts/backend/**'
+      - 'backend/src/main/java/com/noncore/assessment/service/impl/SubmissionServiceImpl.java'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/SubmissionMapper.java'
+      - 'backend/src/main/resources/mapper/SubmissionMapper.xml'
+      - 'backend/src/main/resources/mapper/CourseMapper.xml'
+      - 'backend/src/main/resources/mapper/AssignmentMapper.xml'
+      - 'backend/src/main/resources/mapper/UserMapper.xml'
+      - 'backend/src/main/resources/mapper/GradeMapper.xml'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/UserMapper.java'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/GradeMapper.java'
+      - 'backend/src/main/java/com/noncore/assessment/service/impl/GradeServiceImpl.java'
+      - 'backend/src/main/java/com/noncore/assessment/mapper/CourseMapper.java'
+      - 'backend/src/main/java/com/noncore/assessment/service/impl/EnrollmentServiceImpl.java'
+permissions:
+  contents: read
+jobs:
+  mysql-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: smoke-not-a-production-secret
+          MYSQL_DATABASE: stucore_submission_smoke
+          MYSQL_USER: stucore_smoke
+          MYSQL_PASSWORD: smoke-db-test-only
+        ports:
+          - 3306/tcp
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=25
+    steps:
+      - name: Fetch exact workflow and recovery sources
+        shell: bash
+        run: |
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          git init -q .
+          git fetch --no-tags --depth 1 "$remote" "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git init -q recovery
+          git -C recovery fetch --no-tags --depth 1 "$remote" d7a675ea0e1e7d943c464de9eb877a72c5511c10
+          git -C recovery checkout -q --detach FETCH_HEAD
+      - name: Package pinned legacy baseline and candidate overlay
+        shell: bash
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -f recovery/backend/pom.xml package
+          cp -- recovery/backend/target/student-assessment-system-1.0.5.jar "$RUNNER_TEMP/stucore-legacy.jar"
+          for source in backend/src/main/java/com/noncore/assessment/{service/impl/{SubmissionServiceImpl,EnrollmentServiceImpl,GradeServiceImpl},mapper/{AssignmentMapper,SubmissionMapper,CourseMapper,UserMapper}}.java; do
+            cp -- "$source" "recovery/$source"
+          done
+          for mapper in backend/src/main/resources/mapper/{SubmissionMapper,CourseMapper,AssignmentMapper,UserMapper}.xml; do
+            cp -- "$mapper" "recovery/$mapper"
+          done
+          mvn -B -f recovery/backend/pom.xml clean package
+          cp -- recovery/backend/target/student-assessment-system-1.0.5.jar "$RUNNER_TEMP/stucore-grade-metadata.jar"
+          cp -- backend/src/main/resources/mapper/GradeMapper.xml recovery/backend/src/main/resources/mapper/GradeMapper.xml
+          mvn -B -f recovery/backend/pom.xml clean package
+      - name: Prepare an empty recovery schema in the disposable service
+        env:
+          STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          [[ "$STUCORE_MYSQL_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          docker exec -i "$STUCORE_MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' <<'SQL'
+          CREATE DATABASE stucore_submission_restore;
+          GRANT ALL PRIVILEGES ON stucore_submission_restore.* TO 'stucore_smoke'@'%';
+          SQL
+      - name: Compare fixed course list baseline and verify candidate on separate schemas
+        shell: bash
+        env:
+          STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          STUCORE_MYSQL_PASSWORD: smoke-db-test-only
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          [[ "$STUCORE_MYSQL_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          # Untouched parts of this candidate slice must still match what was packaged.
+          # The legacy JAR was saved before the explicit candidate overlay.
+          for source in \
+            backend/src/main/java/com/noncore/assessment/{controller/{BaseController,StudentController},service/{EnrollmentService,impl/EnrollmentServiceImpl},mapper/{CourseMapper,EnrollmentMapper,LessonProgressMapper},dto/response/StudentCourseResponse,util/PageResult}.java \
+            backend/src/main/resources/mapper/{CourseMapper,EnrollmentMapper,LessonProgressMapper}.xml; do
+            cmp -- "$source" "recovery/$source"
+          done
+          docker exec -i "$STUCORE_MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' <<'SQL'
+          CREATE DATABASE stucore_course_list_smoke;
+          GRANT ALL PRIVILEGES ON stucore_course_list_smoke.* TO 'stucore_smoke'@'%';
+          CREATE DATABASE stucore_course_list_candidate;
+          GRANT ALL PRIVILEGES ON stucore_course_list_candidate.* TO 'stucore_smoke'@'%';
+          SQL
+          bash scripts/backend/smoke-course-list-mysql.sh "$RUNNER_TEMP/stucore-legacy.jar"
+          bash scripts/backend/smoke-course-list-mysql.sh recovery/backend/target/student-assessment-system-1.0.5.jar --candidate
+      - name: Compare actual candidate grade pagination and fixed baseline
+        shell: bash
+        env:
+          STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          STUCORE_MYSQL_PASSWORD: smoke-db-test-only
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          [[ "$STUCORE_MYSQL_CONTAINER" =~ ^[a-f0-9]{64}$ ]]
+          for source in \
+            backend/src/main/java/com/noncore/assessment/{service/impl/GradeServiceImpl,mapper/{AssignmentMapper,GradeMapper,UserMapper},dto/response/GradeListItem,util/PageResult}.java \
+            backend/src/main/resources/mapper/{GradeMapper,AssignmentMapper,UserMapper}.xml; do
+            cmp -- "$source" "recovery/$source"
+          done
+          docker exec -i "$STUCORE_MYSQL_CONTAINER" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot' <<'SQL'
+          CREATE DATABASE stucore_grade_page_smoke;
+          GRANT ALL PRIVILEGES ON stucore_grade_page_smoke.* TO 'stucore_smoke'@'%';
+          CREATE DATABASE stucore_grade_page_candidate;
+          GRANT ALL PRIVILEGES ON stucore_grade_page_candidate.* TO 'stucore_smoke'@'%';
+          CREATE DATABASE stucore_grade_page_narrow;
+          GRANT ALL PRIVILEGES ON stucore_grade_page_narrow.* TO 'stucore_smoke'@'%';
+          SQL
+          old_log="$RUNNER_TEMP/grade-page-legacy.log"
+          new_log="$RUNNER_TEMP/grade-page-candidate.log"
+          candidate=recovery/backend/target/student-assessment-system-1.0.5.jar
+          if cmp -s "$RUNNER_TEMP/stucore-legacy.jar" "$candidate"; then
+            echo "The candidate must be built from the overlay, not the fixed baseline" >&2
+            exit 1
+          fi
+          bash scripts/backend/smoke-grade-page.sh "$RUNNER_TEMP/stucore-legacy.jar" --mysql | tee "$old_log"
+          bash scripts/backend/smoke-grade-page.sh "$RUNNER_TEMP/stucore-grade-metadata.jar" --mysql --candidate | tee "$new_log"
+          test "$(grep -c '^DTO ' "$old_log")" -eq 13
+          diff -u <(grep '^DTO ' "$old_log") <(grep '^DTO ' "$new_log")
+          old_bytes=$(sed -n 's/^PASS 24-long-assignments .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$old_log")
+          new_bytes=$(sed -n 's/^PASS 24-long-assignments .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$new_log")
+          [[ "$old_bytes" =~ ^[0-9]+$ && "$new_bytes" =~ ^[0-9]+$ ]]
+          test "$((old_bytes - new_bytes))" -ge "$((24 * 48000))"
+          echo "PASS actual metadata candidate matches all 13 responses; long assignment session bytes $old_bytes -> $new_bytes"
+          final_log="$RUNNER_TEMP/grade-page-narrow-candidate.log"
+          bash scripts/backend/smoke-grade-page.sh "$candidate" --mysql --candidate --narrow-grade | tee "$final_log"
+          diff -u <(grep '^DTO ' "$new_log") <(grep '^DTO ' "$final_log")
+          grade_bytes() { sed -n 's/^PASS 24-long-grade-texts .* sessionBytesSentDelta=\([0-9]*\)$/\1/p' "$1"; }
+          wide=$(grade_bytes "$new_log")
+          thin=$(grade_bytes "$final_log")
+          [[ "$wide" =~ ^[0-9]+$ && "$thin" =~ ^[0-9]+$ ]]
+          test "$((wide - thin))" -ge "$((24 * 48000))"
+          echo "PASS actual narrow grade candidate matches all 13 responses; long grade text session bytes $wide -> $thin"
+      - name: Verify submission transactions and loopback HTTP on disposable MySQL
+        shell: bash
+        env:
+          STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          STUCORE_HTTP_RESTORE: "true"
+          STUCORE_HTTP_LOGIN_SMOKE: "true"
+          STUCORE_HTTP_NOTIFICATION_SMOKE: "true"
+          STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          STUCORE_MYSQL_PASSWORD: smoke-db-test-only
+          STUCORE_HTTP_MAX_IN_FLIGHT: "200"
+          STUCORE_HTTP_COMPARE_POOLS: "true"
+          STUCORE_HTTP_MIXED: "true"
+          STUCORE_HTTP_MIXED_PACED: "true"
+          STUCORE_HTTP_ATTACHMENT_LOAD: "true"
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export STUCORE_LEGACY_JAR="$RUNNER_TEMP/stucore-legacy.jar"
+          bash scripts/backend/smoke-submission-jdbc.sh recovery/backend/target/student-assessment-system-1.0.5.jar --mysql --http

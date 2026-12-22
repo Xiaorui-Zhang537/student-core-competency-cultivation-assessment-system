@@ -288,7 +288,7 @@
                           @click.stop
                         >
                           <div class="py-1 space-y-1">
-                            <Button variant="menu" size="sm" class="w-full justify-start gap-2" @click="handleStudentView(student.id)">
+                            <Button variant="menu" size="sm" class="w-full justify-start gap-2" :disabled="!firstCourseNameSettled" @click="handleStudentView(student.id)">
                               <eye-icon class="w-4 h-4" />
                               {{ t('teacher.students.table.view') }}
                             </Button>
@@ -558,21 +558,33 @@ const students = ref<any[]>([])
 const serverTotal = ref<number>(0)
 
 let fetchSeq = 0
+let mountedRoster = true
+let fetchingCourseName = false
+const firstCourseNameSettled = ref(false)
+const isRosterCurrent = () => mountedRoster && route.name === 'TeacherCourseStudents' && String(route.params.id) === courseId
 
 const fetchCourseNameOnce = async () => {
-  if (courseName.value) return
+  if (!isRosterCurrent() || courseName.value || fetchingCourseName) return
+  fetchingCourseName = true
   try {
     const { courseApi } = await import('@/api/course.api')
+    if (!isRosterCurrent()) return
     const courseRes: any = await courseApi.getCourseById(Number(courseId))
-    courseName.value = courseRes?.title || ''
-  } catch { /* empty */ }
+    if (isRosterCurrent()) courseName.value = courseRes?.title || ''
+  } catch { /* 下次刷新名单时重试课程名称 */ } finally {
+    fetchingCourseName = false
+    if (isRosterCurrent()) firstCourseNameSettled.value = true
+  }
 }
 
 const fetchCourseStudents = async () => {
+  if (!isRosterCurrent()) return
   const seq = ++fetchSeq
-  await fetchCourseNameOnce()
+  // 面包屑不阻塞名单，在本页独立更新。
+  void fetchCourseNameOnce()
   try {
     const { teacherApi } = await import('@/api/teacher.api')
+    if (!isRosterCurrent() || seq !== fetchSeq) return
     const payload: any = await teacherApi.getCourseStudentPerformance(courseId, {
       page: currentPage.value,
       size: pageSize.value,
@@ -583,7 +595,7 @@ const fetchCourseStudents = async () => {
       progress: progressFilter.value || undefined
     })
     // 仅应用“最新一次”请求结果，避免快速切换筛选导致的乱序覆盖
-    if (seq !== fetchSeq) return
+    if (!isRosterCurrent() || seq !== fetchSeq) return
     const items = payload?.items || []
     students.value = items.map((i: any) => ({
       id: String(i.studentId),
@@ -610,7 +622,7 @@ const fetchCourseStudents = async () => {
     stats.activeStudents = payload?.activeStudents ?? 0
     stats.passRate = payload?.passRate ?? 0
   } catch (e: any) {
-    if (seq !== fetchSeq) return
+    if (!isRosterCurrent() || seq !== fetchSeq) return
     uiStore.showNotification({ type: 'error', title: t('teacher.students.load.failTitle'), message: e?.message || t('teacher.students.load.failMsg') })
   }
 }
@@ -654,13 +666,20 @@ const filteredStudents = computed(() => {
   }
   // 排序
   const by = sortBy.value
+  if (arr.length < 2) return arr
+  if (by === 'lastActive' || by === 'joinDate') {
+    const field = by === 'lastActive' ? 'lastActiveAt' : 'joinedAt'
+    // 只解析各行时间一次，保留原比较器对相同或无效时间的处理。
+    return arr
+      .map(student => ({ student, time: new Date(student[field] || 0).getTime() }))
+      .sort((a, b) => b.time - a.time)
+      .map(row => row.student)
+  }
   arr.sort((a: any, b: any) => {
     switch (by) {
       case 'radar': return Number(b.radarArea || 0) - Number(a.radarArea || 0)
       case 'progress': return Number(b.progress || 0) - Number(a.progress || 0)
       case 'grade': return Number(b.averageGrade || 0) - Number(a.averageGrade || 0)
-      case 'lastActive': return new Date(b.lastActiveAt || 0).getTime() - new Date(a.lastActiveAt || 0).getTime()
-      case 'joinDate': return new Date(b.joinedAt || 0).getTime() - new Date(a.joinedAt || 0).getTime()
       default: return String(a.name || '').localeCompare(String(b.name || ''))
     }
   })
@@ -1134,23 +1153,31 @@ const syncDebouncedSearch = debounce(() => {
   debouncedSearchQuery.value = String(searchQuery.value || '').trim().toLowerCase()
 }, 200)
 
-watch(currentPage, () => {
+function scheduleRosterRefresh() {
+  // 防抖只延迟下一次读取；之前的响应从查询条件改变时起就不再适用。
+  ++fetchSeq
   debouncedFetchStudents()
+}
+
+watch(currentPage, () => {
+  scheduleRosterRefresh()
 })
 
 watch([pageSize, sortBy, progressFilter, gradeFilter, activityFilter], () => {
   // 过滤/排序/每页条数改变时回到第一页，减少“空页”与无意义请求
   currentPage.value = 1
-  debouncedFetchStudents()
+  scheduleRosterRefresh()
 })
 
 watch(searchQuery, () => {
   currentPage.value = 1
   syncDebouncedSearch()
-  debouncedFetchStudents()
+  scheduleRosterRefresh()
 })
 
 onUnmounted(() => {
+  mountedRoster = false
+  ++fetchSeq
   document.removeEventListener('click', handleDocClick)
   unbindMenuFollowHandler()
   debouncedFetchStudents.cancel()

@@ -17,7 +17,7 @@
     </card>
 
     <loading-overlay v-if="loading" :text="String(t('common.loading') || '加载中…')" />
-    <error-state v-else-if="error" :title="String(t('common.error') || '加载失败')" :message="error" :actionText="String(t('common.retry') || '重试')" @action="reloadAll" />
+    <error-state v-else-if="error" :title="String(t('common.error') || '加载失败')" :message="error" :retry-label="String(t('common.retry') || '重试')" @retry="reloadAll" />
 
     <div v-else>
       <!-- KPI -->
@@ -44,6 +44,7 @@
               <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('teacher.analytics.tables.studentRanking') || '学生排行' }}</h3>
             </template>
             <div v-if="rankingLoading" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('common.loading') || '加载中…' }}</div>
+            <error-state v-else-if="rankingError" :title="String(t('common.error'))" :message="rankingError" :retry-label="String(t('common.retry'))" @retry="retryStudentRanking" />
             <div v-else-if="!topStudents.length" class="py-6 text-center text-sm text-gray-500 dark:text-gray-400">{{ t('common.empty') || '暂无数据' }}</div>
             <div v-else class="flex flex-col">
               <ul class="divide-y divide-gray-200 dark:divide-gray-700">
@@ -130,13 +131,13 @@
                 <div class="flex items-center gap-2 shrink-0">
                   <span class="text-xs font-medium leading-tight text-gray-700 dark:text-gray-300">{{ t('teacher.analytics.settings.studentLabel') || '学生' }}</span>
                   <glass-popover-select
-                    v-model="selectedStudentId"
+                    :model-value="selectedStudentId"
                     :options="studentSelectOptions"
                     :placeholder="t('teacher.analytics.charts.selectStudent') as string"
                     size="sm"
                     width="200px"
                     tint="primary"
-                    @change="loadRadar"
+                    @change="pickStudent"
                   />
                 </div>
 
@@ -225,7 +226,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
@@ -247,6 +248,7 @@ import { downloadCsv } from '@/utils/download'
 import { useUIStore } from '@/stores/ui'
 import { ArrowPathIcon, CheckCircleIcon, DocumentArrowDownIcon, UserIcon } from '@heroicons/vue/24/outline'
 import {
+  buildRadarStudentOptions,
   formatRadarArea,
   getRadarBadgeVariant,
   formatRadarBadgeLabel as formatRadarBadgeLabelByLocale,
@@ -257,7 +259,7 @@ import {
 const props = withDefaults(defineProps<{ courseId: string; active?: boolean }>(), { active: true })
 const emit = defineEmits<{ (e: 'counts', v: { totalAssignments: number; totalStudents: number }): void }>()
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 const uiStore = useUIStore()
 
 const loading = ref(false)
@@ -293,6 +295,8 @@ const rankingPage = ref(1)
 const rankingPageSize = ref(10)
 const rankingTotal = ref(0)
 const rankingLoading = ref(false)
+const rankingError = ref<string | null>(null)
+let rankingRequest = 0
 const rankingTotalPages = computed(() => {
   const total = Math.max(0, Number(rankingTotal.value || 0))
   const size = Math.max(1, Number(rankingPageSize.value || 1))
@@ -362,38 +366,47 @@ function normalizeScores(raw: any): number[] {
   })
 }
 
-const studentOptionsCache = ref<{ key: string; options: Array<{ label: string; value: any }> }>({ key: '', options: [] })
-function studentListKey(list: CourseStudentPerformanceItem[]): string {
-  return (list || []).map((s) => String(s?.studentId ?? '')).join('|')
-}
-const studentSelectOptions = computed(() => {
-  const base = topStudents.value as CourseStudentPerformanceItem[]
-  const k = `${String(locale.value)}::${studentListKey(base)}`
-  if (studentOptionsCache.value.key === k && studentOptionsCache.value.options.length) return studentOptionsCache.value.options
-  const options = [{ label: t('teacher.analytics.charts.selectStudent') as string, value: null as any }, ...base.map((s) => ({ label: s.studentName, value: String(s.studentId) }))]
-  studentOptionsCache.value = { key: k, options }
-  return options
-})
+const studentSelectOptions = computed(() => buildRadarStudentOptions(
+  topStudents.value,
+  t('teacher.analytics.charts.selectStudent')
+))
 
-async function loadStudentRanking() {
+// Return true only when this read establishes the initially selected student.
+async function loadStudentRanking(): Promise<boolean> {
+  const request = ++rankingRequest
+  const courseId = props.courseId
+  const isCurrent = () => !disposed && request === rankingRequest && props.courseId === courseId
+  rankingError.value = null
   rankingLoading.value = true
   try {
-    const payload: any = await teacherApi.getCourseStudentPerformance(props.courseId, {
+    const payload: any = await teacherApi.getCourseStudentPerformance(courseId, {
       page: rankingPage.value,
       size: rankingPageSize.value,
       sortBy: 'radar',
     } as any)
+    if (!isCurrent()) return false
     const items = normalizePerformanceItems(payload?.items ?? [])
     topStudents.value = items
     rankingTotal.value = Number.isFinite(Number(payload?.total)) ? Number(payload?.total) : items.length
-    if (!selectedStudentId.value && items.length) selectedStudentId.value = String(items[0].studentId)
+    if (!selectedStudentId.value && items.length) {
+      selectedStudentId.value = String(items[0].studentId)
+      return true
+    }
+    return false
   } catch (e: any) {
-    topStudents.value = []
-    rankingTotal.value = 0
-    uiStore.showNotification?.({ type: 'error', title: String(t('common.error') || '错误'), message: e?.message || 'Failed' })
+    if (isCurrent()) {
+      rankingError.value = e?.message || String(t('common.error'))
+      topStudents.value = []
+      rankingTotal.value = 0
+    }
+    return false
   } finally {
-    rankingLoading.value = false
+    if (isCurrent()) rankingLoading.value = false
   }
+}
+
+async function retryStudentRanking() {
+  if (await loadStudentRanking()) await onRefreshRadarAndInsights()
 }
 
 async function loadCore() {
@@ -425,8 +438,19 @@ function buildRadarSingleParams(): any {
   return params
 }
 
-async function loadRadarSingle() {
+let radarRead = 0
+let insightsRead = 0
+let disposed = false
+
+// Invalidate synchronously, before the next selection or mode schedules its reads.
+watch([() => props.courseId, selectedStudentId, compareEnabled], () => {
+  ++radarRead
+  ++insightsRead
+}, { flush: 'sync' })
+
+async function loadRadarSingle(read: number) {
   const r: any = await teacherApi.getAbilityRadar(buildRadarSingleParams())
+  if (read !== radarRead) return
   const data: any = r?.data?.data ?? r?.data ?? r
   setRadarDimensions(data?.dimensions || [])
   const student = normalizeScores(data?.studentScores)
@@ -447,9 +471,10 @@ function buildRadarCompareBody(): any {
   }
 }
 
-async function loadRadarCompare() {
+async function loadRadarCompare(read: number) {
   if (!selectedStudentId.value) return
   const r: any = await teacherApi.postAbilityRadarCompare(buildRadarCompareBody())
+  if (read !== radarRead) return
   const data: any = r?.data?.data ?? r?.data ?? r
   setRadarDimensions(data?.dimensions || [])
   const series: { name: string; values: number[] }[] = []
@@ -465,13 +490,16 @@ async function loadRadarCompare() {
 }
 
 async function loadRadar() {
+  if (disposed || !selectedStudentId.value) return false
+  const read = ++radarRead
   try {
-    if (!selectedStudentId.value) return
-    if (!compareEnabled.value) await loadRadarSingle()
-    else await loadRadarCompare()
+    if (!compareEnabled.value) await loadRadarSingle(read)
+    else await loadRadarCompare(read)
   } catch (e: any) {
+    if (read !== radarRead) return false
     uiStore.showNotification?.({ type: 'error', title: String(t('common.error') || '错误'), message: e?.message || 'Failed' })
   }
+  return read === radarRead
 }
 
 function buildInsightsBody(): any {
@@ -491,12 +519,14 @@ function buildInsightsBody(): any {
 }
 
 async function loadInsights() {
+  if (disposed || !selectedStudentId.value) return
+  const read = ++insightsRead
   try {
-    if (!selectedStudentId.value) return
     const r: any = await teacherApi.postAbilityDimensionInsights(buildInsightsBody())
+    if (read !== insightsRead) return
     insightsItems.value = (r?.data?.data?.items ?? r?.data?.items ?? r?.items ?? []) as any[]
   } catch {
-    insightsItems.value = []
+    if (read === insightsRead) insightsItems.value = []
   }
 }
 
@@ -535,8 +565,14 @@ function getInsightTexts(it: any): { analysis: string; suggestion: string } {
   }
 }
 
-function pickStudent(id: string) {
-  selectedStudentId.value = id
+function pickStudent(value: string | number | boolean | null) {
+  const id = value == null ? null : String(value)
+  if (id !== selectedStudentId.value) {
+    selectedStudentId.value = id
+    setRadarDimensions([])
+    radarSeries.value = []
+    insightsItems.value = []
+  }
   nextTick(() => loadRadar())
   nextTick(() => loadInsights())
 }
@@ -577,8 +613,7 @@ async function exportRadarCsvAll() {
 }
 
 async function onRefreshRadarAndInsights() {
-  await loadRadar()
-  await loadInsights()
+  if (await loadRadar()) await loadInsights()
 }
 
 async function reloadAll() {
@@ -586,8 +621,7 @@ async function reloadAll() {
   error.value = null
   try {
     await Promise.all([loadCore(), loadAssignments(), loadStudentRanking()])
-    await loadRadar()
-    await loadInsights()
+    if (await loadRadar()) await loadInsights()
   } catch (e: any) {
     error.value = e?.message || 'Failed to load'
   } finally {
@@ -599,8 +633,7 @@ watch(
   () => props.active,
   (v) => {
     if (v) reloadAll()
-  },
-  { immediate: true }
+  }
 )
 
 watch(compareEnabled, () => {
@@ -611,6 +644,12 @@ watch(compareEnabled, () => {
 
 watch(selectedStudentId, () => {
   emit('counts', { totalAssignments: kpis.value.totalAssignments, totalStudents: kpis.value.totalStudents })
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  ++radarRead
+  ++insightsRead
 })
 
 onMounted(() => {

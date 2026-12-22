@@ -14,6 +14,7 @@
       "noRecentGrades": "No recent grades.",
       "errorTitle": "Failed to load dashboard",
       "errorDesc": "Please try again later.",
+      "staleDesc": "The dashboard below shows the last successful update. Retry to refresh it.",
       "goDo": "Start",
       "continue": "Continue",
       "cards": {
@@ -41,6 +42,7 @@
       "statusAll": "All",
       "allCategories": "All Categories",
       "loading": "Loading my courses...",
+      "loadFailed": "Could not load your courses",
       "emptyTitle": "No courses found",
       "emptyDesc": "You haven't enrolled in any course or none matches the filters.",
       "goStore": "Go to Course Store",
@@ -60,6 +62,7 @@
       "enrollClosed": "Enrollment Closed",
       "confirmUnenroll": "Are you sure you want to unenroll?",
       "detail": {
+        "lessonListLoadFailed": "The lesson list could not be loaded.",
         "contents": "Course Contents",
         "completed": "Completed",
         "markCompleted": "Mark as Completed",
@@ -97,6 +100,7 @@
         "viewProfile": "View Profile",
         "contact": "Contact",
         "noEnrolled": "No enrolled students",
+        "loadFailed": "Could not load this course.",
         "notFoundTitle": "Course Not Found",
         "notFoundDesc": "Sorry, the course you visited does not exist or has been removed.",
         "backToList": "Back to Courses",
@@ -143,6 +147,7 @@
     "analysis": {
       "title": "Performance Analysis",
       "subtitle": "See your growth in numbers—and keep going.",
+      "summaryUnavailable": "Could not load your learning summary.",
       "kpiAvgScore": "Avg Score",
       "kpiCompletion": "Completion",
       "kpiHours": "Study Hours",
@@ -179,8 +184,11 @@
       }
     },
   "lesson": {
+    "loadFailed": "Could not load this lesson.",
     "videoTitle": "Video",
     "materialsTitle": "Materials",
+    "notesUnavailable": "Could not load your notes. Retry before editing.",
+    "materialsLoadFailed": "Could not load lesson materials. Refresh the page to try again.",
     "prev": "Previous",
     "next": "Next",
     "subtitleStart": "Take it slow—ten focused minutes is still progress.",

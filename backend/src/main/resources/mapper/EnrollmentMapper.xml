@@ -76,6 +76,24 @@
         WHERE e.student_id = #{studentId} AND e.course_id = #{courseId}
     </select>
 
+    <resultMap id="StudentEnrollmentAccessMap" type="com.noncore.assessment.mapper.projection.StudentEnrollmentAccess">
+        <constructor>
+            <idArg column="student_id" javaType="java.lang.Long"/>
+            <arg column="last_access_time" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectRosterAccessTimes" resultMap="StudentEnrollmentAccessMap">
+        SELECT student_id, last_access_time
+        FROM enrollments
+        WHERE course_id = #{courseId}
+          AND last_access_time IS NOT NULL
+          AND student_id IN
+            <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">
+                #{studentId}
+            </foreach>
+    </select>
+
     <!-- 检查选课记录是否存在 -->
     <select id="checkEnrollmentExists" resultType="int">
         SELECT COUNT(1) FROM enrollments
@@ -92,6 +110,12 @@
                  LEFT JOIN users t ON c.teacher_id = t.id
         WHERE e.student_id = #{studentId}
         ORDER BY e.enrolled_at DESC
+    </select>
+
+    <select id="selectLatestAccessTimeByStudentId" resultType="java.time.LocalDateTime">
+        SELECT MAX(last_access_time)
+        FROM enrollments
+        WHERE student_id = #{studentId}
     </select>
 
     <!-- 根据课程ID查询选课记录 -->
@@ -235,6 +259,7 @@
                c.title            AS title,
                c.description      AS description,
                c.category         AS category,
+               c.difficulty       AS difficulty,
                c.cover_image      AS coverImageUrl,
                CASE
                    WHEN (COALESCE(t.last_name, '') != '' OR COALESCE(t.first_name, '') != '')

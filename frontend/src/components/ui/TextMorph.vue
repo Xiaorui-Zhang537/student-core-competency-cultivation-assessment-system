@@ -40,7 +40,7 @@ const currentText = ref(props.text)
 const morph = ref(0)
 const coolDown = ref(0)
 const time = ref(new Date())
-let animationFrameId = 0
+let animationFrameId: number | null = null
 
 function setStyles(fraction: number) {
   if (!text1Ref.value || !text2Ref.value) return
@@ -73,6 +73,16 @@ function doCoolDown() {
 }
 
 function animate() {
+  // 静止时只保留最终文字；下次选择不同的日期再启动变形。
+  if (previousText.value === currentText.value) {
+    if (text1Ref.value && text2Ref.value) {
+      text1Ref.value.textContent = currentText.value
+      text2Ref.value.textContent = currentText.value
+    }
+    doCoolDown()
+    animationFrameId = null
+    return
+  }
   animationFrameId = requestAnimationFrame(animate)
   const newTime = new Date()
   const dt = (newTime.getTime() - time.value.getTime()) / 1000
@@ -92,10 +102,11 @@ watch(() => props.text, (newText) => {
     morph.value = 0
     coolDown.value = 0
     time.value = new Date()
+    if (animationFrameId === null) animationFrameId = requestAnimationFrame(animate)
   }
 })
 
 onMounted(() => { animate() })
-onUnmounted(() => { cancelAnimationFrame(animationFrameId) })
+onUnmounted(() => { if (animationFrameId !== null) cancelAnimationFrame(animationFrameId) })
 </script>
 

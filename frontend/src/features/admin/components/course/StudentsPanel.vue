@@ -59,7 +59,7 @@
     </filter-bar>
 
     <loading-overlay v-if="loading" :text="String(t('common.loading') || '加载中…')" />
-    <error-state v-else-if="error" :title="String(t('common.error') || '加载失败')" :message="error" :actionText="String(t('common.retry') || '重试')" @action="reload" />
+    <error-state v-else-if="error" :title="String(t('common.error') || '加载失败')" :message="error" :retry-label="String(t('common.retry') || '重试')" @retry="reload" />
 
     <div v-else>
       <glass-table>
@@ -176,7 +176,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
@@ -219,6 +219,7 @@ const gradeFilter = ref('')
 const activityFilter = ref('')
 const sortBy = ref('name')
 let searchTimer: ReturnType<typeof setTimeout> | null = null
+let rosterVersion = 0
 
 const page = ref(1)
 const pageSize = ref(20)
@@ -286,6 +287,7 @@ function radarDimensionEntries(s: any): Array<[string, number]> {
 }
 
 async function reload() {
+  const version = ++rosterVersion
   loading.value = true
   error.value = null
   try {
@@ -297,6 +299,7 @@ async function reload() {
       activity: activityFilter.value || undefined,
       grade: gradeFilter.value || undefined,
     })
+    if (version !== rosterVersion) return
     students.value = ((res?.items || []) as CourseStudentPerformanceItem[]) || []
     total.value = Number(res?.total || 0)
     totalPages.value = Math.max(1, Math.ceil(total.value / Math.max(1, pageSize.value)))
@@ -306,9 +309,9 @@ async function reload() {
 
     emit('stats', { total: total.value, averageProgress: avgProgress.value, averageGrade: avgGrade.value, activeStudents: activeStudents.value })
   } catch (e: any) {
-    error.value = e?.message || 'Failed to load'
+    if (version === rosterVersion) error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (version === rosterVersion) loading.value = false
   }
 }
 
@@ -356,9 +359,12 @@ async function onExportCsv() {
   downloadCsv(blob as any, `course_${props.courseId}_students.csv`)
 }
 
+// Discard responses for the previous filters even during the debounce window.
 watch([studentSearch, gradeFilter, activityFilter, sortBy], () => {
+  ++rosterVersion
   if (searchTimer) clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
+    searchTimer = null
     page.value = 1
     reload()
   }, 300)
@@ -372,7 +378,8 @@ watch(
   { immediate: true }
 )
 
-onMounted(() => {
-  if (props.active !== false) reload()
+onBeforeUnmount(() => {
+  ++rosterVersion
+  if (searchTimer) clearTimeout(searchTimer)
 })
 </script>

@@ -1,4 +1,4 @@
-import { createApp } from 'vue'
+import { createApp, watch } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
@@ -67,17 +67,27 @@ async function initializeApp() {
   // 最后挂载应用
   app.mount('#app')
 
-  // 基于登录状态管理 SSE 连接
+  const stopNotificationStream = () => {
+    notificationStream?.disconnect()
+    notificationStream = null
+  }
+  const stopChatStream = () => {
+    try { useChatStore(pinia).disconnectChatSse() } catch {}
+  }
+  const stopRealtimeStreams = () => {
+    stopNotificationStream()
+    stopChatStream()
+  }
+  // Same-tab state changes do not emit a storage event.
+  watch(() => authStore.isAuthenticated, (authenticated) => {
+    if (!authenticated) stopRealtimeStreams()
+  })
   const setupSse = () => {
-    const isAuthed = authStore.isAuthenticated
-    if (isAuthed) {
+    if (authStore.isAuthenticated) {
       if (!notificationStream) notificationStream = createNotificationStream()
       notificationStream.connect()
     } else {
-      if (notificationStream) {
-        notificationStream.disconnect()
-        notificationStream = null
-      }
+      stopNotificationStream()
     }
   }
   setupSse()
@@ -85,13 +95,10 @@ async function initializeApp() {
     if (e.key === 'token') {
       setupSse()
       // 登出时也断开聊天 SSE
-      try { if (!e.newValue) { const cs = useChatStore(pinia); cs.disconnectChatSse() } } catch {}
+      if (!e.newValue) stopChatStream()
     }
   })
-  window.addEventListener('beforeunload', () => {
-    if (notificationStream) notificationStream.disconnect()
-    try { const cs = useChatStore(pinia); cs.disconnectChatSse() } catch {}
-  })
+  window.addEventListener('beforeunload', stopRealtimeStreams)
 }
 
 initializeApp()

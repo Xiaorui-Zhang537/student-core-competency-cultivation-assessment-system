@@ -14,6 +14,7 @@
       "noRecentGrades": "暂无最近的成绩记录。",
       "errorTitle": "无法加载仪表盘数据",
       "errorDesc": "请稍后再试。",
+      "staleDesc": "下方显示上次成功加载的数据。请重试以刷新。",
       "goDo": "去做",
       "continue": "继续学习",
       "cards": {
@@ -42,6 +43,7 @@
       "statusAll": "全部",
       "allCategories": "全部分类",
       "loading": "正在加载我的课程...",
+      "loadFailed": "暂时无法加载我的课程",
       "emptyTitle": "没有找到课程",
       "emptyDesc": "您还没有报名任何课程，或者没有匹配筛选条件的课程。",
       "goStore": "去课程商店看看",
@@ -61,6 +63,7 @@
       "enrollClosed": "报名已截止",
       "confirmUnenroll": "确定要退课吗？",
       "detail": {
+        "lessonListLoadFailed": "课时目录暂时无法加载。",
         "contents": "课程内容",
         "completed": "已完成",
         "markCompleted": "标记完成",
@@ -98,6 +101,7 @@
         "viewProfile": "查看资料",
         "contact": "联系TA",
         "noEnrolled": "暂无报名学生",
+        "loadFailed": "暂时无法加载这门课程。",
         "notFoundTitle": "课程不存在",
         "notFoundDesc": "抱歉，您访问的课程不存在或已被删除。",
           "backToList": "返回课程列表",
@@ -144,6 +148,7 @@
     "analysis": {
       "title": "成绩分析",
       "subtitle": "用数据看见你的进步，下一步更稳。",
+      "summaryUnavailable": "暂时无法加载学习概况。",
       "kpiAvgScore": "平均分",
       "kpiCompletion": "完成率",
       "kpiHours": "学习时长(小时)",
@@ -180,8 +185,11 @@
       }
     },
   "lesson": {
+    "loadFailed": "暂时无法加载这节课。",
     "videoTitle": "视频",
     "materialsTitle": "资料",
+    "notesUnavailable": "未能读取你的笔记，请重试后再编辑。",
+    "materialsLoadFailed": "课时资料暂时无法加载，请刷新后重试。",
     "prev": "上一节",
     "next": "下一节",
     "subtitleStart": "慢慢来，把今天这 10 分钟学扎实就很好。",

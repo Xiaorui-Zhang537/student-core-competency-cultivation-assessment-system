@@ -3,6 +3,7 @@ package com.noncore.assessment.mapper;
 import com.noncore.assessment.entity.Assignment;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
 import com.noncore.assessment.dto.response.StudentDashboardResponse;
@@ -17,6 +18,9 @@ import com.noncore.assessment.dto.response.StudentDashboardResponse;
  */
 @Mapper
 public interface AssignmentMapper {
+
+    @Select("SELECT id FROM assignments WHERE id = #{assignmentId} AND deleted = false FOR UPDATE")
+    Long lockAssignmentById(@Param("assignmentId") Long assignmentId);
 
     /**
      * 插入新作业
@@ -33,6 +37,9 @@ public interface AssignmentMapper {
      * @return 作业对象
      */
     Assignment selectAssignmentById(@Param("id") Long id);
+
+    /** 仅供学生成绩分页补充课程、作业及教师编号，不读取作业正文。 */
+    Assignment selectStudentGradeAssignment(@Param("id") Long id);
 
     /**
      * 更新作业信息
@@ -57,6 +64,11 @@ public interface AssignmentMapper {
      * @return 作业列表
      */
     List<Assignment> selectAssignmentsByCourseId(@Param("courseId") Long courseId);
+
+    int countAnalyticsCourseAssignments(@Param("courseId") Long courseId);
+
+    /** 仅供学习分析按课程读取完成率与趋势所需的状态和日期。 */
+    List<Assignment> selectAnalysisAssignmentsByCourseId(@Param("courseId") Long courseId);
 
     /**
      * 根据教师ID查询作业列表

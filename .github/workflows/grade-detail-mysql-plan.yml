@@ -1,0 +1,51 @@
+name: Grade detail MySQL plan
+on:
+  push:
+    branches: [dot/submission-baseline]
+    paths:
+      - '.github/workflows/grade-detail-mysql-plan.yml'
+      - 'scripts/perf/grade-detail-mysql-plan.py'
+      - 'backend/src/main/resources/mapper/SubmissionMapper.xml'
+      - 'scripts/backend/submission-jdbc-fixture.sql'
+permissions:
+  contents: read
+jobs:
+  grade-plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: isolated-root-test-only
+          MYSQL_DATABASE: stucore_grade_plan
+          MYSQL_USER: stucore_plan
+          MYSQL_PASSWORD: isolated-grade-test-only
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=25
+    steps:
+      - name: Fetch candidate and pinned query
+        shell: bash
+        run: |
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          baseline=934fdff75f864c96ba42063b2b57c9f6decaf58f
+          git init -q .
+          git fetch --no-tags --depth 1 "$remote" "$GITHUB_SHA" "$baseline"
+          git checkout -q --detach "$GITHUB_SHA"
+          git show "$baseline:backend/src/main/resources/mapper/SubmissionMapper.xml" > "$RUNNER_TEMP/baseline-mapper.xml"
+      - name: Compare real MySQL plans and result rows
+        shell: bash
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+        run: |
+          mysql_cmd=(docker exec -i -e MYSQL_PWD=isolated-grade-test-only "$MYSQL_CONTAINER" mysql
+            --batch --skip-column-names --user=stucore_plan stucore_grade_plan)
+          empty=$(printf 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE();\n' | "${mysql_cmd[@]}")
+          test "$empty" = 0
+          printf 'SELECT VERSION();\n' | "${mysql_cmd[@]}"
+          python3 scripts/perf/grade-detail-mysql-plan.py --baseline "$RUNNER_TEMP/baseline-mapper.xml" |
+            "${mysql_cmd[@]}" > "$RUNNER_TEMP/grade-plan.tsv"
+          python3 scripts/perf/grade-detail-mysql-plan.py --report "$RUNNER_TEMP/grade-plan.tsv"

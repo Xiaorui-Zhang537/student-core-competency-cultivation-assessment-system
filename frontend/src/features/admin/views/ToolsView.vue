@@ -8,21 +8,21 @@
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
       <start-card
         :label="copy.summary.pendingLabel"
-        :value="pendingTicketCount"
+        :value="ticketCounts.pending"
         :description="copy.summary.pendingDesc"
         tone="amber"
         :icon="InboxStackIcon"
       />
       <start-card
         :label="copy.summary.inProgressLabel"
-        :value="inProgressTicketCount"
+        :value="ticketCounts.inProgress"
         :description="copy.summary.inProgressDesc"
         tone="blue"
         :icon="ClockIcon"
       />
       <start-card
         :label="copy.summary.resolvedLabel"
-        :value="resolvedTicketCount"
+        :value="ticketCounts.resolved"
         :description="copy.summary.resolvedDesc"
         tone="emerald"
         :icon="CheckCircleIcon"
@@ -1327,7 +1327,6 @@ const helpArticleForm = reactive<{
   contentMd: '',
   publishState: 'published'
 })
-let recipientSearchTimer: ReturnType<typeof setTimeout> | null = null
 let ticketFilterTimer: ReturnType<typeof setTimeout> | null = null
 let helpArticleFilterTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -1414,9 +1413,18 @@ const helpArticlePublishOptions = computed(() => [
   { label: copy.value.helpDocs.draft, value: 'draft' }
 ])
 
-const pendingTicketCount = computed(() => tickets.value.filter(item => item.status === 'open').length)
-const inProgressTicketCount = computed(() => tickets.value.filter(item => item.status === 'in_progress').length)
-const resolvedTicketCount = computed(() => tickets.value.filter(item => item.status === 'resolved' || item.status === 'closed').length)
+const ticketCounts = computed(() => {
+  const counts = { pending: 0, inProgress: 0, resolved: 0 }
+  for (const ticket of tickets.value) {
+    switch (ticket.status) {
+      case 'open': counts.pending++; break
+      case 'in_progress': counts.inProgress++; break
+      case 'resolved':
+      case 'closed': counts.resolved++; break
+    }
+  }
+  return counts
+})
 const helpArticleListSummary = computed(() => `${copy.value.helpDocs.listSummary}: ${adminHelpArticles.value.length}`)
 
 const broadcastAudienceValue = computed(() => {
@@ -1587,9 +1595,18 @@ const resetHelpArticleForm = () => {
   helpArticleForm.publishState = 'published'
 }
 
+// Article cards reuse the category index; keep the first match, as Array.find did.
+const helpCategoryNames = computed(() => {
+  const names = new Map<number, string>()
+  for (const category of helpCategories.value) {
+    if (!names.has(category.id)) names.set(category.id, category.name)
+  }
+  return names
+})
+
 const helpCategoryName = (categoryId?: number) => {
   if (!categoryId) return copy.value.common.notAvailable
-  return helpCategories.value.find(item => item.id === categoryId)?.name || `#${categoryId}`
+  return helpCategoryNames.value.get(categoryId) || `#${categoryId}`
 }
 
 const helpArticlePreview = (article: HelpArticle) => {
@@ -1758,33 +1775,6 @@ const deleteHelpArticle = async (article: HelpArticle) => {
   }
 }
 
-const searchRecipients = async () => {
-  if (!recipientKeyword.value.trim()) {
-    recipientResults.value = []
-    return
-  }
-  searchingRecipients.value = true
-  try {
-    const res = await adminApi.pageUsers({
-      page: 1,
-      size: 10,
-      keyword: recipientKeyword.value.trim(),
-      role: '',
-      status: '',
-      includeDeleted: false
-    })
-    recipientResults.value = res.items || []
-  } catch (error: any) {
-    ui.showNotification({
-      type: 'error',
-      title: copy.value.common.errorTitle,
-      message: error?.message || copy.value.broadcast.searchError
-    })
-  } finally {
-    searchingRecipients.value = false
-  }
-}
-
 const resetBroadcastForm = () => {
   broadcastTitle.value = ''
   broadcastContent.value = ''
@@ -1946,31 +1936,39 @@ onMounted(async () => {
 })
 
 watch(
-  () => recipientKeyword.value,
-  (value) => {
-    if (recipientSearchTimer) clearTimeout(recipientSearchTimer)
-    if (broadcastTargetType.value !== 'specific') return
-    recipientSearchTimer = setTimeout(() => {
-      if (!String(value || '').trim()) {
-        recipientResults.value = []
-        return
-      }
-      searchRecipients()
-    }, 220)
-  }
-)
-
-watch(
-  () => broadcastTargetType.value,
-  (value) => {
-    if (value !== 'specific') {
+  [broadcastTargetType, () => recipientKeyword.value.trim()],
+  ([target, keyword], _, onCleanup) => {
+    recipientResults.value = []
+    searchingRecipients.value = target === 'specific' && !!keyword
+    if (target !== 'specific') {
       recipientKeyword.value = ''
-      recipientResults.value = []
       return
     }
-    if (recipientKeyword.value.trim()) {
-      searchRecipients()
-    }
+    if (!keyword) return
+
+    let active = true
+    const timer = setTimeout(async () => {
+      try {
+        const res = await adminApi.pageUsers({
+          page: 1, size: 10, keyword, role: '', status: '', includeDeleted: false
+        })
+        if (active) recipientResults.value = res.items || []
+      } catch (error: any) {
+        if (active) {
+          ui.showNotification({
+            type: 'error',
+            title: copy.value.common.errorTitle,
+            message: error?.message || copy.value.broadcast.searchError
+          })
+        }
+      } finally {
+        if (active) searchingRecipients.value = false
+      }
+    }, 220)
+    onCleanup(() => {
+      active = false
+      clearTimeout(timer)
+    })
   }
 )
 

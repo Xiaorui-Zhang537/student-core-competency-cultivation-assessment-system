@@ -43,8 +43,8 @@
         v-else-if="error"
         :title="String(t('common.error') || '加载失败')"
         :message="error"
-        :actionText="String(t('common.retry') || '重试')"
-        @action="reload"
+        :retry-label="String(t('common.retry') || '重试')"
+        @retry="reload"
       />
 
       <card v-else padding="md" tint="secondary">
@@ -145,7 +145,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
@@ -201,17 +201,20 @@ const stats = ref<{ total: number; draft: number; published: number; archived: n
 
 const statsKpis = ref<any[]>([])
 
-async function reloadStats() {
+// 列表及其统计共用一次加载的版本号，避免 A → B → A 时旧响应重新生效。
+let loadVersion = 0
+let debounceTimer: ReturnType<typeof setTimeout> | undefined
+
+async function reloadStats(version: number, q?: string, diff?: string) {
   statsLoading.value = true
   try {
-    const q = query.value || undefined
-    const diff = difficulty.value || undefined
     const [total, draft, published, archived] = await Promise.all([
       counts.countCourses({ query: q, difficulty: diff }),
       counts.countCourses({ query: q, difficulty: diff, status: 'draft' }),
       counts.countCourses({ query: q, difficulty: diff, status: 'published' }),
       counts.countCourses({ query: q, difficulty: diff, status: 'archived' }),
     ])
+    if (version !== loadVersion) return
     stats.value = { total, draft, published, archived }
     statsKpis.value = [
       { label: t('admin.kpi.totalCourses') || '课程总数', value: total, tint: 'info', icon: AcademicCapIcon },
@@ -220,12 +223,13 @@ async function reloadStats() {
       { label: t('admin.courseStatus.archived') || 'archived', value: archived, tint: 'warning', icon: ArchiveBoxIcon },
     ]
   } catch {
+    if (version !== loadVersion) return
     // KPI 失败不阻塞列表
     statsKpis.value = [
       { label: t('admin.kpi.totalCourses') || '课程总数', value: '-', tint: 'info', icon: AcademicCapIcon },
     ]
   } finally {
-    statsLoading.value = false
+    if (version === loadVersion) statsLoading.value = false
   }
 }
 
@@ -258,33 +262,51 @@ function formatDateTime(v?: string) {
 }
 
 async function reload() {
+  clearTimeout(debounceTimer)
+  const version = ++loadVersion
+  const q = query.value || undefined
+  const diff = difficulty.value || undefined
   loading.value = true
   error.value = null
   try {
     const res: any = await adminApi.pageCourses({
       page: page.value,
       size: pageSize.value,
-      query: query.value || undefined,
+      query: q,
       status: status.value || undefined,
-      difficulty: difficulty.value || undefined,
+      difficulty: diff,
     })
+    if (version !== loadVersion) return
     items.value = (res?.items || []) as Course[]
     total.value = Number(res?.total || 0)
     totalPages.value = Number(res?.totalPages || 1)
     // 课程概览卡片：按当前 query 维度统计（不受 status filter 影响）
-    reloadStats()
+    void reloadStats(version, q, diff)
   } catch (e: any) {
+    if (version !== loadVersion) return
+    statsLoading.value = false
     error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (version === loadVersion) loading.value = false
   }
 }
 
-let debounceTimer: any = null
-watch([query, status, difficulty], () => {
+watch([query, status, difficulty], ([q, , diff], [oldQ, , oldDiff]) => {
+  // 在防抖期间就使旧请求失效，状态筛选不改变统计口径。
+  loadVersion++
+  loading.value = true
+  if (q !== oldQ || diff !== oldDiff) {
+    statsKpis.value = []
+    statsLoading.value = false
+  }
   page.value = 1
-  if (debounceTimer) clearTimeout(debounceTimer)
-  debounceTimer = setTimeout(() => reload(), 250)
+  clearTimeout(debounceTimer)
+  debounceTimer = setTimeout(reload, 250)
+}, { flush: 'sync' })
+
+onBeforeUnmount(() => {
+  loadVersion++
+  clearTimeout(debounceTimer)
 })
 
 onMounted(() => {

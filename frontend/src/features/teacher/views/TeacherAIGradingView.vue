@@ -253,8 +253,17 @@ const onFilesSelected = async (selected: File[]) => {
   }
 }
 
-const clearAll = () => { files.value = [] }
-const removeOne = (f: GradingItem) => { files.value = files.value.filter(x => x !== f) }
+const clearAll = () => {
+  files.value = []
+  activeIndex.value = 0
+}
+const removeOne = (f: GradingItem) => {
+  const removedIndex = files.value.indexOf(f)
+  if (removedIndex < 0) return
+  files.value = files.value.filter(item => item !== f)
+  if (removedIndex < activeIndex.value) activeIndex.value--
+  else if (removedIndex === activeIndex.value) activeIndex.value = Math.min(removedIndex, Math.max(0, files.value.length - 1))
+}
 const retryOne = async (f: GradingItem) => { await gradeFiles([f]) }
 const renderStatus = (f: GradingItem) => { if (f.error) return t('teacher.aiGrading.status.error') + ': ' + f.error; return t('teacher.aiGrading.status.' + f.status) }
 

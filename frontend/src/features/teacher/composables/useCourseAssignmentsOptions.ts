@@ -1,9 +1,5 @@
-/**
- * 教师端：按课程加载作业选项（用于对比模式下的 A/B 集合选择）
- * - 避免页面内重复请求/重复解析
- * - 内置简单缓存：同一 courseId 复用结果
- */
-import { ref, watch, type Ref } from 'vue'
+/** 教师对比模式：只展示当前课程的作业，复用同一课程的请求和已加载选项。 */
+import { computed, shallowRef, watch, type Ref } from 'vue'
 import { assignmentApi } from '@/api/assignment.api'
 
 export interface AssignmentOptionItem {
@@ -11,67 +7,48 @@ export interface AssignmentOptionItem {
   title: string
 }
 
-function extractAssignmentItems(res: any): any[] {
-  // 兼容多种返回形态
-  return res?.data?.items?.items || res?.data?.items || res?.items || []
-}
-
 export function useCourseAssignmentsOptions(selectedCourseId: Ref<string | null>, enabled: Ref<boolean>) {
-  const assignmentOptions = ref<AssignmentOptionItem[]>([])
-  const loading = ref(false)
-  const lastLoadedCourseId = ref<string | null>(null)
+  const resolved = shallowRef<{ courseId: string; options: AssignmentOptionItem[] }>()
   const cache = new Map<string, AssignmentOptionItem[]>()
+  const pending = new Map<string, Promise<AssignmentOptionItem[]>>()
 
-  const clear = () => {
-    assignmentOptions.value = []
-    lastLoadedCourseId.value = null
+  function load(courseId: string) {
+    const cached = cache.get(courseId)
+    if (cached) return Promise.resolve(cached)
+    const previous = pending.get(courseId)
+    if (previous) return previous
+
+    const request = assignmentApi.getAssignmentsByCourse(courseId, { page: 1, size: 1000 })
+      .then((res: any) => {
+        const items = res?.data?.items?.items ?? res?.data?.items ?? res?.items ?? []
+        const options = (Array.isArray(items) ? items : []).map((it: any) => ({
+          id: String(it.id),
+          title: it.title || `#${it.id}`,
+        }))
+        cache.set(courseId, options)
+        return options
+      })
+      .finally(() => pending.delete(courseId))
+    pending.set(courseId, request)
+    return request
   }
 
-  const loadAssignments = async () => {
-    if (!enabled.value) {
-      clear()
-      return
-    }
-    const cid = selectedCourseId.value
-    if (!cid) {
-      clear()
-      return
-    }
-    if (lastLoadedCourseId.value === cid && assignmentOptions.value.length) return
-
-    const cached = cache.get(cid)
-    if (cached) {
-      assignmentOptions.value = cached
-      lastLoadedCourseId.value = cid
-      return
-    }
-
-    loading.value = true
+  watch([selectedCourseId, enabled], async ([courseId, active], _, onCleanup) => {
+    resolved.value = undefined
+    if (!active || !courseId) return
+    let current = true
+    onCleanup(() => { current = false })
     try {
-      const res: any = await assignmentApi.getAssignmentsByCourse(cid, { page: 1, size: 1000 } as any)
-      const items = extractAssignmentItems(res)
-      const normalized: AssignmentOptionItem[] = (items || []).map((it: any) => ({
-        id: String(it.id),
-        title: it.title || `#${it.id}`
-      }))
-      assignmentOptions.value = normalized
-      cache.set(cid, normalized)
-      lastLoadedCourseId.value = cid
+      const options = await load(courseId)
+      if (current) resolved.value = { courseId, options }
     } catch {
-      assignmentOptions.value = []
-      lastLoadedCourseId.value = cid
-    } finally {
-      loading.value = false
+      // 不缓存失败；下次进入该课程或重新开启对比时可重试。
     }
-  }
+  }, { immediate: true })
 
-  // 关闭对比模式：清空选项，避免 UI 误显示旧课程数据
-  watch(enabled, (v) => {
-    if (!v) clear()
+  const assignmentOptions = computed(() => {
+    const current = resolved.value
+    return enabled.value && current && current.courseId === selectedCourseId.value ? current.options : []
   })
-
-  // 切课：如处于 enabled，则允许由页面决定何时触发 loadAssignments（避免 watch 触发顺序导致重复请求）
-
-  return { assignmentOptions, loading, loadAssignments, clear }
+  return { assignmentOptions }
 }
-

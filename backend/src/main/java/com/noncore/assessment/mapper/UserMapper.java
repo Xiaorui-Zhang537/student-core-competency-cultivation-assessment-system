@@ -1,6 +1,8 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.User;
+import com.noncore.assessment.mapper.projection.TeacherContactStudent;
+import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -32,6 +34,9 @@ public interface UserMapper {
      * @return 用户对象
      */
     User selectUserById(Long id);
+
+    /** 仅供学生成绩分页显示教师名称，不读取完整用户资料。 */
+    User selectStudentGradeTeacher(@Param("id") Long id);
 
     /**
      * 根据用户名查询用户
@@ -81,10 +86,16 @@ public interface UserMapper {
      */
     List<User> selectStudentsByCourseId(Long courseId);
 
+    int countAnalyticsCourseStudents(@Param("courseId") Long courseId);
+
     /**
      * 根据课程ID查询学生（带搜索）
      */
     List<User> selectStudentsByCourseIdWithSearch(@Param("courseId") Long courseId, @Param("keyword") String keyword);
+
+    /** 教师聊天联系人；keyword 为空时返回课程内完整的联系人清单。 */
+    List<TeacherContactStudent> selectTeacherContactStudents(@Param("courseId") Long courseId,
+                                                            @Param("keyword") String keyword);
 
     /**
      * 根据课程ID查询学生（高级筛选与排序）
@@ -179,6 +190,9 @@ public interface UserMapper {
      * @return 用户列表
      */
     List<User> selectUsersByIds(@Param("userIds") List<Long> userIds);
+
+    /** 基础学生名单仅查询展示及搜索所需的用户字段。 */
+    List<CourseRosterUser> selectCourseRosterUsersByIds(@Param("userIds") List<Long> userIds);
 
     /**
      * 搜索用户（模糊查询）

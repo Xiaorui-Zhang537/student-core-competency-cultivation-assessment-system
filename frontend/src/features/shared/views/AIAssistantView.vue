@@ -404,7 +404,7 @@ watch(() => currentMessages.value[currentMessages.value.length - 1]?.content, sc
 // ---- 发送（流式） ----
 const send = async () => {
   const text = (draft.value || '').trim()
-  if (!text || ai.streaming) return
+  if (!text || sending.value || ai.streaming) return
   try {
     sending.value = true
     draft.value = ''
@@ -429,6 +429,7 @@ const copyMessage = async (content: string) => {
 
 // ---- 重新生成 ----
 const regenerate = async () => {
+  if (sending.value || ai.streaming) return
   const msgs = currentMessages.value
   if (msgs.length < 2) return
   // 找最后一条用户消息

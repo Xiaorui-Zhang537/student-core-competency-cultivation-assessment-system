@@ -1,6 +1,6 @@
 <template>
   <div class="p-6">
-    <div v-if="courseStore.loading" class="text-center py-12">
+    <div v-if="metadataLoading" class="text-center py-12">
       <p>{{ t('teacher.courseDetail.loading') }}</p>
     </div>
     <div v-else-if="course" class="space-y-6">
@@ -249,7 +249,7 @@
           <pagination-bar
             class="mt-3"
             :page="materialsPage"
-            :page-size="pageSize"
+            :page-size="materialsPageSize"
             :total-pages="materialsTotalPages"
             :total-items="filteredMaterials.length"
             :page-size-options="[10, 20, 50]"
@@ -295,7 +295,7 @@
           <pagination-bar
             class="mt-3"
             :page="videosPage"
-            :page-size="pageSize"
+            :page-size="videosPageSize"
             :total-pages="videosTotalPages"
             :total-items="filteredVideos.length"
             :page-size-options="[10, 20, 50]"
@@ -335,7 +335,7 @@
       <pagination-bar
         class="mt-3"
         :page="videosPage"
-        :page-size="pageSize"
+        :page-size="videosPageSize"
         :total-pages="videosTotalPages"
         :total-items="filteredVideos.length"
         :page-size-options="[10, 20, 50]"
@@ -378,7 +378,7 @@
       <pagination-bar
         class="mt-3"
         :page="materialsPage"
-        :page-size="pageSize"
+        :page-size="materialsPageSize"
         :total-pages="materialsTotalPages"
         :total-items="filteredMaterials.length"
         :page-size-options="[10, 20, 50]"
@@ -404,8 +404,9 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, ref, watch } from 'vue';
+import { onMounted, onBeforeUnmount, onUnmounted, computed, ref, watch } from 'vue';
 import { useCourseStore } from '@/stores/course';
+import { courseApi } from '@/api/course.api';
 import { lessonApi } from '@/api/lesson.api';
 import { assignmentApi } from '@/api/assignment.api';
 import { useRoute, useRouter } from 'vue-router';
@@ -478,7 +479,11 @@ function localizeCategory(cat?: string): string {
 // 接收路由 props: id（用于避免 extraneous non-props attributes 警告）
 const props = withDefaults(defineProps<{ id?: string | number }>(), {});
 
-const course = computed(() => courseStore.currentCourse);
+const metadataLoading = ref(false);
+const course = computed(() => {
+  const cached = courseStore.currentCourse;
+  return cached && String(cached.id) === getCourseId() ? cached : null;
+});
 const lessons = ref<any[]>([]);
 const newLessonTitle = ref('');
 const newLessonIntro = ref('');
@@ -487,7 +492,8 @@ const materials = ref<any[]>([]);
 const videos = ref<any[]>([]);
 const materialQuery = ref('');
 const videoQuery = ref('');
-const pageSize = ref(10);
+const materialsPageSize = ref(10);
+const videosPageSize = ref(10);
 const materialsPage = ref(1);
 const videosPage = ref(1);
 const chapters = ref<any[]>([]);
@@ -507,15 +513,15 @@ const filteredVideos = computed(() => {
   const q = videoQuery.value.toLowerCase();
   return videos.value.filter((f: any) => (f.originalName || f.fileName || '').toLowerCase().includes(q));
 });
-const materialsTotalPages = computed(() => Math.max(1, Math.ceil(filteredMaterials.value.length / pageSize.value)));
-const videosTotalPages = computed(() => Math.max(1, Math.ceil(filteredVideos.value.length / pageSize.value)));
+const materialsTotalPages = computed(() => Math.max(1, Math.ceil(filteredMaterials.value.length / materialsPageSize.value)));
+const videosTotalPages = computed(() => Math.max(1, Math.ceil(filteredVideos.value.length / videosPageSize.value)));
 const paginatedMaterials = computed(() => {
-  const start = (materialsPage.value - 1) * pageSize.value;
-  return filteredMaterials.value.slice(start, start + pageSize.value);
+  const start = (materialsPage.value - 1) * materialsPageSize.value;
+  return filteredMaterials.value.slice(start, start + materialsPageSize.value);
 });
 const paginatedVideos = computed(() => {
-  const start = (videosPage.value - 1) * pageSize.value;
-  return filteredVideos.value.slice(start, start + pageSize.value);
+  const start = (videosPage.value - 1) * videosPageSize.value;
+  return filteredVideos.value.slice(start, start + videosPageSize.value);
 });
 
 // Multi-select options for lesson materials
@@ -569,6 +575,7 @@ const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
 };
 const coverSrc = ref('');
+let coverGeneration = 0
 let coverObjectUrl: string | null = null
 const isHttpUrl = (v?: string) => !!v && /^(http|https):\/\//i.test(v);
 const clearCoverSrc = () => {
@@ -579,22 +586,25 @@ const clearCoverSrc = () => {
   coverSrc.value = ''
 }
 const loadCover = async () => {
+  const generation = ++coverGeneration
   const v: any = course.value?.coverImage;
   if (!v) { clearCoverSrc(); return; }
   // 外链在本地网络环境可能被拦截，直接不加载，由占位显示
   if (isHttpUrl(v)) { clearCoverSrc(); return; }
   try {
     const blob: any = await apiClient.get(`/files/${encodeURIComponent(String(v))}/preview`, { responseType: 'blob' });
+    if (generation !== coverGeneration) return
     clearCoverSrc()
     coverObjectUrl = URL.createObjectURL(blob)
     coverSrc.value = coverObjectUrl
   } catch {
-    clearCoverSrc()
+    if (generation === coverGeneration) clearCoverSrc()
   }
 };
 watch(() => course.value?.coverImage, () => loadCover(), { immediate: true });
 
 onUnmounted(() => {
+  ++coverGeneration
   clearCoverSrc()
 })
 
@@ -643,29 +653,57 @@ const confirmDelete = async (fileId: string | number, kind: 'material'|'video') 
   }
 };
 
+// 只停止离开页面后尚未发出的首屏读取，保留刷新与写入后重载的原有流程。
+let unmounted = false;
+onBeforeUnmount(() => { unmounted = true; });
+
 onMounted(async () => {
   const courseId = getCourseId();
   if (courseId) {
-    await courseStore.fetchCourseById(courseId);
+    // 加载状态属于当前详情页；离开后返回的旧课程不能覆盖新的课程或提示。
+    metadataLoading.value = true;
+    try {
+      const response = await courseApi.getCourseById(courseId);
+      if (unmounted || getCourseId() !== courseId) return;
+      if (response) {
+        const wrapped = response as typeof response & { data?: typeof response };
+        courseStore.currentCourse = wrapped.data !== undefined ? wrapped.data : response;
+      }
+    } catch (e: any) {
+      if (unmounted || getCourseId() !== courseId) return;
+      uiStore.showNotification({
+        type: 'error',
+        title: t('app.notifications.error.title'),
+        message: e?.response?.data?.message || e?.message || '获取课程详情失败'
+      });
+    } finally {
+      metadataLoading.value = false;
+    }
   }
   // 先加载课程层级附件，确保多选项可用，再加载节次与其资料绑定，避免刷新后短暂不同步
   await refreshMaterials();
+  if (unmounted) return;
   await refreshVideos();
-  await reloadLessons();
+  if (unmounted) return;
+  await loadLessons('mount');
+  if (unmounted) return;
   await reloadAssignments();
+  if (unmounted) return;
   await reloadChapters();
 });
 
-const reloadLessons = async () => {
+const reloadLessons = () => loadLessons('reload');
+const loadLessons = async (source: 'mount' | 'reload') => {
   const courseId = getCourseId();
   if (!courseId) return;
   const res: any = await lessonApi.getLessonsByCourse(courseId);
+  if (source === 'mount' && unmounted) return;
   const arr = (res?.data || res || []) as any[];
   lessons.value = arr.map((x: any) => ({
     ...x,
     _weight: x.weight ?? 1.0,
     _videoUrl: x.videoUrl || '',
-    _assignmentId: '',
+    _assignmentId: assignmentIdByLesson.value.get(String(x.id)) ?? '',
     _chapterId: x.chapterId ? String(x.chapterId) : '',
     _content: x.content || x.description || '',
     _allowScrubbing: x.allowScrubbing !== false,
@@ -689,25 +727,27 @@ const reloadLessons = async () => {
   } catch {}
 };
 
+// Lesson rows and assignment bindings are fetched separately. Either read can finish last.
+const assignmentIdByLesson = computed(() => {
+  const bindings = new Map<string, string>();
+  for (const a of Array.isArray(courseAssignments.value) ? courseAssignments.value : []) {
+    const lessonId = a?.lessonId ?? a?.lesson_id;
+    if (lessonId != null && String(lessonId) !== '') {
+      bindings.set(String(lessonId), String(a.id ?? a.assignmentId ?? ''));
+    }
+  }
+  return bindings;
+});
+
 const reloadAssignments = async () => {
   const courseId = getCourseId();
   if (!courseId) return;
   const res: any = await assignmentApi.getAssignmentsByCourse(courseId, { page: 1, size: 100 });
   const items = res?.items || res?.data?.items || res?.data || res || [];
   courseAssignments.value = items;
-  // 将已绑定的作业回填到对应节次上，避免刷新后显示未绑定
-  try {
-    const list = Array.isArray(courseAssignments.value) ? courseAssignments.value : []
-    const map = new Map<string, any>();
-    for (const a of list) {
-      const lid = (a && (a.lessonId ?? a.lesson_id)) != null ? String(a.lessonId ?? a.lesson_id) : ''
-      if (lid) map.set(lid, a)
-    }
-    for (const l of lessons.value) {
-      const hit = map.get(String(l.id))
-      l._assignmentId = hit ? String(hit.id ?? hit.assignmentId ?? '') : ''
-    }
-  } catch {}
+  for (const l of lessons.value) {
+    l._assignmentId = assignmentIdByLesson.value.get(String(l.id)) ?? '';
+  }
 };
 
 const saveWeight = async (l: any) => {
@@ -1002,15 +1042,15 @@ const chooseMaterial = (file: any) => {
 
 function onMaterialsPageSizeChange(size: number) {
   const n = Math.max(1, Math.floor(Number(size || 10)))
-  if (n === pageSize.value) return
-  pageSize.value = n
+  if (n === materialsPageSize.value) return
+  materialsPageSize.value = n
   materialsPage.value = 1
 }
 
 function onVideosPageSizeChange(size: number) {
   const n = Math.max(1, Math.floor(Number(size || 10)))
-  if (n === pageSize.value) return
-  pageSize.value = n
+  if (n === videosPageSize.value) return
+  videosPageSize.value = n
   videosPage.value = 1
 }
 

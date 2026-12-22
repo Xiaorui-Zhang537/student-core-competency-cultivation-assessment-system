@@ -119,13 +119,6 @@
         </div>
       </main>
 
-      <chat-drawer
-        :open="chat.isOpen"
-        :peer-id="chat.peerId as any"
-        :peer-name="chat.peerName as any"
-        :course-id="chat.courseId as any"
-        @close="chat.closeChat()"
-      />
     </div>
 
     <!-- 底部 DockBar -->
@@ -324,7 +317,6 @@ import { computed, onMounted, watch } from 'vue'
 import UserAvatar from '@/components/ui/UserAvatar.vue'
 import LanguageSwitcher from '@/components/ui/LanguageSwitcher.vue'
 import NotificationBell from '@/components/notifications/NotificationBell.vue'
-import ChatDrawer from '@/features/teacher/components/ChatDrawer.vue'
 import LiquidGlass from '@/components/ui/LiquidGlass.vue'
 import DockBar from '@/components/ui/DockBar.vue'
 import Dock from '@/components/ui/inspira/Dock.vue'

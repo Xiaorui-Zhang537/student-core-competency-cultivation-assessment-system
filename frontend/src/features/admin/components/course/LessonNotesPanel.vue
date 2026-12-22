@@ -53,8 +53,8 @@
       v-else-if="error"
       :title="String(t('common.error') || '加载失败')"
       :message="error"
-      :actionText="String(t('common.retry') || '重试')"
-      @action="reload"
+      :retry-label="String(t('common.retry') || '重试')"
+      @retry="reload"
     />
 
     <div v-else>
@@ -169,7 +169,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
@@ -207,7 +207,7 @@ const totalPages = ref(1)
 
 const q = ref('')
 const lessonId = ref<string>('')
-let searchTimer: ReturnType<typeof setTimeout> | null = null
+let readVersion = 0
 
 const lessonOptions = computed(() => {
   const opts = [{ label: String(t('common.all') || '全部'), value: '' }]
@@ -220,6 +220,7 @@ const lessonOptions = computed(() => {
 })
 
 async function reload() {
+  const version = ++readVersion
   loading.value = true
   error.value = null
   try {
@@ -229,13 +230,14 @@ async function reload() {
       q: q.value || undefined,
       lessonId: lessonId.value ? Number(lessonId.value) : undefined,
     })
+    if (version !== readVersion) return
     items.value = res?.items || res?.data?.items || []
     total.value = Number(res?.total || res?.data?.total || 0)
     totalPages.value = Number(res?.totalPages || res?.data?.totalPages || Math.max(1, Math.ceil(total.value / Math.max(1, pageSize.value))))
   } catch (e: any) {
-    error.value = e?.message || 'Failed to load'
+    if (version === readVersion) error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (version === readVersion) loading.value = false
   }
 }
 
@@ -294,15 +296,19 @@ function formatDateTime(v?: string) {
 
 watch(
   [q, lessonId],
-  () => {
-    if (searchTimer) clearTimeout(searchTimer)
-    searchTimer = setTimeout(() => {
+  (_value, _oldValue, onCleanup) => {
+    // 筛选变化时即让旧响应失效，不等防抖结束。
+    ++readVersion
+    loading.value = true
+    const timer = setTimeout(() => {
       page.value = 1
       reload()
     }, 300)
+    onCleanup(() => clearTimeout(timer))
   }
 )
 
+onBeforeUnmount(() => { ++readVersion })
 onMounted(reload)
 </script>
 

@@ -62,23 +62,26 @@ export const useChatStore = defineStore('chat', () => {
   // 记录最近使用的存储键，检测用户切换时重置状态，避免“所有人共用最近”问题
   const lastStorageKey = ref<string>('')
 
+  function assignPeer(id: string | number, name: string | null, cId: string | number | null, avatar: string | null) {
+    // 同一联系人可能以数字或字符串 ID 出现；切换联系人时不能沿用上一人的头像。
+    const samePeer = peerId.value !== null && String(peerId.value) === String(id)
+    peerAvatar.value = avatar || (samePeer ? peerAvatar.value : null)
+    peerId.value = id
+    peerName.value = name
+    courseId.value = cId
+  }
+
   function openChat(id?: string | number | null, name: string | null = null, cId: string | number | null = null, avatar: string | null = null) {
     // 支持无参：仅打开抽屉，停留在列表态
     if (id !== undefined && id !== null && id !== '') {
-      peerId.value = id
-      peerName.value = name
-      courseId.value = cId
-      if (avatar) peerAvatar.value = avatar
+      assignPeer(id, name, cId, avatar)
     }
     isOpen.value = true
     try { console.debug('[chat] openChat -> isOpen:', isOpen.value, 'peerId:', peerId.value, 'courseId:', courseId.value) } catch {}
   }
 
   function setPeer(id: string | number, name: string | null = null, cId: string | number | null = null, avatar: string | null = null) {
-    peerId.value = id
-    peerName.value = name
-    courseId.value = cId
-    if (avatar) peerAvatar.value = avatar
+    assignPeer(id, name, cId, avatar)
     isOpen.value = true
   }
 
@@ -121,7 +124,20 @@ export const useChatStore = defineStore('chat', () => {
     } catch { /* ignore */ }
   }
 
+  // 同一教师从一门课切到另一门时，旧请求不能再改写当前通讯录。
+  // 同一课程的普通刷新保留原有回退行为；A→B→A 也会生成新的版本。
+  let teacherContactScope: string | undefined
+  let contactScopeVersion = 0
+
   async function loadLists(opts?: { courseId?: string | number; keyword?: string }) {
+    const teacherScope = String(useAuthStore().userRole || '').toUpperCase() === 'TEACHER'
+      ? String(opts?.courseId || courseId.value || '') : undefined
+    if (teacherScope !== teacherContactScope) {
+      teacherContactScope = teacherScope
+      contactScopeVersion++
+    }
+    const version = contactScopeVersion
+    const currentContacts = () => version === contactScopeVersion
     try {
       // 未登录：清空并直接返回，避免触发任何远端请求
       try {
@@ -257,6 +273,7 @@ export const useChatStore = defineStore('chat', () => {
       } catch { systemMessages.value = [] }
 
       // 联系人分支：按角色加载
+      if (!currentContacts()) return
       contacts.value = []
       contactGroups.value = []
       try {
@@ -352,20 +369,24 @@ export const useChatStore = defineStore('chat', () => {
         } else {
           // 教师端：优先一次性聚合接口 /teachers/contacts；失败则回退“我的课程+逐课学生”
           const assignedCourseId = String(opts?.courseId || courseId.value || '')
+          // 每次加载写入自己的名单；并行刷新不能把两个快照拼到一起。
+          const membersForLoad = contacts.value
           let usedAggregate = false
           try {
             const resp: any = await (teacherApi as any).getContacts({ keyword: opts?.keyword })
+            if (!currentContacts()) return
             const aggGroups = (resp?.data?.groups) || (resp?.groups) || []
             const filtered = assignedCourseId ? aggGroups.filter((g: any) => String(g.courseId) === assignedCourseId) : aggGroups
             for (const g of filtered) {
               const students = ((g?.students) || []).map((s: any) => ({ id: String(s.id), name: (s.nickname || s.displayName || s.name || s.username || `#${s.id}`), nickname: s.nickname || null, username: s.username || null, avatar: s.avatar }))
               if (students.length === 0) continue
               groups.push({ courseId: String(g.courseId), courseName: g.courseTitle || `Course ${g.courseId}`, expanded: !!assignedCourseId || groups.length === 0, students })
-              contacts.value.push(...students)
+              membersForLoad.push(...students)
             }
             usedAggregate = groups.length > 0
           } catch { /* fall back */ }
 
+          if (!currentContacts()) return
           if (!usedAggregate) {
             // 回退方案：我的课程→逐课学生
             let teacherCourses: any[] = []
@@ -373,29 +394,35 @@ export const useChatStore = defineStore('chat', () => {
               if (assignedCourseId) {
                 teacherCourses = [{ id: assignedCourseId, title: `Course ${assignedCourseId}` }]
               } else {
-                const myCoursesRes: any = await (teacherApi as any).getMyCourses()
-                teacherCourses = (myCoursesRes?.data) || (myCoursesRes?.items) || []
+                const res: any = await teacherApi.getMyCourses()
+                // 请求层通常已经解包为数组；保留旧的 data / items 数组格式。
+                const list = Array.isArray(res) ? res : (res?.data || res?.items)
+                teacherCourses = Array.isArray(list) ? list : []
               }
             } catch { teacherCourses = [] }
 
             for (const c of teacherCourses) {
-              const cId = String(c.id || c.courseId || '')
+              const cId = String(c?.id || c?.courseId || '')
               if (!cId) continue
+              if (!currentContacts()) return
               const cName = c.title || c.name || `Course ${cId}`
               try {
                 const basicRes: any = await (teacherStudentApi as any).getCourseStudentsBasic(cId, 1, 10000, opts?.keyword)
+                if (!currentContacts()) return
                 const students = ((basicRes?.items) || (basicRes?.data?.items) || []).map((s: any) => ({ id: String(s.id || s.studentId || s.student_id), name: (s.nickname || s.name || s.username || s.userName || `#${s.id}`), nickname: s.nickname || null, username: s.username || s.userName || null, avatar: s.avatar }))
                 if (students.length === 0) continue
                 groups.push({ courseId: cId, courseName: cName, expanded: !!assignedCourseId || groups.length === 0, students })
-                contacts.value.push(...students)
+                membersForLoad.push(...students)
               } catch { /* per-course ignore */ }
             }
           }
+          // 空结果沿用既有回退：不抹掉并行刷新已提供的联系人。
+          if (membersForLoad.length && currentContacts()) contacts.value = membersForLoad
         }
-        contactGroups.value = groups
+        if (currentContacts()) contactGroups.value = groups
       } catch { /* ignore all */ }
     } finally {
-      loadingLists.value = false
+      if (currentContacts()) loadingLists.value = false
     }
     // 在首次加载后确保 SSE 已连接
     try { if (!sseConnected.value) connectChatSse() } catch {}

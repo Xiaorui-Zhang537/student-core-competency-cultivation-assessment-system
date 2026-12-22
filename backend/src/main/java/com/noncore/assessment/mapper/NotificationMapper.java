@@ -197,6 +197,10 @@ public interface NotificationMapper {
                                                  @Param("size") Integer size,
                                                  @Param("courseId") Long courseId);
 
+    List<Long> selectUnreadConversationIds(@Param("userId") Long userId,
+                                           @Param("peerId") Long peerId,
+                                           @Param("courseId") Long courseId);
+
     Integer countConversationBetween(@Param("userId") Long userId,
                                      @Param("peerId") Long peerId,
                                      @Param("courseId") Long courseId);

@@ -9,11 +9,16 @@ import com.noncore.assessment.dto.response.CourseStudentPerformanceItem;
 import com.noncore.assessment.dto.response.CourseStudentPerformanceResponse;
 import com.noncore.assessment.entity.Assignment;
 import com.noncore.assessment.entity.Course;
-import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.*;
+import com.noncore.assessment.mapper.projection.ReportGradeTotals;
+import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
+import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
+import com.noncore.assessment.mapper.projection.StudentEnrollmentAccess;
+import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
+import com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime;
 import com.noncore.assessment.service.AbilityAnalyticsService;
 import com.noncore.assessment.service.AnalyticsQueryService;
 import org.slf4j.Logger;
@@ -32,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -52,6 +58,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
     private final AbilityAnalyticsService abilityAnalyticsService;
 
     private static final Map<String, String> DIMENSION_NAME_TO_CODE;
+    private static final int REPORT_BATCH_SIZE = 500;
     private static final double HIGH_THRESHOLD = 75.0;
 
     static {
@@ -103,8 +110,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
 
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
-        List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
+        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
+        int totalAssignments = assignmentMapper.countAnalyticsCourseAssignments(courseId);
         List<Map<String, Object>> timeSeriesData = generateTimeSeriesData(timeRange);
 
         // 课程成绩统计（用于平均分与完成率计算）
@@ -124,8 +131,6 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             }
         }
 
-        int totalStudents = students.size();
-        int totalAssignments = assignments.size();
         BigDecimal completionRate = BigDecimal.ZERO;
         long denominator = (long) totalStudents * (long) totalAssignments;
         if (denominator > 0) {
@@ -185,84 +190,124 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
         
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
+        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
         Map<String, Object> gradeStats = gradeMapper.getCourseGradeStats(courseId);
         List<Map<String, Object>> gradeDistribution = gradeMapper.getCourseGradeDistribution(courseId);
         Map<String, Object> activityStats = generateActivityStats(courseId, timeRange);
         
         return ClassPerformanceResponse.builder()
             .course(course)
-            .totalStudents(students.size())
+            .totalStudents(totalStudents)
             .gradeStats(gradeStats)
             .activityStats(activityStats)
             .gradeDistribution(gradeDistribution)
             .build();
     }
 
-    // Removed unused teaching analytics/report methods
+    private record ReportCourseAccess(Course course, boolean admin) {}
 
-    @Override
-    public CourseStudentPerformanceResponse getCourseStudentPerformance(Long teacherId, Long courseId, Integer page, Integer size,
-                                                                        String search, String sortBy, String activityFilter, String gradeFilter, String progressFilter) {
-        logger.info("获取课程学生表现列表，教师ID: {}, 课程ID: {}, page: {}, size: {}", teacherId, courseId, page, size);
+    private ReportCourseAccess requireReportCourseAccess(Long teacherId, Long courseId) {
         Course course = courseMapper.selectCourseById(courseId);
         boolean isAdmin = isAdminUser(teacherId);
         if (course == null || (!isAdmin && !teacherId.equals(course.getTeacherId()))) {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
+        return new ReportCourseAccess(course, isAdmin);
+    }
+
+    @Override
+    public Optional<CourseStudentPerformanceItem> findRadarExportStudent(Long teacherId, Long courseId, Long studentId) {
+        requireReportCourseAccess(teacherId, courseId);
+        if (studentId == null) return Optional.empty();
+
+        // Use the report's original roster, including completed enrollments.
+        List<User> students = userMapper.selectStudentsByCourseId(courseId);
+        if (students.size() > RADAR_EXPORT_MAX_ROWS) {
+            // Preserve the old cutoff by radar rank if the roster exceeds the CSV limit.
+            var report = getCourseStudentPerformance(
+                    teacherId, courseId, 1, RADAR_EXPORT_MAX_ROWS, null, "radar", null, null, null);
+            List<CourseStudentPerformanceItem> items = report == null || report.getItems() == null
+                    ? List.of() : report.getItems();
+            return items.stream().filter(Objects::nonNull)
+                    .filter(item -> studentId.equals(item.getStudentId()))
+                    .map(item -> radarExportIdentity(item.getStudentId(), item.getStudentName(), item.getStudentNo()))
+                    .findFirst();
+        }
+        return students.stream().filter(student -> studentId.equals(student.getId())).findFirst()
+                .map(student -> radarExportIdentity(studentId, resolveDisplayName(student), resolveStudentIdentifier(student)));
+    }
+
+    private static CourseStudentPerformanceItem radarExportIdentity(Long studentId, String name, String number) {
+        return CourseStudentPerformanceItem.builder()
+                .studentId(studentId).studentName(name).studentNo(number).build();
+    }
+
+    // Removed unused teaching analytics/report methods
+
+    @Override
+    public CourseStudentPerformanceResponse getCourseStudentPerformance(Long teacherId, Long courseId, Integer page, Integer size,
+                                                                        String search, String sortBy, String activityFilter, String gradeFilter, String progressFilter,
+                                                                        boolean includeStudentOptions) {
+        logger.info("获取课程学生表现列表，教师ID: {}, 课程ID: {}, page: {}, size: {}", teacherId, courseId, page, size);
+        ReportCourseAccess access = requireReportCourseAccess(teacherId, courseId);
+        Course course = access.course();
+        boolean isAdmin = access.admin();
 
         List<User> students = userMapper.selectStudentsByCourseId(courseId);
+        // 仅按展示姓名和学号预筛选，保留原顺序及匹配语义。
+        if (search != null && !search.isBlank()) {
+            String query = search.toLowerCase();
+            students = students.stream()
+                    .filter(student -> matchesReportSearch(resolveDisplayName(student), query)
+                            || matchesReportSearch(resolveStudentIdentifier(student), query))
+                    .toList();
+        }
+        Map<Long, Long> weeklyWatchTime = collectWeeklyWatchTime(students);
+        Map<Long, Integer> completionRates = collectCompletionRates(courseId, students);
+        // 活跃度与进度不依赖雷达或成绩，可在构建报表前筛选。
+        if (activityFilter != null && !activityFilter.isBlank()) {
+            String activity = activityFilter.toLowerCase();
+            students = students.stream()
+                    .filter(student -> activity.equals(reportActivity(
+                            weeklyWatchTime.getOrDefault(student.getId(), 0L).intValue())))
+                    .toList();
+        }
+        if (progressFilter != null && !progressFilter.isBlank()) {
+            String progress = progressFilter.toLowerCase();
+            students = students.stream()
+                    .filter(student -> matchesReportProgress(completionRates.getOrDefault(student.getId(), 0), progress))
+                    .toList();
+        }
+
         List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
         final Set<Long> courseAssignmentIds = assignments.stream().map(Assignment::getId).collect(Collectors.toSet());
+        Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
+        Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
+        Map<Long, LocalDateTime> accessTimes = collectEnrollmentAccess(courseId, students);
+        Map<Long, ReportGradeTotals> fallbackTotals = collectFallbackGrades(students, courseAssignmentIds);
+
+        // 课时总数属于课程，非空报表只查一次。
+        Integer totalLessons = students.isEmpty() ? null : lessonMapper.countLessonsByCourse(courseId);
 
         // 构建条目并计算平均分（基于该课程的作业）
         List<CourseStudentPerformanceItem> items = new ArrayList<>();
         for (User s : students) {
-            List<Grade> grades = gradeMapper.selectByStudentId(s.getId());
-            grades = grades.stream().filter(g -> courseAssignmentIds.contains(g.getAssignmentId())).toList();
-            BigDecimal avg = grades.stream()
-                    .map(Grade::getScore)
-                    .filter(Objects::nonNull)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            double averageScore = grades.isEmpty() ? 0.0 : avg.divide(new BigDecimal(grades.size()), 2, RoundingMode.HALF_UP).doubleValue();
+            ReportGradeTotals totals = fallbackTotals.get(s.getId());
+            double averageScore = totals == null ? 0.0 : totals.scoreSum()
+                    .divide(BigDecimal.valueOf(totals.rowCount()), 2, RoundingMode.HALF_UP).doubleValue();
 
             // 进度与活跃度（简化聚合示例）
-            Long weeklyVal = lessonProgressMapper.calculateWeeklyStudyTime(s.getId());
-            int weekly = weeklyVal == null ? 0 : weeklyVal.intValue();
-            String activity = weekly >= 300 ? "high" : (weekly >= 120 ? "medium" : (weekly > 0 ? "low" : "inactive"));
+            int weekly = weeklyWatchTime.getOrDefault(s.getId(), 0L).intValue();
+            String activity = reportActivity(weekly);
 
-            Integer totalLessons = lessonMapper.countLessonsByCourse(courseId);
-            // 统计完成章节数
-            List<com.noncore.assessment.entity.LessonProgress> lpList = lessonProgressMapper.selectByStudentAndCourse(s.getId(), courseId);
-            Integer completedLessons = 0;
-            java.time.LocalDateTime lpLastStudiedAt = null;
-            if (lpList != null && !lpList.isEmpty()) {
-                completedLessons = (int) lpList.stream().filter(p -> Boolean.TRUE.equals(p.getCompleted())).count();
-                lpLastStudiedAt = lpList.stream()
-                        .map(com.noncore.assessment.entity.LessonProgress::getLastStudiedAt)
-                        .filter(Objects::nonNull)
-                        .max(java.time.LocalDateTime::compareTo)
-                        .orElse(null);
-            }
+            ReportLessonActivity activityRow = lessonActivity.getOrDefault(s.getId(), EMPTY_LESSON_ACTIVITY);
+            int completedLessons = activityRow.completedCount();
+            LocalDateTime lpLastStudiedAt = activityRow.lastStudiedAt();
 
-            // 最近提交时间（限定为本课程的作业）
-            java.time.LocalDateTime lastSubmissionAt = null;
-            java.util.List<com.noncore.assessment.entity.Submission> submissions = submissionMapper.selectByStudentId(s.getId());
-            if (submissions != null && !submissions.isEmpty()) {
-                lastSubmissionAt = submissions.stream()
-                        .filter(sub -> sub.getAssignmentId() != null && courseAssignmentIds.contains(sub.getAssignmentId()))
-                        .map(com.noncore.assessment.entity.Submission::getSubmittedAt)
-                        .filter(Objects::nonNull)
-                        .max(java.time.LocalDateTime::compareTo)
-                        .orElse(null);
-            }
+            LocalDateTime lastSubmissionAt = lastSubmissions.get(s.getId());
 
             // enrollment 回退（进入课程/访问行为）
-            java.time.LocalDateTime enrollmentLastAccess = null;
-            com.noncore.assessment.entity.Enrollment enr = enrollmentMapper.selectEnrollmentByStudentAndCourse(s.getId(), courseId);
-            if (enr != null) {
-                enrollmentLastAccess = enr.getLastAccessAt();
-            }
+            LocalDateTime enrollmentLastAccess = accessTimes.get(s.getId());
 
             // 统一 lastActiveAt：取三者最大
             java.time.LocalDateTime lastActiveAt = null;
@@ -303,8 +348,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     .studentName(resolveDisplayName(s))
                     .studentNo(resolveStudentIdentifier(s))
                     .avatar(s.getAvatar())
-                    .progress(lessonProgressMapper.calculateCourseCompletionRate(s.getId(), courseId) != null ?
-                            lessonProgressMapper.calculateCourseCompletionRate(s.getId(), courseId).intValue() : 0)
+                    .progress(completionRates.getOrDefault(s.getId(), 0))
                     .completedLessons(completedLessons)
                     .totalLessons(totalLessons)
                     .averageGrade(averageScore)
@@ -318,20 +362,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             items.add(item);
         }
 
-        // 搜索过滤
-        if (search != null && !search.isBlank()) {
-            String q = search.toLowerCase();
-            items = items.stream().filter(i ->
-                    (i.getStudentName() != null && i.getStudentName().toLowerCase().contains(q)) ||
-                    (i.getStudentNo() != null && i.getStudentNo().toLowerCase().contains(q))
-            ).toList();
-        }
-
-        // 服务器端筛选
-        if (activityFilter != null && !activityFilter.isBlank()) {
-            String af = activityFilter.toLowerCase();
-            items = items.stream().filter(i -> af.equals(String.valueOf(i.getActivityLevel()).toLowerCase())).toList();
-        }
+        // 成绩筛选保留在雷达成绩确定之后。
         if (gradeFilter != null && !gradeFilter.isBlank()) {
             String gf = gradeFilter.toLowerCase();
             items = items.stream().filter(i -> {
@@ -341,18 +372,6 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     case "good" -> g >= 80.0 && g < 90.0;
                     case "average" -> g >= 70.0 && g < 80.0;
                     case "below" -> g < 70.0;
-                    default -> true;
-                };
-            }).toList();
-        }
-        if (progressFilter != null && !progressFilter.isBlank()) {
-            String pf = progressFilter.toLowerCase();
-            items = items.stream().filter(i -> {
-                int p = i.getProgress() == null ? 0 : i.getProgress();
-                return switch (pf) {
-                    case "not-started" -> p == 0;
-                    case "in-progress" -> p > 0 && p < 100;
-                    case "completed" -> p >= 100;
                     default -> true;
                 };
             }).toList();
@@ -420,11 +439,131 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                 .page(p)
                 .size(sz)
                 .items(pageItems)
+                .studentOptions(includeStudentOptions ? items.stream().limit(1000)
+                        .map(item -> new CourseStudentPerformanceResponse.StudentOption(item.getStudentId(), item.getStudentName()))
+                        .toList() : null)
                 .averageProgress(avgProgress)
                 .averageGrade(avgGrade)
                 .activeStudents(activeCount)
                 .passRate(passRate)
                 .build();
+    }
+
+    private static boolean matchesReportSearch(String text, String query) {
+        return text != null && text.toLowerCase().contains(query);
+    }
+
+    private static String reportActivity(int weekly) {
+        return weekly >= 300 ? "high" : (weekly >= 120 ? "medium" : (weekly > 0 ? "low" : "inactive"));
+    }
+
+    private static boolean matchesReportProgress(int progress, String filter) {
+        return switch (filter) {
+            case "not-started" -> progress == 0;
+            case "in-progress" -> progress > 0 && progress < 100;
+            case "completed" -> progress >= 100;
+            default -> true;
+        };
+    }
+
+    private static final ReportLessonActivity EMPTY_LESSON_ACTIVITY = new ReportLessonActivity(0, null);
+
+    private record ReportLessonActivity(int completedCount, LocalDateTime lastStudiedAt) {
+        ReportLessonActivity merge(ReportLessonActivity other) {
+            LocalDateTime latest = lastStudiedAt == null
+                    || (other.lastStudiedAt != null && other.lastStudiedAt.isAfter(lastStudiedAt))
+                    ? other.lastStudiedAt : lastStudiedAt;
+            return new ReportLessonActivity(completedCount + other.completedCount, latest);
+        }
+    }
+
+    private Map<Long, ReportLessonActivity> collectLessonActivity(Long courseId, List<User> students) {
+        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+        Map<Long, ReportLessonActivity> activity = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
+            for (StudentLessonActivityGroup group : lessonProgressMapper.selectLessonActivityGroups(batch, courseId)) {
+                int completed = Boolean.TRUE.equals(group.completed()) ? group.rowCount().intValue() : 0;
+                activity.merge(group.studentId(), new ReportLessonActivity(completed, group.lastStudiedAt()),
+                        ReportLessonActivity::merge);
+            }
+        }
+        return activity;
+    }
+
+    private Map<Long, ReportGradeTotals> collectFallbackGrades(List<User> students, Set<Long> assignmentIds) {
+        if (students.isEmpty() || assignmentIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+        List<Long> assignments = new ArrayList<>(assignmentIds);
+        Map<Long, ReportGradeTotals> totals = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> studentBatch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
+            for (int j = 0; j < assignments.size(); j += REPORT_BATCH_SIZE) {
+                List<Long> assignmentBatch = assignments.subList(j, Math.min(j + REPORT_BATCH_SIZE, assignments.size()));
+                for (ReportGradeTotals row : gradeMapper.selectReportGradeTotals(studentBatch, assignmentBatch)) {
+                    totals.merge(row.studentId(), row, (left, right) -> new ReportGradeTotals(left.studentId(),
+                            left.scoreSum().add(right.scoreSum()), left.rowCount() + right.rowCount()));
+                }
+            }
+        }
+        return totals;
+    }
+
+    private Map<Long, LocalDateTime> collectEnrollmentAccess(Long courseId, List<User> students) {
+        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+        Map<Long, LocalDateTime> accessTimes = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
+            for (StudentEnrollmentAccess row : enrollmentMapper.selectRosterAccessTimes(courseId, batch)) {
+                accessTimes.put(row.studentId(), row.lastAccessAt());
+            }
+        }
+        return accessTimes;
+    }
+
+    private Map<Long, Integer> collectCompletionRates(Long courseId, List<User> students) {
+        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+        Map<Long, Integer> rates = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
+            for (StudentCourseCompletion row : lessonProgressMapper.selectCourseCompletionRates(batch, courseId)) {
+                rates.put(row.studentId(), row.completionRate().intValue());
+            }
+        }
+        return rates;
+    }
+
+    private Map<Long, Long> collectWeeklyWatchTime(List<User> students) {
+        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+        Map<Long, Long> watchTime = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
+            for (StudentWeeklyWatchTime row : lessonProgressMapper.selectWeeklyWatchTime(batch)) {
+                watchTime.put(row.studentId(), row.watchTime());
+            }
+        }
+        return watchTime;
+    }
+
+    private Map<Long, LocalDateTime> latestSubmissions(List<User> students, Set<Long> assignmentIds) {
+        if (students.isEmpty() || assignmentIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> studentIds = students.stream().map(User::getId).distinct().toList();
+        List<Long> assignments = new ArrayList<>(assignmentIds);
+        Map<Long, LocalDateTime> latest = new HashMap<>();
+        for (int i = 0; i < studentIds.size(); i += REPORT_BATCH_SIZE) {
+            List<Long> studentBatch = studentIds.subList(i, Math.min(i + REPORT_BATCH_SIZE, studentIds.size()));
+            for (int j = 0; j < assignments.size(); j += REPORT_BATCH_SIZE) {
+                List<Long> assignmentBatch = assignments.subList(j, Math.min(j + REPORT_BATCH_SIZE, assignments.size()));
+                for (StudentLatestSubmission row : submissionMapper.selectLatestSubmittedAt(studentBatch, assignmentBatch)) {
+                    latest.merge(row.studentId(), row.submittedAt(), (a, b) -> a.isAfter(b) ? a : b);
+                }
+            }
+        }
+        return latest;
     }
 
     private String resolveDisplayName(User user) {

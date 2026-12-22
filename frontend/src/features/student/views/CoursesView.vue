@@ -11,9 +11,9 @@
 
     <!-- Stats (StatCard, 复用工作台四卡样式) -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-      <start-card :label="t('student.courses.active') as string" :value="activeCoursesCount" tone="blue" :icon="AcademicCapIcon" />
-      <start-card :label="t('student.courses.completed') as string" :value="completedCoursesCount" tone="emerald" :icon="CheckCircleIcon" />
-      <start-card :label="t('student.courses.avgProgress') as string" :value="`${averageProgress.toFixed(1)}%`" tone="violet" :icon="ChartBarIcon" />
+      <start-card :label="t('student.courses.active') as string" :value="courseStats.active" tone="blue" :icon="AcademicCapIcon" />
+      <start-card :label="t('student.courses.completed') as string" :value="courseStats.completed" tone="emerald" :icon="CheckCircleIcon" />
+      <start-card :label="t('student.courses.avgProgress') as string" :value="`${courseStats.average.toFixed(1)}%`" tone="violet" :icon="ChartBarIcon" />
     </div>
 
     <!-- Search and Filter (aligned with Assignments FilterBar) -->
@@ -69,6 +69,12 @@
     <div v-if="!pageLoaded" class="text-center py-12">
       <p>{{ t('student.courses.loading') }}</p>
     </div>
+    <error-state
+      v-else-if="studentStore.myCoursesReadFailed && coursesSafe.length === 0"
+      :title="t('student.courses.loadFailed')"
+      :retry-label="t('common.retry')"
+      @retry="retryMyCourses"
+    />
     <card v-else-if="filteredCourses.length === 0" class="text-center py-12" tint="info">
       <h3 class="text-lg font-medium">{{ t('student.courses.emptyTitle') }}</h3>
       <p class="text-gray-500 mt-2">{{ t('student.courses.emptyDesc') }}</p>
@@ -85,11 +91,12 @@
         @click="enterCourse(course)"
       >
         <div class="relative h-48 rounded-2xl overflow-hidden">
-          <img v-if="getCoverSrc(course) && !coverErrorMap[String(course.id)]"
+          <img v-if="getCoverSrc(course)"
+               :key="coverKey(course)"
                :src="getCoverSrc(course)"
                :alt="course.title || ''"
                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 rounded-2xl"
-               @error="coverErrorMap[String(course.id)] = true"
+               @error="onCoverError(course, $event)"
           />
           <div v-else class="w-full h-full bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-accent)] flex items-center justify-center">
             <span class="text-4xl font-bold text-white">{{ (course.title || '').charAt(0) }}</span>
@@ -166,7 +173,7 @@
               <div class="flex items-center gap-2">
                 <badge v-if="isEnrollClosed(course)" size="sm" variant="warning">{{ t('student.courses.enrollClosed') || '报名已截止' }}</badge>
                 <Button
-                  v-if="isEnrolled(String(course.id))"
+                  v-if="enrolledCourseIds.has(String(course.id))"
                   size="sm"
                   variant="danger"
                   :loading="enrollingId === `un-${String(course.id)}`"
@@ -227,11 +234,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import ErrorState from '@/components/ui/ErrorState.vue';
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router';
 import { useStudentStore } from '@/stores/student';
 import { useCourseStore } from '@/stores/course';
+import { useAuthStore } from '@/stores/auth';
 import type { StudentCourse } from '@/types/student';
 import { useI18n } from 'vue-i18n'
 import Button from '@/components/ui/Button.vue'
@@ -248,13 +257,15 @@ import Badge from '@/components/ui/Badge.vue'
 import RiveStarRating from '@/components/ui/RiveStarRating.vue'
 import { getDifficultyVariant, getCategoryVariant, getTagVariant } from '@/shared/utils/badgeColor'
 import { localizeDifficulty, localizeCategory } from '@/shared/utils/localize'
-import apiClient from '@/api/config'
+import { api } from '@/api/config'
 import { AcademicCapIcon, CheckCircleIcon, ChartBarIcon } from '@heroicons/vue/24/outline'
 
 const router = useRouter();
 const { t, locale } = useI18n()
 const studentStore = useStudentStore();
 const courseStore = useCourseStore();
+const authStore = useAuthStore();
+const coverOwner = authStore.user?.id;
 
 // State
 const showCourseStore = ref(false);
@@ -265,7 +276,6 @@ const enrollKeyInput = ref('')
 const searchQuery = ref('');
 const debouncedQuery = ref('');
 const pageLoaded = ref(false);
-const coverErrorMap = ref<Record<string, boolean>>({});
 const debounced = (fn: Function, wait = 300) => {
   let timer: number | undefined
   return (...args: any[]) => {
@@ -304,13 +314,17 @@ const { myCourses } = storeToRefs(studentStore);
 // 兜底：确保所有计算均基于数组
 const coursesSafe = computed(() => Array.isArray(myCourses.value) ? myCourses.value : []);
 
-const activeCoursesCount = computed(() => coursesSafe.value.filter((c: StudentCourse) => Number(c.progress || 0) < 100).length);
-const completedCoursesCount = computed(() => coursesSafe.value.filter((c: StudentCourse) => Number(c.progress || 0) === 100).length);
-const averageProgress = computed(() => {
-  if (coursesSafe.value.length === 0) return 0;
-  const total = coursesSafe.value.reduce((sum: number, course: StudentCourse) => sum + Number(course.progress || 0), 0);
-  return total / coursesSafe.value.length;
-});
+const courseStats = computed(() => {
+  const courses = coursesSafe.value
+  let active = 0, completed = 0, total = 0
+  for (const course of courses) {
+    const progress = Number(course.progress || 0)
+    if (progress < 100) active++
+    else if (progress === 100) completed++
+    total += progress
+  }
+  return { active, completed, average: courses.length ? total / courses.length : 0 }
+})
 
 const categories = computed(() => {
   const cats = new Set(coursesSafe.value.map((c: StudentCourse) => c.category).filter(Boolean));
@@ -334,23 +348,21 @@ const filteredCourses = computed(() => {
         : Number(course.progress || 0) < 100
     return searchMatch && categoryMatch && statusMatch;
   });
-  // sort by difficulty if needed
-  if (difficultyOrder.value !== 'none') {
-    const order = difficultyOrder.value
-    const rank = (d?: string) => {
-      const v = String(d || '').toLowerCase()
-      if (v.startsWith('beginner') || v.includes('入门') || v.includes('初级')) return 1
-      if (v.startsWith('intermediate') || v.includes('中级')) return 2
-      if (v.startsWith('advanced') || v.includes('高级')) return 3
-      return 0
-    }
-    filtered.sort((a: any, b: any) => {
-      const ra = rank((a.difficulty || a.level))
-      const rb = rank((b.difficulty || b.level))
-      return order === 'asc' ? (ra - rb) : (rb - ra)
-    })
+  const order = difficultyOrder.value
+  if (order === 'none' || filtered.length < 2) return filtered
+  const rank = (d?: string) => {
+    const v = String(d || '').toLowerCase()
+    if (v.startsWith('beginner') || v.includes('入门') || v.includes('初级')) return 1
+    if (v.startsWith('intermediate') || v.includes('中级')) return 2
+    if (v.startsWith('advanced') || v.includes('高级')) return 3
+    return 0
   }
-  return filtered
+  // 只对筛选后的当前页分组；反转分组而不反转组内课程，保留同级顺序。
+  const groups: (typeof filtered)[] = [[], [], [], []]
+  for (const course of filtered) {
+    groups[rank(course.difficulty || (course as { level?: string }).level)].push(course)
+  }
+  return (order === 'asc' ? groups : groups.reverse()).flat()
 });
 
 // Methods
@@ -399,10 +411,7 @@ const confirmEnrollWithKey = async () => {
   }
 }
 
-const isEnrolled = (courseId: string) => {
-  // Assuming myCourses contains course objects with string IDs
-  return coursesSafe.value.some((c: StudentCourse) => String(c.id) === courseId);
-};
+const enrolledCourseIds = computed(() => new Set(coursesSafe.value.map(course => String(course.id))));
 
 function isEnrollClosed(course: any): boolean {
   try {
@@ -427,34 +436,83 @@ const handleUnenroll = async (courseId: string) => {
   enrollingId.value = null
 }
 
-const coverBlobMap = ref<Record<string, string>>({})
-function getCoverSrc(course: any): string {
-  const raw = String(course?.coverImageUrl || '')
-  if (!raw || coverErrorMap.value[String(course.id)]) return ''
-  // http(s) 直链
-  if (/^https?:\/\//i.test(raw)) return raw
-  // 文件ID → 预览blob
-  const key = `${course.id}|${raw}`
-  if (coverBlobMap.value[key]) return coverBlobMap.value[key]
-  // 异步拉取blob并缓存
-  apiClient
-    .get(`/files/${encodeURIComponent(raw)}/preview`, { responseType: 'blob' })
-    .then((res: any) => {
-      const url = URL.createObjectURL(res)
-      coverBlobMap.value[key] = url
-    })
-    .catch(() => {
-      // 预览失败（可能非 image/pdf），回退到 download 接口
-      apiClient
-        .get(`/files/${encodeURIComponent(raw)}/download`, { responseType: 'blob' })
-        .then((res: any) => {
-          const url = URL.createObjectURL(res)
-          coverBlobMap.value[key] = url
-        })
-        .catch(() => { coverErrorMap.value[String(course.id)] = true })
-    })
-  return ''
+const coverUrls = reactive(new Map<string, string>())
+const coverFailures = reactive(new Set<string>())
+const coverLoads = new Map<string, AbortController>()
+const isDirectCover = (source: string) => /^https?:\/\//i.test(source)
+const coverSource = (course: StudentCourse) => String(course.coverImageUrl || '')
+const coverKey = (course: StudentCourse) => JSON.stringify([course.id, coverSource(course)])
+const courseCoverKeys = computed(() => new Set(coursesSafe.value.map(coverKey)))
+const ownsCovers = () => !!coverOwner && authStore.user?.id === coverOwner
+
+function getCoverSrc(course: StudentCourse): string {
+  const key = coverKey(course)
+  if (!ownsCovers() || coverFailures.has(key)) return ''
+  const source = coverSource(course)
+  return isDirectCover(source) ? source : coverUrls.get(key) || ''
 }
+
+function onCoverError(course: StudentCourse, event: Event) {
+  const img = event.currentTarget as HTMLImageElement
+  if (img.isConnected && img.getAttribute('src') === getCoverSrc(course)) {
+    coverFailures.add(coverKey(course))
+  }
+}
+
+function releaseCover(key: string) {
+  const pending = coverLoads.get(key)
+  coverLoads.delete(key)
+  pending?.abort()
+  const url = coverUrls.get(key)
+  if (url) URL.revokeObjectURL(url)
+  coverUrls.delete(key)
+  coverFailures.delete(key)
+}
+
+function pruneCovers(keep: ReadonlySet<string>) {
+  const keys = new Set([...coverLoads.keys(), ...coverUrls.keys(), ...coverFailures])
+  for (const key of keys) if (!keep.has(key)) releaseCover(key)
+}
+
+async function loadCover(course: StudentCourse) {
+  const source = coverSource(course)
+  const key = coverKey(course)
+  if (!source || isDirectCover(source) || coverUrls.has(key) || coverLoads.has(key) || coverFailures.has(key)) return
+
+  const controller = new AbortController()
+  coverLoads.set(key, controller)
+  const isCurrent = () => ownsCovers() && coverLoads.get(key) === controller && courseCoverKeys.value.has(key)
+  const base = `/files/${encodeURIComponent(source)}`
+  async function fetchCover(type: 'preview' | 'download') {
+    const blob = await api.get<Blob>(`${base}/${type}`, { responseType: 'blob', signal: controller.signal })
+    if (isCurrent()) coverUrls.set(key, URL.createObjectURL(blob))
+  }
+
+  try {
+    try {
+      await fetchCover('preview')
+    } catch {
+      if (isCurrent()) await fetchCover('download')
+    }
+  } catch {
+    if (isCurrent()) coverFailures.add(key)
+  } finally {
+    if (coverLoads.get(key) === controller) coverLoads.delete(key)
+  }
+}
+
+// 只加载可见课程的封面；筛选时保留缓存，换封面或离开页面时释放。
+watch([pageLoaded, courseCoverKeys, filteredCourses, () => authStore.user?.id], ([ready, keys, visible]) => {
+  const own = ownsCovers()
+  pruneCovers(own ? keys : new Set())
+  if (ready && own) for (const course of visible) void loadCover(course)
+}, { flush: 'post' })
+
+let pageActive = true
+onBeforeUnmount(() => {
+  pageActive = false
+  pruneCovers(new Set())
+})
 
 function formatDateOnly(v: any): string {
   try {
@@ -477,9 +535,21 @@ function toTagArray(raw: any): string[] {
   return []
 }
 
+const readMyCoursesPage = () => studentStore.fetchMyCourses({ page: 1, size: 12, q: '' })
+async function retryMyCourses() {
+  if (!pageLoaded.value) return
+  pageLoaded.value = false
+  try {
+    await readMyCoursesPage()
+  } finally {
+    if (pageActive) pageLoaded.value = true
+  }
+}
+
 // Lifecycle Hooks
 onMounted(async () => {
-  await studentStore.fetchMyCourses({ page: 1, size: 12, q: '' });
+  await readMyCoursesPage();
+  if (!pageActive) return;
   pageLoaded.value = true;
   // 课程商店数据异步加载，不影响我的课程首屏
   void courseStore.fetchCourses({ page: 1, size: 20 });

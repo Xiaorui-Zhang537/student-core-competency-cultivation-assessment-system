@@ -8,8 +8,24 @@ export function createNotificationStream() {
   const es = ref<EventSource | null>(null)
   const connected = ref(false)
   const notificationsStore = useNotificationsStore()
+  let retry: ReturnType<typeof setTimeout> | undefined
+
+  const cancelRetry = () => {
+    if (retry !== undefined) {
+      clearTimeout(retry)
+      retry = undefined
+    }
+  }
+
+  const closeSource = () => {
+    const source = es.value
+    es.value = null
+    connected.value = false
+    source?.close()
+  }
 
   const connect = () => {
+    cancelRetry()
     if (es.value) return
     const token = localStorage.getItem('token')
     if (!token) return
@@ -19,11 +35,13 @@ export function createNotificationStream() {
     es.value = source
 
     source.addEventListener('connected', async () => {
+      if (es.value !== source) return
       connected.value = true
       await notificationsStore.refreshStatsFromSse()
     })
 
     source.addEventListener('new', async (ev: MessageEvent) => {
+      if (es.value !== source) return
       try {
         const payload = ev?.data ? JSON.parse(ev.data) : null
         if (payload && typeof payload === 'object') {
@@ -46,6 +64,7 @@ export function createNotificationStream() {
     })
 
     source.addEventListener('update', async (ev: MessageEvent) => {
+      if (es.value !== source) return
       try {
         const payload = ev?.data ? JSON.parse(ev.data) : null
         if (payload && typeof payload === 'object') {
@@ -57,6 +76,7 @@ export function createNotificationStream() {
     })
 
     source.addEventListener('delete', async (ev: MessageEvent) => {
+      if (es.value !== source) return
       try {
         const payload = ev?.data ? JSON.parse(ev.data) : null
         const id = payload?.id ?? payload?.notificationId
@@ -68,22 +88,23 @@ export function createNotificationStream() {
     })
 
     source.addEventListener('stats', async () => {
+      if (es.value !== source) return
       await notificationsStore.refreshStatsFromSse()
     })
 
     source.onerror = () => {
-      disconnect()
-      // Basic backoff reconnect
-      setTimeout(connect, 3000)
+      if (es.value !== source) return
+      closeSource()
+      retry = setTimeout(() => {
+        retry = undefined
+        connect()
+      }, 3000)
     }
   }
 
   const disconnect = () => {
-    if (es.value) {
-      es.value.close()
-      es.value = null
-    }
-    connected.value = false
+    cancelRetry()
+    closeSource()
   }
 
   return { connect, disconnect, connected }

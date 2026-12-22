@@ -2,6 +2,13 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.noncore.assessment.mapper.GradeMapper">
 
+    <resultMap id="CourseStudentAverageResultMap" type="com.noncore.assessment.mapper.projection.CourseStudentAverage">
+        <constructor>
+            <idArg column="student_id" javaType="java.lang.Long"/>
+            <arg column="average_score" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="GradeResultMap" type="com.noncore.assessment.entity.Grade">
         <id column="id" property="id"/>
         <result column="student_id" property="studentId"/>
@@ -60,6 +67,29 @@
         FROM grades
         WHERE student_id = #{studentId} AND deleted = false
         ORDER BY created_at DESC
+    </select>
+
+    <resultMap id="ReportGradeTotalsMap" type="com.noncore.assessment.mapper.projection.ReportGradeTotals">
+        <constructor>
+            <idArg column="student_id" javaType="java.lang.Long"/>
+            <arg column="score_sum" javaType="java.math.BigDecimal"/>
+            <arg column="row_count" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectReportGradeTotals" resultMap="ReportGradeTotalsMap">
+        SELECT student_id, COALESCE(SUM(score), 0) AS score_sum, COUNT(*) AS row_count
+        FROM grades
+        WHERE deleted = FALSE
+          AND student_id IN
+            <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">
+                #{studentId}
+            </foreach>
+          AND assignment_id IN
+            <foreach collection="assignmentIds" item="assignmentId" open="(" separator="," close=")">
+                #{assignmentId}
+            </foreach>
+        GROUP BY student_id
     </select>
 
     <!-- 根据作业ID查询成绩列表 -->
@@ -140,30 +170,21 @@
         LIMIT #{size} OFFSET #{offset}
     </select>
 
-    <!-- 根据学生ID查询成绩，支持可选课程过滤（配合 PageHelper 使用）
-         使用 EXISTS 避免列名歧义与不必要的联表开销 -->
+    <!-- 仅供 GradeListItem 分页：保留返回字段，不读取长反馈和量表。
+         可选课程过滤及原有排序由 PageHelper 分页前使用。 -->
     <select id="selectByStudentIdFiltered" resultMap="GradeResultMap">
         SELECT
             g.id,
             g.student_id,
             g.assignment_id,
             g.submission_id,
-            g.grader_id,
             g.score,
             g.max_score,
             g.percentage,
             g.grade_level,
-            g.feedback,
             g.status,
-            g.strengths,
-            g.improvements,
-            g.allow_resubmit,
-            g.rubric_json,
-            g.regrade_reason,
-            g.created_at,
             g.updated_at,
-            g.published_at,
-            g.deleted
+            g.published_at
         FROM grades g
         WHERE g.student_id = #{studentId}
           AND g.deleted = false
@@ -252,6 +273,21 @@
           AND a.course_id = #{courseId}
           AND g.status = 'published'
           AND g.deleted = false
+    </select>
+
+    <!-- 与单学生查询保持相同的成绩口径；调用者负责无匹配成绩时的零值。 -->
+    <select id="calculateCourseAverageScores" resultMap="CourseStudentAverageResultMap">
+        SELECT g.student_id, COALESCE(AVG(g.score), 0) AS average_score
+        FROM grades g
+                 INNER JOIN assignments a ON g.assignment_id = a.id
+        WHERE a.course_id = #{courseId}
+          AND g.status = 'published'
+          AND g.deleted = false
+          AND g.student_id IN
+          <foreach collection="studentIds" item="studentId" open="(" close=")" separator=",">
+              #{studentId}
+          </foreach>
+        GROUP BY g.student_id
     </select>
 
     <!-- 计算作业平均分 -->

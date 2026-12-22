@@ -23,6 +23,32 @@
         <result column="last_studied_at" property="lastStudiedAt"/>
     </resultMap>
 
+    <resultMap id="StudentLessonActivityGroupMap"
+               type="com.noncore.assessment.mapper.projection.StudentLessonActivityGroup">
+        <constructor>
+            <arg column="student_id" javaType="java.lang.Long"/>
+            <arg column="completed" javaType="java.lang.Boolean"/>
+            <arg column="row_count" javaType="java.lang.Long"/>
+            <arg column="last_studied_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="StudentDashboardWatchTimeMap"
+               type="com.noncore.assessment.mapper.projection.StudentDashboardWatchTime">
+        <constructor>
+            <arg column="total_seconds" javaType="java.lang.Integer"/>
+            <arg column="weekly_seconds" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="StudentWeeklyWatchTimeMap"
+               type="com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime">
+        <constructor>
+            <arg column="student_id" javaType="java.lang.Long"/>
+            <arg column="watch_time" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
     <!-- 基础字段 -->
     <sql id="Base_Column_List">
         id, student_id, lesson_id, course_id, progress, completed, watch_time,
@@ -89,6 +115,15 @@
         ORDER BY lesson_id
     </select>
 
+    <select id="selectLessonActivityGroups" resultMap="StudentLessonActivityGroupMap">
+        SELECT student_id, completed, COUNT(*) AS row_count, MAX(last_studied_at) AS last_studied_at
+        FROM lesson_progress
+        WHERE course_id = #{courseId}
+          AND student_id IN
+          <foreach collection="studentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY student_id, completed
+    </select>
+
     <!-- 最近学习章节列表 -->
     <select id="selectRecentStudiedLessons" resultType="map">
         SELECT
@@ -100,6 +135,27 @@
         FROM lesson_progress lp
                  LEFT JOIN lessons l ON lp.lesson_id = l.id
         WHERE lp.student_id = #{studentId}
+        ORDER BY lp.last_studied_at DESC
+        LIMIT #{limit}
+    </select>
+
+    <resultMap id="TeacherRecentLessonMap"
+               type="com.noncore.assessment.dto.response.TeacherStudentActivityResponse$RecentLessonDto">
+        <id column="lesson_id" property="lessonId"/>
+        <result column="lesson_title" property="lessonTitle"/>
+        <result column="course_id" property="courseId"/>
+        <result column="course_title" property="courseTitle"/>
+        <result column="last_studied_at" property="studiedAt"/>
+    </resultMap>
+
+    <select id="selectTeacherRecentLessons" resultMap="TeacherRecentLessonMap">
+        SELECT l.id AS lesson_id, l.title AS lesson_title, c.id AS course_id,
+               c.title AS course_title, lp.last_studied_at
+        FROM lesson_progress lp
+        JOIN lessons l ON l.id = lp.lesson_id AND l.course_id = lp.course_id AND l.deleted = false
+        JOIN courses c ON c.id = l.course_id AND c.teacher_id = #{teacherId} AND c.deleted = false
+        WHERE lp.student_id = #{studentId} AND lp.last_studied_at &gt;= #{cutoff}
+          AND EXISTS (SELECT 1 FROM enrollments e WHERE e.student_id = lp.student_id AND e.course_id = c.id)
         ORDER BY lp.last_studied_at DESC
         LIMIT #{limit}
     </select>
@@ -171,9 +227,7 @@
         WHERE student_id = #{studentId}
     </select>
 
-<!-- 计算课程完成率 -->
-<select id="calculateCourseCompletionRate" resultType="java.math.BigDecimal">
-  SELECT
+<sql id="courseCompletionRateExpression">
     IF(
       COUNT(*) = 0, 0,
       SUM(
@@ -193,13 +247,38 @@
           ELSE 0
         END
       ) * 100.0 / COUNT(*)
-    ) AS completion_rate
+    )
+</sql>
+
+<!-- 计算课程完成率 -->
+<select id="calculateCourseCompletionRate" resultType="java.math.BigDecimal">
+  SELECT
+    <include refid="courseCompletionRateExpression"/> AS completion_rate
   FROM lesson_progress lp
   JOIN lessons l ON lp.lesson_id = l.id
   WHERE
     lp.student_id = #{studentId}
     AND l.course_id = #{courseId}
 </select>
+
+    <resultMap id="studentCourseCompletionMap" type="com.noncore.assessment.mapper.projection.StudentCourseCompletion">
+        <constructor>
+            <idArg column="student_id" javaType="java.lang.Long"/>
+            <arg column="completion_rate" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectCourseCompletionRates" resultMap="studentCourseCompletionMap">
+        SELECT lp.student_id, <include refid="courseCompletionRateExpression"/> AS completion_rate
+        FROM lesson_progress lp
+        JOIN lessons l ON lp.lesson_id = l.id
+        WHERE l.course_id = #{courseId}
+          AND lp.student_id IN
+            <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">
+                #{studentId}
+            </foreach>
+        GROUP BY lp.student_id
+    </select>
 
     <!-- 学习热力图数据 -->
     <select id="getStudyHeatmapData" resultType="map">
@@ -280,6 +359,22 @@
         FROM lesson_progress
         WHERE student_id = #{studentId}
           AND updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+    </select>
+
+    <select id="selectDashboardWatchTime" resultMap="StudentDashboardWatchTimeMap">
+        SELECT COALESCE(SUM(watch_time), 0) AS total_seconds,
+               COALESCE(SUM(CASE WHEN updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+                                 THEN watch_time ELSE 0 END), 0) AS weekly_seconds
+        FROM lesson_progress WHERE student_id = #{studentId}
+    </select>
+
+    <select id="selectWeeklyWatchTime" resultMap="StudentWeeklyWatchTimeMap">
+        SELECT student_id, COALESCE(SUM(watch_time), 0) AS watch_time
+        FROM lesson_progress
+        WHERE updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+          AND student_id IN
+          <foreach collection="studentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY student_id
     </select>
 
     <!-- 教师所有课程的平均评分 -->

@@ -7,13 +7,13 @@
             {{ t('teacher.analytics.courseSelector.label') || '选择课程' }}
           </span>
           <glass-popover-select
-            v-model="selectedCourseId"
+            :model-value="selectedCourseId"
             :options="courseSelectOptions"
             :placeholder="t('teacher.analytics.selectCourse') as string"
             size="md"
             width="260px"
             :fullWidth="false"
-            @change="onCourseChange"
+            @change="onCourseSelection"
           />
           <div class="flex items-center gap-3">
             <Button variant="primary" class="whitespace-nowrap" :disabled="!selectedCourseId" @click="askAiForAnalytics">
@@ -263,7 +263,7 @@ import { useCourseStore } from '@/stores/course'
 import { useAuthStore } from '@/stores/auth'
 import { useUIStore } from '@/stores/ui'
 import { teacherApi } from '@/api/teacher.api'
-import type { CourseStudentPerformanceItem } from '@/types/teacher'
+import type { CourseStudentOption, CourseStudentPerformanceItem } from '@/types/teacher'
 import Card from '@/components/ui/Card.vue'
 import StartCard from '@/components/ui/StartCard.vue'
 import Button from '@/components/ui/Button.vue'
@@ -286,6 +286,7 @@ import { downloadCsv } from '@/utils/download'
 import { useCourseAssignmentsOptions } from '@/features/teacher/composables/useCourseAssignmentsOptions'
 import { debounce } from '@/shared/utils/debounce'
 import {
+  buildRadarStudentOptions,
   formatRadarArea,
   getRadarBadgeVariant,
   formatRadarBadgeLabel as formatRadarBadgeLabelByLocale,
@@ -303,12 +304,18 @@ const { t, n, locale } = useI18n()
 // 状态
 const selectedCourseId = ref<string | null>(null)
 const topStudents = ref<CourseStudentPerformanceItem[]>([])
-const radarStudentPool = ref<CourseStudentPerformanceItem[]>([])
+const radarStudentPool = ref<CourseStudentOption[]>([])
+const initialTopStudents = ref<CourseStudentPerformanceItem[]>([])
 const studentTotal = ref<number>(0)
 const rankingPage = ref(1)
 const rankingPageSize = ref(10)
 const rankingTotal = ref(0)
 const rankingLoading = ref(false)
+let rankingRequest = 0
+let courseChange = 0
+let radarRequest = 0
+let radarRequested = false
+let insightsRequest = 0
 const rankingPageOptions = [
   { label: '10', value: 10 },
   { label: '20', value: 20 },
@@ -324,9 +331,14 @@ const selectedStudentId = ref<string | null>(null)
 // Compare mode states
 const compareEnabled = ref<boolean>(false)
 const includeClassAvg = ref<'none'|'A'|'B'|'both'>('both')
-const { assignmentOptions, loadAssignments } = useCourseAssignmentsOptions(selectedCourseId, compareEnabled)
+const { assignmentOptions } = useCourseAssignmentsOptions(selectedCourseId, compareEnabled)
 const assignmentIdsA = ref<string[]>([])
 const assignmentIdsB = ref<string[]>([])
+watch(selectedCourseId, () => {
+  // A/B 作业集只对选中它们的课程有效。
+  assignmentIdsA.value = []
+  assignmentIdsB.value = []
+}, { flush: 'sync' })
 const insightsItems = ref<any[]>([])
 // 权重设置已废弃：保留后端接口但本页不再使用
 const radarIndicators = ref<{ name: string; max: number }[]>([])
@@ -394,28 +406,68 @@ const pickStudent = (studentId: string) => {
   })
 }
 
-const loadStudentRanking = async () => {
-  if (!selectedCourseId.value) {
+const loadStudentRanking = async (includeStudentPool = false) => {
+  const courseId = selectedCourseId.value
+  if (!courseId) {
     topStudents.value = []
     rankingTotal.value = 0
     return
   }
+  const request = ++rankingRequest
+  const requestPage = rankingPage.value
+  const requestSize = rankingPageSize.value
+  const change = courseChange
+  const isCourseCurrent = () => change === courseChange && selectedCourseId.value === courseId
+  const isCurrent = () => request === rankingRequest && isCourseCurrent() &&
+    rankingPage.value === requestPage && rankingPageSize.value === requestSize
   rankingLoading.value = true
   try {
-    const requestPage = rankingPage.value
-    const requestSize = rankingPageSize.value
-    const payload: any = await teacherApi.getCourseStudentPerformance(selectedCourseId.value, {
-      page: requestPage,
-      size: requestSize,
-      sortBy: 'radar'
-    } as any)
-    if (rankingPage.value !== requestPage || rankingPageSize.value !== requestSize) {
-      return
+    let items: CourseStudentPerformanceItem[] | undefined
+    let resolvedTotal = 0
+    // 首页只取当前页完整数据；下拉名单与首页共用同一次排序。
+    if (includeStudentPool && requestPage === 1) {
+      try {
+        const first = await teacherApi.getCourseStudentPerformance(courseId, {
+          page: 1, size: requestSize, sortBy: 'radar', includeStudentOptions: true
+        })
+        if (!isCourseCurrent()) return
+        const total = first?.total
+        if (Array.isArray(first?.items) && Number.isFinite(total) && total >= 0 &&
+          first.items.length === Math.min(total, requestSize)) {
+          items = normalizePerformanceItems(first.items)
+          resolvedTotal = total
+          initialTopStudents.value = items.slice(0, 10)
+        }
+        if (Array.isArray(first?.studentOptions) && Number.isFinite(total) &&
+          first.studentOptions.length === Math.min(total, 1000)) {
+          radarStudentPool.value = first.studentOptions.map(option => ({
+            studentId: option.studentId,
+            studentName: resolveUserDisplayName(option) || `#${option.studentId}`
+          }))
+        } else {
+          // 后端回滚或名单不完整时，兼容旧版大列表；失败也保留已取到的首页。
+          const legacy = await teacherApi.getCourseStudentPerformance(courseId, {
+            page: 1, size: 1000, sortBy: 'radar'
+          })
+          if (!isCourseCurrent()) return
+          if (Array.isArray(legacy?.items) && legacy.items.length === Math.min(legacy.total, 1000)) {
+            const legacyItems = normalizePerformanceItems(legacy.items)
+            radarStudentPool.value = legacyItems.map(({ studentId, studentName }) => ({ studentId, studentName }))
+            initialTopStudents.value = legacyItems.slice(0, 10)
+          }
+        }
+      } catch {
+        // 首次请求失败时，仍尝试通常的排行请求。
+      }
     }
-    const items = normalizePerformanceItems(payload?.items ?? [])
-    let resolvedTotal = items.length ?? 0
-    if (Number.isFinite(Number(payload?.total))) {
-      resolvedTotal = Number(payload?.total)
+    if (!isCurrent()) return
+    if (!items) {
+      const payload = await teacherApi.getCourseStudentPerformance(courseId, {
+        page: requestPage, size: requestSize, sortBy: 'radar'
+      })
+      if (!isCurrent()) return
+      items = normalizePerformanceItems(payload?.items ?? [])
+      resolvedTotal = Number.isFinite(Number(payload?.total)) ? Number(payload.total) : items.length
     }
     rankingTotal.value = Math.max(0, resolvedTotal)
     studentTotal.value = rankingTotal.value
@@ -426,6 +478,7 @@ const loadStudentRanking = async () => {
     }
     topStudents.value = items
   } catch (e: any) {
+    if (!isCurrent()) return
     topStudents.value = []
     rankingTotal.value = 0
     uiStore.showNotification({
@@ -434,28 +487,7 @@ const loadStudentRanking = async () => {
       message: e?.message || t('teacher.analytics.messages.refreshFailedMsg')
     })
   } finally {
-    rankingLoading.value = false
-  }
-}
-
-const loadRadarStudentPool = async () => {
-  if (!selectedCourseId.value) {
-    radarStudentPool.value = []
-    return
-  }
-  try {
-    const payload: any = await teacherApi.getCourseStudentPerformance(selectedCourseId.value, {
-      page: 1,
-      size: 1000,
-      sortBy: 'radar'
-    } as any)
-    radarStudentPool.value = normalizePerformanceItems(payload?.items ?? [])
-    if (!rankingTotal.value && Number.isFinite(Number(payload?.total))) {
-      rankingTotal.value = Number(payload?.total)
-      studentTotal.value = Number(payload?.total)
-    }
-  } catch {
-    radarStudentPool.value = []
+    if (request === rankingRequest) rankingLoading.value = false
   }
 }
 
@@ -473,20 +505,11 @@ const teacherCourses = computed(() => {
 })
 
 const courseSelectOptions = computed(() => teacherCourses.value.map((c: any) => ({ label: String(c.title || ''), value: String(c.id) })))
-// 学生下拉选项：对 1000 条 map 做简单缓存，避免频繁重算造成卡顿
-const studentOptionsCache = ref<{ key: string; options: Array<{ label: string; value: any }> }>({ key: '', options: [] })
-function studentListKey(list: CourseStudentPerformanceItem[]): string {
-  // 仅用 studentId 作为稳定 key，降低计算成本
-  return (list || []).map(s => String(s?.studentId ?? '')).join('|')
-}
-const studentSelectOptions = computed(() => {
-  const base = (radarStudentPool.value.length ? radarStudentPool.value : topStudents.value) as CourseStudentPerformanceItem[]
-  const k = `${String(locale.value)}::${studentListKey(base)}`
-  if (studentOptionsCache.value.key === k && studentOptionsCache.value.options.length) return studentOptionsCache.value.options
-  const options = [{ label: t('teacher.analytics.charts.selectStudent') as string, value: null as any }, ...base.map((s: CourseStudentPerformanceItem) => ({ label: s.studentName, value: String(s.studentId) }))]
-  studentOptionsCache.value = { key: k, options }
-  return options
-})
+const studentSelectOptions = computed(() => buildRadarStudentOptions(
+  radarStudentPool.value.length ? radarStudentPool.value : topStudents.value,
+  t('teacher.analytics.charts.selectStudent')
+))
+
 const assignmentSelectOptions = computed(() => assignmentOptions.value.map((a: { id: string; title: string }) => ({ label: a.title, value: String(a.id) })))
 
 const route = useRoute()
@@ -593,52 +616,58 @@ function scheduleReinitScoreDistribution() {
 // 删除课程表现图，保留接口位置以便后续启用
 
 const onCourseChange = async () => {
-  if (!selectedCourseId.value) return
+  const courseId = selectedCourseId.value
+  if (!courseId) return
+  const change = ++courseChange
+  const isCurrent = () => change === courseChange && selectedCourseId.value === courseId
   // 切换课程时重置本地总学生兜底值，避免显示上一个课程数据
   studentTotal.value = 0
   rankingTotal.value = 0
   if (rankingPage.value !== 1) rankingPage.value = 1
   topStudents.value = []
   radarStudentPool.value = []
-  // 同步URL query，统一入口 /teacher/analytics?courseId=
-  router.replace({ name: 'TeacherAnalytics', query: { courseId: selectedCourseId.value, studentId: selectedStudentId.value || undefined } })
-  teacherStore.fetchCourseAnalytics(selectedCourseId.value)
-  teacherStore.fetchClassPerformance(selectedCourseId.value)
+  initialTopStudents.value = []
+  void teacherStore.fetchCourseOverview(courseId)
   // 权重设置已废弃：不再初始化权重
-  await loadStudentRanking()
-  await loadRadarStudentPool()
-  const routeStudentId: any = (route.query as any)?.studentId || null
-  if (routeStudentId) {
-    selectedStudentId.value = String(routeStudentId)
-  }
-  nextTick(() => { 
+  await loadStudentRanking(true)
+  if (!isCurrent()) return
+  nextTick(() => {
+    if (!isCurrent()) return
     initCharts()
-    loadRadar()
+    ensureRadar()
   })
-  // 若开启对比，切课时同步加载作业列表，避免选项为空
-  if (compareEnabled.value && selectedCourseId.value) {
-    loadAssignments()
-  }
 }
 
-watch([rankingPage, rankingPageSize], ([newPage, newSize], [oldPage, oldSize]) => {
-  if (!selectedCourseId.value) return
+// 手动切课从班级开始，不将上一门课的学生带入新课程。
+const onCourseSelection = (value: string | number | boolean) => {
+  const courseId = String(value || '')
+  if (!courseId || courseId === selectedCourseId.value) return
+  selectedStudentId.value = null
+  selectedCourseId.value = courseId
+  void router.replace({ name: 'TeacherAnalytics', query: { ...route.query, courseId, studentId: undefined } })
+  void onCourseChange()
+}
+
+watch([selectedCourseId, rankingPage, rankingPageSize], ([courseId, newPage, newSize], [oldCourseId, oldPage, oldSize]) => {
+  // 切课入口已加载第一页；仅处理当前课程内的翻页。
+  if (!courseId || courseId !== oldCourseId) return
   if (newPage === oldPage && newSize === oldSize) return
   loadStudentRanking()
 })
 
 // 当路由中的 courseId 改变（例如从其它页面跳转）时，自动同步当前课程并刷新数据
 // 添加防重复触发：若 courseId 未实际改变则跳过
-watch(() => route.query.courseId, (cid, oldCid) => {
-  if (cid && String(cid) !== String(oldCid || '')) {
+watch(() => route.query.courseId, (cid) => {
+  if (cid && String(cid) !== selectedCourseId.value) {
+    selectedStudentId.value = typeof route.query.studentId === 'string' ? route.query.studentId : null
     selectedCourseId.value = String(cid)
-    onCourseChange()
+    void onCourseChange()
   }
 })
 
 // 当路由中的 studentId 改变时，自动选中该学生并刷新雷达图
 watch(() => route.query.studentId, (sid) => {
-  selectedStudentId.value = sid ? String(sid) : null
+  selectedStudentId.value = typeof sid === 'string' ? sid : null
   if (selectedCourseId.value) {
     scheduleRadarAndInsights()
   }
@@ -659,25 +688,23 @@ watch(selectedStudentId, () => {
 })
 
 watch(compareEnabled, () => {
-  if (compareEnabled.value) {
-    if (selectedCourseId.value) loadAssignments()
-  }
   scheduleRadarAndInsights()
 })
 
 const scheduleRadarAndInsights = debounce(() => {
   // 合并多处 watch 触发，避免同一次交互下重复请求
-  try { loadRadar() } catch {}
+  try { ensureRadar() } catch {}
   try { loadInsights() } catch {}
 }, 120)
 
 const exportReport = async () => {
-  if (!selectedCourseId.value) {
+  const courseId = selectedCourseId.value
+  if (!courseId) {
     return uiStore.showNotification({ type: 'warning', title: t('teacher.analytics.messages.chooseCourse'), message: t('teacher.analytics.messages.chooseCourseMsg') })
   }
   try {
-    const res = await teacherApi.exportCourseStudents(selectedCourseId.value)
-    downloadCsv(res as any, `course_${selectedCourseId.value}_students.csv`)
+    const res = await teacherApi.exportCourseStudents(courseId)
+    downloadCsv(res as any, `course_${courseId}_students.csv`)
   } catch (e: any) {
     uiStore.showNotification({ type: 'error', title: t('teacher.analytics.messages.exportFailed'), message: e?.message || t('teacher.analytics.messages.exportFailedMsg') })
   }
@@ -694,16 +721,20 @@ onMounted(async () => {
   }
   await courseStore.fetchCourses({ page: 1, size: 100 })
   const routeCourseId = (route.query as any)?.courseId || (route.params as any)?.id || null
-  const routeStudentId = (route.query as any)?.studentId || null
+  const routeStudentId = typeof route.query.studentId === 'string' ? route.query.studentId : null
   if (routeCourseId) {
     selectedCourseId.value = String(routeCourseId)
   } else if (teacherCourses.value.length) {
     selectedCourseId.value = String(teacherCourses.value[0].id)
   }
-  if (routeStudentId) {
-    selectedStudentId.value = String(routeStudentId)
+  selectedStudentId.value = routeStudentId
+  if (selectedCourseId.value && !route.query.courseId) {
+    void router.replace({
+      name: 'TeacherAnalytics',
+      query: { ...route.query, courseId: selectedCourseId.value, studentId: routeStudentId || undefined }
+    })
   }
-  onCourseChange()
+  void onCourseChange()
   window.addEventListener('resize', resizeCharts)
   // 监听浅/深色切换，自动重建饼图以应用主题色
   // 使用全局主题事件，避免每个页面/组件都创建 MutationObserver 造成抖动
@@ -716,6 +747,10 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  ++courseChange
+  ++rankingRequest
+  ++radarRequest
+  ++insightsRequest
   scoreDistributionChart?.dispose()
   window.removeEventListener('resize', resizeCharts)
   if (darkObserver) { try { darkObserver.disconnect() } catch {}; darkObserver = null }
@@ -726,7 +761,7 @@ const askAiForAnalytics = () => {
   if (!selectedCourseId.value) return
   const ca = safeCourseAnalytics.value
   const dist: any[] = (teacherStore.classPerformance as any)?.gradeDistribution || []
-  const rankingSource = radarStudentPool.value.length ? radarStudentPool.value : topStudents.value
+  const rankingSource = initialTopStudents.value.length ? initialTopStudents.value : topStudents.value
   const top = (rankingSource || []).slice(0, 10).map(s => ({
     studentId: s.studentId,
     studentName: s.studentName,
@@ -766,8 +801,9 @@ function buildRadarSingleParams(): any {
   return params
 }
 
-async function loadRadarSingle() {
+async function loadRadarSingle(isCurrent: () => boolean) {
   const r: any = await teacherApi.getAbilityRadar(buildRadarSingleParams())
+  if (!isCurrent()) return
   const data: any = r?.data?.data ?? r?.data ?? r
   setRadarDimensions(data?.dimensions || [])
   const student = normalizeScores(data?.studentScores)
@@ -788,7 +824,7 @@ function buildRadarCompareBody(): any {
   }
 }
 
-async function loadRadarCompare() {
+async function loadRadarCompare(isCurrent: () => boolean) {
   if (!selectedStudentId.value) {
     uiStore.showNotification({
       type: 'warning',
@@ -798,6 +834,7 @@ async function loadRadarCompare() {
     return
   }
   const r: any = await teacherApi.postAbilityRadarCompare(buildRadarCompareBody())
+  if (!isCurrent()) return
   const data: any = r?.data?.data ?? r?.data ?? r
   setRadarDimensions(data?.dimensions || [])
 
@@ -813,15 +850,35 @@ async function loadRadarCompare() {
   radarSeries.value = series
 }
 
+// 一旦选择发生变化，即使下一次加载尚在防抖等待，也不再显示或接受之前的雷达图。
+watch(() => JSON.stringify(compareEnabled.value
+  ? ['compare', buildRadarCompareBody()]
+  : ['single', buildRadarSingleParams()]), () => {
+  ++radarRequest
+  radarRequested = false
+  setRadarDimensions([])
+  radarSeries.value = []
+}, { flush: 'sync' })
+
+// 排行加载完成、防抖和下拉框可能触发同一轮选择。只合并自动加载，手动刷新仍直接请求。
+function ensureRadar() {
+  if (!radarRequested) void loadRadar()
+}
+
 const loadRadar = async () => {
+  if (!selectedCourseId.value) return
+  radarRequested = true
+  const request = ++radarRequest
+  const isCurrent = () => request === radarRequest
   try {
-    if (!selectedCourseId.value) return
     if (!compareEnabled.value) {
-      await loadRadarSingle()
+      await loadRadarSingle(isCurrent)
     } else {
-      await loadRadarCompare()
+      await loadRadarCompare(isCurrent)
     }
   } catch (e: any) {
+    if (!isCurrent()) return
+    radarRequested = false
     uiStore.showNotification({ type: 'error', title: t('teacher.analytics.messages.refreshFailed'), message: e?.message || t('teacher.analytics.messages.refreshFailedMsg') })
   }
 }
@@ -832,23 +889,17 @@ const onRefreshAnalytics = async () => {
 }
 
 const exportAnalytics = async () => {
-  if (!selectedCourseId.value) return
+  // 文件名和请求必须使用点击时的同一组选项。
+  const courseId = selectedCourseId.value
+  const studentId = selectedStudentId.value
+  if (!courseId) return
   if (compareEnabled.value) {
-    if (!selectedStudentId.value) return
-    const body: any = {
-      courseId: selectedCourseId.value,
-      studentId: selectedStudentId.value,
-      includeClassAvg: includeClassAvg.value,
-    }
-    if (assignmentIdsA.value?.length) body.assignmentIdsA = assignmentIdsA.value
-    if (assignmentIdsB.value?.length) body.assignmentIdsB = assignmentIdsB.value
-    const res = await teacherApi.exportAbilityRadarCompareCsv(body)
-    downloadCsv(res as any, `radar_compare_${selectedCourseId.value}_${selectedStudentId.value}.csv`)
+    if (!studentId) return
+    const res = await teacherApi.exportAbilityRadarCompareCsv(buildRadarCompareBody())
+    downloadCsv(res, `radar_compare_${courseId}_${studentId}.csv`)
   } else {
-    const params: any = { courseId: selectedCourseId.value }
-    if (selectedStudentId.value) params.studentId = selectedStudentId.value
-    const res = await teacherApi.exportAbilityRadarCsv(params)
-    downloadCsv(res as any, `radar_${selectedCourseId.value}.csv`)
+    const res = await teacherApi.exportAbilityRadarCsv({ courseId, ...(studentId ? { studentId } : {}) })
+    downloadCsv(res, `radar_${courseId}.csv`)
   }
 }
 
@@ -869,13 +920,21 @@ function buildInsightsBody(): any {
   return base
 }
 
+// 切换分析对象时立即清空旧解析，不等待下一次防抖请求。
+watch(() => JSON.stringify([compareEnabled.value, buildInsightsBody()]), () => {
+  ++insightsRequest
+  insightsItems.value = []
+}, { flush: 'sync' })
+
 const loadInsights = async () => {
+  if (!selectedCourseId.value || !selectedStudentId.value) return
+  const request = ++insightsRequest
   try {
-    if (!selectedCourseId.value || !selectedStudentId.value) return
     const r: any = await teacherApi.postAbilityDimensionInsights(buildInsightsBody())
+    if (request !== insightsRequest) return
     insightsItems.value = (r?.data?.data?.items ?? r?.data?.items ?? r?.items ?? []) as any[]
   } catch {
-    insightsItems.value = []
+    if (request === insightsRequest) insightsItems.value = []
   }
 }
 

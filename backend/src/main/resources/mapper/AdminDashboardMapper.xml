@@ -108,22 +108,22 @@
                             CAST(JSON_UNQUOTE(COALESCE(
                                     JSON_EXTRACT(r.dimension_scores, '$.moral_reasoning'),
                                     JSON_EXTRACT(r.dimension_scores, '$.MORAL_COGNITION'),
-                                    JSON_EXTRACT(r.dimension_scores, '$.道德认知')
+                                    JSON_EXTRACT(r.dimension_scores, '$."道德认知"')
                                 )) AS DECIMAL(10,4)) AS moral_raw,
                             CAST(JSON_UNQUOTE(COALESCE(
                                     JSON_EXTRACT(r.dimension_scores, '$.attitude'),
                                     JSON_EXTRACT(r.dimension_scores, '$.LEARNING_ATTITUDE'),
-                                    JSON_EXTRACT(r.dimension_scores, '$.学习态度')
+                                    JSON_EXTRACT(r.dimension_scores, '$."学习态度"')
                                 )) AS DECIMAL(10,4)) AS attitude_raw,
                             CAST(JSON_UNQUOTE(COALESCE(
                                     JSON_EXTRACT(r.dimension_scores, '$.ability'),
                                     JSON_EXTRACT(r.dimension_scores, '$.LEARNING_ABILITY'),
-                                    JSON_EXTRACT(r.dimension_scores, '$.学习能力')
+                                    JSON_EXTRACT(r.dimension_scores, '$."学习能力"')
                                 )) AS DECIMAL(10,4)) AS ability_raw,
                             CAST(JSON_UNQUOTE(COALESCE(
                                     JSON_EXTRACT(r.dimension_scores, '$.strategy'),
                                     JSON_EXTRACT(r.dimension_scores, '$.LEARNING_METHOD'),
-                                    JSON_EXTRACT(r.dimension_scores, '$.学习方法')
+                                    JSON_EXTRACT(r.dimension_scores, '$."学习方法"')
                                 )) AS DECIMAL(10,4)) AS method_raw
                      FROM ability_reports r
                               JOIN users u ON u.id = r.student_id

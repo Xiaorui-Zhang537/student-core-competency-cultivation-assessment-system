@@ -73,8 +73,8 @@
       class="mt-4"
       :title="String(t('common.error') || '加载失败')"
       :message="error"
-      :actionText="String(t('common.retry') || '重试')"
-      @action="reload"
+      :retry-label="String(t('common.retry') || '重试')"
+      @retry="reload"
     />
 
     <div v-if="tab === 'posts'" class="mt-4 space-y-4">

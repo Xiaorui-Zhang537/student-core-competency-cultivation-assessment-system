@@ -280,6 +280,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
                 .title((String) m.get("title"))
                 .description((String) m.get("description"))
                 .category((String) m.get("category"))
+                .difficulty((String) m.get("difficulty"))
                 .coverImageUrl((String) m.get("coverImageUrl"))
                 .teacherName((String) m.get("teacherName"))
                 .progress(castDouble(m.get("progress")))
@@ -321,17 +322,17 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     @Override
     public int syncStudentCourseProgress(Long studentId) {
         logger.info("批量同步学生课程进度: studentId={}", studentId);
-        List<Course> courses = courseMapper.selectCoursesByStudentId(studentId);
+        List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);
         int updated = 0;
-        if (courses != null) {
-            for (Course c : courses) {
+        if (courseIds != null) {
+            for (Long courseId : courseIds) {
                 try {
-                    java.math.BigDecimal rate = lessonProgressMapper.calculateCourseCompletionRate(studentId, c.getId());
+                    java.math.BigDecimal rate = lessonProgressMapper.calculateCourseCompletionRate(studentId, courseId);
                     double pct = rate == null ? 0.0 : rate.doubleValue();
-                    enrollmentMapper.updateProgress(studentId, c.getId(), pct);
+                    enrollmentMapper.updateProgress(studentId, courseId, pct);
                     updated++;
                 } catch (Exception e) {
-                    logger.warn("同步课程进度失败: courseId={}, studentId={}", c.getId(), studentId, e);
+                    logger.warn("同步课程进度失败: courseId={}, studentId={}", courseId, studentId, e);
                 }
             }
         }

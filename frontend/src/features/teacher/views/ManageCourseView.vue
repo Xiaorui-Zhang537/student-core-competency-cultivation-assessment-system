@@ -210,7 +210,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount, computed } from 'vue';
 import { useCourseStore } from '@/stores/course';
 import { useAuthStore } from '@/stores/auth';
 import { useRouter, useRoute } from 'vue-router';
@@ -299,6 +299,13 @@ const uploadHeaders = {
 
 // 封面预览：支持外链URL与受保护预览（以blob方式加载避免<img>不带Authorization）
 const coverSrcMap = reactive<Record<string, string>>({});
+// 只合并进行中的预览；失败后，下次渲染仍可重试。
+const pendingCovers = new Set<string>();
+let coversActive = true;
+onBeforeUnmount(() => {
+  coversActive = false;
+  for (const url of Object.values(coverSrcMap)) URL.revokeObjectURL(url);
+});
 const isHttpUrl = (v?: string) => !!v && /^(http|https):\/\//i.test(v);
 const getCoverSrc = (course: Course) => {
   const v: any = (course as any).coverImage;
@@ -307,16 +314,20 @@ const getCoverSrc = (course: Course) => {
   if (isHttpUrl(v)) return '';
   const key = String(v);
   if (coverSrcMap[key]) return coverSrcMap[key];
+  if (!coversActive || pendingCovers.has(key)) return '';
+  pendingCovers.add(key);
   // 延迟加载blob
   apiClient
     .get(`/files/${encodeURIComponent(key)}/preview`, { responseType: 'blob' })
     .then((res) => {
+      if (!coversActive) return;
       const url = URL.createObjectURL(res as any);
       coverSrcMap[key] = url;
     })
     .catch(() => {
       // ignore
-    });
+    })
+    .finally(() => pendingCovers.delete(key));
   return '';
 };
 
@@ -349,10 +360,16 @@ const statusClass = (status: string) => {
     }
 }
 
+const courseStatusKeys: Record<string, string> = {
+  DRAFT: 'teacher.courses.status.draft',
+  PUBLISHED: 'teacher.courses.status.published',
+  ARCHIVED: 'teacher.courses.status.archived',
+}
+
 const statusText = (status: string) => {
   const normalized = (status || '').toUpperCase()
-  const map: Record<string, string> = { DRAFT: t('teacher.courses.status.draft'), PUBLISHED: t('teacher.courses.status.published'), ARCHIVED: t('teacher.courses.status.archived') }
-  return map[normalized] || status || t('teacher.courses.status.unknown')
+  const labelKey = courseStatusKeys[normalized]
+  return (typeof labelKey === 'string' ? t(labelKey) : labelKey) || status || t('teacher.courses.status.unknown')
 }
 
 const statusBadgeClass = (status: string) => {
@@ -398,35 +415,39 @@ function toTagList(course: any): string[] {
   return []
 }
 
+const courseTagKeys: Record<string, string> = {
+  beginner: 'teacher.courses.tagOptions.beginner',
+  intermediate: 'teacher.courses.tagOptions.intermediate',
+  advanced: 'teacher.courses.tagOptions.advanced',
+  exam: 'teacher.courses.tagOptions.examPrep',
+  examprep: 'teacher.courses.tagOptions.examPrep',
+  practice: 'teacher.courses.tagOptions.practice'
+}
+
 function localizeTag(tag: string): string {
   const key = tag.toLowerCase()
-  const dict: Record<string, string> = {
-    beginner: t('teacher.courses.tagOptions.beginner') as string,
-    intermediate: t('teacher.courses.tagOptions.intermediate') as string,
-    advanced: t('teacher.courses.tagOptions.advanced') as string,
-    exam: t('teacher.courses.tagOptions.examPrep') as string,
-    examprep: t('teacher.courses.tagOptions.examPrep') as string,
-    practice: t('teacher.courses.tagOptions.practice') as string
-  }
-  return dict[key] || tag
+  const labelKey = courseTagKeys[key]
+  return (typeof labelKey === 'string' ? t(labelKey) : labelKey) || tag
+}
+
+const courseCategoryKeys: Record<string, string> = {
+  programming: 'teacher.courseEdit.form.categoryOptions.programming',
+  design: 'teacher.courseEdit.form.categoryOptions.design',
+  business: 'teacher.courseEdit.form.categoryOptions.business',
+  marketing: 'teacher.courseEdit.form.categoryOptions.marketing',
+  language: 'teacher.courseEdit.form.categoryOptions.language',
+  science: 'teacher.courseEdit.form.categoryOptions.science',
+  art: 'teacher.courseEdit.form.categoryOptions.art',
+  'liberal-arts': 'teacher.courses.category.liberalArts',
+  engineering: 'teacher.courses.category.engineering',
+  'science-college': 'teacher.courses.category.science',
+  other: 'teacher.courses.category.other'
 }
 
 function localizeCategory(cat?: string): string {
   const key = String(cat || '').toLowerCase()
-  const map: Record<string, string> = {
-    programming: t('teacher.courseEdit.form.categoryOptions.programming') as string,
-    design: t('teacher.courseEdit.form.categoryOptions.design') as string,
-    business: t('teacher.courseEdit.form.categoryOptions.business') as string,
-    marketing: t('teacher.courseEdit.form.categoryOptions.marketing') as string,
-    language: t('teacher.courseEdit.form.categoryOptions.language') as string,
-    science: t('teacher.courseEdit.form.categoryOptions.science') as string,
-    art: t('teacher.courseEdit.form.categoryOptions.art') as string,
-    'liberal-arts': t('teacher.courses.category.liberalArts') as string,
-    engineering: t('teacher.courses.category.engineering') as string,
-    'science-college': t('teacher.courses.category.science') as string,
-    other: t('teacher.courses.category.other') as string
-  }
-  return map[key] || cat || ''
+  const labelKey = courseCategoryKeys[key]
+  return (typeof labelKey === 'string' ? t(labelKey) : labelKey) || cat || ''
 }
 
 function statusVariant(status: string): 'success' | 'warning' | 'secondary' {
@@ -626,8 +647,8 @@ const applyFilters = debounce(fetchTeacherCourses, 300);
 
 // 展示用排序（按难度）
 const displayedCourses = computed(() => {
-  const list = Array.isArray(courseStore.courses) ? [...courseStore.courses] : []
-  if (difficultyOrder.value === 'none') return list
+  const list = Array.isArray(courseStore.courses) ? courseStore.courses : []
+  if (difficultyOrder.value === 'none' || list.length < 2) return [...list]
   const rank = (d?: string) => {
     const v = String(d || '').toLowerCase()
     if (v.startsWith('beginner') || v.includes('入门') || v.includes('初级')) return 1
@@ -635,12 +656,12 @@ const displayedCourses = computed(() => {
     if (v.startsWith('advanced') || v.includes('高级')) return 3
     return 0
   }
-  list.sort((a: any, b: any) => {
-    const ra = rank((a.difficulty || (a as any).level))
-    const rb = rank((b.difficulty || (b as any).level))
-    return difficultyOrder.value === 'asc' ? (ra - rb) : (rb - ra)
-  })
-  return list
+  // 四个固定难度分组，每门课程只判定一次；同级始终保留当前页顺序。
+  const groups: (typeof list)[] = [[], [], [], []]
+  for (const course of list) {
+    groups[rank(course.difficulty || (course as any).level)].push(course)
+  }
+  return (difficultyOrder.value === 'asc' ? groups : groups.reverse()).flat()
 })
 
 const clearFilters = () => {

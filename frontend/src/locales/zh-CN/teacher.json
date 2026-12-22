@@ -31,6 +31,11 @@
 					"unknown": "未知"
 				}
 			},
+			"errors": {
+				"courses": "课程列表加载失败",
+				"analytics": "课程统计加载失败",
+				"performance": "班级成绩分布加载失败"
+			},
 			"empty": {
 				"title": "请选择一门课程",
 				"description": "选择一门课程后，将显示相关的统计数据与图表"
@@ -329,6 +334,7 @@
 			"subtitle": "查看并前往评分",
                         "back": "返回作业",
                         "loading": "正在加载...",
+                        "rosterUnavailable": "课程学生名单加载失败，当前列表可能缺少部分学生。",
                         "retry": "重试",
                         "searchPlaceholder": "搜索学生姓名",
                         "empty": "暂无提交",
@@ -490,6 +496,7 @@
 				"aiApplied": "AI建议已应用",
 				"aiAppliedMsg": "已将AI评分建议填入表单",
 				"filePreview": "文件预览",
+				"attachmentMismatch": "找不到与显示文件名对应的附件，请刷新后重试。",
 				"downloading": "下载开始",
 				"draftSaved": "草稿已保存",
 				"draftSavedMsg": "评分草稿已保存",

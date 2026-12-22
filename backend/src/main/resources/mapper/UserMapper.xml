@@ -67,6 +67,12 @@
         WHERE id = #{id} AND deleted = false
     </select>
 
+    <select id="selectStudentGradeTeacher" parameterType="long" resultMap="UserResultMap">
+        SELECT id, nickname, username
+        FROM users
+        WHERE id = #{id} AND deleted = false
+    </select>
+
     <!-- 根据课程ID查询学生（高级筛选/排序 - 预留扩展，当前仅实现关键字与排序字段白名单） -->
     <select id="selectStudentsByCourseIdAdvanced" resultMap="UserResultMap">
         SELECT <include refid="aliasedUserColumns"/>
@@ -232,6 +238,13 @@
         ORDER BY e.enrolled_at DESC
     </select>
 
+    <select id="countAnalyticsCourseStudents" parameterType="long" resultType="int">
+        SELECT COUNT(*)
+        FROM users u
+        INNER JOIN enrollments e ON u.id = e.student_id
+        WHERE e.course_id = #{courseId} AND u.deleted = false AND e.status IN ('active','completed')
+    </select>
+
     <!-- 判定是否为课程学生（active/completed 状态） -->
     <select id="isStudentInCourse" resultType="int">
         SELECT COUNT(1)
@@ -255,6 +268,19 @@
               OR u.student_no LIKE #{keyword}
               OR u.teacher_no LIKE #{keyword}
           )
+        ORDER BY e.enrolled_at DESC
+    </select>
+
+    <!-- 聊天联系人只需四个展示字段，学号和工号仅用于搜索。 -->
+    <select id="selectTeacherContactStudents" resultType="com.noncore.assessment.mapper.projection.TeacherContactStudent">
+        SELECT u.id, u.username, u.nickname, u.avatar
+        FROM users u
+        INNER JOIN enrollments e ON u.id = e.student_id
+        WHERE e.course_id = #{courseId} AND u.deleted = false AND e.status IN ('active','completed')
+        <if test="keyword != null">
+          AND (u.nickname LIKE #{keyword} OR u.username LIKE #{keyword}
+               OR u.student_no LIKE #{keyword} OR u.teacher_no LIKE #{keyword})
+        </if>
         ORDER BY e.enrolled_at DESC
     </select>
 
@@ -314,6 +340,15 @@
         WHERE deleted = false AND updated_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)
         ORDER BY updated_at DESC
         LIMIT #{limit}
+    </select>
+
+    <select id="selectCourseRosterUsersByIds" resultType="com.noncore.assessment.mapper.projection.CourseRosterUser">
+        SELECT id, username, nickname, avatar, student_no AS studentNo, first_name AS firstName, last_name AS lastName
+        FROM users
+        WHERE deleted = false AND id IN
+        <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
     </select>
 
     <!-- 根据ID列表查询用户 -->

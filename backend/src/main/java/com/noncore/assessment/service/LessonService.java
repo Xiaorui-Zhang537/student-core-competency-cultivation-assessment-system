@@ -99,6 +99,9 @@ public interface LessonService {
      */
     boolean markLessonCompleted(Long studentId, Long lessonId);
 
+    /** 显式取消课节完成；与普通播放进度更新区分。 */
+    boolean markLessonIncomplete(Long studentId, Long lessonId);
+
     /**
      * 获取学生在课程中的所有章节进度
      *

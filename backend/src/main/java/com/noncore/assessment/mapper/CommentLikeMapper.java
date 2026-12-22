@@ -3,6 +3,8 @@ package com.noncore.assessment.mapper;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.List;
+
 /**
  * 评论点赞Mapper接口
  *
@@ -37,6 +39,9 @@ public interface CommentLikeMapper {
      * @return 存在数量
      */
     Integer selectByCommentIdAndUserId(@Param("commentId") Long commentId, @Param("userId") Long userId);
+
+    /** 当前用户在指定评论中点赞过的编号。 */
+    List<Long> selectLikedCommentIds(@Param("commentIds") List<Long> commentIds, @Param("userId") Long userId);
 
     /**
      * 统计评论的点赞数
