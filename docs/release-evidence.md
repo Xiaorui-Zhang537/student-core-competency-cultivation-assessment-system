@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 12:17（香港时间）
+## 当前候选：2026-12-22 13:18（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50977160117/job/157376274897) 固定 #5 `81973743e41bcdf36e10b6a4a875956f2e3df33d`、工作流 `22b698ccd6397aba82808ca07a67c37e55b0ed0f`、组合树 `cc7f47df1064f802c872805e6a29e75ccb8ec65d`，前端 210 文件清单 SHA-256 为 `5a636ed1fd2718ae7c4bcfdca1e9316d3b21598d2f9f96283527707309ef3bed`。
+
+- 教师和管理员分析页共享学生选项构建，移除仅按学生编号和语言判断命中的手写缓存。同一批学生名称刷新后，下拉选项及选中标签随数据更新，保持原排序、空选项、教师完整名单优先及回退规则。[合成浏览器对照](../scripts/engineering/full-candidate-mysql/analytics-student-option-labels.cjs) 前后各 5 组，覆盖两角色当前页、完整名单、空名单及语言更新（含同语言更新）；名称刷新只发原有排行请求，四组既有学生切换检查通过。独立 Vue 响应式计数中，1,000 条选项首次编号读取 2,000→1,000，连续四次无变动读取合计 1,000→0；同编号替换仍读取 1,000 次并正确刷新名称。不代表生产延迟或所有情况下的分配开销下降。
+- 54 项 Java、26 项 Python、原有 27 条浏览器检查及追加专项通过，包含新增师生两角色冒烟；隔离 MySQL 8.4.13 冷恢复含启动 20.2 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 12:17（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50968590355/job/157348155703) 固定 #5 `ddd7855a61883b997f38ee1ea31075420c184a45`、工作流 `a2ef194bd8701f07d7dc3ccddd4f6c8384851a92`、组合树 `a1597d722911ada9c6ed8f8c5c4887475c3c1a9a`，前端 210 文件清单 SHA-256 为 `5722d8b249c3b74ec0b0afbaf8b14fef4bcac7aecc0188adf5c08aa5d9a9453a`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、原有 27 条浏览器检查及追加专项通过，包含新增四个冒烟场景。隔离 MySQL 8.4.13 冷恢复含启动 14.9 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
 - 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 11:25（香港时间）
+## 较早候选：2026-12-22 11:25（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50960534982/job/157321596790) 固定 #5 `cce416af786af030b972cfdb684abab360b6216d`、工作流 `7a7c9500187a32d61b6e1ed159625fed384adcfb`、组合树 `24c37ea4eaaee1cd102ec59831dc98f61753f27e`，前端 210 文件清单 SHA-256 为 `41cd4fde7f1038c5a45fd44e141dc23b0851baecff96513f13c100fd86bbde4c`。
 
