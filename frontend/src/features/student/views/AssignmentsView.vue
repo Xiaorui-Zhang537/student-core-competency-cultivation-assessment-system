@@ -319,14 +319,12 @@ watch([filters, onlyPending], () => {
   else void loadList()
 }, { deep: true })
 
-onMounted(async () => {
+onMounted(() => {
   const initialCourseId = String(route.query.courseId || '')
-  if (initialCourseId) {
-    filters.value.courseId = initialCourseId
-  }
-  await loadCourses()
-  // 课程直达或等待课程选项期间的筛选，已由 filters 等监听器触发。
-  if (listVersion === 0) await loadList()
+  // 课程选项不影响作业查询；课程直达时仍由筛选监听器只加载一次。
+  void loadCourses()
+  if (initialCourseId) filters.value.courseId = initialCourseId
+  else void loadList()
 })
 
 onBeforeUnmount(() => {
