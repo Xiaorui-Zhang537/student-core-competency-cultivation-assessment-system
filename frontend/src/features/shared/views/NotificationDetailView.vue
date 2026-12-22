@@ -138,6 +138,7 @@ const isTeacher = computed(() => base.value === '/teacher')
 const isZh = computed(() => String(locale.value || '').toLowerCase().startsWith('zh'))
 
 let generation = 0
+let relatedNavigation = 0
 async function loadDetail() {
   const request = ++generation
   const isCurrent = () => request === generation && String(route.params.id) === id
@@ -152,7 +153,7 @@ async function loadDetail() {
   }
 }
 onMounted(loadDetail)
-onBeforeUnmount(() => { ++generation })
+onBeforeUnmount(() => { ++generation; ++relatedNavigation })
 
 // ---- 类型相关计算属性 ----
 const nType = computed(() => String(notification.value?.type || '').toLowerCase())
@@ -279,11 +280,13 @@ const formatDetailTime = (timestamp: string) => {
 const markRead = async () => {
   if (notification.value && String(route.params.id) === id) await notificationsStore.markAsRead(id)
 }
-const goCenter = () => { router.push(`${base.value}/notifications`) }
+const goCenter = () => { ++relatedNavigation; router.push(`${base.value}/notifications`) }
 
 const goRelated = async () => {
   const n: any = notification.value
   if (!n) return
+  const intent = ++relatedNavigation
+  const origin = route.path
   const rt = String(n.relatedType || '').toLowerCase()
   const tp = String(n.type || '').toLowerCase()
 
@@ -343,7 +346,8 @@ const goRelated = async () => {
     } catch { return '' }
   }
 
-  switch (rt || tp) {
+  const kind = rt || tp
+  switch (kind) {
     case 'goal_deadline':
     case 'goal_overdue':
       if (base.value === '/student') {
@@ -358,16 +362,15 @@ const goRelated = async () => {
     case 'assignment_updated':
     case 'assignment_returned':
     case 'assignment_deadline':
-    case 'deadline_reminder': {
-      const aid = await resolveAssignmentId()
-      if (aid) { router.push(isTeacher.value ? `${base.value}/assignments/${aid}/submissions` : `${base.value}/assignments/${aid}/submit`); return }
-      break
-    }
+    case 'deadline_reminder':
     case 'grade':
     case 'grade_published': {
       const aid = await resolveAssignmentId()
+      // 只处理当前详情页最近一次点击，离开或重开后不再跳转。
+      if (intent !== relatedNavigation || route.path !== origin || !notification.value) return
       if (aid) { router.push(isTeacher.value ? `${base.value}/assignments/${aid}/submissions` : `${base.value}/assignments/${aid}/submit`); return }
-      router.push(`${base.value}/assignments`); return
+      if (kind === 'grade' || kind === 'grade_published') { router.push(`${base.value}/assignments`); return }
+      break
     }
     case 'course':
     case 'course_update':
