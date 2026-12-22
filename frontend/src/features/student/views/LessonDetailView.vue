@@ -153,13 +153,21 @@
         <!-- 笔记 -->
         <card padding="md" class="" tint="secondary">
           <h4 class="font-medium mb-4">{{ t('student.courses.note') || '学习笔记' }}</h4>
-          <glass-textarea v-model="notes" :rows="4" :placeholder="t('student.courses.notePh') || '记录你的要点...'" />
-          <div class="mt-2 flex justify-end">
-            <Button size="sm" variant="purple" :loading="saving" @click="saveNotes">
-              <template #icon>
-                <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M7.629 13.707L3.586 9.664l1.414-1.414 2.629 2.629 7.071-7.071 1.414 1.414-8.485 8.485a1 1 0 01-1.414 0z"/></svg>
-              </template>
-              {{ t('student.courses.save') || '保存' }}
+          <template v-if="notesState === 'ready'">
+            <glass-textarea v-model="notes" :rows="4" :placeholder="t('student.courses.notePh') || '记录你的要点...'" />
+            <div class="mt-2 flex justify-end">
+              <Button size="sm" variant="purple" :loading="saving" @click="saveNotes">
+                <template #icon>
+                  <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path d="M7.629 13.707L3.586 9.664l1.414-1.414 2.629 2.629 7.071-7.071 1.414 1.414-8.485 8.485a1 1 0 01-1.414 0z"/></svg>
+                </template>
+                {{ t('student.courses.save') || '保存' }}
+              </Button>
+            </div>
+          </template>
+          <div v-else class="space-y-2">
+            <p role="status" class="text-sm">{{ t('student.lesson.notesUnavailable') }}</p>
+            <Button size="sm" variant="outline" :loading="notesState === 'loading'" @click="loadNotes(String(lesson.id))">
+              {{ t('common.retry') }}
             </Button>
           </div>
         </card>
@@ -259,6 +267,7 @@ const relatedAssignments = computed(() => {
   return list.filter((a: any) => String(a.lessonId || '') === lid)
 })
 const notes = ref('')
+const notesState = ref<'idle' | 'loading' | 'ready' | 'failed'>('idle')
 const saving = ref(false)
 const lessonRating = ref(0)
 const savedLessonRating = ref(0)
@@ -410,12 +419,7 @@ async function loadAll(lessonId: string) {
     // 先读取后端持久化进度，避免初次进入显示为 0 的闪烁
     try { await syncStoredProgressOnce(String(lessonId)) } catch {}
     if (!lessonActive) return
-    try {
-      const noteResp: any = await lessonApi.getLessonNotes(String(lessonId))
-      notes.value = String(noteResp?.data?.notes || noteResp?.notes || '')
-    } catch {
-      notes.value = ''
-    }
+    await loadNotes(lessonId)
     if (!lessonActive) return
     // 成功时使用同一清单渲染和初始化阅读状态；仅在读取失败时再试一次。
     let materialList: any[] | undefined
@@ -592,8 +596,23 @@ async function syncStoredProgressOnce(lessonId: string) {
   } catch {}
 }
 
+async function loadNotes(lessonId: string) {
+  if (!lessonActive || notesState.value === 'loading' || notesState.value === 'ready') return
+  notesState.value = 'loading'
+  try {
+    const response: any = await lessonApi.getLessonNotes(lessonId)
+    const saved = response?.data?.notes ?? response?.notes
+    if (typeof saved !== 'string') throw new Error('Invalid lesson notes')
+    if (!lessonActive) return
+    notes.value = saved
+    notesState.value = 'ready'
+  } catch {
+    if (lessonActive) notesState.value = 'failed'
+  }
+}
+
 async function saveNotes() {
-  if (!lesson.value?.id) return
+  if (!lesson.value?.id || notesState.value !== 'ready') return
   saving.value = true
   try {
     await lessonApi.addLessonNotes(String(lesson.value.id), notes.value.trim())

@@ -188,6 +188,7 @@
     "loadFailed": "暂时无法加载这节课。",
     "videoTitle": "视频",
     "materialsTitle": "资料",
+    "notesUnavailable": "未能读取你的笔记，请重试后再编辑。",
     "materialsLoadFailed": "课时资料暂时无法加载，请刷新后重试。",
     "prev": "上一节",
     "next": "下一节",

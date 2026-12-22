@@ -187,6 +187,7 @@
     "loadFailed": "Could not load this lesson.",
     "videoTitle": "Video",
     "materialsTitle": "Materials",
+    "notesUnavailable": "Could not load your notes. Retry before editing.",
     "materialsLoadFailed": "Could not load lesson materials. Refresh the page to try again.",
     "prev": "Previous",
     "next": "Next",
