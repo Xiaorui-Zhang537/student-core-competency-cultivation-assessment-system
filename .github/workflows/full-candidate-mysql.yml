@@ -1,5 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
-# Pin candidate after making administrator grade ranking reads retryable.
+# Pin candidate after enabling isolated student lesson-directory retry.
 
 on:
   push:
@@ -27,12 +27,12 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=e08eec9d9413ebe7c7684431797de1f476e6eed0
+          submission=de610b4d77774b0c65e25a8457ea2214de87a523
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=5d3769025a958cbafa63722ab415807d4df25944
+          expected_tree=61de85e8c73bbf784a61df0affafff027ba5463d
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -40,7 +40,7 @@ jobs:
           tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
           test "$tree" = "$expected_tree"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 12226333d1ec96d0364749f42d139613c5175a05
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = daf666b2c21feb09c3ee7bc7257b8a1994a85743
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -136,6 +136,10 @@ jobs:
           run_browser_fixture ../student-goal-stats.cjs after --smoke
           run_browser_fixture ../admin-recipient-search.cjs after --smoke --ticket-counts
           run_browser_fixture ../teacher-roster-date-sort.cjs after
+          # Retry the lesson directory and preserve effective progress.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../student-course-lesson-list-retry.cjs \
+              "$root/app/frontend/dist" after --smoke
           run_browser_fixture ../student-course-resume.cjs after --smoke
           run_browser_fixture ../teacher-course-covers.cjs after
           run_browser_fixture ../teacher-course-detail-cover.cjs after --smoke
