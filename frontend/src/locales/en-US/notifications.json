@@ -13,6 +13,7 @@
       "viewAll": "View All"
     },
     "detail": {
+      "loadFailed": "Could not load this notification.",
       "title": "Notification Detail",
       "from": "From",
       "assignment": "Assignment",

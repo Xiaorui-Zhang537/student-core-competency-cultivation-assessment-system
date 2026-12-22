@@ -3,6 +3,7 @@
     <page-header :title="t('notifications.detail.title') || t('shared.notifications.title') || '通知详情'" />
 
     <div v-if="loading" class="text-center text-gray-500 dark:text-gray-400 py-12">{{ t('notifications.loading') || '加载中...' }}</div>
+    <error-state v-else-if="detailFailed" :title="t('notifications.detail.loadFailed')" :retry-label="t('common.retry')" @retry="loadDetail" />
     <div v-else-if="!notification" class="text-center text-gray-500 dark:text-gray-400 py-12">{{ t('notifications.empty') || '暂无通知' }}</div>
 
     <div v-else class="space-y-4">
@@ -94,11 +95,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, computed } from 'vue'
+import { onMounted, onBeforeUnmount, computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useChatStore } from '@/stores/chat'
-import { storeToRefs } from 'pinia'
+import ErrorState from '@/components/ui/ErrorState.vue'
 import { useI18n } from 'vue-i18n'
 import UserAvatar from '@/components/ui/UserAvatar.vue'
 import Button from '@/components/ui/Button.vue'
@@ -121,10 +122,12 @@ const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
 const notificationsStore = useNotificationsStore()
-const { currentNotification: notification, loading } = storeToRefs(notificationsStore)
+const loading = ref(true)
+const detailFailed = ref(false)
 const chatStore = useChatStore()
 
-const id = route.params.id as string
+const id = String(route.params.id)
+const notification = computed(() => String(notificationsStore.currentNotification?.id) === id ? notificationsStore.currentNotification : null)
 const base = computed(() => {
   const path = String(route.path || '')
   if (path.startsWith('/admin')) return '/admin'
@@ -134,9 +137,22 @@ const base = computed(() => {
 const isTeacher = computed(() => base.value === '/teacher')
 const isZh = computed(() => String(locale.value || '').toLowerCase().startsWith('zh'))
 
-onMounted(async () => {
-  await notificationsStore.fetchNotificationDetail(id)
-})
+let generation = 0
+async function loadDetail() {
+  const request = ++generation
+  const isCurrent = () => request === generation && String(route.params.id) === id
+  loading.value = true
+  detailFailed.value = false
+  try {
+    await notificationsStore.fetchNotificationDetail(id, isCurrent)
+  } catch {
+    if (isCurrent()) detailFailed.value = true
+  } finally {
+    if (isCurrent()) loading.value = false
+  }
+}
+onMounted(loadDetail)
+onBeforeUnmount(() => { ++generation })
 
 // ---- 类型相关计算属性 ----
 const nType = computed(() => String(notification.value?.type || '').toLowerCase())
@@ -260,7 +276,9 @@ const formatDetailTime = (timestamp: string) => {
 }
 
 // ---- 操作 ----
-const markRead = async () => { await notificationsStore.markAsRead(id) }
+const markRead = async () => {
+  if (notification.value && String(route.params.id) === id) await notificationsStore.markAsRead(id)
+}
 const goCenter = () => { router.push(`${base.value}/notifications`) }
 
 const goRelated = async () => {

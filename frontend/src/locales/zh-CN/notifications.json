@@ -13,6 +13,7 @@
       "viewAll": "查看全部"
     },
     "detail": {
+      "loadFailed": "暂时无法加载这条通知。",
       "title": "通知详情",
       "from": "来自",
       "assignment": "作业",

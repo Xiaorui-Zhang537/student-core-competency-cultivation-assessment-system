@@ -119,22 +119,12 @@ export const useNotificationsStore = defineStore('notifications', () => {
     }
   }
 
-  // 获取通知详情
-  const fetchNotificationDetail = async (notificationId: string) => {
-    loading.value = true
-    error.value = null
-
-    try {
-      const response = await notificationAPI.getNotification(notificationId)
-      currentNotification.value = response as unknown as Notification
-      return currentNotification.value
-    } catch (err: any) {
-      console.error('获取通知详情失败:', err)
-      error.value = err.message || '获取通知详情失败'
-      throw err
-    } finally {
-      loading.value = false
-    }
+  // 详情与铃铛/列表可以同时请求；详情页自行维护其加载和重试状态。
+  const fetchNotificationDetail = async (notificationId: string, isCurrent: () => boolean = () => true) => {
+    currentNotification.value = null
+    const response = await notificationAPI.getNotification(notificationId)
+    if (isCurrent()) currentNotification.value = response
+    return response
   }
 
   // 标记为已读
