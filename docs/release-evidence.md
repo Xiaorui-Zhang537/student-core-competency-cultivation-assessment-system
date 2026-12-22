@@ -1,6 +1,14 @@
 # 试点发布证据与待办
 
-## 当前候选：2026-12-22 15:21（香港时间）
+## 当前候选：2026-12-22 15:55（香港时间）
+
+**隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/51002193878/job/157457729017) 固定 #5 `72658fa2d1b52179748e63cadf45ed94e21e511c`、工作流 `9dc0b7e165b2f1398398c7024df22e6789d2b7c1`、组合树 `d817e8e51917c67a516814dab77187b79a088ad3`，前端 210 文件清单 SHA-256 为 `31002a54cad02cd04c8596f76d27af229cdaf1ce35f0ab7b079b0a2e30ebda38`。
+
+- 学生「我的作业」首屏两项独立读取并行，课程筛选选项不再阻塞列表并造成误显暂无作业。带 courseId 深链仍只读一次指定课程列表。[合成浏览器对照](../scripts/engineering/full-candidate-mysql/student-assignment-initial-load.cjs) 前后各 9 组，普通入口选项慢、503、空与选项先返回，课程深链、搜索、迟到旧搜索响应、列表重试、离页。正常首屏仍一次列表和一次选项 GET；候选在提前搜索/离页时可能多一次已启动的默认列表读取，旧列表迟到不再继续读徽章。原 10 个筛选/徽章及 3 个状态/按钮控制通过；无非 GET 请求或页面错误。不宣称总请求减少或生产延迟，接口、评分及权限不变。
+- 54 项 Java、26 项 Python、原有 27 条浏览器检查及追加专项通过，包含新增首屏慢选项与搜索竞态。隔离 MySQL 8.4.13 冷恢复含启动 18.8 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
+- 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
+
+## 上一候选：2026-12-22 15:21（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50996621197/job/157439521629) 固定 #5 `de610b4d77774b0c65e25a8457ea2214de87a523`、工作流 `ff0e2fef999d73a77c2ccd64b08f02427a59360b`、组合树 `61de85e8c73bbf784a61df0affafff027ba5463d`，前端 210 文件清单 SHA-256 为 `3295feff7e144fffedf459bb7379e2df016eb6321ac59db9cbaed2aab37c441a`。
 
@@ -8,7 +16,7 @@
 - 54 项 Java、26 项 Python、原有 27 条浏览器检查及追加专项通过，包含新目录重试冒烟。隔离 MySQL 8.4.13 冷恢复含启动 22.2 秒，较早版本回滚及雷达角色、缓存和 CSV 对照通过。
 - 该次运行未列出留存产物。真实角色与数据范围签认、独立的恢复与回滚验证、在获准位置留存及独立核对同一候选产物仍待完成。主分支、火山和生产未改。
 
-## 上一候选：2026-12-22 14:19（香港时间）
+## 较早候选：2026-12-22 14:19（香港时间）
 
 **隔离验收通过，发布仍为 No-Go。** [完整验收作业](https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system/actions/runs/50986955482/job/157408137071) 固定 #5 `e08eec9d9413ebe7c7684431797de1f476e6eed0`、工作流 `fb098dd014ce45ec21e5496afa83e9ca3bb32cc0`、组合树 `5d3769025a958cbafa63722ab415807d4df25944`，前端 210 文件清单 SHA-256 为 `9fc993664d8d801b430caeaecd01000f9aa105fa765cdd4b02271efc7f67c387`。
 
