@@ -178,6 +178,7 @@ public class CommunityServiceImpl implements CommunityService {
         Set<Long> likedPostIds = userId == null ? Set.of()
                 : findLikedPageIds(pageIds, userId, postLikeMapper::selectLikedPostIds);
         Map<Long, List<Tag>> tagsByPost = findPageTags(pageIds);
+        Map<Long, PostComment> lastReplies = findPageLastReplies(pageIds);
         // 设置标签和点赞状态
         for (Post post : posts) {
             post.setTags(tagsByPost.getOrDefault(post.getId(), List.of()));
@@ -188,8 +189,7 @@ public class CommunityServiceImpl implements CommunityService {
             }
 
             // 获取最后回复
-            PostComment lastReply = postCommentMapper.selectLastByPostId(post.getId());
-            post.setLastReply(lastReply);
+            post.setLastReply(lastReplies.get(post.getId()));
         }
 
         PageInfo<Post> pageInfo = new PageInfo<>(posts);
@@ -284,6 +284,17 @@ public class CommunityServiceImpl implements CommunityService {
 
         PageInfo<PostComment> pageInfo = new PageInfo<>(comments);
         return PageResult.of(comments, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
+    }
+
+    private Map<Long, PostComment> findPageLastReplies(List<Long> pageIds) {
+        Map<Long, PostComment> replies = new HashMap<>();
+        for (int start = 0; start < pageIds.size(); start += PAGE_LOOKUP_BATCH_SIZE) {
+            int end = Math.min(start + PAGE_LOOKUP_BATCH_SIZE, pageIds.size());
+            for (var reply : postCommentMapper.selectLastByPostIds(pageIds.subList(start, end))) {
+                replies.put(reply.getPostId(), reply);
+            }
+        }
+        return replies;
     }
 
     private Map<Long, List<Tag>> findPageTags(List<Long> pageIds) {
