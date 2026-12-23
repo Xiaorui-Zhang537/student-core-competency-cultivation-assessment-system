@@ -685,19 +685,32 @@ onMounted(async () => {
   if (unmounted) return;
   await refreshVideos();
   if (unmounted) return;
-  await loadLessons('mount');
+  // 教师可能在课程资料加载时已经主动刷新，无需再读取同一列表。
+  if (lessonReadVersion === 0 || lastLessonReadFailed) await reloadLessons();
   if (unmounted) return;
   await reloadAssignments();
   if (unmounted) return;
   await reloadChapters();
 });
 
-const reloadLessons = () => loadLessons('reload');
-const loadLessons = async (source: 'mount' | 'reload') => {
+let lessonReadVersion = 0;
+let lastLessonReadFailed = false;
+const reloadLessons = async () => {
   const courseId = getCourseId();
-  if (!courseId) return;
-  const res: any = await lessonApi.getLessonsByCourse(courseId);
-  if (source === 'mount' && unmounted) return;
+  if (!courseId || unmounted) return;
+  const version = ++lessonReadVersion;
+  lastLessonReadFailed = false;
+  const isCurrent = () => !unmounted && getCourseId() === courseId && version === lessonReadVersion;
+  let res: any;
+  try {
+    res = await lessonApi.getLessonsByCourse(courseId);
+  } catch (error) {
+    if (!isCurrent()) return;
+    lastLessonReadFailed = true;
+    throw error;
+  }
+  // 只用最新列表创建可编辑行并读取资料，避免旧刷新覆盖当前课节。
+  if (!isCurrent()) return;
   const arr = (res?.data || res || []) as any[];
   lessons.value = arr.map((x: any) => ({
     ...x,
