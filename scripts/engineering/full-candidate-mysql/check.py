@@ -363,6 +363,27 @@ def verify_student_watch_hours(port, mysql):
     print("PASS native student course and teacher activity minutes: totals, seven-day scope and truncation")
 
 
+def verify_teacher_profile_rank(port, mysql):
+    """Compare ordinary teacher profile rankings on the final disposable radar database."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    teacher = journey.login("fixtureteacher", 9, "teacher")
+
+    def check(rank, percentile):
+        data = journey.api("/teachers/students/2001", teacher)
+        require((data["id"], data["averageScore"], data["rank"], data["percentile"])
+                == (2001, 89, rank, percentile), "Unexpected peer rank or percentile.")
+
+    check(1, 100)
+    mysql.sql(b"""INSERT INTO enrollments(course_id,student_id,status) VALUES
+        (7,2002,'active'),(83001,2002,'active'),(7,2003,'active'),(7,2004,'active');
+        INSERT INTO grades(student_id,assignment_id,score,max_score,status)
+        VALUES (2002,1058,95,100,'published'),(2003,1058,89,100,'published');""")
+    # Four distinct active students: one higher, one tied, one with no grades.
+    check(2, 66.67)
+    print("PASS native teacher profile rank: singleton, tie, duplicate enrollment and zero-grade peer")
+
+
 def verify_student_submission_activity(port):
     """Check the event created by the ordinary submit and publish journey, without new writes."""
     import journey
@@ -792,6 +813,7 @@ def execute(args):
                     verify_student_analysis_course_batch(app_port, radar_mysql)
                     verify_admin_teacher_counts(app_port, radar_mysql)
                     verify_student_watch_hours(app_port, radar_mysql)
+                    verify_teacher_profile_rank(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
