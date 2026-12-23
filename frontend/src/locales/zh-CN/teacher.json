@@ -835,6 +835,7 @@
 			"failed": "入课密钥设置失败"
 		},
 		"profileBasic": {
+			"loadFailed": "暂时无法加载个人资料。",
 			"title": "教师基本信息",
 			"subtitle": "以详情视图查看教师个人基础资料"
 		},

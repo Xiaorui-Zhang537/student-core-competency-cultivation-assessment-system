@@ -827,6 +827,7 @@
 		}
 		},
 		"profileBasic": {
+			"loadFailed": "Could not load your profile.",
 			"title": "Teacher Basic Information",
 			"subtitle": "Read-only teacher profile in detail layout"
 		},
