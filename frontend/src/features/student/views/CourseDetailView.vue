@@ -805,23 +805,15 @@ async function downloadFile(file: any) {
 }
 
 async function loadCourseParticipants(courseId: string) {
+  let basic: any = null
   studentsLoading.value = true
   try {
     const r: any = await studentApi.getCourseParticipants(courseId)
     if (!courseLoadCurrent) return
     const teachers = (r?.data?.teachers) || (r?.teachers) || []
     const classmates = (r?.data?.classmates) || (r?.classmates) || []
-    const basic = (teachers && teachers[0]) ? teachers[0] : null
-    let instructor = basic
-    if (basic && basic.id) {
-      try {
-        const prof: any = await userApi.getProfileById(String(basic.id))
-        // 合并：participants 基础字段 + 公开资料字段
-        instructor = { ...basic, ...(prof?.data || prof || {}) }
-      } catch {}
-      if (!courseLoadCurrent) return
-    }
-    teacher.value = instructor
+    basic = teachers?.[0] || null
+    teacher.value = basic
     // 学生列表仅保留必要字段，过滤当前登录用户
     const myId = (() => {
       try { return String(localStorage.getItem('userId') || '') } catch { return '' }
@@ -838,9 +830,16 @@ async function loadCourseParticipants(courseId: string) {
     students.value = normalized.filter((s: any) => !myId || String(s.id) !== myId)
   } catch {
     if (courseLoadCurrent) teacher.value = null
+    return
   } finally {
     if (courseLoadCurrent) studentsLoading.value = false
   }
+  // 参与者名单已就绪，公开资料仅用于补充讲师卡片。
+  if (!courseLoadCurrent || !basic?.id) return
+  try {
+    const prof: any = await userApi.getProfileById(String(basic.id))
+    if (courseLoadCurrent) teacher.value = { ...basic, ...(prof?.data || prof || {}) }
+  } catch { /* 保留参与者接口提供的讲师资料。 */ }
 }
 </script>
 
