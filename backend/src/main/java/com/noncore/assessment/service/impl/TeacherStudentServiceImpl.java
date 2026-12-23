@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class TeacherStudentServiceImpl implements TeacherStudentService {
@@ -307,7 +308,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         java.time.LocalDateTime maxAccess = enrollmentMapper.selectLatestAccessTimeByStudentId(studentId);
 
         // 近一周学习总时长（分钟）
-        Long weeklyMinutes = lessonProgressMapper.calculateWeeklyStudyTime(studentId);
+        Long weeklySeconds = lessonProgressMapper.calculateWeeklyStudyTime(studentId);
+        Long weeklyMinutes = weeklySeconds == null ? null : TimeUnit.SECONDS.toMinutes(weeklySeconds);
 
         // 只展示本教师与学生共同课程中的章节；学生自己的最近学习接口仍保留原字段。
         List<TeacherStudentActivityResponse.RecentLessonDto> recentDtos =
