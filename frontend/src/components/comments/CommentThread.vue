@@ -168,7 +168,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useCommunityStore } from '@/stores/community'
 import {
@@ -293,14 +293,7 @@ const handleDeleteSelf = async () => {
   emit('deleted', props.comment.id)
 }
 
-onMounted(async () => {
-  await loadReplies(true)
-  document.addEventListener('click', onDocClick)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', onDocClick)
-})
+onMounted(() => loadReplies(true))
 
 const toggleMenu = () => {
   showMenu.value = !showMenu.value
@@ -319,6 +312,13 @@ const onDocClick = (ev: MouseEvent) => {
   if (panel && panel.contains(target)) return
   closeMenu()
 }
+
+// 嵌套评论共用 document；只有打开的菜单才需要监听外部点击。
+watch(showMenu, (open, _, onCleanup) => {
+  if (!open) return
+  document.addEventListener('click', onDocClick)
+  onCleanup(() => document.removeEventListener('click', onDocClick))
+}, { flush: 'sync' })
 
 const onLikeComment = async () => {
   if (likeBusy.value) return
