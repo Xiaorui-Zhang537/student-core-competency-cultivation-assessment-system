@@ -276,6 +276,31 @@ def verify_student_latest_access(port, mysql):
     print("PASS native teacher student activity: null and historical enrollment access")
 
 
+def verify_student_analysis_course_batch(port, mysql):
+    """Final probe on the separate disposable radar DB. Never changes the restore/rollback classroom."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    student = journey.login("fixturestudent", 2001, "student")
+
+    def check_rate(expected):
+        data = journey.api("/students/analysis?range=7d", student)
+        require(data["kpi"]["completionRate"] == expected and len(data["trends"]["completion"]) == 8,
+                "Expected the synthetic completion rate and a complete seven-day window.")
+
+    check_rate(0)
+    mysql.sql(b"""INSERT INTO submissions(assignment_id,student_id,status,submitted_at)
+                  VALUES(1058,2001,'submitted',UTC_TIMESTAMP() - INTERVAL 1 HOUR);""")
+    check_rate(100)
+    mysql.sql(b"""START TRANSACTION;
+        INSERT INTO courses(id,title,teacher_id,status) VALUES(83001,'Batch fixture course',9,'published');
+        INSERT INTO enrollments(course_id,student_id,status) VALUES(83001,2001,'completed');
+        INSERT INTO assignments(id,course_id,teacher_id,title,status,assignment_type)
+            VALUES(83002,83001,9,'Batch fixture assignment','published','normal');
+        COMMIT;""")
+    check_rate(50)
+    print("PASS native student analysis: no submission, single course, completed second course")
+
+
 def verify_student_submission_activity(port):
     """Check the event created by the ordinary submit and publish journey, without new writes."""
     import journey
@@ -702,6 +727,7 @@ def execute(args):
                     dashboard_radar.verify_history(app_port)
                     run_browser(browser, app_port, {"submission": 1, "grade": 1},
                                 radar_root, ["--admin-radar-only"], 150)
+                    verify_student_analysis_course_batch(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
