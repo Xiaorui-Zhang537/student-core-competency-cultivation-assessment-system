@@ -318,6 +318,34 @@ def verify_admin_teacher_counts(port, mysql):
     print("PASS native admin teacher detail: populated and empty counts through ordinary authenticated HTTP")
 
 
+def verify_student_watch_hours(port, mysql):
+    """Check recorded seconds through the student analysis endpoint on the disposable radar DB."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    student = journey.login("fixturestudent", 2001, "student")
+
+    def check(window, hours, expected_days, expected_points):
+        data = journey.api(f"/students/analysis?range={window}", student)
+        require(data["kpi"]["studyHours"] == hours and data["kpi"]["activeDays"] == expected_days
+                and [p["y"] for p in data["trends"]["hours"]] == expected_points,
+                "Student overview must convert recorded watch seconds into hours.")
+
+    check("7d", 0, 0, [])
+    mysql.sql(b"""INSERT INTO lessons(id,course_id,title,order_index,weight)
+        VALUES (83010,7,'Current watch fixture',1,1),(83011,7,'Earlier watch fixture',2,1),
+               (83012,7,'Outside week fixture',3,1);
+        INSERT INTO lesson_progress(student_id,course_id,lesson_id,watch_time,last_studied_at)
+        VALUES (2001,7,83011,1800,CURRENT_DATE - INTERVAL 2 DAY),
+               (2001,7,83012,7200,CURRENT_DATE - INTERVAL 14 DAY),
+               (2002,7,83011,14400,CURRENT_DATE - INTERVAL 2 DAY);""")
+    # Use the same progress endpoint and units as the video player's five-second updates.
+    journey.api("/lessons/83010/progress", student, {"progress": 25, "studyTime": 1200})
+    journey.api("/lessons/83010/progress", student, {"progress": 50, "studyTime": 2400})
+    check("7d", 2, 2, [0.5, 1.0])
+    check("30d", 4, 3, [2.0, 0.5, 1.0])
+    print("PASS native student watch hours: progress accumulation, hours, active days and range isolation")
+
+
 def verify_student_submission_activity(port):
     """Check the event created by the ordinary submit and publish journey, without new writes."""
     import journey
@@ -746,6 +774,7 @@ def execute(args):
                                 radar_root, ["--admin-radar-only"], 150)
                     verify_student_analysis_course_batch(app_port, radar_mysql)
                     verify_admin_teacher_counts(app_port, radar_mysql)
+                    verify_student_watch_hours(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
