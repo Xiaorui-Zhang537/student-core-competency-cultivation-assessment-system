@@ -27,6 +27,7 @@ import java.util.Set;
 @Service
 public class StudentAnalysisServiceImpl implements StudentAnalysisService {
 
+    private static final int ASSIGNMENT_COURSE_BATCH = 100;
     private final GradeMapper gradeMapper;
     private final LessonProgressMapper lessonProgressMapper;
     private final SubmissionMapper submissionMapper;
@@ -150,15 +151,35 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
             if (courseIds == null || courseIds.isEmpty()) {
                 return allAssignments;
             }
-            for (Long courseId : courseIds) {
-                if (courseId == null) continue;
-                List<Assignment> list = assignmentMapper.selectAnalysisAssignmentsByCourseId(courseId);
-                if (list != null) {
-                    allAssignments.addAll(list);
+            List<Long> ids = courseIds.stream().filter(Objects::nonNull).toList();
+            for (int i = 0; i < ids.size(); i += ASSIGNMENT_COURSE_BATCH) {
+                List<Long> batch = ids.subList(i, Math.min(i + ASSIGNMENT_COURSE_BATCH, ids.size()));
+                if (batch.size() > 1) {
+                    Map<Long, List<Assignment>> byCourse = new HashMap<>();
+                    try {
+                        for (Assignment row : assignmentMapper.selectAnalysisAssignmentsByCourseIds(batch)) {
+                            byCourse.computeIfAbsent(row.getCourseId(), ignored -> new ArrayList<>()).add(row);
+                        }
+                    } catch (RuntimeException batchFailure) {
+                        // 按原逻辑逐课恢复，可保留出错课程之前已读到的数据。
+                        appendAssignmentsByCourse(allAssignments, batch);
+                        continue;
+                    }
+                    // 保留原课程顺序，以及重复报名记录的计数口径。
+                    for (Long id : batch) allAssignments.addAll(byCourse.getOrDefault(id, List.of()));
+                } else {
+                    appendAssignmentsByCourse(allAssignments, batch);
                 }
             }
         } catch (Exception ignore) {}
         return allAssignments;
+    }
+
+    private void appendAssignmentsByCourse(List<Assignment> out, List<Long> courseIds) {
+        for (Long courseId : courseIds) {
+            List<Assignment> rows = assignmentMapper.selectAnalysisAssignmentsByCourseId(courseId);
+            if (rows != null) out.addAll(rows);
+        }
     }
 
     private List<Submission> loadStudentSubmissions(Long studentId) {
