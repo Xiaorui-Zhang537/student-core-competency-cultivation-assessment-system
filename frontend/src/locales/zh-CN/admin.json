@@ -190,6 +190,7 @@
       }
     },
     "courses": {
+      "assignmentsUnavailable": "关联作业暂时无法加载。",
       "statusLabel": "状态",
       "statusDistTitle": "课程状态分布",
       "statusDistSubtitle": "基于当前搜索条件（query）统计 totals，便于快速判断整体结构",

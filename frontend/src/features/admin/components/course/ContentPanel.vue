@@ -157,9 +157,14 @@
           <card padding="md" class="space-y-3" tint="warning">
             <div class="flex items-center justify-between mb-1">
               <h4 class="font-medium">{{ t('student.assignments.title') || t('admin.courses.relatedAssignments') || '关联作业' }}</h4>
-              <badge size="sm" variant="secondary">{{ relatedAssignments.length }}</badge>
+              <badge v-if="assignments !== null" size="sm" variant="secondary">{{ relatedAssignments.length }}</badge>
             </div>
-            <template v-if="relatedAssignments.length">
+            <p v-if="assignmentsLoading" role="status" class="text-sm">{{ t('common.loading') }}</p>
+            <div v-else-if="assignments === null" role="status" class="flex items-center justify-between gap-2 text-sm">
+              <span>{{ t('admin.courses.assignmentsUnavailable') }}</span>
+              <button type="button" class="btn btn-sm" @click="retryAssignments">{{ t('common.retry') }}</button>
+            </div>
+            <template v-else-if="relatedAssignments.length">
               <ul class="space-y-2">
                 <li v-for="a in relatedAssignments" :key="String(a.id)" class="flex items-center justify-between p-3 rounded-xl border glass-ultraThin">
                   <div class="min-w-0">
@@ -215,14 +220,15 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'counts', v: { lessonCount: number; chapterCount: number; materialCount: number; assignmentCount: number }): void
+  (e: 'counts', v: { lessonCount: number; chapterCount: number; materialCount: number; assignmentCount: number | null }): void
 }>()
 
 const loading = ref(false)
 const error = ref('')
 const chapters = ref<any[]>([])
 const lessons = ref<any[]>([])
-const assignments = ref<any[]>([])
+const assignments = ref<any[] | null>(null)
+const assignmentsLoading = ref(false)
 const materials = ref<any[]>([])
 
 const selectedLessonId = ref<string>('')
@@ -320,6 +326,25 @@ function downloadHref(fileId: string | number): string {
   return `${baseURL}/files/${encodeURIComponent(String(fileId))}/download${qs}`
 }
 
+async function loadAssignments() {
+  assignmentsLoading.value = true
+  try {
+    const res: any = await assignmentApi.getAssignmentsByCourse(props.courseId, { page: 1, size: 200 })
+    const items = res?.items || res?.data?.items || res || []
+    assignments.value = Array.isArray(items) ? items : (items?.items || [])
+  } catch {
+    assignments.value = null
+  } finally {
+    assignmentsLoading.value = false
+  }
+}
+
+async function retryAssignments() {
+  if (assignmentsLoading.value || assignments.value !== null) return
+  await loadAssignments()
+  emitContentCounts()
+}
+
 async function reloadAll() {
   loading.value = true
   error.value = ''
@@ -328,25 +353,14 @@ async function reloadAll() {
     chapters.value = (cRes as any)?.data || cRes || []
     lessons.value = (lRes as any)?.data || lRes || []
 
-    try {
-      const aRes: any = await assignmentApi.getAssignmentsByCourse(props.courseId, { page: 1, size: 200 })
-      const items = aRes?.items || aRes?.data?.items || aRes || []
-      assignments.value = Array.isArray(items) ? items : (items?.items || [])
-    } catch {
-      assignments.value = []
-    }
+    await loadAssignments()
 
     if (!selectedLessonId.value) {
       const first = lessonsFlat.value[0]
       if (first?.id != null) selectedLessonId.value = String(first.id)
     }
 
-    emit('counts', {
-      lessonCount: Array.isArray(lessons.value) ? lessons.value.length : 0,
-      chapterCount: Array.isArray(chapters.value) ? chapters.value.length : 0,
-      materialCount: 0,
-      assignmentCount: Array.isArray(assignments.value) ? assignments.value.length : 0,
-    })
+    emitContentCounts(0)
   } catch (e: any) {
     error.value = e?.message || 'Failed to load'
   } finally {
@@ -457,12 +471,12 @@ async function loadLessonMaterials(lessonId: string) {
   }
 }
 
-function emitMaterialCounts() {
+function emitContentCounts(materialCount = Array.isArray(materials.value) ? materials.value.length : 0) {
   emit('counts', {
     lessonCount: Array.isArray(lessons.value) ? lessons.value.length : 0,
     chapterCount: Array.isArray(chapters.value) ? chapters.value.length : 0,
-    materialCount: Array.isArray(materials.value) ? materials.value.length : 0,
-    assignmentCount: Array.isArray(assignments.value) ? assignments.value.length : 0,
+    materialCount,
+    assignmentCount: assignments.value?.length ?? null,
   })
 }
 
@@ -477,7 +491,7 @@ watch(
     const rows = await loadLessonMaterials(id)
     if (!current) return
     materials.value = rows
-    emitMaterialCounts()
+    emitContentCounts()
     videoError.value = ''
     const url = videoResolvedUrl.value
     videoType.value = guessMimeFromUrl(url)
