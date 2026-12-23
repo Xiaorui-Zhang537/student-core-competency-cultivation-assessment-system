@@ -315,7 +315,17 @@
               </div>
 
               <div
-                v-if="!helpStore.loading && helpStore.articles.length===0"
+                v-if="helpStore.failedArticleSearch"
+                class="rounded-3xl glass-ultraThin glass-tint-warning px-6 py-8 text-center"
+                role="alert"
+              >
+                <p>{{ isZh ? '帮助文章暂时无法加载。' : 'Could not load help articles.' }}</p>
+                <Button class="mt-4" size="sm" variant="outline" @click="helpStore.retryArticleSearch()">
+                  {{ t('common.retry') }}
+                </Button>
+              </div>
+              <div
+                v-else-if="!helpStore.loading && helpStore.articles.length===0"
                 class="rounded-3xl glass-ultraThin glass-tint-primary border border-dashed border-white/20 dark:border-white/10 px-6 py-8 text-center shadow-sm"
               >
                 <div class="text-sm font-medium text-base-content">
@@ -877,7 +887,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed, watch, nextTick } from 'vue'
+import { ref, reactive, onBeforeUnmount, onMounted, computed, watch, nextTick } from 'vue'
 import { useUIStore } from '@/stores/ui'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -950,9 +960,11 @@ const ticketForm = reactive({
 
 // 顶部 StartCard 统计
 const categoriesCount = computed(() => (helpStore.categories?.length || 0))
-const hotArticlesCount = computed(() => (helpStore.articles?.length || 0))
+const articleCountsUnavailable = computed(() => helpStore.loading || !!helpStore.failedArticleSearch)
+const hotArticlesCount = computed(() => articleCountsUnavailable.value ? '—' : helpStore.articles.length)
 const myTicketsCount = computed(() => (authStore.isAuthenticated ? (helpStore.tickets?.length || 0) : 0))
 const newArticles7dCount = computed(() => {
+  if (articleCountsUnavailable.value) return '—'
   const list = helpStore.articles || []
   const now = Date.now()
   const sevenDays = 7 * 24 * 60 * 60 * 1000
@@ -1128,6 +1140,8 @@ const servicePromises = computed(() => ([
 ]))
 
 const searchResultSummary = computed(() => {
+  if (helpStore.loading) return isZh.value ? '正在搜索帮助文章…' : 'Searching help articles…'
+  if (helpStore.failedArticleSearch) return isZh.value ? '搜索未完成。' : 'Search did not complete.'
   if (!hasSearchQuery.value) {
     return isZh.value
       ? `当前展示 ${helpStore.articles.length} 篇帮助内容，可直接按关键词或分类缩小范围。`
@@ -1541,14 +1555,12 @@ const applySearchSuggestion = (keyword: string) => {
 
 function pickCategory(id: number | null) {
   selectedCategoryId.value = id
-  activeSection.value = 'articles'
-  helpStore.searchArticles(searchQuery.value || undefined, id === null ? undefined : id, undefined, sortMode.value)
+  searchHelp()
 }
 
 function changeSort(s: 'latest' | 'hot') {
   sortMode.value = s
-  activeSection.value = 'articles'
-  helpStore.searchArticles(searchQuery.value || undefined, selectedCategoryId.value === null ? undefined : selectedCategoryId.value, undefined, sortMode.value)
+  searchHelp()
 }
 
 async function openArticle(slug: string) {
@@ -1609,7 +1621,13 @@ async function focusTicketFromRoute() {
   } catch {}
 }
 
+const clearSearchTimer = () => {
+  if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+  searchDebounceTimer = null
+}
+
 const searchHelp = () => {
+  clearSearchTimer()
   activeSection.value = 'articles'
   helpStore.searchArticles(
     searchQuery.value || undefined,
@@ -1792,6 +1810,11 @@ onMounted(() => {
   focusTicketFromRoute().catch(() => {})
 })
 
+onBeforeUnmount(() => {
+  clearSearchTimer()
+  helpStore.invalidateArticleSearch()
+})
+
 // 分区变化时写回到 URL，避免主题/语言切换导致重置
 watch(activeSection, (s) => {
   try {
@@ -1802,10 +1825,9 @@ watch(activeSection, (s) => {
 
 watch(searchQuery, (value, oldValue) => {
   if (value === oldValue) return
-  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
-  searchDebounceTimer = setTimeout(() => {
-    searchHelp()
-  }, 220)
+  clearSearchTimer()
+  helpStore.invalidateArticleSearch(true)
+  searchDebounceTimer = setTimeout(searchHelp, 220)
 })
 
 watch(
