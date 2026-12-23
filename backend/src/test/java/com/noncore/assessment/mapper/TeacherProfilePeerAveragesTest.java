@@ -59,11 +59,10 @@ class TeacherProfilePeerAveragesTest {
                 var user = User.builder().id(1L).username("fixture").build();
                 var courses = stub(CourseMapper.class, m -> switch(m) {
                     case "findCoursesByStudentId" -> List.of(Course.builder().teacherId(7L).build());
-                    case "selectCourseIdsByTeacherId" -> List.of(9L);
                     default -> throw new AssertionError(m);
                 });
                 var service = new TeacherStudentServiceImpl(stub(UserMapper.class,m -> user),
-                        stub(EnrollmentMapper.class,m -> "findActiveStudentIdsByCourse".equals(m)? peers:null),
+                        stub(EnrollmentMapper.class,m -> "selectActivePeerIdsByTeacher".equals(m)? peers:null),
                         session.getMapper(GradeMapper.class), courses, stub(LessonProgressMapper.class,m -> null),
                         null,null,null,null,null);
                 var controller = new TeacherStudentController(service,null) {

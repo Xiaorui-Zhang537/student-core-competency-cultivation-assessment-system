@@ -100,7 +100,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         Integer rank = null;
         Double percentile = null;
         if (avg != null) {
-            java.util.Set<Long> peerStudentIds = collectActiveStudentIdsByTeacher(teacherId);
+            java.util.Set<Long> peerStudentIds = new java.util.LinkedHashSet<>(enrollmentMapper.selectActivePeerIdsByTeacher(teacherId));
             peerStudentIds.add(studentId);
 
             List<Long> rankedIds = peerStudentIds.stream().filter(Objects::nonNull).toList();
@@ -661,24 +661,6 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             if (average.signum() < 0) higher += batch.size() - scores.size();
         }
         return higher;
-    }
-
-    private java.util.Set<Long> collectActiveStudentIdsByTeacher(Long teacherId) {
-        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
-        List<Long> teacherCourseIds = courseMapper.selectCourseIdsByTeacherId(teacherId);
-        if (teacherCourseIds == null || teacherCourseIds.isEmpty()) {
-            return ids;
-        }
-        for (Long courseId : teacherCourseIds) {
-            if (courseId == null) {
-                continue;
-            }
-            List<Long> studentIds = enrollmentMapper.findActiveStudentIdsByCourse(courseId);
-            if (studentIds != null) {
-                ids.addAll(studentIds);
-            }
-        }
-        return ids;
     }
 
     private static double round2(double value) {
