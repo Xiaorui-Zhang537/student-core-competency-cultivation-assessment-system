@@ -27,13 +27,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=0e136a1456131faf255122940839583b42a18da1
+          submission=36c06d7aec16f5c099a95ac73b614ce3700ceb49
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=3d82262b0a904564c648cda3b9ece375f686935e
+          expected_tree=764496c6c2d9900fdf56fe6d7357b9e387ed2da7
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -43,7 +43,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 34928499ada4b76c437898523bc87e996c4611ea
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 12cbcf94f3740f2bbe3c4c3cb7c158d1fe1cdc0c
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -186,6 +186,7 @@ jobs:
             timeout --kill-after=5s 120s node ../student-course-lesson-list-retry.cjs \
               "$root/app/frontend/dist" after --smoke
           run_browser_fixture ../student-course-resume.cjs after --smoke
+          run_browser_fixture ../student-course-participants-profile.cjs after --smoke
           run_browser_fixture ../teacher-course-covers.cjs after
           run_browser_fixture ../teacher-course-detail-cover.cjs after --smoke
           run_browser_fixture ../teacher-lesson-refresh-order.cjs after --smoke
