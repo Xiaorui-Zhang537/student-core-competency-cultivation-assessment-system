@@ -301,6 +301,23 @@ def verify_student_analysis_course_batch(port, mysql):
     print("PASS native student analysis: no submission, single course, completed second course")
 
 
+def verify_admin_teacher_counts(port, mysql):
+    """Last read on the disposable radar database only; leave normal/restore fixtures untouched."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    admin = journey.login("fixtureadmin", 101, "admin")
+    # Teacher 9 already has two courses and assignments, but only one active enrollment.
+    # Add an otherwise unreferenced teacher solely to exercise the true-zero case.
+    mysql.sql(b"""INSERT INTO users(id,username,email,password,role,status,deleted)
+        VALUES (83003,'no_course_teacher','no-course-teacher@example.test','unused','teacher','active',FALSE);""")
+    for teacher, expected in ((9, (2, 2, 1)), (83003, (0, 0, 0))):
+        data = journey.api(f"/admin/people/teachers/{teacher}", admin)
+        require(data["teacher"]["id"] == teacher and data["teacher"].get("password") is None
+                and tuple(data[k] for k in ("courses", "assignments", "activeEnrollments")) == expected,
+                "Administrator teacher detail statistics changed.")
+    print("PASS native admin teacher detail: populated and empty counts through ordinary authenticated HTTP")
+
+
 def verify_student_submission_activity(port):
     """Check the event created by the ordinary submit and publish journey, without new writes."""
     import journey
@@ -728,6 +745,7 @@ def execute(args):
                     run_browser(browser, app_port, {"submission": 1, "grade": 1},
                                 radar_root, ["--admin-radar-only"], 150)
                     verify_student_analysis_course_batch(app_port, radar_mysql)
+                    verify_admin_teacher_counts(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
