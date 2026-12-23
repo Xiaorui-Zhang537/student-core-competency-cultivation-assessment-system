@@ -301,6 +301,54 @@ def verify_student_analysis_course_batch(port, mysql):
     print("PASS native student analysis: no submission, single course, completed second course")
 
 
+def verify_csv_optional_filters(port, mysql):
+    """Check two normal admin downloads and their audit on the isolated radar fixture."""
+    import csv
+    import io
+    import json
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    admin = journey.login("fixtureadmin", 101, "admin")
+
+    def export(path, action, expected, header):
+        # Actions are fixed fixture constants, not request inputs.
+        predicate = f"actor_id=101 AND action='{action}' AND target_type='export' AND target_id IS NULL"
+        def audit_count():
+            return int(mysql.sql(f"SELECT COUNT(*) FROM admin_audit_logs WHERE {predicate}".encode()))
+        before = audit_count()
+        status, payload = journey.call("/admin/exports/" + path, admin)
+        require(status == 200, "Admin optional-filter CSV request failed.")
+        reader = csv.DictReader(io.StringIO(payload.decode("utf-8")))
+        require(reader.fieldnames == header.split(","), "Admin CSV header changed.")
+        rows = list(reader)
+        require(audit_count() == before + 1, "Expected one corresponding admin export audit event.")
+        detail = json.loads(mysql.sql(
+            f"SELECT detail_json FROM admin_audit_logs WHERE {predicate} ORDER BY id DESC LIMIT 1".encode()))
+        expected = {**expected, "rows": len(rows)}
+        require({k: v for k, v in detail.items() if v is not None} == expected
+                and all(type(detail[k]) is type(v) for k, v in expected.items()),
+                "CSV filters or row count missing from admin audit event.")
+        return rows
+
+    users_header = "id,username,email,role,status,nickname,mbti,studentNo,teacherNo,emailVerified,deleted,createdAt"
+    users = export("users.csv", "admin.export.users.csv", {"includeDeleted": False}, users_header)
+    require("2001" in {r["id"] for r in users} and "2012" not in {r["id"] for r in users},
+            "Unfiltered users download must retain normal deletion scope.")
+    teachers = export("users.csv?role=teacher", "admin.export.users.csv",
+                      {"role": "teacher", "includeDeleted": False}, users_header)
+    require(any(r["id"] == "9" for r in teachers) and all(r["role"] == "teacher" for r in teachers),
+            "Teacher tab export must honor the role filter.")
+    reports_header = "id,studentId,studentName,studentNo,reportType,title,overallScore,courseId,assignmentId,submissionId,isPublished,createdAt"
+    reports = export("ability-reports.csv", "admin.export.abilityReports.csv", {}, reports_header)
+    require(any(r["title"] == "Synthetic radar A" for r in reports), "Unfiltered report download omitted fixture.")
+    monthly = export("ability-reports.csv?studentId=2004&reportType=monthly&isPublished=false",
+                     "admin.export.abilityReports.csv",
+                     {"studentId": 2004, "reportType": "monthly", "isPublished": False}, reports_header)
+    require([r["title"] for r in monthly] == ["Synthetic excluded monthly radar"] and monthly[0]["isPublished"] == "false",
+            "Filtered unpublished report download must retain the matching fixture only.")
+    print("PASS native users and ability-report downloads: optional filters, CSV headers/rows and one actor-scoped audit per request")
+
+
 def verify_community_export_tags(port, mysql):
     """Exercise the normal admin CSV read on the disposable radar fixture, never the restore dataset."""
     import csv
@@ -861,6 +909,7 @@ def execute(args):
                     verify_student_watch_hours(app_port, radar_mysql)
                     verify_teacher_profile_rank(app_port, radar_mysql)
                     verify_community_export_tags(app_port, radar_mysql)
+                    verify_csv_optional_filters(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
