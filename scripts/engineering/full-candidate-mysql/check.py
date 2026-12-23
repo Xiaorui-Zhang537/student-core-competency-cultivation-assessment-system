@@ -345,6 +345,23 @@ def verify_student_watch_hours(port, mysql):
     check("30d", 4, 3, [2.0, 0.5, 1.0])
     print("PASS native student watch hours: progress accumulation, hours, active days and range isolation")
 
+    # The course total uses course_id; the weekly metric spans courses by updated_at
+    # (not last_studied_at). Keep that established scope and truncate only after SUM.
+    mysql.sql(b"""UPDATE lesson_progress SET updated_at=CURRENT_DATE - INTERVAL 14 DAY
+                    WHERE student_id=2001 AND lesson_id=83012;
+        INSERT INTO lessons(id,course_id,title,order_index,weight)
+        VALUES (83013,83001,'Second course minutes fixture',1,1);
+        INSERT INTO lesson_progress(student_id,course_id,lesson_id,watch_time,last_studied_at)
+        VALUES (2001,83001,83013,125,CURRENT_DATE - INTERVAL 2 DAY);""")
+    for course, expected_total in ((7,210),(83001,2)):
+        progress = journey.api(f"/students/courses/{course}/progress", student)
+        require((progress["courseId"], progress["totalStudyMinutes"], progress["weeklyStudyMinutes"])
+                == (course, expected_total, 92), "Student progress duration must use whole minutes.")
+    teacher = journey.login("fixtureteacher", 9, "teacher")
+    activity = journey.api("/teachers/students/2001/activity?days=30&limit=5", teacher)
+    require(activity["weeklyStudyMinutes"] == 92, "Teacher activity duration must use whole minutes.")
+    print("PASS native student course and teacher activity minutes: totals, seven-day scope and truncation")
+
 
 def verify_student_submission_activity(port):
     """Check the event created by the ordinary submit and publish journey, without new writes."""
