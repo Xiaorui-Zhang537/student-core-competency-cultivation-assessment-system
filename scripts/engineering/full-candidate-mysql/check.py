@@ -301,6 +301,39 @@ def verify_student_analysis_course_batch(port, mysql):
     print("PASS native student analysis: no submission, single course, completed second course")
 
 
+def verify_community_export_tags(port, mysql):
+    """Exercise the normal admin CSV read on the disposable radar fixture, never the restore dataset."""
+    import csv
+    import io
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    admin = journey.login("fixtureadmin", 101, "admin")
+    mysql.sql(b"""INSERT INTO posts (id,title,content,category,author_id,status,deleted,created_at)
+        WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 501)
+        SELECT 987000+n,CONCAT('Synthetic post ',n),'Text, "quoted"','study',9,'draft',MOD(n,2)=0,
+               TIMESTAMPADD(SECOND,n,'2026-01-01 00:00:00') FROM seq;
+        INSERT INTO tags(id,name) VALUES (987001,'Alpha, CSV'),(987002,'Zeta CSV');
+        INSERT INTO post_tags(post_id,tag_id) VALUES (987501,987002),(987501,987001),(987001,987002);
+        INSERT INTO post_comments(id,post_id,author_id,content,created_at,deleted) VALUES
+          (987001,987501,2001,'first','2026-01-01',FALSE),(987002,987501,9,'second','2026-01-02',TRUE);
+    """)
+    status, payload = journey.call("/admin/exports/community.csv", admin)
+    require(status == 200, "Admin community CSV read failed.")
+    rows = list(csv.DictReader(io.StringIO(payload.decode("utf-8"))))
+    fixture = [r for r in rows if 987001 <= int(r["postId"]) <= 987501]
+    require([int(r["postId"]) for r in fixture] == [987501, *range(987501,987000,-1)],
+            "Exported synthetic post or comment rows differ from source order.")
+    require([r["commentContent"] for r in fixture[:2]] == ["first", "second"]
+            and all(r["postTags"] == "Alpha, CSV|Zeta CSV" for r in fixture[:2])
+            and all(not r["postTags"] for r in fixture[2:-1])
+            and fixture[-1]["postTags"] == "Zeta CSV" and fixture[0]["postContent"] == 'Text, "quoted"',
+            "Exported tag text, comments or escaping changed.")
+    audit = mysql.sql(b"""SELECT JSON_UNQUOTE(JSON_EXTRACT(detail_json,'$.rows')) FROM admin_audit_logs
+        WHERE actor_id=101 AND action='admin.export.community.csv' ORDER BY id DESC LIMIT 1""")
+    require(audit == str(len(rows)), "Community export audit row count mismatch.")
+    print("PASS native community CSV: tag order and quoting, untagged posts, comments, export order and audit")
+
+
 def verify_admin_teacher_counts(port, mysql):
     """Last read on the disposable radar database only; leave normal/restore fixtures untouched."""
     import journey
@@ -827,6 +860,7 @@ def execute(args):
                     verify_admin_teacher_counts(app_port, radar_mysql)
                     verify_student_watch_hours(app_port, radar_mysql)
                     verify_teacher_profile_rank(app_port, radar_mysql)
+                    verify_community_export_tags(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
