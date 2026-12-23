@@ -65,6 +65,8 @@ import java.util.stream.Collectors;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminExportsController extends BaseController {
 
+    private static final int EXPORT_TAG_BATCH_SIZE = 500;
+
     private final AdminUserMapper adminUserMapper;
     private final AbilityReportMapper abilityReportMapper;
     private final AdminAuditLogService adminAuditLogService;
@@ -173,21 +175,24 @@ public class AdminExportsController extends BaseController {
 
         int rows = 0;
         if (posts != null) {
-            for (Post post : posts) {
-                List<com.noncore.assessment.entity.Tag> tags = tagMapper.selectByPostId(post.getId());
-                String tagText = tags == null ? "" : tags.stream()
-                        .map(com.noncore.assessment.entity.Tag::getName)
-                        .filter(java.util.Objects::nonNull)
-                        .collect(Collectors.joining("|"));
-                List<PostComment> postComments = commentsByPostId.getOrDefault(post.getId(), java.util.Collections.emptyList());
-                if (postComments.isEmpty()) {
-                    appendCommunityCsvRow(sb, post, tagText, null);
-                    rows++;
-                    continue;
-                }
-                for (PostComment comment : postComments) {
-                    appendCommunityCsvRow(sb, post, tagText, comment);
-                    rows++;
+            for (int start = 0; start < posts.size(); start += EXPORT_TAG_BATCH_SIZE) {
+                List<Post> batch = posts.subList(start, Math.min(start + EXPORT_TAG_BATCH_SIZE, posts.size()));
+                Map<Long, String> tagTextByPost = tagMapper.selectByPostIds(batch.stream().map(Post::getId).toList())
+                        .stream().filter(link -> link.getTag().getName() != null)
+                        .collect(Collectors.groupingBy(link -> link.getPostId(),
+                                Collectors.mapping(link -> link.getTag().getName(), Collectors.joining("|"))));
+                for (Post post : batch) {
+                    String tagText = tagTextByPost.getOrDefault(post.getId(), "");
+                    List<PostComment> postComments = commentsByPostId.getOrDefault(post.getId(), java.util.Collections.emptyList());
+                    if (postComments.isEmpty()) {
+                        appendCommunityCsvRow(sb, post, tagText, null);
+                        rows++;
+                        continue;
+                    }
+                    for (PostComment comment : postComments) {
+                        appendCommunityCsvRow(sb, post, tagText, comment);
+                        rows++;
+                    }
                 }
             }
         }
