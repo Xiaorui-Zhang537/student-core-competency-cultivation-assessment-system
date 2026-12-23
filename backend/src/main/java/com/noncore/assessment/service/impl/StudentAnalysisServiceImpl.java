@@ -28,6 +28,7 @@ import java.util.Set;
 public class StudentAnalysisServiceImpl implements StudentAnalysisService {
 
     private static final int ASSIGNMENT_COURSE_BATCH = 100;
+    private static final double SECONDS_PER_HOUR = 3600.0;
     private final GradeMapper gradeMapper;
     private final LessonProgressMapper lessonProgressMapper;
     private final SubmissionMapper submissionMapper;
@@ -63,10 +64,20 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
 
         double completionRate = calculateCompletionRate(allAssignments, mySubs, rangeTimes[0], rangeTimes[1]);
 
-        // 学习时长：按区间热力图聚合
-        long studyMinutes = sumStudyMinutes(studyHeat);
-        long studyHours = Math.max(0, Math.round(studyMinutes / 60.0));
-        long activeDays = countActiveDays(studyHeat);
+        // 热力图中的 studyTime 是 watch_time 的日合计（秒），KPI 按区间总量取整。
+        long activeDays = 0;
+        double totalSeconds = 0;
+        List<StudentAnalysisResponse.Point> hoursTrend = new ArrayList<>();
+        for (Map<String, Object> day : studyHeat) {
+            double seconds = toDouble(day.get("studyTime"));
+            if (seconds > 0) {
+                totalSeconds += seconds;
+                activeDays++;
+            }
+            hoursTrend.add(StudentAnalysisResponse.Point.builder()
+                    .x(Objects.toString(day.get("date"), "")).y(seconds / SECONDS_PER_HOUR).build());
+        }
+        long studyHours = Math.round(totalSeconds / SECONDS_PER_HOUR);
 
         StudentAnalysisResponse.Kpi kpi = StudentAnalysisResponse.Kpi.builder()
                 .avgScore(avgScore)
@@ -91,16 +102,6 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
         try {
             buildCompletionTrend(allAssignments, mySubs, rangeTimes[0].toLocalDate(),
                     rangeTimes[1].toLocalDate(), completionTrend);
-        } catch (Exception ignore) {}
-        // 学习时长趋势：复用热力图数据（天粒度的分钟数→小时）
-        List<StudentAnalysisResponse.Point> hoursTrend = new ArrayList<>();
-        try {
-            for (Map<String, Object> r : studyHeat) {
-                String x = Objects.toString(r.getOrDefault("date", r.getOrDefault("day", r.getOrDefault("x", ""))));
-                Double minutes = toDouble(r.get("studyTime"), r.get("minutes"), r.get("value"), r.get("y"));
-                double hours = minutes == null ? 0.0 : minutes / 60.0;
-                hoursTrend.add(StudentAnalysisResponse.Point.builder().x(x).y(hours).build());
-            }
         } catch (Exception ignore) {}
 
         StudentAnalysisResponse.Trends trends = StudentAnalysisResponse.Trends.builder()
@@ -245,35 +246,6 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
         } catch (Exception ignore) {
             return List.of();
         }
-    }
-
-    private long sumStudyMinutes(List<Map<String, Object>> heatRows) {
-        long total = 0L;
-        if (heatRows == null || heatRows.isEmpty()) {
-            return total;
-        }
-        for (Map<String, Object> row : heatRows) {
-            Double minutes = toDouble(row.get("studyTime"), row.get("minutes"), row.get("value"), row.get("y"));
-            if (minutes == null || minutes <= 0) {
-                continue;
-            }
-            total += Math.round(minutes);
-        }
-        return total;
-    }
-
-    private long countActiveDays(List<Map<String, Object>> heatRows) {
-        long total = 0L;
-        if (heatRows == null || heatRows.isEmpty()) {
-            return total;
-        }
-        for (Map<String, Object> row : heatRows) {
-            Double minutes = toDouble(row.get("studyTime"), row.get("minutes"), row.get("value"), row.get("y"));
-            if (minutes != null && minutes > 0) {
-                total++;
-            }
-        }
-        return total;
     }
 
     private boolean isAssignmentRelevantInRange(Assignment assignment, LocalDateTime start, LocalDateTime end) {
