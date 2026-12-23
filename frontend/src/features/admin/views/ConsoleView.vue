@@ -42,7 +42,7 @@
         <div class="xl:col-span-2 space-y-6">
           <AdminTrendsPanel
             :title="t('admin.console.trendsTitle') || '关键趋势'"
-            :subtitle="t('admin.console.trendsSubtitle', { days }) || `近 ${days} 天：活跃 / 新增 / 选课`"
+            :subtitle="t('admin.console.trendsSubtitle', { days: loadedDays }) || `近 ${loadedDays} 天：活跃 / 新增 / 选课`"
             tint="secondary"
             :series="trendSeries"
             :xAxisData="trendDays"
@@ -71,7 +71,7 @@
           <Card padding="md" tint="info">
             <div class="flex items-center justify-between gap-3 mb-3">
               <div class="text-sm font-medium">{{ t('admin.console.aiUsageTitle') || 'AI 使用排行（访问数）' }}</div>
-              <div class="text-xs text-subtle">{{ t('admin.console.aiUsageSubtitle', { days }) || `近 ${days} 天按消息数 Top 用户` }}</div>
+              <div class="text-xs text-subtle">{{ t('admin.console.aiUsageSubtitle', { days: loadedDays }) || `近 ${loadedDays} 天按消息数 Top 用户` }}</div>
             </div>
             <div class="mt-1 space-y-3">
               <div v-for="(item, idx) in aiUsageTopList" :key="item.userId" class="text-xs">
@@ -161,6 +161,8 @@ const { t } = useI18n()
 const counts = useAdminCounts()
 
 const days = ref(180)
+// 下拉框只选择下一次刷新的窗口；图表始终标注当前结果对应的天数。
+const loadedDays = ref(days.value)
 const dayOptions = computed(() => ([
   { label: t('admin.console.dayOptions.d7') || '7天', value: 7 },
   { label: t('admin.console.dayOptions.d30') || '30天', value: 30 },
@@ -208,7 +210,7 @@ function mapSeries(list: any[]): Map<string, number> {
   return m
 }
 
-const trendDays = computed(() => lastNDays(Number(days.value) || 180))
+const trendDays = computed(() => lastNDays(loadedDays.value))
 
 const trendSeries = computed(() => {
   const x = trendDays.value
@@ -344,6 +346,7 @@ async function reload() {
       adminApi.getAbilityRadarOverview(0),
       adminApi.getAiUsageOverview(d, 20),
     ])
+    loadedDays.value = d
     overview.value = ov
     series.value = ser
     abilityRadar.value = radar
