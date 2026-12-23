@@ -254,6 +254,16 @@
           AND deleted = false
     </select>
 
+    <select id="selectPeerAverageScores" resultType="java.math.BigDecimal">
+        SELECT COALESCE(AVG(score), 0)
+        FROM grades
+        WHERE status = 'published' AND deleted = false AND student_id IN
+        <foreach collection="studentIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        GROUP BY student_id
+    </select>
+
     <!-- 计算教师名下已发布成绩平均分 -->
     <select id="calculateAverageScoreByTeacher" resultType="java.math.BigDecimal">
         SELECT COALESCE(AVG(g.score), 0) as average_score

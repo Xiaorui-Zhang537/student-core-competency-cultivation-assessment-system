@@ -118,6 +118,9 @@ public interface GradeMapper {
      */
     BigDecimal calculateAverageScore(Long studentId);
 
+    /** 每个有已发布成绩的学生返回一条全科均分；无匹配成绩不返回行。 */
+    List<BigDecimal> selectPeerAverageScores(@Param("studentIds") List<Long> studentIds);
+
     /**
      * 计算教师名下已发布成绩的平均分
      */

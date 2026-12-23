@@ -103,21 +103,9 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             java.util.Set<Long> peerStudentIds = collectActiveStudentIdsByTeacher(teacherId);
             peerStudentIds.add(studentId);
 
-            int higherCount = 0;
-            int totalRanked = 0;
-            for (Long peerStudentId : peerStudentIds) {
-                if (peerStudentId == null) {
-                    continue;
-                }
-                BigDecimal peerAverage = gradeMapper.calculateAverageScore(peerStudentId);
-                if (peerAverage != null) {
-                    totalRanked++;
-                    if (peerAverage.compareTo(avg) > 0) {
-                        higherCount++;
-                    }
-                }
-            }
-
+            List<Long> rankedIds = peerStudentIds.stream().filter(Objects::nonNull).toList();
+            int totalRanked = rankedIds.size();
+            int higherCount = countPeersAbove(rankedIds, avg);
             if (totalRanked > 0) {
                 rank = higherCount + 1;
                 percentile = totalRanked <= 1
@@ -659,6 +647,20 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         } catch (Exception ignore) {}
 
         return list;
+    }
+
+    private int countPeersAbove(List<Long> rankedIds, BigDecimal average) {
+        int higher = 0;
+        for (int start = 0; start < rankedIds.size(); start += ROSTER_QUERY_BATCH_SIZE) {
+            List<Long> batch = rankedIds.subList(start, Math.min(start + ROSTER_QUERY_BATCH_SIZE, rankedIds.size()));
+            List<BigDecimal> scores = gradeMapper.selectPeerAverageScores(batch);
+            for (BigDecimal score : scores) {
+                if (score.compareTo(average) > 0) higher++;
+            }
+            // 原单人查询令无匹配成绩者均分为零；分组查询不会为这些学生返回行。
+            if (average.signum() < 0) higher += batch.size() - scores.size();
+        }
+        return higher;
     }
 
     private java.util.Set<Long> collectActiveStudentIdsByTeacher(Long teacherId) {
