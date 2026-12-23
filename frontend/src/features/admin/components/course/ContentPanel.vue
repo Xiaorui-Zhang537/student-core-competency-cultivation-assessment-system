@@ -285,11 +285,22 @@ function toggleChapter(key: string) {
   collapsedChapters.value = set
 }
 
+// 按接口返回顺序分组，切换节次时不再逐项扫描同一页作业。
+const assignmentsByLesson = computed(() => {
+  const groups = new Map<string, any[]>()
+  for (const assignment of Array.isArray(assignments.value) ? assignments.value : []) {
+    const key = String(assignment?.lessonId || '')
+    if (!key) continue
+    const group = groups.get(key)
+    if (group) group.push(assignment)
+    else groups.set(key, [assignment])
+  }
+  return groups
+})
+
 const relatedAssignments = computed(() => {
-  const lid = String(selectedLessonId.value || '')
-  if (!lid) return []
-  const list = Array.isArray(assignments.value) ? assignments.value : []
-  return list.filter((a: any) => String(a?.lessonId || '') === lid)
+  const id = String(selectedLessonId.value || '')
+  return id ? assignmentsByLesson.value.get(id) ?? [] : []
 })
 
 function formatDate(v?: string) {
