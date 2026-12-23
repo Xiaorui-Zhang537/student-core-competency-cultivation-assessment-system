@@ -63,8 +63,41 @@ jobs:
           git -C "$root/git" archive "$old" backend | tar -x -C "$root/old"
           git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql scripts/engineering/teacher-roster-browser.cjs scripts/engineering/teacher-roster.cjs | tar -x -C "$root/verify"
 
+      # Source has already been checked against the candidate and rollback tree pins.
+      - name: Identify Maven dependency inputs
+        id: maven_inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/stucore-full-mysql"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test -s app/backend/pom.xml
+          test -s old/backend/pom.xml
+          # Use relative paths: the same verified inputs should match across fresh runners.
+          {
+            printf '%s\n' "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-ubuntu24}" "${ImageVersion:-unknown}"
+            sha256sum < "$JAVA_HOME/release"
+            mvn --version
+            find app/backend old/backend -type f \( -name pom.xml -o -path '*/.mvn/*' \) -print0 |
+              LC_ALL=C sort -z | xargs -0 -r sha256sum
+          } > "$RUNNER_TEMP/stucore-maven-inputs"
+          digest=$(sha256sum < "$RUNNER_TEMP/stucore-maven-inputs" | cut -d ' ' -f1)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          echo "key=stucore-road-maven-v1-$digest-exact" >> "$GITHUB_OUTPUT"
+
+      - name: Restore exact Maven dependency cache
+        id: maven_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}
+
       - name: Build and preflight both complete Spring Boot JARs
         shell: bash
+        env:
+          MAVEN_EXACT_HIT: ${{ steps.maven_cache.outcome == 'success' && steps.maven_cache.outputs.cache-hit == 'true' }}
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/stucore-full-mysql"
@@ -72,8 +105,14 @@ jobs:
           export PATH="$JAVA_HOME/bin:$PATH"
           test -x "$JAVA_HOME/bin/java"
           java -version
-          mvn -B -ntp -f "$root/app/backend/pom.xml" clean verify
-          mvn -B -ntp -f "$root/old/backend/pom.xml" clean verify
+          repo="$RUNNER_TEMP/stucore-maven-repo"
+          # Never build from a partial restore. A failed/missing cache is a normal cold build.
+          if [[ "$MAVEN_EXACT_HIT" != true && -e "$repo" ]]; then
+            mv "$repo" "$RUNNER_TEMP/stucore-unused-maven-cache"
+          fi
+          mkdir -p "$repo"
+          mvn -B -ntp "-Dmaven.repo.local=$repo" -f "$root/app/backend/pom.xml" clean verify
+          mvn -B -ntp "-Dmaven.repo.local=$repo" -f "$root/old/backend/pom.xml" clean verify
           sha256sum "$root/old/backend/target/student-assessment-system-1.0.5.jar" | cut -d ' ' -f1 > "$root/old.sha256"
           jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
           sha=$(sha256sum "$jar" | cut -d ' ' -f1)
@@ -253,3 +292,12 @@ jobs:
           kit="$root/verify/scripts/engineering/full-candidate-mysql"
           python3 -u "$kit/report_radar_history.py" "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
             --sha "$(cat "$root/jar.sha256")" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
+
+      # No restore prefixes, settings, credentials, target directories or test results.
+      - name: Save verified Maven dependencies on a cache miss
+        if: success() && steps.maven_cache.outcome == 'success' && steps.maven_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}
