@@ -43,9 +43,6 @@ export const useHelpStore = defineStore('help', {
       const query = this.failedArticleSearch
       if (query) return this.searchArticles(query.q, query.categoryId, query.tag, query.sort)
     },
-    async fetchArticle(slug: string, inc: boolean = true) {
-      this.article = await helpApi.getArticle(slug, inc)
-    },
     async voteOrFeedback(articleId: number, payload: { helpful?: boolean; content?: string }) {
       const updated = await helpApi.submitArticleFeedback(articleId, payload)
       this.article = updated
