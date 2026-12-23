@@ -383,6 +383,19 @@ def verify_teacher_profile_rank(port, mysql):
     check(2, 66.67)
     print("PASS native teacher profile rank: singleton, tie, duplicate enrollment and zero-grade peer")
 
+    # These three students must not enlarge teacher 9's active ranking population.
+    mysql.sql(b"""INSERT INTO users(id,username,email,password,role,status,deleted) VALUES
+        (83020,'completed_peer','completed-peer@example.test','unused','student','active',FALSE),
+        (83021,'archived_peer','archived-peer@example.test','unused','student','active',FALSE),
+        (83022,'other_peer','other-peer@example.test','unused','student','active',FALSE);
+        INSERT INTO courses(id,title,teacher_id,status,deleted) VALUES
+        (83023,'Removed membership fixture',9,'published',TRUE),
+        (83024,'Other membership fixture',83003,'published',FALSE);
+        INSERT INTO enrollments(course_id,student_id,status) VALUES
+        (7,83020,'completed'),(83023,83021,'active'),(83024,83022,'active');""")
+    check(2, 66.67)
+    print("PASS native profile membership: completed, removed course and other teacher excluded")
+
 
 def verify_student_submission_activity(port):
     """Check the event created by the ordinary submit and publish journey, without new writes."""
