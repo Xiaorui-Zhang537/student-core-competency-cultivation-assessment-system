@@ -142,12 +142,18 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("keyword", keyword);
+        auditDetail.put("role", role);
+        auditDetail.put("status", status);
+        auditDetail.put("includeDeleted", includeDeleted);
+        auditDetail.put("rows", items == null ? 0 : items.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.users.csv",
                 "export",
                 null,
-                Map.of("keyword", keyword, "role", role, "status", status, "includeDeleted", includeDeleted, "rows", items == null ? 0 : items.size()),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
@@ -251,22 +257,22 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("studentId", studentId);
+        auditDetail.put("reportType", reportType);
+        auditDetail.put("isPublished", isPublished);
+        auditDetail.put("courseId", courseId);
+        auditDetail.put("assignmentId", assignmentId);
+        auditDetail.put("submissionId", submissionId);
+        auditDetail.put("start", start == null ? null : start.toString());
+        auditDetail.put("end", end == null ? null : end.toString());
+        auditDetail.put("rows", items == null ? 0 : items.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.abilityReports.csv",
                 "export",
                 null,
-                Map.of(
-                        "studentId", studentId,
-                        "reportType", reportType,
-                        "isPublished", isPublished,
-                        "courseId", courseId,
-                        "assignmentId", assignmentId,
-                        "submissionId", submissionId,
-                        "start", start == null ? null : start.toString(),
-                        "end", end == null ? null : end.toString(),
-                        "rows", items == null ? 0 : items.size()
-                ),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
