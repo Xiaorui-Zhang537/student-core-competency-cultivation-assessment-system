@@ -66,28 +66,21 @@ jobs:
       # Source has already been checked against the candidate and rollback tree pins.
       - name: Identify Maven dependency inputs
         id: maven_inputs
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/stucore-full-mysql"
           export JAVA_HOME="$JAVA_HOME_17_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          test -s app/backend/pom.xml
-          test -s old/backend/pom.xml
-          # Use relative paths: the same verified inputs should match across fresh runners.
-          {
-            printf '%s\n' "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-ubuntu24}" "${ImageVersion:-unknown}"
-            sha256sum < "$JAVA_HOME/release"
-            mvn --version
-            find app/backend old/backend -type f \( -name pom.xml -o -path '*/.mvn/*' \) -print0 |
-              LC_ALL=C sort -z | xargs -0 -r sha256sum
-          } > "$RUNNER_TEMP/stucore-maven-inputs"
-          digest=$(sha256sum < "$RUNNER_TEMP/stucore-maven-inputs" | cut -d ' ' -f1)
-          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
-          echo "key=stucore-road-maven-v1-$digest-exact" >> "$GITHUB_OUTPUT"
+          # Partial/unknown identities must never restore or populate a cache.
+          key=$(bash verify/scripts/engineering/full-candidate-mysql/maven-cache-key.sh)
+          [[ "$key" =~ ^stucore-road-maven-v2-[0-9a-f]{64}-exact$ ]]
+          echo "key=$key" >> "$GITHUB_OUTPUT"
 
       - name: Restore exact Maven dependency cache
         id: maven_cache
+        if: steps.maven_inputs.outcome == 'success'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         continue-on-error: true
         with:
