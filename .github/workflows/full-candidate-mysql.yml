@@ -27,13 +27,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=dad2134752ef905dbd722157e793e27bc606faad
+          submission=a949ee530cced5266bc2ca66e867afb9fe41c79c
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=e4a6510b3e58992d795e6ae66a727056111d00de
+          expected_tree=f34aa7178762240987f98558e88c9ca79909f1c4
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -43,7 +43,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = af8692d431389b779bff7d05411b588c91058300
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = e2496d12caeaf62430ee00c710e46cbe983ecab5
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -192,6 +192,7 @@ jobs:
           run_browser_fixture ../teacher-roster-date-sort.cjs after
           run_browser_fixture ../teacher-roster-activity-time.cjs after
           run_browser_fixture ../teacher-roster-activity-sort.cjs after
+          run_browser_fixture ../teacher-roster-visible-selection.cjs after
           run_browser_fixture ../teacher-basic-profile-recovery.cjs after --smoke
           # Retry the lesson directory and preserve effective progress.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
