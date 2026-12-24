@@ -436,6 +436,49 @@ INSERT INTO ai_conversations(id,user_id,title,pinned,archived,deleted,last_messa
     print("PASS native conversation index CSV: default, search, false booleans, no matches, row order and student-scoped audit")
 
 
+def verify_course_lesson_notes_exports(port, mysql):
+    """One synthetic classroom download in both formats, after the other isolated radar checks."""
+    import io
+    import json
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    admin = journey.login("fixtureadmin", 101, "admin")
+    mysql.sql("""INSERT INTO courses(id,title,teacher_id,status) VALUES (85501,'Notes fixture',9,'published');
+INSERT INTO users(id,username,email,password,role,nickname,student_no) VALUES
+(85502,'note_export','n85502@example.test','unused','student','Zoë','N85502');
+INSERT INTO lessons(id,course_id,title,order_index) VALUES (85503,85501,'节,次',1),(85504,85501,'Deleted note',2);
+INSERT INTO lesson_progress(student_id,lesson_id,notes,status,updated_at) VALUES
+(85502,85503,CONCAT('Review, "A"',CHAR(13,10),'三'),'completed',NULL),
+(85502,85504,'Review hidden','deleted',NULL);""".encode())
+    header = b"courseId,lessonId,lessonTitle,chapterTitle,studentId,studentName,studentNo,updatedAt,notes\n"
+    row = '85501,85503,"节,次",,85502,Zoë,N85502,,"Review, ""A""  三"\n'.encode()
+    for query, filters, has_row in (
+        ("", {}, True),
+        ("&studentId=85502&lessonId=85503&q=%20Review%20", {"studentId":85502,"lessonId":85503,"q":"Review"}, True),
+        ("&q=absent", {"q":"absent"}, False),
+    ):
+        expected = header + (row if has_row else b"")
+        for ext in ("csv", "zip"):
+            action = "admin.export.courseLessonNotes." + ext
+            where = f"actor_id=101 AND action='{action}' AND target_type='export' AND target_id=85501"
+            count = f"SELECT COUNT(*) FROM admin_audit_logs WHERE {where}"
+            before = int(mysql.sql(count.encode()))
+            status, raw = journey.call(f"/admin/exports/course-lesson-notes.{ext}?courseId=85501"+query, admin)
+            require(status == 200, "Course lesson notes export request failed.")
+            if ext == "zip":
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    require(archive.namelist() == ["lesson_notes.csv"] and
+                            archive.getinfo("lesson_notes.csv").compress_type == zipfile.ZIP_DEFLATED,
+                            "Lesson notes ZIP member changed.")
+                    raw = archive.read("lesson_notes.csv")
+            require(raw == expected, "Lesson notes CSV bytes, filters or scope changed.")
+            require(int(mysql.sql(count.encode())) == before + 1, "Expected one course-scoped lesson notes export audit.")
+            details = json.loads(mysql.sql(f"SELECT detail_json FROM admin_audit_logs WHERE {where} ORDER BY id DESC LIMIT 1".encode()))
+            require({k:v for k,v in details.items() if v is not None} == {"courseId":85501,"rows":int(has_row),**filters},
+                    "Lesson notes export audit filters or count changed.")
+    print("PASS native lesson notes direct and ZIP-member byte parity: full, filtered and no matches; six scoped audits")
+
+
 def verify_voice_index_export(port, mysql):
     """Read synthetic voice-session index metadata; no audio or provider requests."""
     import csv
@@ -1043,6 +1086,7 @@ def execute(args):
                     verify_course_students_export(app_port, radar_mysql)
                     verify_conversation_index_export(app_port, radar_mysql)
                     verify_voice_index_export(app_port, radar_mysql)
+                    verify_course_lesson_notes_exports(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
