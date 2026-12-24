@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.dto.request.AbilityRadarQuery;
 import com.noncore.assessment.dto.response.AbilityRadarResponse;
 import com.noncore.assessment.dto.response.CourseStudentPerformanceItem;
-import com.noncore.assessment.entity.Assignment;
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.mapper.*;
@@ -33,8 +32,11 @@ class ReportGradeFallbackTest {
             default -> throw new AssertionError(name);
         });
         var courses = stub(CourseMapper.class, (name, args) -> course);
-        var assignments = stub(AssignmentMapper.class, (name, args) -> LongStream.rangeClosed(1, 501)
-                .mapToObj(id -> { var a = new Assignment(); a.setId(id); return a; }).toList());
+        var assignments = stub(AssignmentMapper.class, (name, args) -> {
+            assertEquals("selectReportAssignmentIds", name);
+            assertEquals(7L, args[0]);
+            return LongStream.rangeClosed(1, 501).boxed().toList();
+        });
         var lessonCountCalls = new AtomicInteger();
         var gradeCalls = new AtomicInteger();
         var grades = stub(GradeMapper.class, (name, args) -> {

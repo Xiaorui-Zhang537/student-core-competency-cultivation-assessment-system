@@ -65,6 +65,9 @@ public interface AssignmentMapper {
      */
     List<Assignment> selectAssignmentsByCourseId(@Param("courseId") Long courseId);
 
+    /** 课程表现报表只需要未删除作业的 ID，不按发布状态过滤。 */
+    List<Long> selectReportAssignmentIds(@Param("courseId") Long courseId);
+
     int countAnalyticsCourseAssignments(@Param("courseId") Long courseId);
 
     /** 仅供学习分析按课程读取完成率与趋势所需的状态和日期。 */

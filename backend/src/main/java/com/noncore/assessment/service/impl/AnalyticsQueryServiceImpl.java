@@ -33,13 +33,13 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -279,8 +279,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     .toList();
         }
 
-        List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
-        final Set<Long> courseAssignmentIds = assignments.stream().map(Assignment::getId).collect(Collectors.toSet());
+        Set<Long> courseAssignmentIds = new HashSet<>(assignmentMapper.selectReportAssignmentIds(courseId));
         Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
         Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
         Map<Long, LocalDateTime> accessTimes = collectEnrollmentAccess(courseId, students);

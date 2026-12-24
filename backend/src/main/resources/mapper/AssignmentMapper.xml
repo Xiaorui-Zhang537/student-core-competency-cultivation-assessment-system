@@ -108,6 +108,11 @@
         ORDER BY a.created_at DESC
     </select>
 
+    <select id="selectReportAssignmentIds" parameterType="long" resultType="long">
+        SELECT id FROM assignments
+        WHERE course_id = #{courseId} AND deleted = false
+    </select>
+
     <select id="countAnalyticsCourseAssignments" parameterType="long" resultType="int">
         SELECT COUNT(*)
         FROM assignments
