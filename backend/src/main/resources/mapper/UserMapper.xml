@@ -356,7 +356,19 @@
         LIMIT #{limit}
     </select>
 
-    <select id="selectCourseRosterUsersByIds" resultType="com.noncore.assessment.mapper.projection.CourseRosterUser">
+    <resultMap id="CourseRosterUserMap" type="com.noncore.assessment.mapper.projection.CourseRosterUser">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="username" javaType="java.lang.String"/>
+            <arg column="nickname" javaType="java.lang.String"/>
+            <arg column="avatar" javaType="java.lang.String"/>
+            <arg column="studentNo" javaType="java.lang.String"/>
+            <arg column="firstName" javaType="java.lang.String"/>
+            <arg column="lastName" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectCourseRosterUsersByIds" resultMap="CourseRosterUserMap">
         SELECT id, username, nickname, avatar, student_no AS studentNo, first_name AS firstName, last_name AS lastName
         FROM users
         WHERE deleted = false AND id IN
