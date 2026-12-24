@@ -16,6 +16,7 @@ import com.noncore.assessment.service.HelpService;
 import com.noncore.assessment.service.NotificationService;
 import com.noncore.assessment.util.PageResult;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
@@ -129,6 +130,7 @@ public class HelpServiceImpl implements HelpService {
     }
 
     @Override
+    @Transactional
     public HelpTicket createTicket(Long userId, String sourceRole, HelpTicketCreateRequest request) {
         String content = requireContent(request);
         String title = requireTitle(request == null ? null : request.getTitle());
