@@ -150,6 +150,8 @@ def main():
     p.add_argument("--image", required=True)
     p.add_argument("--verify-ticket-creation", action="store_true",
                    help="also verify candidate help tickets in the final disposable database")
+    p.add_argument("--verify-article-feedback", action="store_true",
+                   help="also verify feedback rollback and retry in the final disposable database")
     args = p.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-radar-") as tmp:
@@ -172,6 +174,9 @@ def main():
                 if args.verify_ticket_creation:
                     import help_ticket_creation
                     help_ticket_creation.verify(port, db)
+                if args.verify_article_feedback:
+                    import help_article_feedback
+                    help_article_feedback.verify(port, db)
         finally:
             db.close()
     print("PASS mixed radar baseline with exact role/cache/CSV parity")
