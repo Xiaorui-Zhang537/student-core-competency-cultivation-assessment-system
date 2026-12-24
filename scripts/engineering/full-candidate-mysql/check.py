@@ -349,6 +349,49 @@ def verify_csv_optional_filters(port, mysql):
     print("PASS native users and ability-report downloads: optional filters, CSV headers/rows and one actor-scoped audit per request")
 
 
+def verify_course_students_export(port, mysql):
+    """Exercise the advertised course-only CSV and ordinary search/sort on synthetic enrollments."""
+    import csv
+    import io
+    import json
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    admin = journey.login("fixtureadmin", 101, "admin")
+    mysql.sql(b"""INSERT INTO courses(id,title,teacher_id,status) VALUES (85201,'CSV roster fixture',9,'published');
+        INSERT INTO users(id,username,email,password,role,nickname,deleted) VALUES
+        (85211,'csvroster_a','csv-a@example.test','unused','student','Alpha, Student',FALSE),
+        (85212,'csvroster_b','csv-b@example.test','unused','student','Beta',FALSE),
+        (85213,'csvroster_c','csv-c@example.test','unused','student','Dropped',FALSE),
+        (85214,'csvroster_d','csv-d@example.test','unused','student','Deleted',TRUE);
+        INSERT INTO enrollments(course_id,student_id,status,enrolled_at) VALUES
+        (85201,85211,'completed','2026-01-01'),(85201,85212,'active','2026-02-01'),
+        (85201,85213,'dropped','2026-03-01'),(85201,85214,'active','2026-04-01');""")
+    predicate = "actor_id=101 AND action='admin.export.courseStudents.csv' AND target_type='export' AND target_id=85201"
+    def count():
+        return int(mysql.sql(f"SELECT COUNT(*) FROM admin_audit_logs WHERE {predicate}".encode()))
+    for query, filters, ids in (
+        ("", {"sortBy":"joinDate"}, ["85212", "85211"]),
+        ("&search=csvroster&sortBy=name", {"search":"csvroster","sortBy":"name"}, ["85211", "85212"]),
+        ("&search=csvroster_b", {"search":"csvroster_b","sortBy":"joinDate"}, ["85212"]),
+        ("&search=absent", {"search":"absent","sortBy":"joinDate"}, []),
+    ):
+        before = count()
+        status, raw = journey.call("/admin/exports/course-students.csv?courseId=85201"+query, admin)
+        require(status == 200, "Course roster CSV request failed.")
+        reader = csv.DictReader(io.StringIO(raw.decode("utf-8")))
+        require(reader.fieldnames == "courseId,studentId,username,nickname,studentNo,email,role,status,createdAt".split(","),
+                "Course roster CSV header changed.")
+        rows = list(reader)
+        require([row["studentId"] for row in rows] == ids and all(row["courseId"] == "85201" for row in rows)
+                and all(row["nickname"] == "Alpha, Student" for row in rows if row["studentId"] == "85211"),
+                "Course roster CSV ordering, search, quoting or enrollment scope changed.")
+        require(count() == before+1, "Expected exactly one course-scoped export audit.")
+        detail = json.loads(mysql.sql(f"SELECT detail_json FROM admin_audit_logs WHERE {predicate} ORDER BY id DESC LIMIT 1".encode()))
+        require({k:v for k,v in detail.items() if v is not None} == {"courseId":85201, **filters, "rows":len(rows)},
+                "Course roster export filters/rows absent from audit.")
+    print("PASS native course roster CSV: default date order, name order, searched rows, empty CSV and course-scoped audits")
+
+
 def verify_community_export_tags(port, mysql):
     """Exercise the normal admin CSV read on the disposable radar fixture, never the restore dataset."""
     import csv
@@ -910,6 +953,7 @@ def execute(args):
                     verify_teacher_profile_rank(app_port, radar_mysql)
                     verify_community_export_tags(app_port, radar_mysql)
                     verify_csv_optional_filters(app_port, radar_mysql)
+                    verify_course_students_export(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
