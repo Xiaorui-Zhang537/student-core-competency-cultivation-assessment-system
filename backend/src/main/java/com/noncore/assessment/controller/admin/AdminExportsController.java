@@ -490,24 +490,7 @@ public class AdminExportsController extends BaseController {
         String qq = (q == null || q.isBlank()) ? null : q.trim();
         List<AdminLessonNoteListItemResponse> rows = lessonProgressMapper.selectAdminCourseLessonNotes(courseId, studentId, lessonId, qq, 0, size);
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("courseId,lessonId,lessonTitle,chapterTitle,studentId,studentName,studentNo,updatedAt,notes\n");
-        if (rows != null) {
-            for (AdminLessonNoteListItemResponse it : rows) {
-                sb.append(CsvUtils.nullToEmpty(courseId)).append(',')
-                        .append(CsvUtils.nullToEmpty(it.getLessonId())).append(',')
-                        .append(CsvUtils.escape(it.getLessonTitle())).append(',')
-                        .append(CsvUtils.escape(it.getChapterTitle())).append(',')
-                        .append(CsvUtils.nullToEmpty(it.getStudentId())).append(',')
-                        .append(CsvUtils.escape(it.getStudentName())).append(',')
-                        .append(CsvUtils.escape(it.getStudentNo())).append(',')
-                        .append(CsvUtils.escape(it.getUpdatedAt() == null ? "" : it.getUpdatedAt().toString())).append(',')
-                        .append(CsvUtils.escape(it.getNotes()))
-                        .append('\n');
-            }
-        }
-
-        byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = courseLessonNotesCsv(courseId, rows);
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("courseId", courseId);
         auditDetail.put("studentId", studentId);
@@ -541,23 +524,7 @@ public class AdminExportsController extends BaseController {
         String qq = (q == null || q.isBlank()) ? null : q.trim();
         List<AdminLessonNoteListItemResponse> rows = lessonProgressMapper.selectAdminCourseLessonNotes(courseId, studentId, lessonId, qq, 0, size);
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("courseId,lessonId,lessonTitle,chapterTitle,studentId,studentName,studentNo,updatedAt,notes\n");
-        if (rows != null) {
-            for (AdminLessonNoteListItemResponse it : rows) {
-                sb.append(CsvUtils.nullToEmpty(courseId)).append(',')
-                        .append(CsvUtils.nullToEmpty(it.getLessonId())).append(',')
-                        .append(CsvUtils.escape(it.getLessonTitle())).append(',')
-                        .append(CsvUtils.escape(it.getChapterTitle())).append(',')
-                        .append(CsvUtils.nullToEmpty(it.getStudentId())).append(',')
-                        .append(CsvUtils.escape(it.getStudentName())).append(',')
-                        .append(CsvUtils.escape(it.getStudentNo())).append(',')
-                        .append(CsvUtils.escape(it.getUpdatedAt() == null ? "" : it.getUpdatedAt().toString())).append(',')
-                        .append(CsvUtils.escape(it.getNotes()))
-                        .append('\n');
-            }
-        }
-        byte[] csvBytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] csvBytes = courseLessonNotesCsv(courseId, rows);
 
         byte[] zipBytes;
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream(); ZipOutputStream zos = new ZipOutputStream(baos)) {
@@ -583,6 +550,26 @@ public class AdminExportsController extends BaseController {
         headers.setContentType(MediaType.parseMediaType("application/zip"));
         headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=course_lesson_notes.zip");
         return ResponseEntity.ok().headers(headers).body(zipBytes);
+    }
+
+    private static byte[] courseLessonNotesCsv(Long courseId, List<AdminLessonNoteListItemResponse> rows) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("courseId,lessonId,lessonTitle,chapterTitle,studentId,studentName,studentNo,updatedAt,notes\n");
+        if (rows != null) {
+            for (AdminLessonNoteListItemResponse it : rows) {
+                sb.append(CsvUtils.nullToEmpty(courseId)).append(',')
+                        .append(CsvUtils.nullToEmpty(it.getLessonId())).append(',')
+                        .append(CsvUtils.escape(it.getLessonTitle())).append(',')
+                        .append(CsvUtils.escape(it.getChapterTitle())).append(',')
+                        .append(CsvUtils.nullToEmpty(it.getStudentId())).append(',')
+                        .append(CsvUtils.escape(it.getStudentName())).append(',')
+                        .append(CsvUtils.escape(it.getStudentNo())).append(',')
+                        .append(CsvUtils.escape(it.getUpdatedAt() == null ? "" : it.getUpdatedAt().toString())).append(',')
+                        .append(CsvUtils.escape(it.getNotes()))
+                        .append('\n');
+            }
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     /**
