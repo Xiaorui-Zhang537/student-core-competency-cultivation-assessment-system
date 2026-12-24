@@ -205,21 +205,28 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             }
         }
 
-        List<CourseStudentBasicItem> items = new ArrayList<>();
+        int p = (page == null || page < 1) ? 1 : page;
+        int s = (size == null || size < 1) ? 10000 : size;
+        long offset = (long) (p - 1) * s;
+        long matched = 0;
+        String kw = keyword == null || keyword.trim().isEmpty() ? null : keyword.toLowerCase();
+        List<CourseStudentBasicItem> paged = new ArrayList<>();
         for (Enrollment enrollment : enrollments) {
             Long sid = enrollment.getStudentId();
             CourseRosterUser u = userById.get(sid);
             if (u == null) continue;
-            if (keyword != null && !keyword.trim().isEmpty()) {
+            if (kw != null) {
                 String name = u.nickname() != null ? u.nickname() : u.username();
                 String no = u.studentNo();
-                String kw = keyword.toLowerCase();
                 String nm = name == null ? "" : name.toLowerCase();
                 String sno = no == null ? "" : no.toLowerCase();
                 if (!nm.contains(kw) && !sno.contains(kw)) {
                     continue;
                 }
             }
+            // 所有匹配行都计入总数，只有本页构造展示数据；保留选课原始顺序。
+            long index = matched++;
+            if (index < offset || paged.size() >= s) continue;
             Double progress = firstEnrollmentByStudentId.get(sid).getProgress();
             String displayName;
             boolean hasCnName = (u.lastName() != null && !u.lastName().isBlank()) || (u.firstName() != null && !u.firstName().isBlank());
@@ -231,7 +238,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             } else {
                 displayName = u.username();
             }
-            items.add(CourseStudentBasicItem.builder()
+            paged.add(CourseStudentBasicItem.builder()
                     .studentId(sid)
                     .studentName(displayName)
                     .firstName(u.firstName())
@@ -246,18 +253,12 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                     .build());
         }
 
-        // 简单分页
-        int p = (page == null || page < 1) ? 1 : page;
-        int s = (size == null || size < 1) ? 10000 : size;
-        int from = (p - 1) * s;
-        int to = Math.min(from + s, items.size());
-        List<CourseStudentBasicItem> paged = from >= items.size() ? java.util.Collections.emptyList() : items.subList(from, to);
         fillRosterAverageGrades(courseId, paged);
 
         return CourseStudentBasicResponse.builder()
                 .courseId(course.id())
                 .courseTitle(course.title())
-                .total((long) items.size())
+                .total(matched)
                 .page(p)
                 .size(s)
                 .items(paged)

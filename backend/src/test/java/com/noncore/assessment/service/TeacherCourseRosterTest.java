@@ -125,6 +125,46 @@ class TeacherCourseRosterTest {
         assertEquals(List.of(List.of(1L)), requestedGradeBatches);
     }
 
+    @Test
+    void buildsDisplayDataOnlyForTheRequestedPageButStillCountsAllMatches() {
+        var progressReads = new java.util.concurrent.atomic.AtomicInteger();
+        List<Enrollment> rows = LongStream.rangeClosed(1, 501).mapToObj(id -> {
+            Enrollment row = new Enrollment() {
+                @Override public Double getProgress() {
+                    progressReads.incrementAndGet();
+                    return 25.0;
+                }
+            };
+            row.setStudentId(id);
+            return row;
+        }).toList();
+        var service = service(rows, batch -> batch.stream().map(TeacherCourseRosterTest::user).toList());
+
+        var middle = service.getCourseStudentsBasic(9L, 7L, 25, 10, "SYNTHETIC");
+        assertEquals(501L, middle.getTotal());
+        assertEquals(LongStream.rangeClosed(241, 250).boxed().toList(),
+                middle.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
+        assertEquals(10, progressReads.get());
+
+        progressReads.set(0);
+        var last = service.getCourseStudentsBasic(9L, 7L, 51, 10, null);
+        assertEquals(501L, last.getTotal());
+        assertEquals(List.of(501L), last.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
+        assertEquals(1, progressReads.get());
+
+        progressReads.set(0);
+        var beyond = service.getCourseStudentsBasic(9L, 7L, 61, 10, null);
+        assertEquals(501L, beyond.getTotal());
+        assertTrue(beyond.getItems().isEmpty());
+        assertEquals(0, progressReads.get());
+        assertEquals(List.of(LongStream.rangeClosed(241, 250).boxed().toList(), List.of(501L)), requestedGradeBatches);
+
+        var huge = service.getCourseStudentsBasic(9L, 7L, Integer.MAX_VALUE, Integer.MAX_VALUE, null);
+        assertEquals(501L, huge.getTotal());
+        assertTrue(huge.getItems().isEmpty());
+        assertEquals(0, progressReads.get());
+    }
+
     private static Enrollment enrollment(Long id, Double progress) {
         Enrollment enrollment = new Enrollment();
         enrollment.setStudentId(id);
