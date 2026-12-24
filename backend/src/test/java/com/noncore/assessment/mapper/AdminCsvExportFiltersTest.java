@@ -3,6 +3,8 @@ package com.noncore.assessment.mapper;
 import com.noncore.assessment.controller.admin.AdminExportsController;
 import com.noncore.assessment.dto.response.admin.AdminUserListItemResponse;
 import com.noncore.assessment.entity.AbilityReport;
+import com.noncore.assessment.entity.User;
+import com.github.pagehelper.PageHelper;
 import com.noncore.assessment.service.admin.AdminAuditLogService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -95,4 +97,42 @@ class AdminCsvExportFiltersTest {
     @Test void reportsAllFiltersAndNoRows() {
         reports(7L,"monthly",false,3L,4L,12L,LocalDateTime.parse("2026-06-01T00:00"),LocalDateTime.parse("2026-07-01T00:00"),false);
     }
+
+    private void courseRoster(String search, String sort, String activity, String grade, String progress,
+                              String expectedQuery, boolean oneRow) {
+        List<User> students = oneRow ? List.of(User.builder().id(21L).username("fixturestudent")
+                .nickname("Fixture, Student").studentNo("S21").role("student").status("active").build()) : List.of();
+        var roster = mapper(UserMapper.class, "selectStudentsByCourseIdAdvanced", students,
+                7L, expectedQuery, activity, grade, progress, sort);
+        AdminAuditLogService audit = (actor, action, target, id, details, req) -> {
+            assertEquals(101L, actor);
+            assertEquals("admin.export.courseStudents.csv", action);
+            assertEquals("export", target);
+            assertEquals(7L, id);
+            audits.add(details);
+        };
+        var ctrl = new AdminExportsController(null, null, audit, roster, null, null, null, null, null, null, null, null, null) {
+            @Override protected Long getCurrentUserId() { return 101L; }
+        };
+        try {
+            var lines = csv(ctrl.exportCourseStudentsCsv(7L, search, sort, activity, grade, progress, null),
+                    "course_students.csv");
+            assertEquals("courseId,studentId,username,nickname,studentNo,email,role,status,createdAt", lines.get(0));
+            assertEquals(students.size()+1, lines.size());
+            if (oneRow) assertEquals("7,21,fixturestudent,\"Fixture, Student\",S21,,student,active,", lines.get(1));
+            assertEquals(1, audits.size());
+            var keys = List.of("courseId", "search", "sortBy", "activity", "grade", "progress", "rows");
+            assertEquals(new HashSet<>(keys), audits.get(0).keySet());
+            assertEquals(Arrays.asList(7L, search, sort, activity, grade, progress, students.size()),
+                    keys.stream().map(audits.get(0)::get).toList());
+        } finally {
+            // A proxy mapper does not invoke PageHelper's normal MyBatis cleanup.
+            PageHelper.clearPage();
+        }
+    }
+
+    @Test void rosterCourseOnly() { courseRoster(null, "joinDate", null, null, null, null, true); }
+    @Test void rosterSearchAndSort() { courseRoster("  fixture  ", "name", null, null, null, "%fixture%", true); }
+    @Test void rosterNoMatch() { courseRoster("absent", "joinDate", null, null, null, "%absent%", false); }
+    @Test void rosterAllFiltersPassedThrough() { courseRoster("fixture", "name", "active", "A", "high", "%fixture%", true); }
 }

@@ -356,12 +356,20 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("courseId", courseId);
+        auditDetail.put("search", search);
+        auditDetail.put("sortBy", sortBy);
+        auditDetail.put("activity", activity);
+        auditDetail.put("grade", grade);
+        auditDetail.put("progress", progress);
+        auditDetail.put("rows", rows == null ? 0 : rows.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.courseStudents.csv",
                 "export",
                 courseId,
-                Map.of("courseId", courseId, "search", search, "sortBy", sortBy, "activity", activity, "grade", grade, "progress", progress, "rows", rows == null ? 0 : rows.size()),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
