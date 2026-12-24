@@ -183,13 +183,13 @@ export const useCommunityStore = defineStore('community', () => {
     }
   }
 
-  const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }) => {
+  const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }, isCurrent = () => true) => {
     const response = await handleApiCall(
       () => communityApi.getCommentsByPostId(postId, params),
       uiStore,
       '获取评论失败'
     );
-    if (response) {
+    if (response && isCurrent()) {
       const data = response as unknown as PaginatedResponse<any>;
       const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true';
       const toNum = (v: any) => {
@@ -206,7 +206,9 @@ export const useCommunityStore = defineStore('community', () => {
           : undefined),
       })) as PostComment[];
       totalComments.value = data.total;
+      return comments.value;
     }
+    return null;
   };
 
   const toggleLikeComment = async (commentId: number) => {

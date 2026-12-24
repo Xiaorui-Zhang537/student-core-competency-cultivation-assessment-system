@@ -163,7 +163,7 @@
               <span class="text-xs text-subtle">{{ t('shared.community.detail.total', { count: totalComments }) }}</span>
             <div class="flex items-center space-x-2">
               <span class="text-xs text-subtle">{{ t('shared.community.detail.page', { page: commentsPage }) }}</span>
-              <Button size="sm" variant="outline" :disabled="commentsPage * commentsSize >= totalComments" @click="loadMoreComments">{{ t('shared.community.detail.more') }}</Button>
+              <Button size="sm" variant="outline" :disabled="commentsReading || commentsPage * commentsSize >= totalComments" @click="loadMoreComments">{{ t('shared.community.detail.more') }}</Button>
             </div>
           </div>
         </div>
@@ -321,6 +321,9 @@ const activePostId = computed(() => {
 })
 const safePostTitle = computed(() => String((currentPost.value as any)?.title || ''))
 
+const commentsReading = ref(false);
+let commentsRead = 0;
+let commentsClosed = false;
 const newComment = ref('');
 const attachments = ref<any[]>([]);
 const uploadHeaders = {
@@ -373,9 +376,7 @@ const handlePostComment = async () => {
   ui.showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
   newComment.value = '';
   // 重新拉取第一页评论，保证新评论立即可见
-  commentsPage.value = 1;
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value });
-  localComments.value = comments.value.slice();
+  await readComments(1, commentOrderBy.value);
 };
 
 const handleDeleteComment = async (commentId: number) => {
@@ -452,13 +453,15 @@ onMounted(async () => {
   const postId = routePostId.value;
   if (postId) {
     await communityStore.fetchPostById(postId);
-    await communityStore.fetchComments(postId, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value });
-    localComments.value = comments.value.slice();
+    if (commentsClosed) return;
+    await readComments(1, commentOrderBy.value, postId);
     await refreshMainAttachments();
   }
 });
 
 onUnmounted(() => {
+  commentsClosed = true;
+  ++commentsRead;
   previewsClosed = true;
   releasePreviews();
   currentPost.value = null;
@@ -466,29 +469,36 @@ onUnmounted(() => {
   attachments.value = [];
 });
 
-const changeCommentsPage = async (page: number) => {
-  if (!activePostId.value) return;
-  if (page < 1) return;
-  commentsPage.value = page;
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value });
+// 只在响应成功时推进页码；排序刷新可以取代旧请求。
+let requestedOrder: 'time' | 'hot' = 'time'
+async function readComments(page: number, order: 'time' | 'hot', postId = activePostId.value) {
+  if (!postId || commentsClosed) return
+  const read = ++commentsRead
+  const isCurrent = () => read === commentsRead && !commentsClosed
+  requestedOrder = order
+  commentsReading.value = true
+  try {
+    const rows = await communityStore.fetchComments(postId, { page, size: commentsSize.value, orderBy: order }, isCurrent)
+    if (!isCurrent() || !rows) return
+    localComments.value = page === 1 ? rows.slice() : [...localComments.value, ...rows]
+    commentsPage.value = page
+    commentOrderBy.value = order
+  } finally {
+    if (isCurrent()) {
+      commentsReading.value = false
+      requestedOrder = commentOrderBy.value
+    }
+  }
 }
 
-const loadMoreComments = async () => {
-  if (!activePostId.value) return;
-  if (commentsPage.value * commentsSize.value >= totalComments.value) return;
-  commentsPage.value += 1;
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value });
-  // 追加到本地列表
-  localComments.value = [...localComments.value, ...comments.value];
+const loadMoreComments = () => {
+  if (commentsReading.value || commentsPage.value * commentsSize.value >= totalComments.value) return
+  return readComments(commentsPage.value + 1, commentOrderBy.value)
 }
 
-const setOrder = async (order: 'time' | 'hot') => {
-  if (!activePostId.value) return
-  if (commentOrderBy.value === order) return
-  commentOrderBy.value = order
-  commentsPage.value = 1
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value })
-  localComments.value = comments.value.slice()
+const setOrder = (order: 'time' | 'hot') => {
+  if (requestedOrder === order) return
+  return readComments(1, order)
 }
 
 const onTopDeleted = (id: number) => {
