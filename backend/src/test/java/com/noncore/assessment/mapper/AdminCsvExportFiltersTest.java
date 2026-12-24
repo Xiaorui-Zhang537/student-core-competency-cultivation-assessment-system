@@ -5,6 +5,7 @@ import com.noncore.assessment.dto.response.admin.AdminUserListItemResponse;
 import com.noncore.assessment.entity.AbilityReport;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.entity.AiConversation;
+import com.noncore.assessment.entity.AiVoiceSession;
 import com.noncore.assessment.service.AiConversationService;
 import com.noncore.assessment.util.PageResult;
 import com.github.pagehelper.PageHelper;
@@ -168,4 +169,35 @@ class AdminCsvExportFiltersTest {
     @Test void conversationIndexExplicitFalse() { conversationIndex(null, false, null, true); }
     @Test void conversationIndexNoMatch() { conversationIndex("absent", null, null, false); }
     @Test void conversationIndexAllFilters() { conversationIndex("Fixture", false, true, true); }
+
+    private void voiceIndex(String query, String expectedQuery, boolean hasRow) {
+        List<AiVoiceSession> rows = hasRow ? List.of(AiVoiceSession.builder().id(42L).userId(7L)
+                .title("Sample, voice").model("fixture").mode("text").locale("en-US").pinned(true).build()) : List.of();
+        var voice = mapper(AiVoiceSessionMapper.class, "listByUser", rows, 7L, expectedQuery, 0, 50000);
+        AdminAuditLogService audit = (actor, action, type, id, details, req) -> {
+            assertEquals(101L, actor);
+            assertEquals("admin.export.voiceSessions.csv", action);
+            assertEquals("export", type);
+            assertEquals(7L, id);
+            audits.add(details);
+        };
+        var ctrl = new AdminExportsController(null, null, audit, null, null, voice, null, null, null, null, null, null, null) {
+            @Override protected Long getCurrentUserId() { return 101L; }
+        };
+        var lines = csv(ctrl.exportVoiceSessionsCsv(7L, query, null), "voice_sessions.csv");
+        assertEquals("studentId,sessionId,title,model,mode,locale,scenario,pinned,createdAt,updatedAt", lines.get(0));
+        assertEquals(rows.size()+1, lines.size());
+        if (hasRow) assertEquals("7,42,\"Sample, voice\",fixture,text,en-US,,true,,", lines.get(1));
+        assertEquals(1, audits.size());
+        var detail = audits.get(0);
+        assertEquals(Set.of("studentId", "q", "rows"), detail.keySet());
+        assertEquals(7L, detail.get("studentId"));
+        assertEquals(query, detail.get("q"));
+        assertEquals(rows.size(), detail.get("rows"));
+    }
+
+    @Test void voiceIndexStudentOnly() { voiceIndex(null, null, true); }
+    @Test void voiceIndexBlankQuery() { voiceIndex("  ", null, true); }
+    @Test void voiceIndexTrimmedQuery() { voiceIndex(" Sample ", "Sample", true); }
+    @Test void voiceIndexNoMatch() { voiceIndex("absent", "absent", false); }
 }

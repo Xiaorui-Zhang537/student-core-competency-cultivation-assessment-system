@@ -459,12 +459,16 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("studentId", studentId);
+        auditDetail.put("q", q);
+        auditDetail.put("rows", rows == null ? 0 : rows.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.voiceSessions.csv",
                 "export",
                 studentId,
-                Map.of("studentId", studentId, "q", q, "rows", rows == null ? 0 : rows.size()),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
