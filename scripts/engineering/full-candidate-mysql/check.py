@@ -436,6 +436,49 @@ INSERT INTO ai_conversations(id,user_id,title,pinned,archived,deleted,last_messa
     print("PASS native conversation index CSV: default, search, false booleans, no matches, row order and student-scoped audit")
 
 
+def verify_voice_index_export(port, mysql):
+    """Read synthetic voice-session index metadata; no audio or provider requests."""
+    import csv
+    import io
+    import json
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    admin = journey.login("fixtureadmin", 101, "admin")
+    mysql.sql(b"""INSERT INTO users(id,username,email,password,role) VALUES (85401,'voiceexport','student85401@example.test','unused','student');
+INSERT INTO ai_voice_sessions(id,user_id,title,mode,locale,pinned,deleted,created_at,updated_at) VALUES
+(85411,85401,'Study, pinned','text','en-US',1,0,'2026-01-01','2026-01-01'),
+(85412,85401,'Study review','text','en-US',0,0,'2026-01-02','2026-01-03'),
+(85413,85401,'Other','text','en-US',0,0,'2026-01-01','2026-01-02'),
+(85414,85401,'Deleted','text','en-US',1,1,'2026-01-01','2026-01-04'),
+(85415,2001,'Another learner','text','en-US',1,0,'2026-01-01','2026-01-05');""")
+    predicate = "actor_id=101 AND action='admin.export.voiceSessions.csv' AND target_type='export' AND target_id=85401"
+    def count():
+        return int(mysql.sql(f"SELECT COUNT(*) FROM admin_audit_logs WHERE {predicate}".encode()))
+    for query, raw_q, ids in (
+        ("", None, ["85411","85412","85413"]),
+        ("&q=%20%20", "  ", ["85411","85412","85413"]),
+        ("&q=%20Study%20", " Study ", ["85411","85412"]),
+        ("&q=absent", "absent", []),
+    ):
+        before = count()
+        status, raw = journey.call("/admin/exports/voice-sessions.csv?studentId=85401"+query, admin)
+        require(status == 200, "Voice-session index CSV request failed.")
+        reader = csv.DictReader(io.StringIO(raw.decode("utf-8")))
+        require(reader.fieldnames == "studentId,sessionId,title,model,mode,locale,scenario,pinned,createdAt,updatedAt".split(","),
+                "Voice-session index CSV header changed.")
+        rows = list(reader)
+        require([row["sessionId"] for row in rows] == ids and all(row["studentId"] == "85401" for row in rows)
+                and all(row["title"] == "Study, pinned" for row in rows if row["sessionId"] == "85411"),
+                "Voice-session index CSV scope, order, quoting or search changed.")
+        require(count() == before+1, "Expected one corresponding student-scoped voice index export audit.")
+        detail = json.loads(mysql.sql(f"SELECT detail_json FROM admin_audit_logs WHERE {predicate} ORDER BY id DESC LIMIT 1".encode()))
+        expected = {"studentId":85401, "rows":len(rows)}
+        if raw_q is not None:
+            expected["q"] = raw_q
+        require({k:v for k,v in detail.items() if v is not None} == expected, "Voice index export audit filters or count changed.")
+    print("PASS native voice index CSV: default and blank, trimmed search, no matches, row order and student-scoped audit")
+
+
 def verify_community_export_tags(port, mysql):
     """Exercise the normal admin CSV read on the disposable radar fixture, never the restore dataset."""
     import csv
@@ -999,6 +1042,7 @@ def execute(args):
                     verify_csv_optional_filters(app_port, radar_mysql)
                     verify_course_students_export(app_port, radar_mysql)
                     verify_conversation_index_export(app_port, radar_mysql)
+                    verify_voice_index_export(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
