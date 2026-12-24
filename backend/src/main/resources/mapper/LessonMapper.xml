@@ -49,6 +49,14 @@
         ORDER BY order_index
     </select>
 
+    <select id="selectLessonsWithPagination" resultMap="LessonResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM lessons
+        WHERE course_id = #{courseId} AND deleted = false
+        ORDER BY order_index, id
+        LIMIT #{size} OFFSET #{offset}
+    </select>
+
     <!-- 更新课时 -->
     <update id="updateLesson" parameterType="com.noncore.assessment.entity.Lesson">
         UPDATE lessons
