@@ -2,63 +2,26 @@ package com.noncore.assessment.service;
 
 import com.noncore.assessment.dto.request.HelpTicketCreateRequest;
 import com.noncore.assessment.exception.BusinessException;
-import com.noncore.assessment.mapper.HelpMapper;
-import com.noncore.assessment.service.impl.HelpServiceImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mybatis.spring.SqlSessionFactoryBean;
-import org.mybatis.spring.SqlSessionTemplate;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
-import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
-import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
-import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import javax.sql.DataSource;
 import java.util.List;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class HelpTicketCreationTest {
-    @Configuration(proxyBeanMethods = false)
-    @EnableTransactionManagement
-    static class Fixture {
-        @Bean(destroyMethod = "shutdown")
-        EmbeddedDatabase dataSource() {
-            return new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2)
-                    .setName("tickets-" + UUID.randomUUID() + ";MODE=MySQL").build();
-        }
-
-        @Bean
-        DataSourceTransactionManager transactionManager(DataSource dataSource) {
-            return new DataSourceTransactionManager(dataSource);
-        }
-
-        @Bean
-        HelpService helpService(DataSource dataSource) throws Exception {
-            var factory = new SqlSessionFactoryBean();
-            factory.setDataSource(dataSource);
-            factory.setMapperLocations(new ClassPathResource("mapper/HelpMapper.xml"));
-            var session = new SqlSessionTemplate(factory.getObject());
-            return new HelpServiceImpl(session.getMapper(HelpMapper.class), null);
-        }
-    }
-
     private AnnotationConfigApplicationContext context;
     private JdbcTemplate db;
     private HelpService tickets;
 
     @BeforeEach
     void start() {
-        context = new AnnotationConfigApplicationContext(Fixture.class);
+        context = new AnnotationConfigApplicationContext(HelpServiceDatabaseFixture.class);
         db = new JdbcTemplate(context.getBean(DataSource.class));
         tickets = context.getBean(HelpService.class);
         db.execute("""

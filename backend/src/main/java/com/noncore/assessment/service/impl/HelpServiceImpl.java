@@ -114,6 +114,7 @@ public class HelpServiceImpl implements HelpService {
     }
 
     @Override
+    @Transactional
     public HelpArticle submitArticleFeedback(HelpArticleFeedback feedback) {
         if (feedback == null || feedback.getArticleId() == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
