@@ -120,7 +120,9 @@
                 <th class="px-8 py-3 text-center w-14">
                   <input
                     type="checkbox"
-                    :checked="selectedStudents.length === filteredStudents.length"
+                    :checked="paginatedStudents.length > 0 && selectedStudents.length === paginatedStudents.length"
+                    :indeterminate="selectedStudents.length > 0 && selectedStudents.length < paginatedStudents.length"
+                    :disabled="paginatedStudents.length === 0"
                     @change="toggleSelectAll"
                     class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
                   />
@@ -694,6 +696,14 @@ const paginatedStudents = computed(() => {
   return filteredStudents.value
 })
 
+// 批量导出与全选都针对可见行；筛选或刷新后只保留仍在名单中的勾选。
+watch(paginatedStudents, rows => {
+  if (!selectedStudents.value.length) return
+  const visibleIds = new Set(rows.map(row => row.id))
+  const retained = selectedStudents.value.filter(id => visibleIds.has(id))
+  if (retained.length !== selectedStudents.value.length) selectedStudents.value = retained
+})
+
 const pageNumbers = computed(() => {
   const pages = []
   const maxVisiblePages = 5
@@ -1162,6 +1172,7 @@ function scheduleRosterRefresh() {
 }
 
 watch(currentPage, () => {
+  selectedStudents.value = []
   scheduleRosterRefresh()
 })
 
