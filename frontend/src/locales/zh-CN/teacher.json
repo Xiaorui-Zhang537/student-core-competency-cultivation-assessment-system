@@ -334,6 +334,7 @@
 			"subtitle": "查看并前往评分",
                         "back": "返回作业",
                         "loading": "正在加载...",
+                        "metadataUnavailable": "作业信息加载失败，学生名单可能不完整。请重试，确认截止时间后才能发送提醒。",
                         "rosterUnavailable": "课程学生名单加载失败，当前列表可能缺少部分学生。",
                         "retry": "重试",
                         "searchPlaceholder": "搜索学生姓名",
