@@ -392,6 +392,50 @@ def verify_course_students_export(port, mysql):
     print("PASS native course roster CSV: default date order, name order, searched rows, empty CSV and course-scoped audits")
 
 
+def verify_conversation_index_export(port, mysql):
+    """Read only seeded conversation metadata on the disposable radar database."""
+    import csv
+    import io
+    import json
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    admin = journey.login("fixtureadmin", 101, "admin")
+    mysql.sql(b"""INSERT INTO users(id,username,email,password,role) VALUES (85301,'convexport','student85301@example.test','unused','student');
+INSERT INTO ai_conversations(id,user_id,title,pinned,archived,deleted,last_message_at,created_at,updated_at) VALUES
+(85311,85301,'Sample, pinned',1,0,0,'2026-01-01','2026-01-01','2026-01-01'),
+(85312,85301,'Sample archive',0,1,0,'2026-01-03','2026-01-01','2026-01-03'),
+(85313,85301,'Other',0,0,0,'2026-01-02','2026-01-01','2026-01-02'),
+(85314,85301,'Deleted',0,0,1,'2026-01-04','2026-01-01','2026-01-04'),
+(85315,2001,'Other learner',1,0,0,'2026-01-05','2026-01-01','2026-01-05');""")
+    predicate = "actor_id=101 AND action='admin.export.aiConversations.csv' AND target_type='export' AND target_id=85301"
+    def count():
+        return int(mysql.sql(f"SELECT COUNT(*) FROM admin_audit_logs WHERE {predicate}".encode()))
+    for query, filters, ids in (
+        ("", {}, ["85311", "85312", "85313"]),
+        ("&q=Sample", {"q":"Sample"}, ["85311", "85312"]),
+        ("&pinned=false", {"pinned":False}, ["85312", "85313"]),
+        ("&archived=false", {"archived":False}, ["85311", "85313"]),
+        ("&q=absent", {"q":"absent"}, []),
+        ("&q=Sample&pinned=false&archived=true", {"q":"Sample","pinned":False,"archived":True}, ["85312"]),
+    ):
+        before = count()
+        status, raw = journey.call("/admin/exports/ai-conversations.csv?studentId=85301"+query, admin)
+        require(status == 200, "Conversation index CSV request failed.")
+        reader = csv.DictReader(io.StringIO(raw.decode("utf-8")))
+        require(reader.fieldnames == "studentId,conversationId,title,model,provider,pinned,archived,lastMessageAt,createdAt,updatedAt".split(","),
+                "Conversation index CSV header changed.")
+        rows = list(reader)
+        require([row["conversationId"] for row in rows] == ids and all(row["studentId"] == "85301" for row in rows)
+                and all(row["title"] == "Sample, pinned" for row in rows if row["conversationId"] == "85311"),
+                "Conversation index CSV filters, ordering, quoting or student scope changed.")
+        require(count() == before+1, "Expected one corresponding student-scoped export audit.")
+        detail = json.loads(mysql.sql(f"SELECT detail_json FROM admin_audit_logs WHERE {predicate} ORDER BY id DESC LIMIT 1".encode()))
+        expected = {"studentId":85301, **filters, "rows":len(rows)}
+        require({k:v for k,v in detail.items() if v is not None} == expected
+                and all(type(detail[k]) is type(v) for k,v in expected.items()), "Conversation export audit filters or count changed.")
+    print("PASS native conversation index CSV: default, search, false booleans, no matches, row order and student-scoped audit")
+
+
 def verify_community_export_tags(port, mysql):
     """Exercise the normal admin CSV read on the disposable radar fixture, never the restore dataset."""
     import csv
@@ -954,6 +998,7 @@ def execute(args):
                     verify_community_export_tags(app_port, radar_mysql)
                     verify_csv_optional_filters(app_port, radar_mysql)
                     verify_course_students_export(app_port, radar_mysql)
+                    verify_conversation_index_export(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
