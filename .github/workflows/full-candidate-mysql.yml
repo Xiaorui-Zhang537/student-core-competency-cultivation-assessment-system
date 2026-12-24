@@ -27,13 +27,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=f6c5581bab4e8b26942d6ab4cbdf3cc19f89d6a3
+          submission=b651c2251cb7adf0f01acf468178c1516636a7a9
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=522284601b8978e9a61cdad1932bd1bda6fe3753
+          expected_tree=95443bb597477208f430294aae6712545d6ae61e
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -43,7 +43,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 2d93f4757768358a36afa66363d30bc223c5b96a
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 58841a34b796da61f14e694fbb82a4decacf7f23
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -175,6 +175,7 @@ jobs:
           CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../global-toast-reconciliation.cjs "$root/app/frontend" after
           run_browser_fixture ../global-toast-app.cjs
+          run_browser_fixture ../fluid-cursor-lifetime.cjs after
           run_browser_fixture ../drawer-contact-order.cjs
           run_browser_fixture ../drawer-same-course.cjs
           run_browser_fixture ../drawer-course-array.cjs --smoke
