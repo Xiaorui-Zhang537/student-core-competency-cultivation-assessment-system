@@ -15,20 +15,32 @@ export const useAssignmentStore = defineStore('assignment', () => {
   const totalAssignments = ref(0);
   const loading = computed(() => uiStore.loading);
 
+  const listPending = ref(false);
+  let listVersion = 0;
+
   // Actions
   const fetchAssignments = async (params: { courseId?: string; page?: number; size?: number; sort?: string } = {}) => {
+    const version = ++listVersion;
+    listPending.value = true;
     const apiCall = params.courseId 
       ? () => assignmentApi.getAssignmentsByCourse(params.courseId!, params)
       : () => assignmentApi.getAssignments(params);
 
-    const response = await handleApiCall(
-      apiCall,
-      uiStore,
-      '获取作业列表失败'
-    );
-    if (response) {
-      assignments.value = response.items;
-      totalAssignments.value = response.total;
+    try {
+      const response = await handleApiCall(
+        () => apiCall().catch(error => {
+          if (version === listVersion) throw error;
+          return null;
+        }),
+        uiStore,
+        '获取作业列表失败'
+      );
+      if (response && version === listVersion) {
+        assignments.value = response.items;
+        totalAssignments.value = response.total;
+      }
+    } finally {
+      if (version === listVersion) listPending.value = false;
     }
   };
   
@@ -106,6 +118,7 @@ export const useAssignmentStore = defineStore('assignment', () => {
     assignments,
     selectedAssignment,
     totalAssignments,
+    listPending,
     loading,
     fetchAssignments,
     fetchAssignmentById,
