@@ -96,6 +96,31 @@ def verify(port, db):
     return by_role[0], metrics
 
 
+def verify_basic_roster_page(port, db):
+    # Isolated from the original restore/rollback and radar fixtures above.
+    # Give the three rows distinct dates: the roster has no tie-break contract.
+    db.sql(b"""INSERT INTO courses(id,title,teacher_id,status)
+        VALUES (900022,'Roster window fixture',9,'published');
+        INSERT INTO enrollments(course_id,student_id,status,progress,enrolled_at) VALUES
+        (900022,2001,'active',10.00,'2026-01-01'),
+        (900022,2002,'completed',100.00,'2026-01-02'),
+        (900022,2003,'dropped',25.50,'2026-01-03');""")
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    teacher = journey.login("fixtureteacher", 9, "teacher")
+    base = "/teachers/students/basic?courseId=900022"
+    full = journey.api(base, teacher)
+    assert full["total"] == 3
+    assert [(int(row["studentId"]), row["progress"]) for row in full["items"]] == [
+        (2003, 25.5), (2002, 100.0), (2001, 10.0)]
+    second = journey.api(base + "&page=2&size=2", teacher)
+    assert second["total"] == 3 and second["items"] == full["items"][2:]
+    filtered = journey.api(base + "&keyword=REPORTFIXTURE2002", teacher)
+    assert filtered["total"] == 1 and filtered["items"] == full["items"][1:2]
+    huge = journey.api(base + "&page=2147483647&size=2147483647", teacher)
+    assert huge["total"] == 3 and huge["items"] == []
+    print("PASS native teacher basic roster window: ordered rows, partial page, filtered total and large offset")
+
+
 def sent_bytes(db):
     key, value = db.sql(b"SHOW GLOBAL STATUS LIKE 'Bytes_sent';").split("\t")
     assert key == "Bytes_sent"
@@ -126,6 +151,7 @@ def main():
             with check.application(args.java, [f"-Djava.io.tmpdir={java_tmp}", "-jar", str(jar), *cfg],
                                    check.database_environment(env, jdbc, db.app_pass), root) as port:
                 verify(port, db)
+                verify_basic_roster_page(port, db)
         finally:
             db.close()
     print("PASS mixed radar baseline with exact role/cache/CSV parity")
