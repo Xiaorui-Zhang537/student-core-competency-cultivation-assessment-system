@@ -4,6 +4,9 @@ import com.noncore.assessment.controller.admin.AdminExportsController;
 import com.noncore.assessment.dto.response.admin.AdminUserListItemResponse;
 import com.noncore.assessment.entity.AbilityReport;
 import com.noncore.assessment.entity.User;
+import com.noncore.assessment.entity.AiConversation;
+import com.noncore.assessment.service.AiConversationService;
+import com.noncore.assessment.util.PageResult;
 import com.github.pagehelper.PageHelper;
 import com.noncore.assessment.service.admin.AdminAuditLogService;
 import org.junit.jupiter.api.Test;
@@ -32,11 +35,11 @@ class AdminCsvExportFiltersTest {
         };
     }
 
-    private static <T> T mapper(Class<T> type, String method, List<?> values, Object... expectedArgs) {
+    private static <T> T mapper(Class<T> type, String method, Object result, Object... expectedArgs) {
         return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (proxy, called, args) -> {
             assertEquals(method, called.getName());
             assertArrayEquals(expectedArgs, args);
-            return values;
+            return result;
         }));
     }
 
@@ -135,4 +138,34 @@ class AdminCsvExportFiltersTest {
     @Test void rosterSearchAndSort() { courseRoster("  fixture  ", "name", null, null, null, "%fixture%", true); }
     @Test void rosterNoMatch() { courseRoster("absent", "joinDate", null, null, null, "%absent%", false); }
     @Test void rosterAllFiltersPassedThrough() { courseRoster("fixture", "name", "active", "A", "high", "%fixture%", true); }
+
+    private void conversationIndex(String query, Boolean pinned, Boolean archived, boolean oneRow) {
+        List<AiConversation> items = oneRow ? List.of(AiConversation.builder().id(12L).userId(7L)
+                .title("Fixture, note").model("fixture").provider("local").pinned(false).archived(true).build()) : List.of();
+        var service = mapper(AiConversationService.class, "listConversations",
+                PageResult.of(items, 1, 50000, (long) items.size(), oneRow ? 1 : 0), 7L, query, pinned, archived, 1, 50000);
+        AdminAuditLogService audit = (actor, action, type, id, details, req) -> {
+            assertEquals(101L, actor);
+            assertEquals("admin.export.aiConversations.csv", action);
+            assertEquals("export", type);
+            assertEquals(7L, id);
+            audits.add(details);
+        };
+        var ctrl = new AdminExportsController(null, null, audit, null, service, null, null, null, null, null, null, null, null) {
+            @Override protected Long getCurrentUserId() { return 101L; }
+        };
+        var lines = csv(ctrl.exportAiConversationsCsv(7L, query, pinned, archived, null), "ai_conversations.csv");
+        assertEquals("studentId,conversationId,title,model,provider,pinned,archived,lastMessageAt,createdAt,updatedAt", lines.get(0));
+        assertEquals(items.size()+1, lines.size());
+        if (oneRow) assertEquals("7,12,\"Fixture, note\",fixture,local,false,true,,,", lines.get(1));
+        assertEquals(1, audits.size());
+        var keys = List.of("studentId", "q", "pinned", "archived", "rows");
+        assertEquals(new HashSet<>(keys), audits.get(0).keySet());
+        assertEquals(Arrays.asList(7L, query, pinned, archived, items.size()), keys.stream().map(audits.get(0)::get).toList());
+    }
+
+    @Test void conversationIndexStudentOnly() { conversationIndex(null, null, null, true); }
+    @Test void conversationIndexExplicitFalse() { conversationIndex(null, false, null, true); }
+    @Test void conversationIndexNoMatch() { conversationIndex("absent", null, null, false); }
+    @Test void conversationIndexAllFilters() { conversationIndex("Fixture", false, true, true); }
 }

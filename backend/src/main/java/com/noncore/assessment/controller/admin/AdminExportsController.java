@@ -409,12 +409,18 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("studentId", studentId);
+        auditDetail.put("q", q);
+        auditDetail.put("pinned", pinned);
+        auditDetail.put("archived", archived);
+        auditDetail.put("rows", rows == null ? 0 : rows.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.aiConversations.csv",
                 "export",
                 studentId,
-                Map.of("studentId", studentId, "q", q, "pinned", pinned, "archived", archived, "rows", rows == null ? 0 : rows.size()),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
