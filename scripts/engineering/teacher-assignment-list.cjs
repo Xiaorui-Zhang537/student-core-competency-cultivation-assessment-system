@@ -2,10 +2,14 @@
 // Fully intercepted production Vue app: synthetic data, no remote host or accounts.
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { chromium } = require('playwright')
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const dist = path.resolve(process.argv[2])
 assert.ok(['before', 'after'].includes(process.argv[3]))
 const before = process.argv[3] === 'before'
+const singleStart = process.argv.includes('--single-start')
+assert(!singleStart || !before)
+const mountSmoke = process.argv.includes('--mount-smoke')
+assert(!mountSmoke || singleStart)
 const origin = 'http://127.0.0.1:31000'
 const courses = [{ id: '51', teacherId: '12', title: 'Course A' }, { id: '52', teacherId: '12', title: 'Course B' }]
 const rows = courses.flatMap(course => Array.from({length: 60}, (_, i) => ({
@@ -24,8 +28,9 @@ const q = (cid = '51', page = 1, status = '', size = 10) => ({
   page: String(page), size: String(size), ...(cid && {courseId:cid}), ...(status && {status})
 })
 async function main() {
-  const bin = (await import(require.resolve('@sparticuz/chromium'))).default
-  const browser = await chromium.launch({ executablePath: await bin.executablePath(), args: bin.args, headless: true })
+  const exe = process.env.CHROMIUM_EXECUTABLE
+  const bin = !exe && (await import(require.resolve('@sparticuz/chromium'))).default
+  const browser = await chromium.launch(exe ? {executablePath:exe, headless:true} : { executablePath: await bin.executablePath(), args: bin.args, headless: true })
   const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } })
   page.setDefaultTimeout(12000)
   const root = page.locator('main.flex-1')
@@ -95,7 +100,7 @@ async function main() {
   }
   const next = () => root.locator('button.pg-btn').nth(2).click()
   const change = (query, previousPage = 1) => before ? [{...query, page:String(previousPage)}, query] : [query]
-  const start = (query = q()) => [query, query]
+  const start = (query = q()) => singleStart ? [query] : [query, query]
   page.on('pageerror', e => errors.push(e.message))
   try {
     await page.addInitScript(host => {
@@ -153,6 +158,11 @@ async function main() {
     assert.deepEqual(details, ['52'])
     group('course path: existing query unchanged')
 
+    if (mountSmoke) {
+      await checkLateReads()
+      console.log('PASS',count,'mount smoke groups')
+      return
+    }
     await open(undefined, {empty:true})
     await root.getByText('暂无作业', {exact:true}).waitFor()
     await frames()
@@ -200,18 +210,18 @@ async function main() {
     changed.push(...change(q('52',1,'draft')))
     await check(changed)
     await release('detail')
-    changed.push(q('52',1,'draft'))
+    if (!singleStart) changed.push(q('52',1,'draft'))
     await check(changed)
     group('filters used while detail is pending')
 
-    await open(undefined, {hold:['detail',1,2]})
+    await open(undefined, {hold:singleStart ? ['detail',1] : ['detail',1,2]})
     await until(() => calls.length === 1)
     await release('detail')
-    await until(() => calls.length === 2)
+    if (!singleStart) await until(() => calls.length === 2)
     await frames()
     assert.equal(await root.getByText('正在加载作业...', {exact:true}).isVisible(), true)
     assert.equal(await titles.count(), 0)
-    await release(2)
+    if (!singleStart) await release(2)
     await release(1)
     await check(start())
     group('loading retained after detail when lists are pending')
@@ -256,19 +266,36 @@ async function main() {
     await root.getByRole('button',{name:'清空',exact:true}).click()
     await check([{...q('52',1,'published',50),search:'demo'},q('52',1,'published',50)])
     group('debounce and clear retain query shape')
-
-    await open(undefined, {hold:['detail',1]})
-    await until(() => calls.length === 1)
-    await choose(0,'Course B')
-    const interleave = [q(), ...change(q('52'))]
-    await check(interleave)
-    await release(1)
-    await check(interleave, q())
-    await release('detail')
-    interleave.push(q('52'))
-    await check(interleave)
-    group('slow A response before detail completes on B; eventual first row ' + await titles.first().innerText())
+    await checkLateReads()
     console.log('PASS', count, 'groups;', errors.length, 'unexpected requests or page errors')
+
+    async function checkLateReads() {
+      await open(undefined, {hold:['detail',1]})
+      await until(() => calls.length === 1)
+      await choose(0,'Course B')
+      const interleave = [q(), ...change(q('52'))]
+      await check(interleave)
+      await release(1)
+      await check(interleave, singleStart ? q('52') : q())
+      await release('detail')
+      if (!singleStart) interleave.push(q('52'))
+      await check(interleave)
+      group('slow A response before detail completes on B; eventual first row ' + await titles.first().innerText())
+      if (singleStart) {
+        // Superseded A fails after B has rendered. Keep B rows, totals and silence.
+        await open(undefined, {hold:['detail',1]})
+        await until(() => calls.length === 1)
+        await choose(0,'Course B')
+        await check([q(),q('52')])
+        unavailable = true
+        await release(1)
+        unavailable = false
+        await release('detail')
+        await check([q(),q('52')])
+        assert.equal(await page.getByText('Fixture list unavailable',{exact:true}).count(),0)
+        group('late list failure cannot invalidate B')
+      }
+    }
   } catch (e) {
     console.error({calls,details,errors,body:(await root.innerText({timeout:2000}).catch(() => '')).slice(0,650)})
     throw e
