@@ -14,7 +14,8 @@ jobs:
   classroom:
     if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    # Bound the whole serial suite, including restore and rollback after the browser checks.
+    timeout-minutes: 30
     steps:
       - name: Reassemble exact draft candidate without an old overlay
         shell: bash
