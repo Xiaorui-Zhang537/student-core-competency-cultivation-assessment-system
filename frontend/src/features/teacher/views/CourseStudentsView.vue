@@ -445,6 +445,7 @@ import { useCourseStore } from '@/stores/course'
 import { useChatStore } from '@/stores/chat'
 // @ts-ignore shim for vue-i18n types in this project
 import { useI18n } from 'vue-i18n'
+import { downloadBlobAsFile } from '@/utils/download'
 import { debounce } from '@/shared/utils/debounce'
 import {
   formatRadarArea,
@@ -919,12 +920,7 @@ const exportStudentData = async (_studentId: string) => {
   ]
   const csv = `${headers.join(',')}\n${row.join(',')}\n`
   const blob = new Blob([csv], { type: 'text/csv;charset=UTF-8' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = `course_${courseId}_student_${_studentId}.csv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  downloadBlobAsFile(blob, `course_${courseId}_student_${_studentId}.csv`)
 }
 
 const removeStudent = async (studentId: string) => {
@@ -1007,12 +1003,7 @@ const batchExport = async () => {
   ].join(','))
   const csv = `${headers.join(',')}\n${rows.join('\n')}\n`
   const blob = new Blob([csv], { type: 'text/csv;charset=UTF-8' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = `course_${courseId}_students_selected.csv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  downloadBlobAsFile(blob, `course_${courseId}_students_selected.csv`)
   uiStore.showNotification({ type: 'success', title: t('app.notifications.success.title') as string, message: `${selected.length} ${t('teacher.students.batch.export')}` })
 }
 
@@ -1059,12 +1050,7 @@ const exportData = async () => {
     if (progressFilter.value) params.progress = progressFilter.value
     const res: any = await teacherApi.exportCourseStudents(courseId, params)
     const blob = new Blob([res as any], { type: 'text/csv;charset=UTF-8' })
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(blob)
-    link.download = `course_${courseId}_students.csv`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    downloadBlobAsFile(blob, `course_${courseId}_students.csv`)
   } catch (e: any) {
     uiStore.showNotification({ type: 'error', title: t('teacher.students.export.failTitle'), message: e?.message || t('teacher.students.export.failMsg') })
   }
