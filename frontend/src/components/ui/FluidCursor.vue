@@ -9,7 +9,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 interface ColorRGB {
   r: number;
@@ -81,6 +81,9 @@ function pointerPrototype(): Pointer {
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 
+let disposeSimulation: (() => void) | undefined
+onBeforeUnmount(() => disposeSimulation?.())
+
 onMounted(() => {
   const canvas = canvasRef.value;
   if (!canvas) return;
@@ -109,6 +112,14 @@ onMounted(() => {
   // Get WebGL context (WebGL1 or WebGL2)
   const { gl, ext } = getWebGLContext(canvas);
   if (!gl || !ext) return;
+
+  const input = new AbortController()
+  let frameId: number | undefined
+  disposeSimulation = () => {
+    input.abort()
+    if (frameId !== undefined) cancelAnimationFrame(frameId)
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+  }
 
   // If no linear filtering, reduce resolution
   if (!ext.supportLinearFiltering) {
@@ -920,7 +931,7 @@ onMounted(() => {
     applyInputs()
     step(dt)
     render(null)
-    requestAnimationFrame(updateFrame)
+    frameId = requestAnimationFrame(updateFrame)
   }
 
   function calcDeltaTime() {
@@ -1161,18 +1172,16 @@ onMounted(() => {
     const posY = scaleByPixelRatio(e.clientY)
     updatePointerDownData(pointer, -1, posX, posY)
     clickSplat(pointer)
-  })
+  }, { signal: input.signal })
 
   function handleFirstMouseMove(e: MouseEvent) {
     const pointer = pointers[0]
     const posX = scaleByPixelRatio(e.clientX)
     const posY = scaleByPixelRatio(e.clientY)
     const color = generateColor()
-    updateFrame()
     updatePointerMoveData(pointer, posX, posY, color)
-    document.body.removeEventListener('mousemove', handleFirstMouseMove)
   }
-  document.body.addEventListener('mousemove', handleFirstMouseMove)
+  document.body.addEventListener('mousemove', handleFirstMouseMove, { once: true, signal: input.signal })
 
   window.addEventListener('mousemove', (e) => {
     const pointer = pointers[0]
@@ -1180,20 +1189,7 @@ onMounted(() => {
     const posY = scaleByPixelRatio(e.clientY)
     const color = pointer.color
     updatePointerMoveData(pointer, posX, posY, color)
-  })
-
-  function handleFirstTouchStart(e: TouchEvent) {
-    const touches = e.targetTouches
-    const pointer = pointers[0]
-    for (let i = 0; i < touches.length; i++) {
-      const posX = scaleByPixelRatio(touches[i].clientX)
-      const posY = scaleByPixelRatio(touches[i].clientY)
-      updateFrame()
-      updatePointerDownData(pointer, touches[i].identifier, posX, posY)
-    }
-    document.body.removeEventListener('touchstart', handleFirstTouchStart)
-  }
-  document.body.addEventListener('touchstart', handleFirstTouchStart)
+  }, { signal: input.signal })
 
   window.addEventListener('touchstart', (e) => {
     const touches = e.targetTouches
@@ -1203,7 +1199,7 @@ onMounted(() => {
       const posY = scaleByPixelRatio(touches[i].clientY)
       updatePointerDownData(pointer, touches[i].identifier, posX, posY)
     }
-  }, false)
+  }, { signal: input.signal })
 
   window.addEventListener('touchmove', (e) => {
     const touches = e.targetTouches
@@ -1213,13 +1209,13 @@ onMounted(() => {
       const posY = scaleByPixelRatio(touches[i].clientY)
       updatePointerMoveData(pointer, posX, posY, pointer.color)
     }
-  }, false)
+  }, { signal: input.signal })
 
   window.addEventListener('touchend', (e) => {
     const touches = e.changedTouches
     const pointer = pointers[0]
     for (let i = 0; i < touches.length; i++) updatePointerUpData(pointer)
-  })
+  }, { signal: input.signal })
 
   // Prop watchers
   watch(() => props.simResolution, (v) => { (config.SIM_RESOLUTION = v); initFramebuffers() })
