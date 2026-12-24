@@ -10,6 +10,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const root = path.resolve(process.argv[2]), mode = process.argv[3]
 assert.ok(['before','after'].includes(mode))
 const before = mode === 'before'
+const pagination = process.argv[4] === 'pagination'
 
 async function main() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(),'comment-menus-'))
@@ -29,6 +30,7 @@ async function main() {
     }
     for(const name of ['GlassModal','EmojiPicker','UserAvatar','LiquidGlass','inputs/GlassTextarea'])
       stubs['@/components/ui/'+name+'.vue']='export default {render(){return null}}'
+    if (pagination) Object.assign(stubs, require('./comment-reply-pagination.cjs').stubs)
     let idx=0
     const aliases=[]
     for(const [key,code] of Object.entries(stubs)){
@@ -54,6 +56,7 @@ window.fx={
     return {items:[],total:0}
   }
 }
+${pagination ? require('./comment-reply-pagination.cjs').readBoundary : ''}
 const app=createApp({setup(){return ()=>h('main',ids.value.map(id=>h('section',{key:id,'data-id':id},[
   h(Thread,{comment:comment(id),postId:42,adminModeration:admin.value})
 ])))}})
@@ -94,6 +97,10 @@ app.mount('#app')
       })
       await page.goto('https://comments.test/')
       return page
+    }
+    if (pagination) {
+      await require('./comment-reply-pagination.cjs').verify({setup,before,mode,unexpected,pageErrors})
+      return
     }
     const metric=p=>p.evaluate(()=>window.metric())
     const show=(p,ids,admin=false)=>p.evaluate(([ids,admin])=>window.fx.show(ids,admin),[ids,admin])
