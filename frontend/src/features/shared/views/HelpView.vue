@@ -1609,7 +1609,7 @@ async function deleteTicket(id: number) {
 async function openTicketDetail(id: number) {
   try {
     ticketReply.value = ''
-    await helpStore.fetchTicketDetail(id)
+    return await helpStore.fetchTicketDetail(id)
   } catch (error) {
     uiStore.showNotification({
       type: 'error',
@@ -1623,6 +1623,7 @@ async function focusTicketFromRoute() {
   const rawTicketId = Number((route.query as any)?.ticketId || 0)
   if (!rawTicketId || !authStore.isAuthenticated) {
     lastHandledRouteTicketId.value = null
+    helpStore.invalidateTicketDetail()
     return
   }
 
@@ -1635,9 +1636,11 @@ async function focusTicketFromRoute() {
   activeSection.value = 'support'
 
   try {
-    await helpStore.fetchMyTickets()
-    await openTicketDetail(rawTicketId)
+    // The ticket list and the requested discussion are independent reads.
+    helpStore.fetchMyTickets().catch(() => {})
+    if (!(await openTicketDetail(rawTicketId))) return
     await nextTick()
+    if (activeSection.value !== 'support' || !isCurrentTicket(rawTicketId)) return
     myTicketsPanelRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   } catch {}
 }
@@ -1789,14 +1792,17 @@ const replyToCurrentTicket = async () => {
   const currentId = helpStore.ticketDetail?.ticket?.id
   if (!currentId || !ticketReply.value.trim()) return
   isReplyingTicket.value = true
+  const version = helpStore.ticketDetailVersion
   try {
     await helpStore.replyTicket(currentId, ticketReply.value.trim())
-    ticketReply.value = ''
-    uiStore.showNotification({
-      type: 'success',
-      title: isZh.value ? '已发送' : 'Sent',
-      message: isZh.value ? '已追加到当前支持单' : 'Your reply has been added to this ticket'
-    })
+    if (version === helpStore.ticketDetailVersion) {
+      ticketReply.value = ''
+      uiStore.showNotification({
+        type: 'success',
+        title: isZh.value ? '已发送' : 'Sent',
+        message: isZh.value ? '已追加到当前支持单' : 'Your reply has been added to this ticket'
+      })
+    }
     await helpStore.fetchMyTickets()
   } catch (error) {
     uiStore.showNotification({
@@ -1815,7 +1821,7 @@ onMounted(() => {
   helpStore.fetchCategories().catch(() => {})
   // 初始加载热门文章
   helpStore.searchArticles(undefined, undefined, undefined, 'hot').catch(() => {})
-  if (authStore.isAuthenticated) {
+  if (authStore.isAuthenticated && !Number(route.query.ticketId)) {
     helpStore.fetchMyTickets().catch(() => {})
   }
   // 恢复分区：优先 query.section，其次 hash
@@ -1832,6 +1838,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  helpStore.invalidateTicketDetail()
   ++articleOpenVersion
   clearSearchTimer()
   helpStore.invalidateArticleSearch()
@@ -1855,7 +1862,7 @@ watch(searchQuery, (value, oldValue) => {
 })
 
 watch(
-  () => [route.query.ticketId, authStore.isAuthenticated],
+  [() => route.query.ticketId, () => authStore.isAuthenticated],
   () => {
     focusTicketFromRoute().catch(() => {})
   }

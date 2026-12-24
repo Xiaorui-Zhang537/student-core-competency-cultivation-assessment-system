@@ -11,6 +11,8 @@ export const useHelpStore = defineStore('help', {
     article: null as HelpArticle | null,
     tickets: [] as HelpTicket[],
     ticketDetail: null as HelpTicketDetail | null,
+    ticketDetailVersion: 0,
+    requestedTicketId: null as number | null,
     articleSearchVersion: 0,
     failedArticleSearch: null as ArticleSearch | null,
     loading: false,
@@ -60,24 +62,40 @@ export const useHelpStore = defineStore('help', {
     async fetchMyTickets() {
       this.tickets = await helpApi.myTickets()
     },
+    invalidateTicketDetail(id: number | null = null) {
+      ++this.ticketDetailVersion
+      this.requestedTicketId = id
+      this.ticketDetail = null
+    },
     async fetchTicketDetail(id: number) {
-      this.ticketDetail = await helpApi.getTicket(id)
-      return this.ticketDetail
+      this.invalidateTicketDetail(id)
+      const version = this.ticketDetailVersion
+      try {
+        const detail = await helpApi.getTicket(id)
+        if (version !== this.ticketDetailVersion) return null
+        this.ticketDetail = detail
+        return detail
+      } catch (error) {
+        if (version === this.ticketDetailVersion) throw error
+        return null
+      }
     },
     async replyTicket(id: number, content: string) {
-      this.ticketDetail = await helpApi.replyTicket(id, content)
-      const latest = this.ticketDetail?.ticket
+      const version = this.ticketDetailVersion
+      const detail = await helpApi.replyTicket(id, content)
+      if (version === this.ticketDetailVersion) this.ticketDetail = detail
+      const latest = detail?.ticket
       if (latest) {
         const idx = this.tickets.findIndex(x => x.id === id)
         if (idx >= 0) this.tickets[idx] = latest
         else this.tickets.unshift(latest)
       }
-      return this.ticketDetail
+      return detail
     },
     async deleteTicket(id: number) {
       await helpApi.deleteTicket(id)
       this.tickets = this.tickets.filter(x => x.id !== id)
-      if (this.ticketDetail?.ticket?.id === id) this.ticketDetail = null
+      if (this.requestedTicketId === id) this.invalidateTicketDetail()
     }
   }
 })
