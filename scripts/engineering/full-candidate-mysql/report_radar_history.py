@@ -120,6 +120,21 @@ def verify_basic_roster_page(port, db):
     assert huge["total"] == 3 and huge["items"] == []
     print("PASS native teacher basic roster window: ordered rows, partial page, filtered total and large offset")
 
+    # Separate synthetic course so the prior ordered roster remains unchanged.
+    db.sql(b"""INSERT INTO users(id,username,email,password,role,status,nickname,avatar,student_no,first_name,last_name)
+        VALUES (900023,'rosteruser23','roster23@example.test','unused','student','active',
+                'Alias23','fixture-avatar23','S-23','Given23','Family23');
+        INSERT INTO courses(id,title,teacher_id,status) VALUES (900023,'Roster mapping fixture',9,'published');
+        INSERT INTO enrollments(course_id,student_id,status) VALUES (900023,900023,'active');""")
+    mapped = journey.api("/teachers/students/basic?courseId=900023&keyword=alias23", teacher)
+    assert mapped["total"] == len(mapped["items"]) == 1
+    row = mapped["items"][0]
+    assert int(row["studentId"]) == 900023
+    assert tuple(row[k] for k in ("username", "nickname", "avatar", "studentNo", "firstName", "lastName")) == (
+        "rosteruser23", "Alias23", "fixture-avatar23", "S-23", "Given23", "Family23")
+    assert row["studentName"] == "Family23Given23"
+    print("PASS native teacher basic roster projection: seven explicit record fields and display name")
+
 
 def sent_bytes(db):
     key, value = db.sql(b"SHOW GLOBAL STATUS LIKE 'Bytes_sent';").split("\t")
