@@ -4,7 +4,7 @@ const assert = require('node:assert/strict'), path = require('node:path')
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright')
 const dist=path.resolve(process.argv[2]),mode=process.argv[3],after=mode==='after'
 assert(['before','after'].includes(mode))
-const cases=['partial','no-submissions','empty-success','no-course','main-failure','unmount','refresh']
+const cases=['partial','no-submissions','empty-success','no-course','main-failure','unmount','refresh','metadata-empty','metadata-partial','metadata-no-course','metadata-unmount','metadata-main-failure']
 const selected=process.argv[4]?process.argv[4].split(','):cases
 assert(selected.length && selected.every(x=>cases.includes(x)), 'unknown scenario')
 const deadline=(promise,name)=>new Promise((ok,fail)=>{const timer=setTimeout(()=>fail(Error(name+' timed out')),9000);promise.then(v=>{clearTimeout(timer);ok(v)},e=>{clearTimeout(timer);fail(e)})})
@@ -22,7 +22,7 @@ async function run(){
   const p=await b.newPage({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:1280,height:850}})
   p.setDefaultTimeout(9000)
   const calls=[],posts=[],errors=[],outside=[];let release,hold=false,targetReceived
-  const blocked=new Promise(r=>{targetReceived=r});let rosterN=0,mainN=0
+  const blocked=new Promise(r=>{targetReceived=r});let rosterN=0,mainN=0,metaN=0;const meta=scenario.startsWith('metadata-')
   const root=p.locator('main.flex-1'),warn=root.getByText(mark,{exact:true}),zero=root.getByText(empty,{exact:true}),retry=root.getByRole('button',{name:'重试',exact:true}),rows=root.locator('div.pr-40')
   p.on('pageerror',e=>errors.push(e.message))
   await p.addInitScript(()=>{localStorage.setItem('locale','zh-CN');localStorage.setItem('token','fixture-only');window.EventSource=class{addEventListener(){}close(){}};window.rosterEnds=0;const open=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,url,...args){if(new URL(url,location.href).pathname==='/api/courses/22/students')this.addEventListener('loadend',()=>window.rosterEnds++,{once:true});return open.call(this,m,url,...args)}})
@@ -41,16 +41,21 @@ async function run(){
    if(['/api/courses','/api/assignments'].includes(u.pathname))return success(route,{items:[],page:1,size:10,total:0,totalPages:1})
    if(k==='/api/users/profile')return success(route,{id:12,role:'TEACHER',username:'FixtureTeacher'})
    if([base,rp,sub,stat,gp].includes(k))calls.push(k)
-   if(k===base)return success(route,{id:731,...(scenario==='no-course'?{}:{courseId:22}),dueDate:'2099-01-01'})
+   if(k===base){
+    ++metaN
+    if(meta && (metaN===1 || (scenario==='metadata-partial' && metaN===2)))return failure(route)
+    if(scenario==='metadata-unmount' && metaN===2){targetReceived();await new Promise(r=>release=r)}
+    return success(route,{id:731,...(['no-course','metadata-no-course'].includes(scenario)?{}:{courseId:22}),dueDate:scenario==='metadata-empty'?'2000-01-01':'2099-01-01'})
+   }
    if(k===stat)return success(route,{totalEnrolled:2,submittedCount:1,unsubmittedCount:1})
    if(k===gp)return success(route,{items:[]})
-   if(k===sub){mainN++;if(scenario==='main-failure'&&mainN===1)return failure(route)
-    return success(route,{items:['empty-success','no-submissions'].includes(scenario)?[]:submissions})}
+   if(k===sub){mainN++;if(['main-failure','metadata-main-failure'].includes(scenario)&&mainN===1)return failure(route)
+    return success(route,{items:['empty-success','no-submissions','metadata-empty','metadata-no-course'].includes(scenario)?[]:submissions})}
    if(k===rp){
     const n=++rosterN
     if(hold&&n===2){targetReceived();await new Promise(r=>release=r)}
     if(scenario==='empty-success')return success(route,{items:[]})
-    if(n===1||(n===2&&scenario==='partial'))return failure(route)
+    if((n===1&&(!meta||scenario==='metadata-partial'))||(n===2&&scenario==='partial'))return failure(route)
     const items=scenario==='refresh'&&n===2?[{id:999,username:'Stale Roster'}]:roster
     return success(route,{items})
    }
@@ -61,8 +66,53 @@ async function run(){
   const stable=async()=>{await p.waitForFunction(()=>!!document.querySelector('main.flex-1 .pg-current'));await root.getByText('正在加载...', {exact:true}).waitFor({state:'hidden'})}
   try{
    await p.goto(host+'/teacher/assignments/731/submissions',{waitUntil:'domcontentloaded'});await stable()
-   let exp=[base,sub,stat,gp,...(scenario==='no-course'?[]:[rp])],expPosts=[]
-   if(scenario==='empty-success'||scenario==='no-course'){
+   let exp=[base,sub,stat,gp,...(scenario==='no-course'||meta?[]:[rp])],expPosts=[]
+   if(scenario==='metadata-main-failure'){
+    const remind=root.getByRole('button',{name:'提醒未提交'})
+    await retry.waitFor();assert(await remind.isDisabled());assert.equal(await warn.count(),0)
+    await retry.click();exp.push(sub,stat,gp)
+    if(after){
+     await root.getByText('Roster Beta',{exact:true}).waitFor();assert.deepEqual(await names(),['Roster Alpha','Roster Beta']);exp.push(base,rp)
+    }else{
+     await root.getByText('Submitted Alpha',{exact:true}).waitFor();assert.deepEqual(await names(),['Submitted Alpha'])
+    }
+    assert(await remind.isEnabled());assert.equal(await retry.count(),0);assert.equal(await warn.count(),0)
+   }else if(meta){
+    const metaWarn=root.getByText('作业信息加载失败，学生名单可能不完整。请重试，确认截止时间后才能发送提醒。',{exact:true})
+    const remind=root.getByRole('button',{name:'提醒未提交'})
+    const partial=['metadata-partial','metadata-unmount'].includes(scenario)
+    if(partial)await root.getByText('Submitted Alpha',{exact:true}).waitFor()
+    if(!after){
+     assert.equal(await retry.count(),0);assert.equal(await metaWarn.count(),0);assert.equal(await warn.count(),0);assert(await remind.isEnabled())
+     if(!partial)await zero.waitFor()
+    }else{
+     await metaWarn.waitFor();assert.equal(await zero.count(),0);assert(await remind.isDisabled())
+     await retry.click();exp.push(base)
+     if(scenario==='metadata-unmount'){
+      await deadline(blocked,'held metadata request');assert(await retry.isDisabled())
+      await root.getByText('作业管理',{exact:true}).first().click();await p.waitForURL('**/teacher/assignments')
+      await root.getByRole('button',{name:'创建作业',exact:true}).first().waitFor()
+      const done=p.waitForResponse(r=>new URL(r.url()).pathname===base);release();await(await done).finished()
+      await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+     }else if(scenario==='metadata-no-course'){
+      await zero.waitFor();assert(await remind.isEnabled())
+     }else{
+      if(scenario==='metadata-partial'){
+       await p.waitForFunction(()=>[...document.querySelectorAll('main.flex-1 button')].some(b=>b.textContent.trim()==='重试'&&!b.disabled))
+       assert(await metaWarn.isVisible());assert(await remind.isDisabled())
+       await retry.click();exp.push(base,rp)
+       await p.waitForFunction(()=>[...document.querySelectorAll('main.flex-1 button')].some(b=>b.textContent.trim()==='重试'&&!b.disabled))
+       assert(await warn.isVisible());assert(await remind.isEnabled())
+       await retry.click()
+      }
+      await root.getByText('Roster Beta',{exact:true}).waitFor();assert.deepEqual(await names(),['Roster Alpha','Roster Beta'])
+      await root.getByText('#22',{exact:true}).waitFor()
+      assert.equal(await remind.isDisabled(),scenario==='metadata-empty')
+      exp.push(rp)
+     }
+     assert.equal(await metaWarn.count(),0);assert.equal(await warn.count(),0)
+    }
+   }else if(scenario==='empty-success'||scenario==='no-course'){
     if(scenario==='empty-success')await zero.waitFor();else await root.getByText('Submitted Alpha',{exact:true}).waitFor()
     assert.equal(await warn.count(),0);assert.equal(await retry.count(),0)
    }else if(scenario==='main-failure'){
