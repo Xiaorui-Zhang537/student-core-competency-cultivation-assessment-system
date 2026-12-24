@@ -27,13 +27,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=8ed5135e83b0a3a4df7120cc6a441b07d9babdea
+          submission=a88b172cb0c8e947ccd41e761c993d0ec644dc9e
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=b647d8e2a793dde401b5543d830d680272ac28a3
+          expected_tree=7d6c5d958331d56dfec1a9936d1586f6da8da0d8
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -43,7 +43,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = aadf30c8671b1df8ff0661767e0ab6013bcc84a2
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = c6eeb9aa5360977111cd756140edeee1e9adf29f
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -168,6 +168,8 @@ jobs:
             timeout --kill-after=5s 120s node ../avatar-preview-lifecycle.cjs "$root/app/frontend" after
           CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../single-select-listeners.cjs "$root/app/frontend" after
+          CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../liquid-glass-filter-work.cjs "$root/app/frontend" after
           run_browser_fixture ../drawer-contact-order.cjs
           run_browser_fixture ../drawer-same-course.cjs
           run_browser_fixture ../drawer-course-array.cjs --smoke
