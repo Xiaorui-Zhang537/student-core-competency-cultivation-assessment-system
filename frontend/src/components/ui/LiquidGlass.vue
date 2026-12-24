@@ -10,12 +10,13 @@
     </div>
 
     <svg
+      v-if="!isOcclusion"
       class="filter"
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>
         <filter
-          id="displacementFilter"
+          :id="filterId"
           color-interpolation-filters="sRGB"
         >
           <feImage
@@ -42,7 +43,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref, type HTMLAttributes } from 'vue'
+import { computed, reactive, ref, useId, watchPostEffect, type HTMLAttributes } from 'vue'
 
 type LiquidGlassEffect = 'refract' | 'occlusionBlur'
 
@@ -98,15 +99,16 @@ const props = withDefaults(defineProps<Props>(), {
 
 const liquidGlassRoot = ref<HTMLElement | null>(null)
 const dimensions = reactive({ width: 0, height: 0 })
-let observer: ResizeObserver | null = null
+const filterId = `liquid-glass-${useId()}`
+
+const isOcclusion = computed(() => props.effect === 'occlusionBlur')
 
 const baseStyle = computed(() => {
-  const isOcclusion = props.effect === 'occlusionBlur'
   return {
     '--frost': String(props.frost),
-    '--liquid-backdrop-filter': isOcclusion
+    '--liquid-backdrop-filter': isOcclusion.value
       ? `blur(var(--glass-blur-regular, 18px)) saturate(var(--glass-saturate-regular, 1.8)) contrast(var(--glass-contrast-regular, 1.12))`
-      : 'url(#displacementFilter)',
+      : `url(#${filterId})`,
     'border-radius': `${props.radius}px`,
     ...(props.bgTransparent ? { background: 'transparent' } : {})
   } as Record<string, string>
@@ -168,10 +170,11 @@ const displacementDataUri = computed(() => {
   return `data:image/svg+xml,${encoded}`
 })
 
-onMounted(() => {
-  if (!liquidGlassRoot.value) return
+watchPostEffect((onCleanup) => {
+  const el = liquidGlassRoot.value
+  if (!el || isOcclusion.value) return
 
-  observer = new ResizeObserver((entries) => {
+  const observer = new ResizeObserver((entries) => {
     const entry = entries[0]
     if (!entry) return
 
@@ -190,11 +193,8 @@ onMounted(() => {
     dimensions.height = height
   })
 
-  observer.observe(liquidGlassRoot.value)
-})
-
-onUnmounted(() => {
-  observer?.disconnect()
+  observer.observe(el)
+  onCleanup(() => observer.disconnect())
 })
 </script>
 
@@ -204,8 +204,8 @@ onUnmounted(() => {
   display: block;
   opacity: 1;
   border-radius: inherit;
-  backdrop-filter: var(--liquid-backdrop-filter, url(#displacementFilter));
-  -webkit-backdrop-filter: var(--liquid-backdrop-filter, url(#displacementFilter));
+  backdrop-filter: var(--liquid-backdrop-filter, none);
+  -webkit-backdrop-filter: var(--liquid-backdrop-filter, none);
   background: light-dark(hsl(0 0% 100% / var(--frost, 0)), hsl(0 0% 0% / var(--frost, 0)));
   box-shadow:
     0 0 1px 0
