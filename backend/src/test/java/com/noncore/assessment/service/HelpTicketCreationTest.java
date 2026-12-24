@@ -135,6 +135,34 @@ class HelpTicketCreationTest {
     }
 
     @Test
+    void rejectedReplyUpdateLeavesClosedConversationIntactAndRetryAppendsOnce() {
+        var created = tickets.createTicket(41L, "student", request("Original question"));
+        long id = created.getId();
+        db.update("UPDATE help_ticket SET last_reply_at=TIMESTAMP '2024-01-01 12:00:00' WHERE id=?", id);
+        var closed = tickets.updateTicketStatus(51L, id, "closed");
+        String body = "  More details  ";
+        assertNotNull(closed.getClosedAt());
+        db.execute("ALTER TABLE help_ticket ADD CONSTRAINT reject_reply CHECK (description <> 'More details')");
+        assertThrows(DataIntegrityViolationException.class, () -> tickets.replyMyTicket(41L, "ROLE_STUDENT", id, body));
+        var failed = tickets.getMyTicketDetail(41L, id);
+        db.execute("ALTER TABLE help_ticket DROP CONSTRAINT reject_reply");
+        var retried = tickets.replyMyTicket(41L, "ROLE_STUDENT", id, body);
+        assertAll(
+                () -> assertEquals(List.of("Original question"),
+                        failed.getMessages().stream().map(m -> m.getContent()).toList(), "history after failed reply"),
+                () -> assertEquals(closed, failed.getTicket(), "closed ticket after failed reply"),
+                () -> assertEquals(List.of("Original question", "More details"),
+                        retried.getMessages().stream().map(m -> m.getContent()).toList(), "history after retry"),
+                () -> assertEquals("open", retried.getTicket().getStatus()),
+                () -> assertNull(retried.getTicket().getClosedAt()),
+                () -> assertTrue(retried.getTicket().getLastReplyAt().isAfter(closed.getLastReplyAt())),
+                () -> assertEquals("More details", retried.getTicket().getDescription()),
+                () -> assertEquals("student", retried.getMessages().get(1).getSenderRole()),
+                () -> assertEquals("user", retried.getMessages().get(1).getSenderSide()),
+                () -> assertEquals(41L, retried.getMessages().get(1).getSenderId()));
+    }
+
+    @Test
     void normalReplyAppendsAfterOpeningMessageWithoutCreatingAnotherTicket() {
         var created = tickets.createTicket(41L, "student", request("Original question"));
         var updated = tickets.replyMyTicket(41L, "student", created.getId(), "More information");

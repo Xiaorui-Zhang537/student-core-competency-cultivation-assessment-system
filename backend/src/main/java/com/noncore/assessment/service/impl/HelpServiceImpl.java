@@ -172,6 +172,7 @@ public class HelpServiceImpl implements HelpService {
     }
 
     @Override
+    @Transactional
     public HelpTicketDetailResponse replyMyTicket(Long userId, String sourceRole, Long ticketId, String content) {
         HelpTicket ticket = helpMapper.selectTicketByIdAndUser(ticketId, userId);
         if (ticket == null) {
