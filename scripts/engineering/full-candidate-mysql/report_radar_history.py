@@ -1,5 +1,8 @@
 """Native classroom report parity on dated synthetic radar history and mixed cache paths."""
 import argparse
+import csv
+import io
+from urllib.request import Request
 from pathlib import Path
 import shutil
 import signal
@@ -136,6 +139,31 @@ def verify_basic_roster_page(port, db):
     print("PASS native teacher basic roster projection: seven explicit record fields and display name")
 
 
+def verify_analytics_roster(port):
+    # The two disposable courses in verify_basic_roster_page already contain named and mixed-status enrollments.
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    token = journey.login("fixtureteacher", 9, "teacher")
+    report = "/teachers/analytics/course/900023/students"
+    for needle in ("family23given23", "S-23"):
+        page = journey.api(report + "?search=" + needle, token)
+        assert page["total"] == len(page["items"]) == 1
+        row, = page["items"]
+        assert (int(row["studentId"]), row["studentName"], row["studentNo"], row["avatar"]) == (
+            900023, "Family23Given23", "S-23", "fixture-avatar23")
+    assert journey.api(report + "?search=Alias23", token)["total"] == 0  # search only the resolved name/number
+    mixed = journey.api("/teachers/analytics/course/900022/students", token)
+    assert sorted(int(row["studentId"]) for row in mixed["items"]) == [2001, 2002]  # active and completed only
+
+    url = "/teachers/ability/radar/export?courseId=900023&studentId=900023&scope=single"
+    request = Request(journey.BASE + url, headers={"Authorization": "Bearer " + token})
+    with journey.HTTP.open(request, timeout=65) as response:
+        assert response.status == 200 and response.headers.get_content_type() == "text/csv"
+        reader = csv.DictReader(io.StringIO(response.read().decode("utf-8"), newline=""), strict=True)
+        row, = reader
+        assert (row["studentId"], row["studentName"], row["studentNo"]) == ("900023", "Family23Given23", "S-23")
+    print("PASS native analytics roster: visible enrollments, report identity/search and single radar CSV")
+
+
 def sent_bytes(db):
     key, value = db.sql(b"SHOW GLOBAL STATUS LIKE 'Bytes_sent';").split("\t")
     assert key == "Bytes_sent"
@@ -160,6 +188,8 @@ def main():
                    help="also verify identity fallback in the final disposable course ZIP")
     p.add_argument("--verify-course-student-export", action="store_true",
                    help="also verify the single enrolled student ZIP in the final disposable database")
+    p.add_argument("--verify-analytics-roster", action="store_true",
+                   help="verify the joined report roster projection on the two disposable roster courses")
     args = p.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-radar-") as tmp:
@@ -197,6 +227,8 @@ def main():
                 if args.verify_course_student_export:
                     import course_student_export
                     course_student_export.verify(port, db)
+                if args.verify_analytics_roster:
+                    verify_analytics_roster(port)
         finally:
             db.close()
     print("PASS mixed radar baseline with exact role/cache/CSV parity")
