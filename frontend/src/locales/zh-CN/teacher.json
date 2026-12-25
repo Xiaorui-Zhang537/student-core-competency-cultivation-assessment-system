@@ -975,6 +975,7 @@
 				"close": "关闭",
 				"saveContent": "保存内容",
 				"saveBinding": "保存绑定",
+				"lessonMaterialsUnavailable": "未能读取此节次的资料。",
 				"selectMaterialShort": "选资料",
 				"saveMaterials": "保存资料绑定",
 				"savePlayback": "保存播放设置",

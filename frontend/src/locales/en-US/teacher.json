@@ -967,6 +967,7 @@
 				"close": "Close",
 				"saveContent": "Save Content",
 				"saveBinding": "Save Binding",
+				"lessonMaterialsUnavailable": "Could not load lesson materials.",
 				"selectMaterialShort": "Pick material",
 				"saveMaterials": "Save Materials",
 				"savePlayback": "Save Playback Settings",

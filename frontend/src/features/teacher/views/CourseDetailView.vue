@@ -165,7 +165,12 @@
                 <div class="mt-3 flex items-center gap-2 whitespace-nowrap min-w-0">
                   <label class="text-sm whitespace-nowrap">{{ t('teacher.courseDetail.sections.materials') }}</label>
                   <div class="w-[28rem] max-w-full">
-                    <glass-multi-select
+                    <span v-if="l._materialState === 'loading'" role="status" class="text-sm">{{ t('common.loading') }}</span>
+                    <div v-else-if="l._materialState === 'error'" class="flex items-center gap-2">
+                      <span role="alert" class="text-sm">{{ t('teacher.courseDetail.actions.lessonMaterialsUnavailable') }}</span>
+                      <Button size="sm" variant="outline" @click="retryLessonMaterials(l)">{{ t('common.retry') }}</Button>
+                    </div>
+                    <glass-multi-select v-else
                       :options="materialSelectOptions"
                       :model-value="(l._materialFileIds || []).map((v:any)=>String(v))"
                       @update:modelValue="(vals:any[]) => onMaterialMultiChange(l, vals)"
@@ -408,6 +413,7 @@ import { onMounted, onBeforeUnmount, onUnmounted, computed, ref, watch } from 'v
 import { useCourseStore } from '@/stores/course';
 import { courseApi } from '@/api/course.api';
 import { lessonApi } from '@/api/lesson.api';
+import { createLessonMaterialReader } from '../utils/lessonMaterialReader';
 import { assignmentApi } from '@/api/assignment.api';
 import { useRoute, useRouter } from 'vue-router';
 import apiClient, { baseURL } from '@/api/config';
@@ -695,6 +701,13 @@ onMounted(async () => {
 
 let lessonReadVersion = 0;
 let lastLessonReadFailed = false;
+// 仅在显示的课节被替换时作废旧行；刷新列表本身失败时仍能读完当前行。
+let materialVisit = 0
+const readLessonMaterials = createLessonMaterialReader(lessonApi.getLessonMaterials, row =>
+  !unmounted && row._materialVisit === materialVisit && row._materialCourse === getCourseId())
+const retryLessonMaterials = (row: any) => {
+  if (row._materialState === 'error') void readLessonMaterials(row)
+}
 const reloadLessons = async () => {
   const courseId = getCourseId();
   if (!courseId || unmounted) return;
@@ -712,6 +725,7 @@ const reloadLessons = async () => {
   // 只用最新列表创建可编辑行并读取资料，避免旧刷新覆盖当前课节。
   if (!isCurrent()) return;
   const arr = (res?.data || res || []) as any[];
+  ++materialVisit
   lessons.value = arr.map((x: any) => ({
     ...x,
     _weight: x.weight ?? 1.0,
@@ -721,23 +735,13 @@ const reloadLessons = async () => {
     _content: x.content || x.description || '',
     _allowScrubbing: x.allowScrubbing !== false,
     _allowSpeedChange: x.allowSpeedChange !== false,
+    _materialVisit: materialVisit,
+    _materialCourse: courseId,
+    _materialState: 'loading',
     _materialFileIds: [] as Array<number>,
     _materialFiles: [] as Array<any>
   }));
-  // 加载每个节次的资料关联（方案A：lesson_materials）
-  try {
-    await Promise.all(lessons.value.map(async (l: any) => {
-      try {
-        const files: any = await lessonApi.getLessonMaterials(String(l.id));
-        const list = (files?.data || files || []) as any[];
-        l._materialFiles = list;
-        l._materialFileIds = list.map((f: any) => Number(f.id)).filter((v: any) => !isNaN(v));
-      } catch {
-        l._materialFileIds = [];
-        l._materialFiles = [];
-      }
-    }));
-  } catch {}
+  await Promise.all(lessons.value.map(readLessonMaterials))
 };
 
 // Lesson rows and assignment bindings are fetched separately. Either read can finish last.
@@ -891,6 +895,7 @@ function materialNamesTitle(l: any): string {
 }
 
 function onMaterialMultiChange(l: any, vals: any[]) {
+  if (l._materialState !== 'ready' || l._materialVisit !== materialVisit || unmounted) return
   const ids = Array.isArray(vals) ? vals.map((v:any)=>Number(v)).filter((x:any)=>!isNaN(x) && x>0) : []
   l._materialFileIds = Array.from(new Set(ids))
   saveMaterials(l)
