@@ -160,7 +160,7 @@
 
               <!-- 操作按钮 -->
               <div class="flex items-center space-x-1">
-                <Button size="xs" variant="ghost" class="text-red-600" title="删除" @click.stop="handleDeleteNotification(notification.id)">
+                <Button size="xs" variant="ghost" class="text-red-600" title="删除" :disabled="notificationsStore.isDeletePending(notification.id)" @click.stop="handleDeleteNotification(notification.id)">
                   <trash-icon class="w-4 h-4" />
                 </Button>
               </div>
@@ -283,12 +283,13 @@ const handleMarkAsRead = async (notificationId: string) => {
 }
 
 const handleDeleteNotification = async (notificationId: string) => {
+  if (notificationsStore.isDeletePending(notificationId)) return
   if (confirm(t('shared.notifications.confirm.delete') as string)) {
     try {
-      await notificationsStore.deleteNotification(notificationId)
+      if (!await notificationsStore.deleteNotification(notificationId)) return
       uiToast('success', t('shared.notifications.notify.deletedTitle') as string, t('shared.notifications.notify.deletedMsg') as string)
-    } catch (error) {
-      console.error('删除通知失败:', error)
+    } catch {
+      uiToast('error', t('notifications.notify.errorTitle'), t('notifications.notify.deleteError'))
     }
   }
 }

@@ -235,11 +235,17 @@ export const useNotificationsStore = defineStore('notifications', () => {
     }
   }
 
-  // 删除通知
-  const deleteNotification = async (notificationId: string) => {
+  // 同一会话内只锁定正在删除的那一行，不影响其它通知。
+  const pendingDeletes = ref(new Map<string, () => boolean>())
+  const isDeletePending = (id: string) => pendingDeletes.value.get(id)?.() === true
+  const deleteNotification = async (notificationId: string): Promise<boolean> => {
+    if (isDeletePending(notificationId)) return false
+    const sameSession = sessionGuard()
+    pendingDeletes.value.set(notificationId, sameSession)
     try {
       const unreadBefore = Number(stats.value.unreadCount || 0)
       await notificationAPI.deleteNotification(notificationId)
+      if (!sameSession()) return false
 
       // 同一条通知可能同时保存在列表和详情里。按列表的当前状态判断，
       // 不在当前页才使用缓存详情；只移除一个未读数。
@@ -256,13 +262,17 @@ export const useNotificationsStore = defineStore('notifications', () => {
       const refresh = Promise.allSettled([fetchStats(), fetchUnreadCount()])
       const lastOwnRequest = requestSeq
       await refresh
-      if (appliedUnread > lastOwnRequest) return
-      const optimisticTarget = Math.max(0, unreadBefore - localReduced)
-      stats.value.unreadCount = Math.min(Number(stats.value.unreadCount || 0), optimisticTarget)
-      
+      if (!sameSession()) return false
+      if (appliedUnread <= lastOwnRequest) {
+        const optimisticTarget = Math.max(0, unreadBefore - localReduced)
+        stats.value.unreadCount = Math.min(Number(stats.value.unreadCount || 0), optimisticTarget)
+      }
+      return true
     } catch (err: any) {
-      console.error('删除通知失败:', err)
+      if (!sameSession()) return false
       throw err
+    } finally {
+      if (pendingDeletes.value.get(notificationId) === sameSession) pendingDeletes.value.delete(notificationId)
     }
   }
 
@@ -409,6 +419,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
     markAllAsRead,
     bulkWritePending,
     deleteNotification,
+    isDeletePending,
     fetchStats,
     fetchUnreadCount,
     clearFilters,

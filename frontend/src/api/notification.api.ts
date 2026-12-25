@@ -75,8 +75,9 @@ export const notificationAPI = {
   },
 
   // 删除通知
-  deleteNotification: (notificationId: string): Promise<void> => {
-    return api.delete(`/notifications/${notificationId}`)
+  deleteNotification: async (notificationId: string): Promise<void> => {
+    const result = await api.delete<{ code?: number; message?: string } | null>(`/notifications/${notificationId}`)
+    if (result?.code !== undefined && result.code !== 200) throw new Error(result.message || '删除通知失败')
   },
 
   // 获取未读通知数量
