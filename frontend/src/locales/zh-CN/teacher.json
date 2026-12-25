@@ -935,6 +935,8 @@
 				"size": "大小：{size}",
 				"download": "下载",
 				"delete": "删除",
+				"materialLibraryUnavailable": "未能读取课程资料。",
+				"videoLibraryUnavailable": "未能读取课程视频。",
 				"noMaterials": "暂无资料",
 				"noVideos": "暂无视频",
 				"prev": "上一页",

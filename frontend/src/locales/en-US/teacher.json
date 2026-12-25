@@ -927,6 +927,8 @@
 				"size": "Size: {size}",
 				"download": "Download",
 				"delete": "Delete",
+				"materialLibraryUnavailable": "Could not load course materials.",
+				"videoLibraryUnavailable": "Could not load course videos.",
 				"noMaterials": "No materials",
 				"noVideos": "No videos",
 				"prev": "Prev",
