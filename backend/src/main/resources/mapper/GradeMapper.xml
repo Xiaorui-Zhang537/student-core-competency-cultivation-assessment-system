@@ -9,6 +9,20 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="CourseStudentExportGradeMap" type="com.noncore.assessment.mapper.projection.CourseStudentExportGrade">
+        <constructor>
+            <arg column="assignment_id" javaType="java.lang.Long"/>
+            <arg column="submission_id" javaType="java.lang.Long"/>
+            <arg column="score" javaType="java.math.BigDecimal"/>
+            <arg column="max_score" javaType="java.math.BigDecimal"/>
+            <arg column="percentage" javaType="java.math.BigDecimal"/>
+            <arg column="grade_level" javaType="java.lang.String"/>
+            <arg column="status" javaType="java.lang.String"/>
+            <arg column="published_at" javaType="java.time.LocalDateTime"/>
+            <arg column="updated_at" javaType="java.time.LocalDateTime"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="GradeResultMap" type="com.noncore.assessment.entity.Grade">
         <id column="id" property="id"/>
         <result column="student_id" property="studentId"/>
@@ -149,6 +163,16 @@
         WHERE g.student_id = #{studentId}
         AND a.course_id = #{courseId}
         AND g.deleted = false
+    </select>
+
+    <select id="selectCourseStudentExportGrades" resultMap="CourseStudentExportGradeMap">
+        SELECT g.assignment_id, g.submission_id, g.score, g.max_score, g.percentage,
+               g.grade_level, g.status, g.published_at, g.updated_at
+        FROM grades g
+        INNER JOIN assignments a ON g.assignment_id = a.id
+        WHERE g.student_id = #{studentId}
+          AND a.course_id = #{courseId}
+          AND g.deleted = false
     </select>
 
     <!-- 根据课程查询成绩 -->

@@ -2,6 +2,7 @@ package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.mapper.projection.CourseStudentAverage;
+import com.noncore.assessment.mapper.projection.CourseStudentExportGrade;
 import com.noncore.assessment.mapper.projection.ReportGradeTotals;
 import com.noncore.assessment.dto.response.StudentDashboardResponse;
 import org.apache.ibatis.annotations.Mapper;
@@ -91,6 +92,10 @@ public interface GradeMapper {
      */
     List<Grade> selectByStudentAndCourse(@Param("studentId") Long studentId, 
                                         @Param("courseId") Long courseId);
+
+    /** 单学生课程 ZIP 的成绩，不按状态筛选、不合并同一作业的多条记录。 */
+    List<CourseStudentExportGrade> selectCourseStudentExportGrades(@Param("studentId") Long studentId,
+                                                                 @Param("courseId") Long courseId);
 
     /**
      * 根据学生ID查询成绩，支持可选课程过滤

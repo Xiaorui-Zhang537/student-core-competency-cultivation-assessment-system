@@ -17,6 +17,7 @@ import com.noncore.assessment.mapper.LessonProgressMapper;
 import com.noncore.assessment.mapper.TagMapper;
 import com.noncore.assessment.mapper.UserMapper;
 import com.noncore.assessment.mapper.projection.CourseExportIdentity;
+import com.noncore.assessment.mapper.projection.CourseStudentExportGrade;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.entity.Assignment;
@@ -592,7 +593,7 @@ public class AdminExportsController extends BaseController {
                 .filter(a -> a != null && a.getId() != null)
                 .collect(Collectors.toMap(Assignment::getId, a -> a.getTitle() == null ? "" : a.getTitle(), (a, b) -> a));
 
-        List<Grade> grades = gradeMapper.selectByStudentAndCourse(studentId, courseId);
+        List<CourseStudentExportGrade> grades = gradeMapper.selectCourseStudentExportGrades(studentId, courseId);
         List<AbilityReport> reports = abilityReportMapper.selectAdminReports(
                 null, studentId, null, null, courseId, null, null, null, null, 0, 50000
         );
@@ -630,20 +631,20 @@ public class AdminExportsController extends BaseController {
         StringBuilder gradesCsv = new StringBuilder();
         gradesCsv.append("courseId,studentId,assignmentId,assignmentTitle,submissionId,score,maxScore,percentage,gradeLevel,status,publishedAt,updatedAt\n");
         if (grades != null) {
-            for (Grade g : grades) {
-                Long aid = g.getAssignmentId();
+            for (CourseStudentExportGrade g : grades) {
+                Long aid = g.assignmentId();
                 gradesCsv.append(CsvUtils.nullToEmpty(courseId)).append(',')
                         .append(CsvUtils.nullToEmpty(studentId)).append(',')
                         .append(CsvUtils.nullToEmpty(aid)).append(',')
                         .append(CsvUtils.escape(assignmentTitleMap.getOrDefault(aid, ""))).append(',')
-                        .append(CsvUtils.nullToEmpty(g.getSubmissionId())).append(',')
-                        .append(CsvUtils.escape(g.getScore() == null ? "" : String.valueOf(g.getScore()))).append(',')
-                        .append(CsvUtils.escape(g.getMaxScore() == null ? "" : String.valueOf(g.getMaxScore()))).append(',')
-                        .append(CsvUtils.escape(g.getPercentage() == null ? "" : String.valueOf(g.getPercentage()))).append(',')
-                        .append(CsvUtils.escape(g.getGradeLevel())).append(',')
-                        .append(CsvUtils.escape(g.getStatus())).append(',')
-                        .append(CsvUtils.escape(g.getPublishedAt() == null ? "" : g.getPublishedAt().toString())).append(',')
-                        .append(CsvUtils.escape(g.getUpdatedAt() == null ? "" : g.getUpdatedAt().toString()))
+                        .append(CsvUtils.nullToEmpty(g.submissionId())).append(',')
+                        .append(CsvUtils.escape(g.score() == null ? "" : String.valueOf(g.score()))).append(',')
+                        .append(CsvUtils.escape(g.maxScore() == null ? "" : String.valueOf(g.maxScore()))).append(',')
+                        .append(CsvUtils.escape(g.percentage() == null ? "" : String.valueOf(g.percentage()))).append(',')
+                        .append(CsvUtils.escape(g.gradeLevel())).append(',')
+                        .append(CsvUtils.escape(g.status())).append(',')
+                        .append(CsvUtils.escape(g.publishedAt() == null ? "" : g.publishedAt().toString())).append(',')
+                        .append(CsvUtils.escape(g.updatedAt() == null ? "" : g.updatedAt().toString()))
                         .append('\n');
             }
         }
