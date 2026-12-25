@@ -936,6 +936,7 @@
 				"download": "下载",
 				"delete": "删除",
 				"materialLibraryUnavailable": "未能读取课程资料。",
+				"chapterListUnavailable": "未能读取章节列表。",
 				"lessonListUnavailable": "未能读取课节列表。",
 				"assignmentBindingsUnavailable": "未能读取课节与作业的绑定关系。",
 				"bindingUnknown": "绑定状态未知",

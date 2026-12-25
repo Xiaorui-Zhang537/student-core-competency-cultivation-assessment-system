@@ -928,6 +928,7 @@
 				"download": "Download",
 				"delete": "Delete",
 				"materialLibraryUnavailable": "Could not load course materials.",
+				"chapterListUnavailable": "Chapters could not be loaded.",
 				"lessonListUnavailable": "Lessons could not be loaded.",
 				"assignmentBindingsUnavailable": "Assignment bindings could not be loaded.",
 				"bindingUnknown": "Binding unavailable",

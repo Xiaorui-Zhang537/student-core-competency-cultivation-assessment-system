@@ -72,6 +72,8 @@
           </div>
           <div class="mt-4">
             <div class="text-sm mb-2">{{ t('teacher.courseDetail.sections.chapterList') }}</div>
+            <ErrorState v-if="chapterState === 'error'" :title="t('teacher.courseDetail.sections.chapterListUnavailable')" :retry-label="t('common.retry')" @retry="retryChapters" />
+            <p v-else-if="chapterState === 'loading'" role="status" class="text-sm text-gray-500">{{ t('common.loading') }}</p>
             <!-- 外层容器圆角更大；内层章节项圆角略小，避免“内层像药丸、外层像矩形”的不协调 -->
             <ul
               class="rounded-2xl border p-2 space-y-2"
@@ -80,19 +82,19 @@
               <li v-for="c in chapters" :key="c.id"
                   class="p-3 flex items-center justify-between cursor-move relative rounded-xl"
                   v-glass
-                  draggable="true" @dragstart="onChapterDragStart(c)" @dragover.prevent @drop="onChapterDrop(c)">
+                  :draggable="chapterState === 'ready'" @dragstart="onChapterDragStart(c)" @dragover.prevent @drop="chapterState === 'ready' && onChapterDrop(c)">
                 <div class="min-w-0 relative">
                   <div class="text-sm font-medium truncate">{{ c.title }}</div>
                   <div class="text-xs text-gray-500 truncate">{{ c.description }}</div>
                 </div>
                 <div class="relative inline-flex items-center gap-2">
                   <span class="text-xs text-gray-400">#{{ c.orderIndex }}</span>
-                  <Button size="xs" variant="danger" icon="delete" @click.stop="deleteChapterRow(c)">
+                  <Button size="xs" variant="danger" icon="delete" :disabled="chapterState !== 'ready'" @click.stop="deleteChapterRow(c)">
                     {{ t('teacher.courseDetail.actions.deleteChapter') || '删除章节' }}
                   </Button>
                 </div>
               </li>
-              <li v-if="!chapters.length" class="p-3 text-center text-xs text-gray-500">{{ t('teacher.courseDetail.sections.noChapters') }}</li>
+              <li v-if="chapterState === 'ready' && !chapters.length" class="p-3 text-center text-xs text-gray-500">{{ t('teacher.courseDetail.sections.noChapters') }}</li>
             </ul>
           </div>
         </card>
@@ -142,7 +144,8 @@
                 <div class="flex items-center gap-2 whitespace-nowrap">
                   <label class="text-sm whitespace-nowrap">{{ t('teacher.courseDetail.sections.chapterSelect') }}</label>
                   <div class="w-56">
-                    <glass-popover-select
+                    <span v-if="chapterState !== 'ready'" class="text-sm">{{ l._chapterId ? '#' + l._chapterId : t(chapterState === 'loading' ? 'common.loading' : 'teacher.courseDetail.sections.chapterListUnavailable') }}</span>
+                    <glass-popover-select v-else
                       :options="chapterOptions"
                       size="sm"
                       :label="undefined"
@@ -535,6 +538,8 @@ const videosPageSize = ref(10);
 const materialsPage = ref(1);
 const videosPage = ref(1);
 const chapters = ref<any[]>([]);
+const chapterState = ref<'loading' | 'ready' | 'error'>('loading');
+let chapterReadVersion = 0;
 const newChapterTitle = ref('');
 const newChapterDesc = ref('');
 const videoPickerVisible = ref(false);
@@ -718,7 +723,7 @@ onMounted(async () => {
   if (unmounted || getCourseId() !== courseId) return;
   await reloadAssignments();
   if (unmounted || getCourseId() !== courseId) return;
-  await reloadChapters();
+  await loadChapters();
 });
 
 let lessonReadVersion = 0;
@@ -976,9 +981,30 @@ const bindAssignment = async (l: any) => {
 // Chapters CRUD & ordering
 const reloadChapters = async () => {
   const courseId = getCourseId();
-  if (!courseId) return;
-  const res: any = await chapterApi.listByCourse(courseId);
-  chapters.value = res?.data || res || [];
+  if (!courseId || unmounted) return;
+  const version = ++chapterReadVersion;
+  const isCurrent = () => !unmounted && getCourseId() === courseId && version === chapterReadVersion;
+  chapterState.value = 'loading';
+  try {
+    const res: any = await chapterApi.listByCourse(courseId);
+    if (!isCurrent()) return;
+    const items = res?.data ?? res;
+    if (!Array.isArray(items) || items.some(c => c?.id == null)) throw new Error('Invalid chapter list');
+    chapters.value = items;
+    chapterState.value = 'ready';
+  } catch (error) {
+    if (!isCurrent()) return;
+    chapterState.value = 'error';
+    throw error;
+  }
+};
+
+const loadChapters = async () => {
+  try { await reloadChapters(); } catch { /* 读取失败在章节区显示，不把失败当作空列表。 */ }
+};
+
+const retryChapters = () => {
+  if (chapterState.value === 'error') void loadChapters();
 };
 
 const createChapter = async () => {
