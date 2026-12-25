@@ -576,10 +576,10 @@ public class AdminExportsController extends BaseController {
     /**
      * 导出：单学生在某课程下的全量学习数据（ZIP）。
      *
-     * <p>注意：按需求不包含个人敏感信息（如姓名/邮箱/学号等）。仅包含 studentId 与学习/成绩数据。</p>
+     * <p>三个 CSV 和 summary.json 均保留 studentId，可关联到该学生。</p>
      */
     @GetMapping("/course-student-data.zip")
-    @Operation(summary = "导出单学生课程全量数据（ZIP）", description = "包含作业成绩、能力报告、课堂笔记与聚合摘要（不含个人信息）")
+    @Operation(summary = "导出单学生课程全量数据（ZIP）", description = "作业成绩、能力报告、课堂笔记原文和摘要均带有该学生的 studentId。")
     public ResponseEntity<byte[]> exportCourseStudentDataZip(
             @RequestParam Long courseId,
             @RequestParam Long studentId,
@@ -732,10 +732,10 @@ public class AdminExportsController extends BaseController {
     /**
      * 导出：某课程全体学生全量数据（ZIP）。
      *
-     * <p>注意：按需求不包含个人敏感信息（如姓名/邮箱/学号等）。</p>
+     * <p>四个 CSV 均有学生 ID、显示名称和学号列。</p>
      */
     @GetMapping("/course-data.zip")
-    @Operation(summary = "导出课程全量数据（ZIP）", description = "包含全体学生汇总、作业成绩宽表、课堂笔记宽表与能力报告（不含个人信息）")
+    @Operation(summary = "导出课程全量数据（ZIP）", description = "课程汇总、作业成绩、能力报告和课堂笔记原文共四个 CSV；每个表均含 studentId、studentName（显示名称）和 studentNo（学号）列。")
     public ResponseEntity<byte[]> exportCourseDataZip(
             @RequestParam Long courseId,
             HttpServletRequest httpRequest

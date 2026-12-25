@@ -36,6 +36,46 @@ class CourseExportIdentityTest {
         }));
     }
 
+    @Test void singleStudentZipKeepsItsIdentifierInEveryMemberAndOriginalNotes() throws Exception {
+        long courseId = 31L;
+        long studentId = 11L;
+        var grades = (GradeMapper) Proxy.newProxyInstance(GradeMapper.class.getClassLoader(), new Class<?>[]{GradeMapper.class},
+                (p, m, a) -> switch (m.getName()) {
+                    case "selectByStudentAndCourse" -> List.of(Grade.builder().assignmentId(1L).build());
+                    case "calculateCourseAverageScore" -> null;
+                    default -> throw new AssertionError(m.getName());
+                });
+        var reports = List.of(AbilityReport.builder().id(5L).build());
+        var notes = List.of(AdminLessonNoteListItemResponse.builder().lessonId(7L).notes("Synthetic note.").build());
+        var ctrl = new AdminExportsController(null, returning(AbilityReportMapper.class, "selectAdminReports", reports),
+                (actor, action, type, target, details, request) -> {}, null, null, null,
+                returning(LessonProgressMapper.class, "selectAdminCourseLessonNotes", notes),
+                returning(AssignmentMapper.class, "selectAssignmentsByCourseId", List.of()), grades,
+                returning(AnalyticsQueryService.class, "getCourseStudentPerformance", null), null, null, null) {
+            @Override protected Long getCurrentUserId() { return 101L; }
+        };
+
+        var zip = ctrl.exportCourseStudentDataZip(courseId, studentId, null);
+        var members = new HashMap<String, String>();
+        try (var input = new ZipInputStream(new ByteArrayInputStream(zip.getBody()))) {
+            for (var entry = input.getNextEntry(); entry != null; entry = input.getNextEntry()) {
+                members.put(entry.getName(), new String(input.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        }
+        assertEquals(Set.of("assignments_grades.csv", "ability_reports.csv", "lesson_notes.csv", "summary.json"), members.keySet());
+        var summary = new com.fasterxml.jackson.databind.ObjectMapper().readTree(members.remove("summary.json"));
+        assertEquals(studentId, summary.required("studentId").asLong());
+        assertFalse(summary.has("studentName") || summary.has("studentNo"));
+        for (var csv : members.values()) {
+            var lines = csv.lines().toList();
+            var header = Arrays.asList(lines.get(0).split(","));
+            assertEquals(List.of("courseId", "studentId"), header.subList(0, 2));
+            assertFalse(header.contains("studentName") || header.contains("studentNo"));
+            assertTrue(lines.get(1).startsWith("31,11,"));
+        }
+        assertTrue(members.get("lesson_notes.csv").stripTrailing().endsWith(",Synthetic note."));
+    }
+
     @Test void courseZipKeepsAllFourCsvIdentityFallbacksWithOneLookup() throws Exception {
         var db = new UnpooledDataSource("org.h2.Driver","jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL","sa","");
         try (var conn = db.getConnection(); var sql = conn.createStatement()) {
@@ -112,6 +152,8 @@ class CourseExportIdentityTest {
                 for (var entry : members.entrySet()) {
                     var lines = entry.getValue();
                     assertEquals(5,lines.size());
+                    assertEquals(List.of("courseId", "studentId", "studentName", "studentNo"),
+                            Arrays.asList(lines.get(0).split(",")).subList(0, 4));
                     assertTrue(lines.get(1).startsWith(entry.getKey().equals("course_lesson_notes.csv")
                             ? "31,11,\"Alias,One\",001," : "31,11,Preferred,001,"));
                     assertTrue(lines.get(2).startsWith(entry.getKey().equals("ability_reports.csv")
