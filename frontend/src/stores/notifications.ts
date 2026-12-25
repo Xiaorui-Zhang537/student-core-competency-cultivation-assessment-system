@@ -71,15 +71,22 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   let listGeneration = 0
   let activeListQuery: ListQuery | undefined
-  type BulkListRead = { sameSession: () => boolean; repeated?: boolean }
+  type MutationRead = {
+    sameSession: () => boolean
+    afterDelete?: boolean
+    repeated?: boolean
+    pageCorrected?: boolean
+  }
   let unreadArrivalEpoch = 0
-  let failedRead: { query: ListQuery; append: boolean; bulk?: BulkListRead } | null = null
+  let listMutationEpoch = 0
+  let failedRead: { query: ListQuery; append: boolean; mutation?: MutationRead } | null = null
   const hasListPage = ref(false)
 
   // 行与分页信息只在同一请求成功后一起替换。
-  const readList = async (query: ListQuery, append: boolean, resetPage: boolean, bulk?: BulkListRead): Promise<void> => {
+  const readList = async (query: ListQuery, append: boolean, resetPage: boolean, mutation?: MutationRead): Promise<void> => {
     activeListQuery = query
-    const arrivalEpoch = unreadArrivalEpoch
+    const snapshotEpoch = () => mutation?.afterDelete ? listMutationEpoch : unreadArrivalEpoch
+    const epoch = snapshotEpoch()
     const generation = append && !resetPage ? listGeneration : ++listGeneration
     if (resetPage) {
       notifications.value = []
@@ -91,23 +98,30 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
     try {
       const data = await notificationAPI.getMyNotifications(query) as unknown as PaginatedResponse<Notification>
-      if (generation !== listGeneration || bulk?.sameSession() === false) return
-      // 批量已读刷新期间若有新未读推送，旧列表快照不能抹掉它。
-      if (bulk && unreadArrivalEpoch !== arrivalEpoch) {
-        if (bulk.repeated) throw new Error('通知在加载期间发生变化，请重试')
-        return readList(query, false, false, { ...bulk, repeated: true })
+      if (generation !== listGeneration || mutation?.sameSession() === false) return
+      // 写后刷新期间有后续变动时，不能用旧快照覆盖；每次操作最多自动重读一次。
+      if (mutation && snapshotEpoch() !== epoch) {
+        if (mutation.repeated) throw new Error('通知在加载期间发生变化，请重试')
+        return readList(query, false, false, { ...mutation, repeated: true })
       }
       if (!Array.isArray(data?.items) || !(data.page > 0 && data.size > 0 && data.total >= 0 && data.totalPages >= 0)) {
         throw new Error('通知分页响应无效')
+      }
+      if (mutation?.afterDelete) {
+        const lastPage = Math.max(1, data.totalPages)
+        if ((query.page ?? 1) > lastPage) {
+          if (mutation.pageCorrected) throw new Error('通知页数已变化，请重试')
+          return readList({ ...query, page: lastPage }, false, false, { ...mutation, pageCorrected: true })
+        }
       }
       if (append) notifications.value.push(...data.items)
       else notifications.value = data.items
       pagination.value = { page: data.page, size: data.size, total: data.total, totalPages: data.totalPages }
       hasListPage.value = true
     } catch (err: any) {
-      if (generation !== listGeneration || bulk?.sameSession() === false) return
+      if (generation !== listGeneration || mutation?.sameSession() === false) return
       console.error('获取通知列表失败:', err)
-      failedRead = { query, append, bulk }
+      failedRead = { query, append, mutation }
       error.value = err.message || '获取通知列表失败'
     } finally {
       if (generation === listGeneration) loading.value = false
@@ -128,13 +142,13 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   const retryList = () => {
     if (!failedRead || loading.value) return
-    if (failedRead.bulk?.sameSession() === false) {
+    if (failedRead.mutation?.sameSession() === false) {
       failedRead = null
       error.value = null
       return
     }
-    const bulk = failedRead.bulk
-    return readList(failedRead.query, failedRead.append, false, bulk && { sameSession: bulk.sameSession })
+    const mutation = failedRead.mutation
+    return readList(failedRead.query, failedRead.append, false, mutation && { sameSession: mutation.sameSession, afterDelete: mutation.afterDelete })
   }
 
   // 详情与铃铛/列表可以同时请求；详情页自行维护其加载和重试状态。
@@ -154,6 +168,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
       await notificationAPI.markAsRead(notificationId)
       if (!sameSession()) return
       
+      ++listMutationEpoch
       // 更新本地状态
       const notification = notifications.value.find(n => n.id === notificationId)
       if (notification) {
@@ -212,6 +227,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
       }
       if (!sameSession()) return
       
+      ++listMutationEpoch
       // 更新本地状态
       notifications.value.forEach(notification => {
         notification.isRead = true
@@ -257,6 +273,14 @@ export const useNotificationsStore = defineStore('notifications', () => {
       if (detail) currentNotification.value = null
       if (localReduced) {
         stats.value.unreadCount = Math.max(0, Number(stats.value.unreadCount || 0) - 1)
+      }
+
+      // 只在服务端确认删除后，重读当前筛选的实际分页。列表失败单独重试 GET，
+      // 不撤销已确认的删除，也不阻塞成功提示。
+      ++listMutationEpoch
+      if (activeListQuery) {
+        hasListPage.value = false // 保留其余可见行，但不展示已失效的总数和页码。
+        void readList(activeListQuery, false, false, { sameSession, afterDelete: true })
       }
 
       const refresh = Promise.allSettled([fetchStats(), fetchUnreadCount()])
@@ -342,6 +366,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   const insertOrUpdateFromSse = (incoming: Notification) => {
     if (!incoming || !(incoming as any).id) return
+    ++listMutationEpoch
     const id = toId((incoming as any).id)
     const idx = notifications.value.findIndex(n => toId(n.id) === id)
     if (idx >= 0) {
@@ -367,6 +392,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
       if (payload?.id != null) markIds.push(toId(payload.id))
       if (Array.isArray(payload?.ids)) markIds.push(...(payload.ids as any[]).map(toId))
       if (markIds.length) {
+        ++listMutationEpoch
         for (const nid of markIds) {
           const item = notifications.value.find(n => toId(n.id) === nid)
           if (item) item.isRead = payload?.isRead ?? true
@@ -383,6 +409,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
   }
 
   const removeByIdFromSse = (idLike: string | number) => {
+    ++listMutationEpoch
     const id = toId(idLike)
     const idx = notifications.value.findIndex(n => toId(n.id) === id)
     if (idx >= 0) notifications.value.splice(idx, 1)
