@@ -7,6 +7,8 @@ from pathlib import Path
 import shutil
 import signal
 import tempfile
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import check
 import course_report
@@ -164,6 +166,21 @@ def verify_analytics_roster(port):
     print("PASS native analytics roster: visible enrollments, report identity/search and single radar CSV")
 
 
+def verify_notification_recipient_ids(db, jar):
+    # Exercise the exact mapper SELECT from the candidate JAR; never send a notification.
+    with ZipFile(jar) as archive:
+        mapper = ElementTree.fromstring(archive.read("BOOT-INF/classes/mapper/UserMapper.xml"))
+    query = mapper.find("./select[@id='selectCourseNotificationRecipientIds']")
+    assert query is not None and len(query) == 0 and query.get("resultType") == "long"
+    sql = " ".join(query.text.split())
+    assert sql.startswith("SELECT u.id FROM ") and ";" not in sql and sql.count("#{courseId}") == 1
+    for course_id, expected in ((900022, ["2002", "2001"]), (900023, ["900023"]), (-1, [])):
+        selected = sql.replace("#{courseId}", str(course_id))
+        result = db.sql(("START TRANSACTION READ ONLY; " + selected + "; ROLLBACK;").encode())
+        assert result.splitlines() == expected, (course_id, result)
+    print("PASS native notification recipient SELECT: ordered active/completed IDs, no delivery")
+
+
 def sent_bytes(db):
     key, value = db.sql(b"SHOW GLOBAL STATUS LIKE 'Bytes_sent';").split("\t")
     assert key == "Bytes_sent"
@@ -190,6 +207,8 @@ def main():
                    help="also verify the single enrolled student ZIP in the final disposable database")
     p.add_argument("--verify-analytics-roster", action="store_true",
                    help="verify the joined report roster projection on the two disposable roster courses")
+    p.add_argument("--verify-notification-recipient-ids", action="store_true",
+                   help="exercise the candidate's recipient SELECT without creating notifications")
     args = p.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-radar-") as tmp:
@@ -229,6 +248,8 @@ def main():
                     course_student_export.verify(port, db)
                 if args.verify_analytics_roster:
                     verify_analytics_roster(port)
+                if args.verify_notification_recipient_ids:
+                    verify_notification_recipient_ids(db, jar)
         finally:
             db.close()
     print("PASS mixed radar baseline with exact role/cache/CSV parity")
