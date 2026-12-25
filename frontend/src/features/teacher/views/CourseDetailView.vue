@@ -44,7 +44,7 @@
       <card :hoverable="true" :hoverScale="false" padding="md" class="relative overflow-hidden rounded-2xl" tint="secondary">
         <div class="flex items-center justify-between mb-4">
           <h2 class="text-xl font-semibold">{{ t('teacher.courseDetail.sections.lessons') || '课程节次' }}</h2>
-          <Button size="sm" variant="outline" @click="reloadLessons">
+          <Button size="sm" variant="outline" @click="loadLessonList">
             <arrow-path-icon class="w-4 h-4 mr-1" />
             {{ t('teacher.courseDetail.actions.reloadLessons') || '刷新' }}
           </Button>
@@ -129,6 +129,8 @@
             </div>
           </card>
           <ErrorState v-if="assignmentState === 'error'" :title="t('teacher.courseDetail.sections.assignmentBindingsUnavailable')" :retry-label="t('common.retry')" @retry="retryAssignments" />
+          <ErrorState v-if="lessonListState === 'error'" :title="t('teacher.courseDetail.sections.lessonListUnavailable')" :retry-label="t('common.retry')" @retry="retryLessonList" />
+          <p v-else-if="lessonListState === 'loading'" role="status" class="text-sm text-gray-500">{{ t('common.loading') }}</p>
           <card v-for="l in lessons" :key="l.id" padding="md" tint="accent" class="border border-transparent relative overflow-hidden group" draggable="true" @dragstart="onDragStart(l)" @dragover.prevent @drop="onDrop(l)">
             <div class="flex items-center gap-3">
               <div class="font-medium flex-1 truncate">{{ l.title }}</div>
@@ -215,7 +217,7 @@
               </div>
             </div>
           </card>
-          <div v-if="!lessons.length" class="text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noLessons') }}</div>
+          <div v-if="lessonListState === 'ready' && !lessons.length" class="text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noLessons') }}</div>
         </div>
       </card>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
@@ -516,6 +518,7 @@ const course = computed(() => {
   return cached && String(cached.id) === getCourseId() ? cached : null;
 });
 const lessons = ref<any[]>([]);
+const lessonListState = ref<'loading' | 'ready' | 'error'>('loading');
 const newLessonTitle = ref('');
 const newLessonIntro = ref('');
 const courseAssignments = ref<any[]>([]);
@@ -711,7 +714,7 @@ onMounted(async () => {
   await loadVideos();
   if (unmounted || getCourseId() !== courseId) return;
   // 教师可能在课程资料加载时已经主动刷新，无需再读取同一列表。
-  if (lessonReadVersion === 0 || lastLessonReadFailed) await reloadLessons();
+  if (lessonReadVersion === 0 || lessonListState.value === 'error') await loadLessonList();
   if (unmounted || getCourseId() !== courseId) return;
   await reloadAssignments();
   if (unmounted || getCourseId() !== courseId) return;
@@ -719,7 +722,6 @@ onMounted(async () => {
 });
 
 let lessonReadVersion = 0;
-let lastLessonReadFailed = false;
 // 仅在显示的课节被替换时作废旧行；刷新列表本身失败时仍能读完当前行。
 let materialVisit = 0
 const readLessonMaterials = createLessonMaterialReader(lessonApi.getLessonMaterials, row =>
@@ -731,36 +733,47 @@ const reloadLessons = async () => {
   const courseId = getCourseId();
   if (!courseId || unmounted) return;
   const version = ++lessonReadVersion;
-  lastLessonReadFailed = false;
+  lessonListState.value = 'loading';
   const isCurrent = () => !unmounted && getCourseId() === courseId && version === lessonReadVersion;
-  let res: any;
   try {
-    res = await lessonApi.getLessonsByCourse(courseId);
+    const res: any = await lessonApi.getLessonsByCourse(courseId);
+    if (!isCurrent()) return;
+    const items = res?.data ?? res;
+    if (!Array.isArray(items)) throw new Error('Invalid lesson list');
+    // 只有完整的新列表才替换旧行及其正在读取的资料。
+    const nextVisit = materialVisit + 1;
+    const rows = items.map((x: any) => ({
+      ...x,
+      _weight: x.weight ?? 1.0,
+      _videoUrl: x.videoUrl || '',
+      _assignmentId: assignmentIdByLesson.value.get(String(x.id)) ?? '',
+      _chapterId: x.chapterId ? String(x.chapterId) : '',
+      _content: x.content || x.description || '',
+      _allowScrubbing: x.allowScrubbing !== false,
+      _allowSpeedChange: x.allowSpeedChange !== false,
+      _materialVisit: nextVisit,
+      _materialCourse: courseId,
+      _materialState: 'loading',
+      _materialFileIds: [] as Array<number>,
+      _materialFiles: [] as Array<any>
+    }));
+    materialVisit = nextVisit;
+    lessons.value = rows;
+    lessonListState.value = 'ready';
   } catch (error) {
     if (!isCurrent()) return;
-    lastLessonReadFailed = true;
+    lessonListState.value = 'error';
     throw error;
   }
-  // 只用最新列表创建可编辑行并读取资料，避免旧刷新覆盖当前课节。
-  if (!isCurrent()) return;
-  const arr = (res?.data || res || []) as any[];
-  ++materialVisit
-  lessons.value = arr.map((x: any) => ({
-    ...x,
-    _weight: x.weight ?? 1.0,
-    _videoUrl: x.videoUrl || '',
-    _assignmentId: assignmentIdByLesson.value.get(String(x.id)) ?? '',
-    _chapterId: x.chapterId ? String(x.chapterId) : '',
-    _content: x.content || x.description || '',
-    _allowScrubbing: x.allowScrubbing !== false,
-    _allowSpeedChange: x.allowSpeedChange !== false,
-    _materialVisit: materialVisit,
-    _materialCourse: courseId,
-    _materialState: 'loading',
-    _materialFileIds: [] as Array<number>,
-    _materialFiles: [] as Array<any>
-  }));
   await Promise.all(lessons.value.map(readLessonMaterials))
+};
+
+// 首屏与手动刷新在本区域显示错误，不阻断作业、章节等独立读取。
+const loadLessonList = async () => {
+  try { await reloadLessons(); } catch { /* reloadLessons 已设置错误状态 */ }
+};
+const retryLessonList = () => {
+  if (lessonListState.value === 'error') void loadLessonList();
 };
 
 // Lesson rows and assignment bindings are fetched separately. Either read can finish last.
