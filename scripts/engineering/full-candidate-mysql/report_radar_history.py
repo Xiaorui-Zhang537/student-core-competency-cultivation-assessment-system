@@ -158,6 +158,8 @@ def main():
                    help="also verify aggregate assignment statistics in the final disposable database")
     p.add_argument("--verify-course-export-identity", action="store_true",
                    help="also verify identity fallback in the final disposable course ZIP")
+    p.add_argument("--verify-course-student-export", action="store_true",
+                   help="also verify the single enrolled student ZIP in the final disposable database")
     args = p.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-radar-") as tmp:
@@ -192,6 +194,9 @@ def main():
                 if args.verify_course_export_identity:
                     import course_export_identity
                     course_export_identity.verify(port, db)
+                if args.verify_course_student_export:
+                    import course_student_export
+                    course_student_export.verify(port, db)
         finally:
             db.close()
     print("PASS mixed radar baseline with exact role/cache/CSV parity")
