@@ -557,30 +557,24 @@ public class NotificationServiceImpl implements NotificationService {
     public Map<String, Object> getNotificationStats(Long userId) {
         logger.info("获取通知统计信息，用户ID: {}", userId);
 
+        // 所有类型分组都属于当前收件人；历史空类型计入总数，但不作为 byType 的键。
+        long groupedTotal = 0;
+        Map<String, Long> typeStats = new HashMap<>();
+        for (Map<String, Object> row : notificationMapper.countByRecipientGroupByType(userId)) {
+            long count = ((Number) row.get("count")).longValue();
+            groupedTotal += count;
+            Object type = row.get("type");
+            if (type != null) {
+                typeStats.put(String.valueOf(type), count);
+            }
+        }
+        int total = Math.toIntExact(groupedTotal);
+        int unreadCount = getUnreadCount(userId, null);
         Map<String, Object> stats = new HashMap<>();
-        
-        // 总通知数和未读数
-        Integer total = notificationMapper.countByRecipient(userId, null, null, null);
-        Integer unreadCount = getUnreadCount(userId, null); // Use cached method
-        
         stats.put("total", total);
         stats.put("unread", unreadCount);
         stats.put("read", total - unreadCount);
-        
-        // 按类型统计（XML 返回多行 map：{type, count}）
-        java.util.List<java.util.Map<String, Object>> rows = notificationMapper.countByRecipientGroupByType(userId);
-        java.util.Map<String, Long> typeStats = new java.util.HashMap<>();
-        if (rows != null) {
-            for (java.util.Map<String, Object> row : rows) {
-                Object t = row.get("type");
-                Object c = row.get("count");
-                if (t != null && c instanceof Number num) {
-                    typeStats.put(String.valueOf(t), num.longValue());
-                }
-            }
-        }
         stats.put("byType", typeStats);
-        
         return stats;
     }
 

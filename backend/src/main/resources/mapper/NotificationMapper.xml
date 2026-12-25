@@ -301,7 +301,7 @@
 
     <!-- 按类型分组统计数量 -->
     <select id="countByRecipientGroupByType" resultType="map">
-        SELECT type, COUNT(*) as count
+        SELECT type, COUNT(*) AS "count"
         FROM notifications
         WHERE user_id = #{userId} AND deleted = 0
         GROUP BY type
