@@ -433,9 +433,7 @@ public class NotificationServiceImpl implements NotificationService {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
 
-        // 获取课程学生列表
-        List<User> students = userMapper.selectStudentsByCourseId(assignment.getCourseId());
-        List<Long> studentIds = students.stream().map(User::getId).toList();
+        List<Long> studentIds = userMapper.selectCourseNotificationRecipientIds(assignment.getCourseId());
 
         String title;
         String content = switch (type) {
@@ -470,9 +468,7 @@ public class NotificationServiceImpl implements NotificationService {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
 
-        // 获取课程学生列表
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
-        List<Long> studentIds = students.stream().map(User::getId).toList();
+        List<Long> studentIds = userMapper.selectCourseNotificationRecipientIds(courseId);
 
         String title;
         String content = switch (type) {

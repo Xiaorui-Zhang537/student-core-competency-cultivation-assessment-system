@@ -88,6 +88,9 @@ public interface UserMapper {
      */
     List<User> selectStudentsByCourseId(Long courseId);
 
+    /** 课程与作业通知仅需收件人编号；保留原名单的顺序和重复选课。 */
+    List<Long> selectCourseNotificationRecipientIds(@Param("courseId") Long courseId);
+
     /** 报表及雷达导出的名单；保留已完成选课和原有排序。 */
     List<CourseRosterUser> selectAnalyticsCourseRosterUsers(@Param("courseId") Long courseId);
 

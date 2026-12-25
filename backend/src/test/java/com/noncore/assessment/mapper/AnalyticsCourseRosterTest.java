@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AnalyticsCourseRosterTest {
     @Test
-    void selectsOnlyReportIdentityWithoutChangingEnrollmentOrderOrMultiplicity() throws Exception {
+    void projectsReportFieldsAndNotificationIdsWithoutChangingEnrollmentOrderOrMultiplicity() throws Exception {
         var db = new UnpooledDataSource("org.h2.Driver",
                 "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL", "sa", "");
         try (var conn = db.getConnection(); var sql = conn.createStatement()) {
@@ -68,12 +68,18 @@ class AnalyticsCourseRosterTest {
                 assertEquals(List.of("id", "username", "nickname", "avatar", "studentno", "firstname", "lastname"),
                         columns(conn, cfg, "selectAnalyticsCourseRosterUsers"));
                 assertTrue(mapper.selectAnalyticsCourseRosterUsers(12L).isEmpty());
+                assertEquals(List.of("id"), columns(conn, cfg, "selectCourseNotificationRecipientIds"));
+                assertEquals(wide.stream().map(u -> u.getId()).toList(), mapper.selectCourseNotificationRecipientIds(10L));
+                assertTrue(mapper.selectCourseNotificationRecipientIds(12L).isEmpty());
                 // Equal enrollment dates have no ordering guarantee, but neither row may disappear.
                 sql.execute("UPDATE enrollments SET enrolled_at=40 WHERE course_id=10 AND student_id=3");
                 session.clearCache();
                 var tied = mapper.selectAnalyticsCourseRosterUsers(10L).stream().map(CourseRosterUser::id).toList();
                 assertEquals(List.of(2L, 3L), tied.subList(0, 2).stream().sorted().toList());
                 assertEquals(List.of(1L, 1L), tied.subList(2, tied.size()));
+                var recipientIds = mapper.selectCourseNotificationRecipientIds(10L);
+                assertEquals(List.of(2L, 3L), recipientIds.subList(0, 2).stream().sorted().toList());
+                assertEquals(List.of(1L, 1L), recipientIds.subList(2, recipientIds.size()));
             }
         }
     }
