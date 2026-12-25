@@ -62,8 +62,9 @@ export const notificationAPI = {
   },
 
   // 标记通知为已读
-  markAsRead: (notificationId: string): Promise<void> => {
-    return api.put(`/notifications/${notificationId}/read`)
+  markAsRead: async (notificationId: string): Promise<void> => {
+    const result = await api.put<{ code?: number; message?: string } | null>(`/notifications/${notificationId}/read`)
+    if (result?.code !== undefined && result.code !== 200) throw new Error(result.message || '标记已读失败')
   },
 
   // 全部标记为已读

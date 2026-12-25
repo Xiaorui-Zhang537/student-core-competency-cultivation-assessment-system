@@ -85,10 +85,13 @@
 
       <!-- 操作按钮 -->
       <div v-if="!notification.isRead" class="flex flex-wrap gap-3">
-        <Button variant="primary" size="sm" @click="markRead">
+        <Button variant="primary" size="sm" :disabled="markPending" @click="markRead">
           <svg class="w-4 h-4 mr-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
           {{ t('notifications.actions.markRead') || '标记已读' }}
         </Button>
+        <span v-if="markFailed" role="alert" class="self-center text-sm text-red-600">
+          {{ t('notifications.notify.markReadError') }}
+        </span>
       </div>
     </div>
   </div>
@@ -277,8 +280,19 @@ const formatDetailTime = (timestamp: string) => {
 }
 
 // ---- 操作 ----
+const markPending = ref(false)
+const markFailed = ref(false)
 const markRead = async () => {
-  if (notification.value && String(route.params.id) === id) await notificationsStore.markAsRead(id)
+  if (markPending.value || !notification.value || notification.value.isRead || String(route.params.id) !== id) return
+  markPending.value = true
+  markFailed.value = false
+  try {
+    await notificationsStore.markAsRead(id)
+  } catch {
+    markFailed.value = true
+  } finally {
+    markPending.value = false
+  }
 }
 const goCenter = () => { ++relatedNavigation; router.push(`${base.value}/notifications`) }
 

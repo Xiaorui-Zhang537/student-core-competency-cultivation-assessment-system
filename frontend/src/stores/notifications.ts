@@ -147,10 +147,12 @@ export const useNotificationsStore = defineStore('notifications', () => {
 
   // 标记为已读
   const markAsRead = async (notificationId: string) => {
+    const sameSession = sessionGuard()
     try {
       const unreadBefore = Number(stats.value.unreadCount || 0)
       let localReduced = 0
       await notificationAPI.markAsRead(notificationId)
+      if (!sameSession()) return
       
       // 更新本地状态
       const notification = notifications.value.find(n => n.id === notificationId)
@@ -177,12 +179,13 @@ export const useNotificationsStore = defineStore('notifications', () => {
       const refresh = Promise.allSettled([fetchStats(), fetchUnreadCount()])
       const lastOwnRequest = requestSeq
       await refresh
-      if (appliedUnread > lastOwnRequest) return
+      if (!sameSession() || appliedUnread > lastOwnRequest) return
       // 防止后端短暂延迟导致已读后角标回弹
       const optimisticTarget = Math.max(0, unreadBefore - localReduced)
       stats.value.unreadCount = Math.min(Number(stats.value.unreadCount || 0), optimisticTarget)
       
     } catch (err: any) {
+      if (!sameSession()) return
       console.error('标记已读失败:', err)
       throw err
     }
