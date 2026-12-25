@@ -31,6 +31,14 @@ def read_doc(port, path):
         cn.close()
 
 
+def check_course_export_descriptions(paths):
+    for endpoint, fields in (("course-data.zip", ("studentId", "studentName", "studentNo")),
+                             ("course-student-data.zip", ("studentId",))):
+        description = paths.get("/admin/exports/" + endpoint, {}).get("get", {}).get("description", "")
+        require(all(token in description for token in (*fields, "成绩", "笔记")) and "不含个人信息" not in description,
+                f"Export description does not disclose its identifiers, grades or notes: {endpoint}.")
+
+
 def parsed_doc(payload):
     require(isinstance(payload, dict), "OpenAPI payload is not an object.")
     require(re.fullmatch(r"3\.(?:0|1)\.\d+", str(payload.get("openapi"))) is not None,
@@ -89,11 +97,14 @@ def main():
     p.add_argument("--jar", type=Path, required=True)
     p.add_argument("--sha256", required=True)
     p.add_argument("--expect", choices=("old-error", "generated"), required=True)
+    p.add_argument("--check-course-exports", action="store_true",
+                   help="Check current admin ZIP descriptions in the generated candidate document.")
     p.add_argument("--oas30-control", action="store_true",
                    help="Scratch-only normal 3.0 dialect control; never changes packaged configuration.")
     p.add_argument("--require-dialect", choices=("3.0.1", "3.1.0"),
                    help="Assert the observed dialect without overriding application settings.")
     args = p.parse_args()
+    require(not args.check_course_exports or args.expect == "generated", "Export copy check requires a working candidate.")
     require(not args.oas30_control or args.expect == "generated", "3.0 control requires a working candidate.")
     jar, java = args.jar.resolve(strict=True), args.java.resolve(strict=True)
     require(re.fullmatch("[0-9a-f]{64}", args.sha256) and sha(jar.read_bytes()) == args.sha256,
@@ -135,6 +146,8 @@ def main():
                         "Expected historical baseline 500; aborted comparison.")
             else:
                 require(code == 200, "Generated document unavailable.")
+                if args.check_course_exports:
+                    check_course_export_descriptions(payload["paths"])
                 result.update(parsed_doc(payload))
                 # Compare independently launched candidates without retaining raw paths, schemas or examples.
                 canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False,
