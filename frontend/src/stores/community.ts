@@ -153,16 +153,21 @@ export const useCommunityStore = defineStore('community', () => {
     }
   };
 
-  const deletePost = async (postId: number) => {
-    const response = await handleApiCall(
-      () => communityApi.deletePost(postId),
-      uiStore,
-      '删除帖子失败'
-    );
-    if (response) {
-      posts.value = posts.value.filter(p => p.id !== postId);
-      if (currentPost.value?.id === postId) currentPost.value = null;
+  const deletePost = async (postId: number, isCurrent = () => true) => {
+    const deleted = await handleApiCall(async () => {
+      await communityApi.deletePost(postId);
+      // 删除接口成功时没有业务数据。
+      return true;
+    }, uiStore, '删除帖子失败');
+    if (!deleted || !isCurrent()) return null;
+    const remaining = posts.value.filter(p => p.id !== postId);
+    const removedFromPage = remaining.length < posts.value.length;
+    if (removedFromPage) {
+      posts.value = remaining;
+      totalPosts.value = Math.max(0, totalPosts.value - 1);
     }
+    if (currentPost.value?.id === postId) currentPost.value = null;
+    return { removedFromPage };
   }
 
   const updatePost = async (id: number, data: Partial<PostCreationRequest>) => {
@@ -300,6 +305,7 @@ export const useCommunityStore = defineStore('community', () => {
     postsLoading,
     postsError,
     retryPosts: () => fetchPosts(lastPostsQuery),
+    refreshPostsPage: (page: number) => fetchPosts({ ...lastPostsQuery, page }),
     fetchPostById,
     createPost,
     toggleLikePost,

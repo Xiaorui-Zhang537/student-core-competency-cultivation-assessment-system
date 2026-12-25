@@ -387,17 +387,6 @@ const handlePostComment = async () => {
   }
 };
 
-const onDeleteCurrentPost = async () => {
-  if (!activePostId.value) return;
-  if (!confirm(t('shared.community.confirm.deletePost') as string)) return;
-  await communityStore.deletePost(activePostId.value);
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.postDeletedTitle') as string, message: t('shared.community.notify.postDeletedMsg') as string })
-  // 返回社区
-  window.history.back();
-}
-
 const editCurrent = reactive<{ visible: boolean; form: { title: string; category: string; content: string; allowComments: boolean } }>({
   visible: false,
   form: { title: '', category: 'study', content: '', allowComments: true }
