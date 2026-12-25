@@ -80,8 +80,12 @@ async function main() {
       await page.getByRole('button',{name:'Reload',exact:true}).click();
       await read;
     }
-    await page.goto(origin+'/teacher/courses/701',{waitUntil:'domcontentloaded'});
-    await row('A').getByRole('button',{name:'Unbound',exact:true}).waitFor();
+    // Synchronize on the held GET, not a guessed binding before the response.
+    await Promise.all([
+      page.waitForRequest(r=>new URL(r.url()).pathname==='/api/assignments'),
+      page.goto(origin+'/teacher/courses/701',{waitUntil:'domcontentloaded'}),
+    ]);
+    await row('A').waitFor();
     initialAssignments.release();
     await labels({A:'Workshop map',B:'Field notebook',C:'Unbound'});
     await refresh(1);
