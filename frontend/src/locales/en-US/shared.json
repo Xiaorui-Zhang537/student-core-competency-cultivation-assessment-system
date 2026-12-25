@@ -238,6 +238,7 @@
         "images": "Images (optional)",
         "cancel": "Cancel",
         "retryAttachments": "Retry attachments",
+        "editFilesUnavailable": "Could not load existing attachments.",
         "editUnconfirmed": "Save not confirmed. Your edits are still here. Check the post before saving again.",
         "createUnconfirmed": "No confirmation received. Your draft is still here. Check the post list before publishing again.",
         "attachmentsUnconfirmed": "The post is published. These attachments may already be on it: {names}. Check the post before retrying.",

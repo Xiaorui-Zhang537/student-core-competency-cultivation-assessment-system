@@ -354,11 +354,16 @@
                 :autoUpload="true"
                 :upload-url="`${baseURL}/files/upload`"
                 :upload-headers="uploadHeaders"
-                :upload-data="editUploadData"
-                @upload-success="onEditUploadSuccess"
+                :key="editFileVisit"
+                v-bind="editFileUpload"
                 @upload-error="onPostUploadError"
               />
-              <div v-if="editAttachments.length" class="mt-3">
+              <p v-if="editFilesState === 'loading'" role="status" class="mt-3 text-sm">{{ t('common.loading') }}</p>
+              <div v-else-if="editFilesState === 'error'" class="mt-3">
+                <p role="alert" class="text-sm">{{ t('shared.community.modal.editFilesUnavailable') }}</p>
+                <Button size="sm" type="button" variant="outline" @click="refreshEditAttachments()">{{ t('common.retry') }}</Button>
+              </div>
+              <div v-else-if="editAttachments.length" class="mt-3">
                 <h4 class="text-sm font-medium mb-2">{{ t('shared.community.modal.existingTitle') }}</h4>
                 <ul class="divide-y divide-gray-200 dark:divide-gray-700">
                   <li v-for="f in editAttachments" :key="f.id" class="py-2 flex items-center justify-between">
@@ -507,7 +512,9 @@ const adminBlock = reactive<{ visible: boolean; postId?: number; authorId?: numb
 const postUploader = ref();
 const postEditUploader = ref();
 const postUploadData = reactive<{ purpose: string; relatedId?: string | number }>({ purpose: 'community_post' });
-const editUploadData = reactive<{ purpose: string; relatedId?: string | number }>({ purpose: 'community_post' });
+const editFileVisit = ref(0)
+let editFileRead = 0
+const editFilesState = ref<'loading' | 'ready' | 'error'>('loading')
 const editAttachments = ref<any[]>([]);
 const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
@@ -627,8 +634,8 @@ const onEditPost = (post: any) => {
   editModal.form.content = post.content
   editModal.form.tags = Array.isArray(post.tags) ? post.tags.map((t:any)=> String(t.name || t)) : []
   editModal.form.allowComments = Boolean((post as any).allowComments ?? true)
-  editUploadData.relatedId = post.id
-  refreshEditAttachments(post.id)
+  ++editFileVisit.value
+  void refreshEditAttachments()
 }
 
 const handleUpdatePost = async () => {
@@ -734,25 +741,49 @@ const onPostUploadError = (msg: string) => {
   console.error('帖子附件上传失败:', msg);
 };
 
-const refreshEditAttachments = async (postId: number | string) => {
-  const res: any = await fileApi.getRelatedFiles('community_post', postId);
-  editAttachments.value = res?.data || res || [];
-};
+const isCurrentFileVisit = (visit: number) =>
+  !listClosed && editModal.visible && editFileVisit.value === visit
 
-const onEditUploadSuccess = async () => {
-  if (editModal.form.id) {
-    await refreshEditAttachments(editModal.form.id);
+const refreshEditAttachments = async () => {
+  const visit = editFileVisit.value
+  const id = editModal.form.id
+  if (!id || !isCurrentFileVisit(visit)) return
+  const read = ++editFileRead
+  const isCurrent = () => read === editFileRead && isCurrentFileVisit(visit)
+  editAttachments.value = []
+  editFilesState.value = 'loading'
+  try {
+    const result: unknown = await fileApi.getRelatedFiles('community_post', id)
+    if (!isCurrent()) return
+    const files = result && typeof result === 'object' && 'data' in result ? result.data : result
+    if (!Array.isArray(files)) throw new Error('Invalid attachment list')
+    editAttachments.value = files
+    editFilesState.value = 'ready'
+  } catch {
+    if (isCurrent()) editFilesState.value = 'error'
   }
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.attachmentUploadedTitle') as string, message: t('shared.community.notify.attachmentUploadedMsg') as string })
-};
+}
+
+// 锁定本次打开的帖子，多文件上传即使在编辑器关闭后结束，也不会改用下一帖的关联 ID。
+const editFileUpload = computed(() => {
+  const visit = editFileVisit.value
+  return {
+    uploadData: { purpose: 'community_post', relatedId: editModal.form.id },
+    onUploadSuccess: async () => {
+      if (!isCurrentFileVisit(visit)) return
+      await refreshEditAttachments()
+      const { useUIStore } = await import('@/stores/ui')
+      if (isCurrentFileVisit(visit)) useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.attachmentUploadedTitle'), message: t('shared.community.notify.attachmentUploadedMsg') })
+    },
+  }
+})
 
 const deleteEditAttachment = async (fileId: number | string) => {
-  if (!editModal.form.id) return;
-  await fileApi.deleteFile(String(fileId));
-  await refreshEditAttachments(editModal.form.id);
-};
+  const visit = editFileVisit.value
+  if (!isCurrentFileVisit(visit) || editFilesState.value !== 'ready') return
+  await fileApi.deleteFile(String(fileId))
+  if (isCurrentFileVisit(visit)) await refreshEditAttachments()
+}
 
 const downloadEditAttachment = async (f: any) => {
   await fileApi.downloadFile(f.id, f.originalName || f.fileName || `attachment_${f.id}`);
