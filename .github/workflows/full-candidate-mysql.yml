@@ -28,13 +28,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=3f56aaebd6783b32817372b0135468086b734197
+          submission=57d5277af4950d0263b383239d1c054dcd062903
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=6543b8af3c4922ac2269a4080a497b21cf567043
+          expected_tree=b8fec9cb00a1f6e9dfb980616f2d0335979d6b2f
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -44,7 +44,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 9552dcf14fdf343341752553252b79819f3b6458
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 74c60a501666e8eee5adde91824205375fd8096a
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -221,6 +221,7 @@ jobs:
           run_browser_fixture ../teacher-course-libraries.cjs after --smoke
           run_browser_fixture ../teacher-course-assignments-read.cjs after --smoke
           run_browser_fixture ../teacher-course-lessons-read.cjs after --smoke
+          run_browser_fixture ../teacher-course-chapters-read.cjs after --smoke
           # Render assignments independently of course filter options; retain stale-result guard.
           for scenario in slow-options search-race; do
             CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
