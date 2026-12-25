@@ -128,6 +128,7 @@
               </Button>
             </div>
           </card>
+          <ErrorState v-if="assignmentState === 'error'" :title="t('teacher.courseDetail.sections.assignmentBindingsUnavailable')" :retry-label="t('common.retry')" @retry="retryAssignments" />
           <card v-for="l in lessons" :key="l.id" padding="md" tint="accent" class="border border-transparent relative overflow-hidden group" draggable="true" @dragstart="onDragStart(l)" @dragover.prevent @drop="onDrop(l)">
             <div class="flex items-center gap-3">
               <div class="font-medium flex-1 truncate">{{ l.title }}</div>
@@ -184,7 +185,8 @@
                 <div class="flex items-center gap-2">
                   <label class="text-sm">{{ t('teacher.courseDetail.sections.bindAssignment') }}</label>
                   <div class="w-56">
-                    <glass-popover-select
+                    <span v-if="assignmentState !== 'ready'" class="text-sm">{{ t(assignmentState === 'loading' ? 'common.loading' : 'teacher.courseDetail.sections.bindingUnknown') }}</span>
+                    <glass-popover-select v-else
                       :options="assignmentOptions"
                       size="sm"
                       :label="undefined"
@@ -517,6 +519,8 @@ const lessons = ref<any[]>([]);
 const newLessonTitle = ref('');
 const newLessonIntro = ref('');
 const courseAssignments = ref<any[]>([]);
+const assignmentState = ref<'loading' | 'ready' | 'error'>('loading');
+let assignmentReadVersion = 0;
 let unmounted = false;
 const libraryCourseId = () => unmounted ? undefined : course.value?.id;
 const { files: materials, state: materialState, refresh: refreshMaterials, load: loadMaterials, retry: retryMaterials } = useCourseLibrary('course_material', libraryCourseId);
@@ -708,9 +712,9 @@ onMounted(async () => {
   if (unmounted || getCourseId() !== courseId) return;
   // 教师可能在课程资料加载时已经主动刷新，无需再读取同一列表。
   if (lessonReadVersion === 0 || lastLessonReadFailed) await reloadLessons();
-  if (unmounted) return;
+  if (unmounted || getCourseId() !== courseId) return;
   await reloadAssignments();
-  if (unmounted) return;
+  if (unmounted || getCourseId() !== courseId) return;
   await reloadChapters();
 });
 
@@ -773,13 +777,27 @@ const assignmentIdByLesson = computed(() => {
 
 const reloadAssignments = async () => {
   const courseId = getCourseId();
-  if (!courseId) return;
-  const res: any = await assignmentApi.getAssignmentsByCourse(courseId, { page: 1, size: 100 });
-  const items = res?.items || res?.data?.items || res?.data || res || [];
-  courseAssignments.value = items;
-  for (const l of lessons.value) {
-    l._assignmentId = assignmentIdByLesson.value.get(String(l.id)) ?? '';
+  if (!courseId || unmounted) return;
+  const version = ++assignmentReadVersion;
+  const isCurrent = () => !unmounted && getCourseId() === courseId && version === assignmentReadVersion;
+  assignmentState.value = 'loading';
+  try {
+    const res: any = await assignmentApi.getAssignmentsByCourse(courseId, { page: 1, size: 100 });
+    if (!isCurrent()) return;
+    const items = res?.items ?? res?.data?.items ?? res?.data ?? res;
+    if (!Array.isArray(items)) throw new Error('Invalid assignment list');
+    courseAssignments.value = items;
+    for (const l of lessons.value) {
+      l._assignmentId = assignmentIdByLesson.value.get(String(l.id)) ?? '';
+    }
+    assignmentState.value = 'ready';
+  } catch {
+    if (isCurrent()) assignmentState.value = 'error';
   }
+};
+
+const retryAssignments = () => {
+  if (assignmentState.value === 'error') void reloadAssignments();
 };
 
 const saveWeight = async (l: any) => {
@@ -917,6 +935,8 @@ function onMaterialMultiChange(l: any, vals: any[]) {
 }
 
 const bindAssignment = async (l: any) => {
+  if (assignmentState.value !== 'ready' || unmounted || l._materialCourse !== getCourseId() || l._materialVisit !== materialVisit) return;
+  const courseId = getCourseId();
   const aId = l._assignmentId;
   // 允许取消绑定：空即清除
   if (!aId) {
@@ -937,7 +957,7 @@ const bindAssignment = async (l: any) => {
   }
   await assignmentApi.bindLesson(String(aId), String(l.id));
   // 绑定成功后刷新一次映射，确保回填稳定
-  try { await reloadAssignments(); } catch {}
+  if (!unmounted && getCourseId() === courseId) await reloadAssignments();
 };
 
 // Chapters CRUD & ordering
