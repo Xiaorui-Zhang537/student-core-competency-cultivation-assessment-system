@@ -28,13 +28,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=57d5277af4950d0263b383239d1c054dcd062903
+          submission=e223a09f332a42379e50320acf1f72962a5b90eb
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=b8fec9cb00a1f6e9dfb980616f2d0335979d6b2f
+          expected_tree=32d61f920cca1db50fda84a9efc1629819b900b8
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -56,7 +56,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = b9c94f2ff7a1c748c5554e0ba91938b63959ccb4
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 713c5c859faf23f0618ee40781417d05063ee218
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
@@ -330,7 +330,7 @@ jobs:
             --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"
           kit="$root/verify/scripts/engineering/full-candidate-mysql"
           python3 -u "$kit/report_radar_history.py" "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
-            --sha "$(cat "$root/jar.sha256")" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --verify-ticket-creation --verify-article-feedback --verify-course-lesson-page
+            --sha "$(cat "$root/jar.sha256")" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --verify-ticket-creation --verify-article-feedback --verify-course-lesson-page --verify-assignment-statistics
 
       # No restore prefixes, settings, credentials, target directories or test results.
       - name: Save verified Maven dependencies on a cache miss
