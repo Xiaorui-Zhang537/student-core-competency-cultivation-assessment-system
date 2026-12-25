@@ -67,8 +67,10 @@ export const notificationAPI = {
   },
 
   // 全部标记为已读
-  markAllAsRead: (): Promise<void> => {
-    return api.put('/notifications/all/read')
+  markAllAsRead: async (): Promise<void> => {
+    // 无 data 的业务错误不会被通用拦截器解包，不能把 HTTP 200 当作写入成功。
+    const result = await api.put<{ code?: number; message?: string } | null>('/notifications/all/read')
+    if (result?.code !== undefined && result.code !== 200) throw new Error(result.message || '全部标记已读失败')
   },
 
   // 删除通知
