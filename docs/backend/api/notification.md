@@ -45,6 +45,8 @@ outline: [2, 3]
 Query：
 
 - `type`：可选（如 `system|message|assignment|grade|course`）
+- `isRead`：可选；`true` 仅已读，`false` 仅未读，省略不限制
+- `priority`：可选（`low|normal|high|urgent`）；可与类型和已读状态组合，分页总数按相同条件计算
 - `page`：默认 1
 - `size`：默认 20
 

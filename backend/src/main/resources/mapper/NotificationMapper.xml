@@ -178,14 +178,25 @@
         ORDER BY created_at DESC
     </select>
 
-    <!-- 分页 -->
-    <select id="selectByRecipientWithPagination" resultMap="NotificationResultMap">
-        SELECT <include refid="Base_Column_List"/>
-        FROM notifications
+    <!-- 列表与总数共用筛选条件。历史 NULL 行按返回对象的默认值匹配。 -->
+    <sql id="RecipientListWhere">
         WHERE user_id = #{recipientId} AND deleted = 0
         <if test="type != null and type != ''">
             AND type = #{type}
         </if>
+        <if test="isRead != null">
+            AND (is_read = #{isRead}<if test="!isRead"> OR is_read IS NULL</if>)
+        </if>
+        <if test="priority != null and priority != ''">
+            AND (priority = #{priority}<if test="priority == 'normal'"> OR priority IS NULL</if>)
+        </if>
+    </sql>
+
+    <!-- 分页 -->
+    <select id="selectByRecipientWithPagination" resultMap="NotificationResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM notifications
+        <include refid="RecipientListWhere"/>
         ORDER BY created_at DESC
         LIMIT #{offset}, #{size}
     </select>
@@ -194,10 +205,7 @@
     <select id="countByRecipient" resultType="java.lang.Integer">
         SELECT COUNT(*)
         FROM notifications
-        WHERE user_id = #{recipientId} AND deleted = 0
-        <if test="type != null and type != ''">
-            AND type = #{type}
-        </if>
+        <include refid="RecipientListWhere"/>
     </select>
 
     <!-- 按类型统计未读 -->

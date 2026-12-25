@@ -70,6 +70,8 @@ public interface NotificationMapper {
      */
     List<Notification> selectByRecipientWithPagination(@Param("recipientId") Long recipientId,
                                                       @Param("type") String type,
+                                                      @Param("isRead") Boolean isRead,
+                                                      @Param("priority") String priority,
                                                       @Param("offset") int offset,
                                                       @Param("size") Integer size);
 
@@ -80,7 +82,8 @@ public interface NotificationMapper {
      * @param type 通知类型（可选）
      * @return 通知总数
      */
-    Integer countByRecipient(@Param("recipientId") Long recipientId, @Param("type") String type);
+    Integer countByRecipient(@Param("recipientId") Long recipientId, @Param("type") String type,
+                             @Param("isRead") Boolean isRead, @Param("priority") String priority);
 
     /**
      * 根据类型查询通知列表

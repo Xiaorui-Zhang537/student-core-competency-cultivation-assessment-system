@@ -182,12 +182,12 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     @Override
-    public PageResult<Notification> getUserNotifications(Long userId, String type, Integer page, Integer size) {
+    public PageResult<Notification> getUserNotifications(Long userId, String type, Boolean isRead, String priority, Integer page, Integer size) {
         logger.info("获取用户通知列表，用户ID: {}, 类型: {}", userId, type);
 
         int offset = (page - 1) * size;
-        List<Notification> notifications = notificationMapper.selectByRecipientWithPagination(userId, type, offset, size);
-        int total = notificationMapper.countByRecipient(userId, type);
+        List<Notification> notifications = notificationMapper.selectByRecipientWithPagination(userId, type, isRead, priority, offset, size);
+        int total = notificationMapper.countByRecipient(userId, type, isRead, priority);
 
         return PageResult.of(notifications, page, size, (long) total, (total + size - 1) / size);
     }
@@ -560,7 +560,7 @@ public class NotificationServiceImpl implements NotificationService {
         Map<String, Object> stats = new HashMap<>();
         
         // 总通知数和未读数
-        Integer total = notificationMapper.countByRecipient(userId, null);
+        Integer total = notificationMapper.countByRecipient(userId, null, null, null);
         Integer unreadCount = getUnreadCount(userId, null); // Use cached method
         
         stats.put("total", total);
