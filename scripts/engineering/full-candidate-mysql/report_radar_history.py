@@ -13,7 +13,7 @@ from zipfile import ZipFile
 import check
 import course_report
 import journey
-from profile_report_selects import select_count
+from profile_report_selects import difference, select_count, snapshot
 
 
 def seed(mysql):
@@ -216,6 +216,22 @@ def verify_notification_list_filters(port, db):
                 assert row["isRead"] is False and row["priority"] == "normal"
     assert db.sql(b"SELECT COUNT(*) FROM notifications WHERE user_id=900024;").strip() == "6"
     print("PASS native notification filters: read, priority, combined pages, empty result and scoped totals")
+
+    # Reuse the same isolated account. NULL is_read is not counted by the
+    # existing unread counter, even though it is shown as unread on list rows.
+    expected = {"total": 5, "unread": 3, "read": 2, "byType": {"course": 3, "system": 2}}
+    for cold in (True, False):
+        before = snapshot(db)
+        result = journey.api("/notifications/stats", token)
+        changes = difference(before, snapshot(db))
+        assert result == expected, result
+        shapes = [(" ".join(sql.replace("`", "").upper().split()), values[0])
+                  for sql, values in changes.values()]
+        notification_reads = [(sql, n) for sql, n in shapes if " FROM NOTIFICATIONS " in sql]
+        assert sum(n for sql, n in notification_reads if " GROUP BY " in sql) == 1, notification_reads
+        assert sum(n for sql, n in notification_reads if "IS_READ" in sql) == int(cold), notification_reads
+        assert sum(n for _, n in notification_reads) == 1 + int(cold), notification_reads
+    print("PASS native notification stats: scoped response parity; 2 cold / 1 warm notification SELECTs")
 
 
 def sent_bytes(db):
