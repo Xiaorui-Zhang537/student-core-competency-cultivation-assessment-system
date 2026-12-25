@@ -2,7 +2,7 @@
 // The same production Thread, recursive child components and real Buttons are mounted.
 const assert = require('node:assert/strict')
 exports.stubs = {
-  '@/stores/community':'export const useCommunityStore=()=>({postComment:async(...args)=>window.fx.posts.push(args),deleteComment:async(...args)=>window.fx.deletes.push(args)})',
+  '@/stores/community':'export const useCommunityStore=()=>({postComment:async(postId,content,parentId)=>window.fx.posts.push([postId,content,parentId]),deleteComment:async(...args)=>window.fx.deletes.push(args)})',
   '@/stores/ui':'export const useUIStore=()=>({showNotification(){}})',
   '@/components/ui/inputs/GlassTextarea.vue':"import{h}from'vue';export default {props:['modelValue'],emits:['update:modelValue'],setup(p,{emit}){return ()=>h('textarea',{value:p.modelValue,onInput:e=>emit('update:modelValue',e.target.value)})}}",
 }
