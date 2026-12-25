@@ -123,7 +123,7 @@
             <glass-textarea v-model="newComment" :rows="3" :placeholder="t('shared.community.detail.writeComment') as string" class="w-full" />
             <div class="mt-4 md:mt-5 flex items-center gap-4">
               <emoji-picker size="sm" variant="outline" tint="accent" @select="onEmojiSelect" />
-              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="!newComment.trim() || loading">
+              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="postingComment || !newComment.trim() || loading">
                 <paper-airplane-icon class="w-4 h-4 mr-2" />
                 {{ t('shared.community.detail.postComment') }}
               </Button>
@@ -325,6 +325,7 @@ const commentsReading = ref(false);
 let commentsRead = 0;
 let commentsClosed = false;
 const newComment = ref('');
+const postingComment = ref(false);
 const attachments = ref<any[]>([]);
 const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
@@ -369,14 +370,21 @@ const categoryOptions = computed(() => [
 // 改为递归组件内部管理回复，无需本地 replyBoxFor/commentReplies
 
 const handlePostComment = async () => {
-  if (!activePostId.value) return;
-  await communityStore.postComment(activePostId.value, newComment.value);
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
-  newComment.value = '';
-  // 重新拉取第一页评论，保证新评论立即可见
-  await readComments(1, commentOrderBy.value);
+  const postId = activePostId.value
+  const draft = newComment.value
+  if (!postId || !draft.trim() || postingComment.value) return
+  postingComment.value = true
+  try {
+    const created = await communityStore.postComment(postId, draft)
+    if (!created || commentsClosed || activePostId.value !== postId) return
+    const { useUIStore } = await import('@/stores/ui')
+    if (commentsClosed || activePostId.value !== postId) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
+    if (newComment.value === draft) newComment.value = ''
+    await readComments(1, requestedOrder, postId)
+  } finally {
+    postingComment.value = false
+  }
 };
 
 const handleDeleteComment = async (commentId: number) => {

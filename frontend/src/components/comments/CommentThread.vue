@@ -116,7 +116,7 @@
         <glass-textarea v-model="replyContent" :rows="2" class="w-full" :placeholder="t('shared.community.detail.writeComment') as string" />
         <div class="mt-4 flex items-center gap-4">
           <emoji-picker variant="outline" tint="accent" size="sm" @select="onReplyEmojiSelect" />
-          <Button variant="primary" size="sm" :disabled="!replyContent.trim()" @click="submitReply">
+          <Button variant="primary" size="sm" :disabled="postingReply || !replyContent.trim()" @click="submitReply">
             <template #icon>
               <paper-airplane-icon class="w-4 h-4" />
             </template>
@@ -207,6 +207,7 @@ function displayUserName(u: any): string { return resolveUserDisplayName(u) || S
 
 const showReplyBox = ref(false)
 const replyContent = ref('')
+const postingReply = ref(false)
 const replies = ref<{ items: any[]; page: number; size: number; total: number }>({ items: [], page: 0, size: 10, total: 0 })
 const repliesLoading = ref(false)
 let replyRead = 0
@@ -243,15 +244,23 @@ const toggleReply = () => {
 }
 
 const submitReply = async () => {
-  if (!replyContent.value.trim()) return
-  await communityStore.postComment(props.postId, replyContent.value, props.comment.id)
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
-  replyContent.value = ''
-  showReplyBox.value = false
-  // 直接刷新该节点的子回复，并确保最新在顶部
-  await loadReplies(true)
+  const draft = replyContent.value
+  if (!draft.trim() || postingReply.value) return
+  postingReply.value = true
+  try {
+    const created = await communityStore.postComment(props.postId, draft, props.comment.id, () => !disposed)
+    if (!created || disposed) return
+    const { useUIStore } = await import('@/stores/ui')
+    if (disposed) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
+    if (replyContent.value === draft) {
+      replyContent.value = ''
+      showReplyBox.value = false
+    }
+    await loadReplies(true)
+  } finally {
+    postingReply.value = false
+  }
 }
 
 const loadReplies = async (reset = false) => {

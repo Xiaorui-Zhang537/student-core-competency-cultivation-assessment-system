@@ -224,15 +224,16 @@ export const useCommunityStore = defineStore('community', () => {
     return undefined
   }
 
-  const postComment = async (postId: number, content: string, parentId?: number) => {
+  const postComment = async (postId: number, content: string, parentId?: number, isCurrent = () => true) => {
     const response = await handleApiCall(
         () => communityApi.createComment(postId, content, parentId),
         uiStore,
         '发表评论失败'
     );
-    if (response) {
-        await fetchComments(postId, {}); // Refresh comments
-    }
+    if (!response) return false;
+    // 顶层编辑器会按当前排序刷新；回复另行刷新该节点和帖子计数。
+    if (parentId != null && isCurrent()) await fetchComments(postId, {}, isCurrent);
+    return true;
   };
 
   const deleteComment = async (commentId: number, postId: number) => {
