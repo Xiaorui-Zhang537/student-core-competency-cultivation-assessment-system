@@ -28,13 +28,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=69ac7b4446cbb20108e08e7a5b93348be9a0a325
+          submission=dc7c5390a430795bac31cf20cceedfae32e2e70c
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=2826a5c33a2d318c6fee1fecef9017f5623861b8
+          expected_tree=ef569c84f19c0edf85709a838afc4ef420d89c23
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -44,7 +44,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 775f56db51b474de36e8500af8fd55166fa7aeba
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 402d7caa0407c445b09bca2ee79bd8d8c3edb844
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -285,6 +285,7 @@ jobs:
           run_browser_fixture ../comment-delete-recovery.cjs after --smoke
           run_browser_fixture ../own-post-deletion.cjs after --smoke
           run_browser_fixture ../post-create-recovery.cjs after --smoke
+          run_browser_fixture ../own-post-edit.cjs after --smoke
           run_browser_fixture ../admin-moderation-kpi-recovery.cjs after --smoke
           run_browser_fixture ../admin-console-applied-window.cjs after
 
