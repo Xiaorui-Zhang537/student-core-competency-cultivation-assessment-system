@@ -1,7 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Course;
-import com.noncore.assessment.entity.User;
+import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.service.AbilityAnalyticsService;
 import com.noncore.assessment.service.impl.AnalyticsQueryServiceImpl;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -78,10 +78,10 @@ class ReportAssignmentIdsTest {
             }
             try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
                 var assignments = session.getMapper(AssignmentMapper.class);
-                var student = User.builder().id(1L).username("synthetic").build();
+                var student = new CourseRosterUser(1L, "synthetic", null, null, null, null, null);
                 var service = new AnalyticsQueryServiceImpl(
                         stub(UserMapper.class, m -> switch (m) {
-                            case "selectStudentsByCourseId" -> List.of(student);
+                            case "selectAnalyticsCourseRosterUsers" -> List.of(student);
                             case "selectUserById" -> null;
                             default -> throw new AssertionError(m);
                         }),

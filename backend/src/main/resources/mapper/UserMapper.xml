@@ -238,6 +238,15 @@
         ORDER BY e.enrolled_at DESC
     </select>
 
+    <select id="selectAnalyticsCourseRosterUsers" resultMap="CourseRosterUserMap">
+        SELECT u.id, u.username, u.nickname, u.avatar, u.student_no AS studentNo,
+               u.first_name AS firstName, u.last_name AS lastName
+        FROM users u
+        INNER JOIN enrollments e ON u.id = e.student_id
+        WHERE e.course_id = #{courseId} AND u.deleted = false AND e.status IN ('active','completed')
+        ORDER BY e.enrolled_at DESC
+    </select>
+
     <select id="countAnalyticsCourseStudents" parameterType="long" resultType="int">
         SELECT COUNT(*)
         FROM users u

@@ -5,7 +5,7 @@ import com.noncore.assessment.dto.request.AbilityRadarQuery;
 import com.noncore.assessment.dto.response.AbilityRadarResponse;
 import com.noncore.assessment.dto.response.CourseStudentPerformanceItem;
 import com.noncore.assessment.entity.Course;
-import com.noncore.assessment.entity.User;
+import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.mapper.projection.ReportGradeTotals;
 import com.noncore.assessment.service.impl.AnalyticsQueryServiceImpl;
@@ -28,7 +28,7 @@ class ReportGradeFallbackTest {
         course.setTeacherId(9L);
         var users = stub(UserMapper.class, (name, args) -> switch (name) {
             case "selectUserById" -> null;
-            case "selectStudentsByCourseId" -> List.of(student(1), student(2), student(3));
+            case "selectAnalyticsCourseRosterUsers" -> List.of(student(1), student(2), student(3));
             default -> throw new AssertionError(name);
         });
         var courses = stub(CourseMapper.class, (name, args) -> course);
@@ -128,10 +128,7 @@ class ReportGradeFallbackTest {
                 (proxy, method, args) -> body.apply(method.getName(), args)));
     }
 
-    private static User student(long id) {
-        var student = new User();
-        student.setId(id);
-        student.setUsername("fixture-" + id);
-        return student;
+    private static CourseRosterUser student(long id) {
+        return new CourseRosterUser(id, "fixture-" + id, null, null, null, null, null);
     }
 }

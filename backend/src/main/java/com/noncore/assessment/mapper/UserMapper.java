@@ -88,6 +88,9 @@ public interface UserMapper {
      */
     List<User> selectStudentsByCourseId(Long courseId);
 
+    /** 报表及雷达导出的名单；保留已完成选课和原有排序。 */
+    List<CourseRosterUser> selectAnalyticsCourseRosterUsers(@Param("courseId") Long courseId);
+
     int countAnalyticsCourseStudents(@Param("courseId") Long courseId);
 
     /**
