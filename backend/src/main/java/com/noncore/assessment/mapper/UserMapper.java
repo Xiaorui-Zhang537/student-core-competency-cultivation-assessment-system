@@ -4,6 +4,7 @@ import com.noncore.assessment.entity.User;
 import com.noncore.assessment.mapper.projection.TeacherContactStudent;
 import com.noncore.assessment.mapper.projection.TeacherContactEnrollment;
 import com.noncore.assessment.mapper.projection.CourseRosterUser;
+import com.noncore.assessment.mapper.projection.CourseExportIdentity;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
@@ -195,6 +196,9 @@ public interface UserMapper {
      * @return 用户列表
      */
     List<User> selectUsersByIds(@Param("userIds") List<Long> userIds);
+
+    /** 课程 ZIP 中的学生名称与学号回填。 */
+    List<CourseExportIdentity> selectCourseExportIdentities(@Param("userIds") List<Long> userIds);
 
     /** 基础学生名单仅查询展示及搜索所需的用户字段。 */
     List<CourseRosterUser> selectCourseRosterUsersByIds(@Param("userIds") List<Long> userIds);

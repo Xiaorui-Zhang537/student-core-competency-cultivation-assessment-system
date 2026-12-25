@@ -16,6 +16,7 @@ import com.noncore.assessment.mapper.AiVoiceSessionMapper;
 import com.noncore.assessment.mapper.LessonProgressMapper;
 import com.noncore.assessment.mapper.TagMapper;
 import com.noncore.assessment.mapper.UserMapper;
+import com.noncore.assessment.mapper.projection.CourseExportIdentity;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.entity.Assignment;
@@ -792,13 +793,13 @@ public class AdminExportsController extends BaseController {
                 if (g != null && g.getStudentId() != null) studentIdSet.add(g.getStudentId());
             }
         }
-        Map<Long, User> usersById = new HashMap<>();
+        Map<Long, CourseExportIdentity> usersById = new HashMap<>();
         if (!studentIdSet.isEmpty()) {
             try {
-                List<User> users = userMapper.selectUsersByIds(new java.util.ArrayList<>(studentIdSet));
+                List<CourseExportIdentity> users = userMapper.selectCourseExportIdentities(new java.util.ArrayList<>(studentIdSet));
                 if (users != null) {
-                    for (User u : users) {
-                        if (u != null && u.getId() != null) usersById.put(u.getId(), u);
+                    for (CourseExportIdentity u : users) {
+                        if (u != null && u.id() != null) usersById.put(u.id(), u);
                     }
                 }
             } catch (Exception ignore) {}
@@ -846,13 +847,13 @@ public class AdminExportsController extends BaseController {
 
         for (Long sid : studentIdSet) {
             com.noncore.assessment.dto.response.CourseStudentPerformanceItem it = perfByStudentId.get(sid);
-            User user = usersById.get(sid);
+            CourseExportIdentity user = usersById.get(sid);
             String studentName = it != null && it.getStudentName() != null && !it.getStudentName().isBlank()
                     ? it.getStudentName()
-                    : (user == null ? "" : (user.getNickname() != null && !user.getNickname().isBlank() ? user.getNickname() : user.getUsername()));
+                    : (user == null ? "" : user.displayName());
             String studentNo = it != null && it.getStudentNo() != null && !it.getStudentNo().isBlank()
                     ? it.getStudentNo()
-                    : (user == null ? "" : user.getStudentNo());
+                    : (user == null ? "" : user.studentNo());
             Map<String, Double> dimMap = it == null ? java.util.Collections.emptyMap() :
                     (it.getDimensionScores() == null ? java.util.Collections.emptyMap() : it.getDimensionScores());
 
@@ -928,13 +929,13 @@ public class AdminExportsController extends BaseController {
                 if (g == null) continue;
                 Long sid = g.getStudentId();
                 com.noncore.assessment.dto.response.CourseStudentPerformanceItem it = perfByStudentId.get(sid);
-                User user = usersById.get(sid);
+                CourseExportIdentity user = usersById.get(sid);
                 String studentName = it != null && it.getStudentName() != null && !it.getStudentName().isBlank()
                         ? it.getStudentName()
-                        : (user == null ? "" : (user.getNickname() != null && !user.getNickname().isBlank() ? user.getNickname() : user.getUsername()));
+                        : (user == null ? "" : user.displayName());
                 String studentNo = it != null && it.getStudentNo() != null && !it.getStudentNo().isBlank()
                         ? it.getStudentNo()
-                        : (user == null ? "" : user.getStudentNo());
+                        : (user == null ? "" : user.studentNo());
                 Map<String, Double> dimMap = it == null ? java.util.Collections.emptyMap() :
                         (it.getDimensionScores() == null ? java.util.Collections.emptyMap() : it.getDimensionScores());
 
@@ -1009,17 +1010,17 @@ public class AdminExportsController extends BaseController {
             for (AbilityReport r : reports) {
                 Long sid = r.getStudentId();
                 com.noncore.assessment.dto.response.CourseStudentPerformanceItem it = perfByStudentId.get(sid);
-                User user = usersById.get(sid);
+                CourseExportIdentity user = usersById.get(sid);
                 String studentName = (r.getStudentName() != null && !r.getStudentName().isBlank())
                         ? r.getStudentName()
                         : (it != null && it.getStudentName() != null && !it.getStudentName().isBlank()
                         ? it.getStudentName()
-                        : (user == null ? "" : (user.getNickname() != null && !user.getNickname().isBlank() ? user.getNickname() : user.getUsername())));
+                        : (user == null ? "" : user.displayName()));
                 String studentNo = (r.getStudentNumber() != null && !r.getStudentNumber().isBlank())
                         ? r.getStudentNumber()
                         : (it != null && it.getStudentNo() != null && !it.getStudentNo().isBlank()
                         ? it.getStudentNo()
-                        : (user == null ? "" : user.getStudentNo()));
+                        : (user == null ? "" : user.studentNo()));
 
                 Map<String, Double> reportDimRaw = parseDimensionScores(r.getDimensionScores());
                 Map<String, Double> perfDimRaw = (it != null && it.getDimensionScores() != null) ? it.getDimensionScores() : java.util.Collections.emptyMap();
@@ -1069,13 +1070,13 @@ public class AdminExportsController extends BaseController {
         notesCsv.append("courseId,studentId,studentName,studentNo,lessonId,lessonTitle,chapterTitle,updatedAt,notes\n");
         if (notesRows != null) {
             for (AdminLessonNoteListItemResponse it : notesRows) {
-                User user = usersById.get(it.getStudentId());
+                CourseExportIdentity user = usersById.get(it.getStudentId());
                 String studentName = (it.getStudentName() != null && !it.getStudentName().isBlank())
                         ? it.getStudentName()
-                        : (user == null ? "" : (user.getNickname() != null && !user.getNickname().isBlank() ? user.getNickname() : user.getUsername()));
+                        : (user == null ? "" : user.displayName());
                 String studentNo = (it.getStudentNo() != null && !it.getStudentNo().isBlank())
                         ? it.getStudentNo()
-                        : (user == null ? "" : user.getStudentNo());
+                        : (user == null ? "" : user.studentNo());
                 notesCsv.append(CsvUtils.nullToEmpty(courseId)).append(',')
                         .append(CsvUtils.nullToEmpty(it.getStudentId())).append(',')
                         .append(CsvUtils.escape(studentName)).append(',')

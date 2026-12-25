@@ -356,6 +356,24 @@
         LIMIT #{limit}
     </select>
 
+    <resultMap id="CourseExportIdentityMap" type="com.noncore.assessment.mapper.projection.CourseExportIdentity" autoMapping="false">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="username" javaType="java.lang.String"/>
+            <arg column="nickname" javaType="java.lang.String"/>
+            <arg column="student_no" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectCourseExportIdentities" resultMap="CourseExportIdentityMap">
+        SELECT id, username, nickname, student_no
+        FROM users
+        WHERE deleted = false AND id IN
+        <foreach collection="userIds" item="id" open="(" close=")" separator=",">
+            #{id}
+        </foreach>
+    </select>
+
     <resultMap id="CourseRosterUserMap" type="com.noncore.assessment.mapper.projection.CourseRosterUser">
         <constructor>
             <idArg column="id" javaType="java.lang.Long"/>
