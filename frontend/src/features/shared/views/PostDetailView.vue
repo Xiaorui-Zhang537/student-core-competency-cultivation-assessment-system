@@ -387,15 +387,6 @@ const handlePostComment = async () => {
   }
 };
 
-const handleDeleteComment = async (commentId: number) => {
-  if (!activePostId.value) return;
-  if (!confirm(t('shared.community.confirm.deleteComment') as string)) return;
-  await communityStore.deleteComment(commentId, activePostId.value);
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentDeletedTitle') as string, message: t('shared.community.notify.commentDeletedMsg') as string })
-}
-
 const onDeleteCurrentPost = async () => {
   if (!activePostId.value) return;
   if (!confirm(t('shared.community.confirm.deletePost') as string)) return;

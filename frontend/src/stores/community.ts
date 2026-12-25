@@ -236,15 +236,15 @@ export const useCommunityStore = defineStore('community', () => {
     return true;
   };
 
-  const deleteComment = async (commentId: number, postId: number) => {
-    const response = await handleApiCall(
-      () => communityApi.deleteComment(commentId),
-      uiStore,
-      '删除评论失败'
-    );
-    if (response) {
-      await fetchComments(postId, {});
-    }
+  const deleteComment = async (commentId: number, postId: number, isCurrent = () => true) => {
+    const deleted = await handleApiCall(async () => {
+      await communityApi.deleteComment(commentId);
+      // 删除成功没有业务数据，不能用响应内容判断是否成功。
+      return true;
+    }, uiStore, '删除评论失败');
+    if (!deleted) return false;
+    if (isCurrent()) await fetchComments(postId, {}, isCurrent);
+    return true;
   }
 
   const fetchCommunityStats = async () => {

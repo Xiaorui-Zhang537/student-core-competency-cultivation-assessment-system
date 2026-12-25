@@ -99,6 +99,7 @@
             </button>
             <button
               v-if="canDelete"
+              :disabled="deletingSelf"
               type="button"
               class="w-full text-left px-3 py-2 rounded-xl text-sm hover-bg-soft"
               @click="onDeleteFromMenu"
@@ -208,6 +209,7 @@ function displayUserName(u: any): string { return resolveUserDisplayName(u) || S
 const showReplyBox = ref(false)
 const replyContent = ref('')
 const postingReply = ref(false)
+const deletingSelf = ref(false)
 const replies = ref<{ items: any[]; page: number; size: number; total: number }>({ items: [], page: 0, size: 10, total: 0 })
 const repliesLoading = ref(false)
 let replyRead = 0
@@ -309,12 +311,18 @@ const handleChildDeleted = async (id: number) => {
 }
 
 const handleDeleteSelf = async () => {
-  if (!confirm(t('shared.community.confirm.deleteComment') as string)) return
-  await communityStore.deleteComment(props.comment.id, props.postId)
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentDeletedTitle') as string, message: t('shared.community.notify.commentDeletedMsg') as string })
-  emit('deleted', props.comment.id)
+  if (deletingSelf.value || !confirm(t('shared.community.confirm.deleteComment') as string)) return
+  deletingSelf.value = true
+  try {
+    const deleted = await communityStore.deleteComment(props.comment.id, props.postId, () => !disposed)
+    if (!deleted || disposed) return
+    const { useUIStore } = await import('@/stores/ui')
+    if (disposed) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.commentDeletedTitle') as string, message: t('shared.community.notify.commentDeletedMsg') as string })
+    emit('deleted', props.comment.id)
+  } finally {
+    deletingSelf.value = false
+  }
 }
 
 onMounted(() => loadReplies(true))
