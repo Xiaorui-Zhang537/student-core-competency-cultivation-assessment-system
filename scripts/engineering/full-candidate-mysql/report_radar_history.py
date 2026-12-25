@@ -181,6 +181,43 @@ def verify_notification_recipient_ids(db, jar):
     print("PASS native notification recipient SELECT: ordered active/completed IDs, no delivery")
 
 
+def verify_notification_list_filters(port, db):
+    # Fresh synthetic recipient with no goals. The controller still runs the normal
+    # reminder sync; there is no reason to send a reminder to this account.
+    db.sql(b"""INSERT INTO users(id,username,email,password,role,status,email_verified)
+        SELECT 900024,'filterfixture','filterfixture@example.test',password,'student','active',TRUE
+        FROM users WHERE id=2001;
+        INSERT INTO notifications(id,user_id,title,type,priority,is_read,created_at,deleted) VALUES
+        (910001,900024,'First','course','high',0,'2026-01-01',0),
+        (910002,900024,'Read','course','high',1,'2026-01-02',0),
+        (910003,900024,'Normal','system','normal',0,'2026-01-03',0),
+        (910004,900024,'Last','course','high',0,'2026-01-04',0),
+        (910005,2001,'Other','course','high',0,'2026-01-05',0),
+        (910006,900024,'Removed','course','high',0,'2026-01-06',1),
+        (910007,900024,'Legacy','system',NULL,NULL,'2026-01-07',0);""")
+    assert db.sql(b"SELECT COUNT(*) FROM ability_goals WHERE student_id=900024;").strip() == "0"
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    token = journey.login("filterfixture", 900024, "student")
+    for query, ids, total, pages in (
+            ("", [910007, 910004, 910003, 910002, 910001], 5, 1),
+            ("isRead=false", [910007, 910004, 910003, 910001], 4, 1),
+            ("isRead=true", [910002], 1, 1),
+            ("priority=high", [910004, 910002, 910001], 3, 1),
+            ("type=system&isRead=false&priority=normal", [910007, 910003], 2, 1),
+            ("type=course&isRead=false&priority=high&size=1&page=1", [910004], 2, 2),
+            ("type=course&isRead=false&priority=high&size=1&page=2", [910001], 2, 2),
+            ("type=course&isRead=false&priority=high&size=1&page=3", [], 2, 2),
+            ("type=course&isRead=true&priority=low", [], 0, 0)):
+        data = journey.api("/notifications/my" + ("?" + query if query else ""), token)
+        assert [int(n["id"]) for n in data["items"]] == ids, query
+        assert (data["total"], data["totalPages"]) == (total, pages), query
+        for row in data["items"]:
+            if int(row["id"]) == 910007:
+                assert row["isRead"] is False and row["priority"] == "normal"
+    assert db.sql(b"SELECT COUNT(*) FROM notifications WHERE user_id=900024;").strip() == "6"
+    print("PASS native notification filters: read, priority, combined pages, empty result and scoped totals")
+
+
 def sent_bytes(db):
     key, value = db.sql(b"SHOW GLOBAL STATUS LIKE 'Bytes_sent';").split("\t")
     assert key == "Bytes_sent"
@@ -209,6 +246,8 @@ def main():
                    help="verify the joined report roster projection on the two disposable roster courses")
     p.add_argument("--verify-notification-recipient-ids", action="store_true",
                    help="exercise the candidate's recipient SELECT without creating notifications")
+    p.add_argument("--verify-notification-list-filters", action="store_true",
+                   help="verify filtered notification pages on a synthetic recipient with no goals")
     args = p.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-radar-") as tmp:
@@ -250,6 +289,8 @@ def main():
                     verify_analytics_roster(port)
                 if args.verify_notification_recipient_ids:
                     verify_notification_recipient_ids(db, jar)
+                if args.verify_notification_list_filters:
+                    verify_notification_list_filters(port, db)
         finally:
             db.close()
     print("PASS mixed radar baseline with exact role/cache/CSV parity")
