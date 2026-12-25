@@ -2,6 +2,7 @@
   "notifications": {
     "title": "通知中心",
     "subtitle": "查看与管理系统通知",
+    "listLoadFailed": "暂时无法加载请求的通知列表。",
     "actions": {
       "markAll": "全部标记已读",
       "refresh": "刷新",

@@ -61,62 +61,63 @@ export const useNotificationsStore = defineStore('notifications', () => {
     stats.value.unreadCount = value
   }
 
+  type ListQuery = NonNullable<Parameters<typeof notificationAPI.getMyNotifications>[0]>
   type FetchNotificationsMode = boolean | {
     resetPage?: boolean
     append?: boolean
+    page?: number
+    size?: number
   }
 
   let listGeneration = 0
+  let failedRead: { query: ListQuery; append: boolean } | null = null
+  const hasListPage = ref(false)
 
-  // 获取通知列表
-  const fetchNotifications = async (mode: FetchNotificationsMode = true) => {
-    // 兼容旧调用：true=重置并替换，false=追加（用于 loadMore）
-    const isLegacyBoolean = typeof mode === 'boolean'
-    const resetPage = isLegacyBoolean ? mode : !!mode.resetPage
-    const append = isLegacyBoolean ? !mode : !!mode.append
-
-    // 新的替换查询淘汰旧列表；同一列表的连续追加仍属于同一代。
+  // 行与分页信息只在同一请求成功后一起替换。
+  const readList = async (query: ListQuery, append: boolean, resetPage: boolean) => {
     const generation = append && !resetPage ? listGeneration : ++listGeneration
     if (resetPage) {
-      pagination.value.page = 1
-      // 筛选/刷新时清空旧数据，避免视觉混淆
       notifications.value = []
+      hasListPage.value = false
     }
-
+    failedRead = null
     loading.value = true
     error.value = null
 
     try {
-      const response = await notificationAPI.getMyNotifications({
-        page: pagination.value.page,
-        size: pagination.value.size,
-        type: filters.value.type || undefined,
-        isRead: filters.value.isRead,
-        priority: filters.value.priority || undefined
-      })
+      const data = await notificationAPI.getMyNotifications(query) as unknown as PaginatedResponse<Notification>
       if (generation !== listGeneration) return
-      const data = response as unknown as PaginatedResponse<Notification>
-      
-      if (append) {
-        notifications.value.push(...data.items)
-      } else {
-        notifications.value = data.items
+      if (!Array.isArray(data?.items) || !(data.page > 0 && data.size > 0 && data.total >= 0 && data.totalPages >= 0)) {
+        throw new Error('通知分页响应无效')
       }
-      
-      pagination.value = {
-        page: data.page,
-        size: data.size,
-        total: data.total,
-        totalPages: data.totalPages
-      }
-
+      if (append) notifications.value.push(...data.items)
+      else notifications.value = data.items
+      pagination.value = { page: data.page, size: data.size, total: data.total, totalPages: data.totalPages }
+      hasListPage.value = true
     } catch (err: any) {
       if (generation !== listGeneration) return
       console.error('获取通知列表失败:', err)
+      failedRead = { query, append }
       error.value = err.message || '获取通知列表失败'
     } finally {
       if (generation === listGeneration) loading.value = false
     }
+  }
+
+  const fetchNotifications = (mode: FetchNotificationsMode = true) => {
+    const options = typeof mode === 'boolean' ? { resetPage: mode, append: !mode } : mode
+    const query = {
+      page: options.page ?? (options.resetPage ? 1 : pagination.value.page),
+      size: options.size ?? pagination.value.size,
+      type: filters.value.type || undefined,
+      isRead: filters.value.isRead,
+      priority: filters.value.priority || undefined
+    }
+    return readList(query, !!options.append, !!options.resetPage)
+  }
+
+  const retryList = () => {
+    if (failedRead && !loading.value) return readList(failedRead.query, failedRead.append, false)
   }
 
   // 详情与铃铛/列表可以同时请求；详情页自行维护其加载和重试状态。
@@ -276,15 +277,14 @@ export const useNotificationsStore = defineStore('notifications', () => {
   // 加载更多
   const loadMore = async () => {
     if (pagination.value.page < pagination.value.totalPages) {
-      pagination.value.page++
-      await fetchNotifications(false)
+      if (!loading.value) await fetchNotifications({ page: pagination.value.page + 1, append: true })
     }
   }
 
   // 刷新数据
-  const refresh = async () => {
+  const refresh = async (currentPage = false) => {
     await Promise.all([
-      fetchNotifications(true),
+      currentPage && failedRead ? retryList() : fetchNotifications({ resetPage: !currentPage }),
       fetchStats()
     ])
   }
@@ -363,6 +363,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
     
     // 方法
     fetchNotifications,
+    retryList,
+    hasListPage,
     fetchNotificationDetail,
     markAsRead,
     markAllAsRead,

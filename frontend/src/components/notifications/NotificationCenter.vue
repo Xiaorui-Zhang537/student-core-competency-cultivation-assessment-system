@@ -107,17 +107,18 @@
 
     <!-- 通知列表 -->
     <div class="notification-list">
+      <error-state v-if="error" :title="t('notifications.listLoadFailed')" :retry-label="t('common.retry')" @retry="notificationsStore.retryList()" />
       <div v-if="loading && notifications.length === 0" class="loading-state">
         <div class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
         <p class="text-gray-500 dark:text-gray-400 text-center mt-2">{{ t('notifications.loading') }}</p>
       </div>
 
-      <div v-else-if="notifications.length === 0" class="empty-state">
+      <div v-else-if="hasListPage && notifications.length === 0 && !error" class="empty-state">
         <bell-slash-icon class="w-16 h-16 text-gray-300 mx-auto" />
         <p class="text-gray-500 dark:text-gray-400 text-center mt-4">{{ t('notifications.empty') }}</p>
       </div>
 
-      <div v-else class="space-y-3">
+      <div v-else-if="notifications.length" class="space-y-3">
         <card
           v-for="notification in notifications"
           :key="notification.id"
@@ -193,7 +194,7 @@
       </div>
 
       <!-- 分页 -->
-      <pagination-bar
+      <pagination-bar v-if="hasListPage"
         :page="pagination.page"
         :page-size="pagination.size || 20"
         :total-pages="pagination.totalPages"
@@ -232,6 +233,7 @@ import GlassPopoverSelect from '@/components/ui/filters/GlassPopoverSelect.vue'
 import FilterBar from '@/components/ui/filters/FilterBar.vue'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
+import ErrorState from '@/components/ui/ErrorState.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
 
 // Store
@@ -240,6 +242,8 @@ const { t, locale } = useI18n()
 const router = useRouter()
 const {
   notifications,
+  error,
+  hasListPage,
   loading,
   pagination,
   filters,
@@ -259,7 +263,7 @@ const hasActiveFilters = computed(() => {
 
 // 方法
 const handleRefresh = async () => {
-  await notificationsStore.refresh()
+  await notificationsStore.refresh(true)
 }
 
 const handleMarkAllAsRead = async () => {
@@ -310,14 +314,12 @@ const handleLoadMore = () => {
 
 const handlePageChange = async (p: number) => {
   if (p === pagination.value.page) return
-  notificationsStore.pagination.page = p
-  await notificationsStore.fetchNotifications({ append: false })
+  await notificationsStore.fetchNotifications({ page: p })
 }
 
 const handlePageSizeChange = async (s: number) => {
   if (s === pagination.value.size) return
-  notificationsStore.pagination.size = s
-  await notificationsStore.fetchNotifications({ resetPage: true, append: false })
+  await notificationsStore.fetchNotifications({ page: 1, size: s })
 }
 
 const openDetail = async (id: string) => {
