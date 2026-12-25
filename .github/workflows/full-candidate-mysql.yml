@@ -28,13 +28,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=e9fcd0b92f9cf74967d6b276a4e0b79e2ff59e16
+          submission=eadb3b77e6202e17b0e261da8e6be14f91ffdd33
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=33cff89b1bde0fdbcd63487a801bd5cb6d4dea27
+          expected_tree=867722185c10418f900250248b21ff701d381a1f
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -44,7 +44,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 996e792fb82302cbbbecc7d8db27d1ef685e4e20
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = c1837ba1b105489f9653f29141b1dee75cd318d1
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -191,6 +191,7 @@ jobs:
           run_browser_fixture ../teacher-grading-queue-selection.cjs after --smoke
           run_browser_fixture ../notification-list-order.cjs after --smoke
           run_browser_fixture ../notification-page-recovery.cjs after --smoke
+          run_browser_fixture ../notification-bulk-filter.cjs after --smoke
           run_browser_fixture ../notification-detail-recovery.cjs after --smoke
           run_browser_fixture ../notification-related-navigation.cjs after --smoke
           run_browser_fixture ../admin-roster-dimension-work.cjs after
