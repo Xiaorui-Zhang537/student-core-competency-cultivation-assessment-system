@@ -117,18 +117,10 @@ export const useCommunityStore = defineStore('community', () => {
     }
   };
 
-  const createPost = async (data: PostCreationRequest) => {
-    const response = await handleApiCall(
-      () => communityApi.createPost(data),
-      uiStore,
-      '发布帖子失败'
-    );
-    if (response) {
-      await fetchPosts({}); // Refresh posts list
-    }
-    return (response as any)?.id ? response : { data: response };
-  };
-  
+  // 创建与列表刷新分别确认；读取失败不能触发再次发帖。
+  const createPost = (data: PostCreationRequest) =>
+    handleApiCall(() => communityApi.createPost(data), uiStore, '发布帖子失败');
+
   const toggleLikePost = async (id: number) => {
     const response = await handleApiCall(
       () => communityApi.likePost(id),

@@ -272,8 +272,10 @@
       </div>
 
       <!-- Create Post Modal (GlassModal) -->
-      <glass-modal v-if="showCreatePostModal" :title="t('shared.community.modal.createTitle') as string" size="md" heightVariant="tall" @close="showCreatePostModal=false">
-        <form id="createPostForm" @submit.prevent="handleCreatePost" class="space-y-4">
+      <glass-modal v-if="showCreatePostModal" :title="t('shared.community.modal.createTitle') as string" size="md" heightVariant="tall" :show-close="!publishing" @close="closeCreatePost">
+        <form id="createPostForm" @submit.prevent="handleCreatePost">
+          <p v-if="createNotice" role="alert" class="mb-3 text-sm">{{ createNotice }}</p>
+          <fieldset class="space-y-4" :disabled="publishing || !!confirmedPostId" :inert="publishing || !!confirmedPostId">
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('shared.community.modal.title') }}</label>
               <glass-input v-model="newPost.title" :placeholder="t('shared.community.modal.title') as string" />
@@ -305,15 +307,15 @@
                 :upload-url="`${baseURL}/files/upload`"
                 :upload-headers="uploadHeaders"
                 :upload-data="postUploadData"
-                @upload-success="onPostUploadSuccess"
-                @upload-error="onPostUploadError"
+                :disabled="publishing || !!confirmedPostId"
+                @update:files="postFiles = [...$event]"
               />
             </div>
-          
+          </fieldset>
         </form>
         <template #footer>
-          <Button type="button" variant="secondary" @click="showCreatePostModal = false">{{ t('shared.community.modal.cancel') }}</Button>
-          <Button type="submit" form="createPostForm" variant="primary" :disabled="listBusy">{{ t('shared.community.modal.publish') }}</Button>
+          <Button type="button" variant="secondary" :disabled="publishing" @click="closeCreatePost">{{ t(confirmedPostId ? 'common.close' : 'shared.community.modal.cancel') }}</Button>
+          <Button type="submit" form="createPostForm" variant="primary" :disabled="publishing || (!confirmedPostId && listBusy)">{{ t(confirmedPostId ? 'shared.community.modal.retryAttachments' : 'shared.community.modal.publish') }}</Button>
         </template>
       </glass-modal>
 
@@ -466,6 +468,11 @@ const safeStats = computed(() => ({
 }))
 
 const showCreatePostModal = ref(false);
+const publishing = ref(false);
+const confirmedPostId = ref<number | string>();
+const postFiles = ref<File[]>([]);
+const pendingUploads = ref<File[]>([]);
+const createNotice = ref('');
 const selectedTopicTag = ref('');
 const filterOptions = reactive<{ page: number; size: number; category: string; keyword: string; orderBy: 'latest' | 'hot' | 'comments' | 'likes' | 'views' }>({
   page: 1,
@@ -633,40 +640,78 @@ const handleUpdatePost = async () => {
   applyFilters()
 }
 
-const handleCreatePost = async () => {
-  const postData = {
-    title: newPost.title,
-    content: newPost.content,
-    // 提交给后端中文分类（由稳定 id -> 中文标签）
-    category: categoryIdToLabel[newPost.category] || newPost.category,
-    allowComments: true,
-    tags: Array.from(new Set([...(newPost.selectedTags || [])])),
-  };
-  
-  const created = await communityStore.createPost(postData);
-  if (created) {
-    const { useUIStore } = await import('@/stores/ui')
-    const ui = useUIStore()
-    ui.showNotification({ type: 'success', title: t('shared.community.notify.postCreatedTitle') as string, message: t('shared.community.notify.postCreatedMsg') as string })
-    const postId = (created as any)?.id || (created as any)?.data?.id;
-    if (postId && postUploader.value) {
-      postUploadData.relatedId = postId;
-      await postUploader.value.uploadFiles?.();
-    }
-    showCreatePostModal.value = false;
-    newPost.title = '';
-    newPost.content = '';
-    newPost.tagsInput = '';
-    newPost.tagSearch = '';
-    newPost.selectedTags = [];
-    newPost.category = 'study';
-    applyFilters(); // Refresh list
-  }
-};
+// 创建接口返回帖子，上传接口返回文件记录；空业务数据不是写入确认。
+const confirmedRecordId = (result: unknown): string | number | undefined => {
+  if (!result || typeof result !== 'object') return
+  if ('code' in result && result.code !== 200) return
+  const record = 'data' in result ? result.data : result
+  if (!record || typeof record !== 'object' || !('id' in record)) return
+  const { id } = record
+  if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return id
+  if (typeof id === 'string' && /^[1-9]\d*$/.test(id)) return id
+}
 
-const onPostUploadSuccess = () => {
-  // 可选：提示成功
-};
+const closeCreatePost = () => {
+  if (publishing.value) return
+  showCreatePostModal.value = false
+  createNotice.value = ''
+  postFiles.value = []
+  pendingUploads.value = []
+  if (confirmedPostId.value) {
+    // 只在附件处理完毕或用户明确关闭时刷新，列表包含最终确认的附件。
+    filterOptions.page = 1
+    void communityStore.refreshPostsPage(1)
+    confirmedPostId.value = undefined
+    delete postUploadData.relatedId
+    Object.assign(newPost, { title: '', content: '', tagsInput: '', tagSearch: '', selectedTags: [], category: 'study' })
+  }
+}
+
+const handleCreatePost = async () => {
+  if (publishing.value || listClosed) return
+  publishing.value = true
+  createNotice.value = ''
+  let finished = false
+  try {
+    if (!confirmedPostId.value) {
+      const result = await communityStore.createPost({
+        title: newPost.title, content: newPost.content,
+        category: categoryIdToLabel[newPost.category] || newPost.category,
+        allowComments: true, tags: [...new Set(newPost.selectedTags)]
+      })
+      if (listClosed) return
+      const id = confirmedRecordId(result)
+      if (!id) {
+        createNotice.value = t('shared.community.modal.createUnconfirmed')
+        return
+      }
+      confirmedPostId.value = id
+      postUploadData.relatedId = id
+      pendingUploads.value = [...postFiles.value]
+      const { useUIStore } = await import('@/stores/ui')
+      if (listClosed) return
+      useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.postCreatedTitle'), message: t('shared.community.notify.postCreatedMsg') })
+    }
+    // 仅重试尚未确认的附件，不再提交已发布的正文或已成功的文件。
+    const failed: File[] = []
+    for (const file of pendingUploads.value) {
+      if (listClosed) return
+      const unconfirmed = await postUploader.value.uploadFiles([file], (r: unknown) => !!confirmedRecordId(r))
+      if (unconfirmed.length) failed.push(file)
+    }
+    if (listClosed) return
+    pendingUploads.value = failed
+    if (failed.length) {
+      createNotice.value = t('shared.community.modal.attachmentsUnconfirmed', { names: failed.map(f => f.name).join(', ') })
+      return
+    }
+    finished = true
+  } finally {
+    publishing.value = false
+    if (finished) closeCreatePost()
+  }
+}
+
 const onPostUploadError = (msg: string) => {
   console.error('帖子附件上传失败:', msg);
 };
