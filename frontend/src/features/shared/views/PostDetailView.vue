@@ -410,14 +410,16 @@ const openEditCurrentPost = () => {
 
 const handleUpdateCurrentPost = async () => {
   if (!activePostId.value) return
-  await communityStore.updatePost(activePostId.value, {
+  const id = activePostId.value
+  const confirmed = await communityStore.updatePost(id, {
     title: editCurrent.form.title,
     // 提交给后端中文分类（由稳定 id -> 中文标签）
     category: categoryIdToLabel[editCurrent.form.category] || editCurrent.form.category,
     content: editCurrent.form.content,
     allowComments: editCurrent.form.allowComments,
   })
-  await communityStore.fetchPostById(activePostId.value)
+  if (!confirmed || commentsClosed || activePostId.value !== id) return
+  await communityStore.fetchPostById(id)
   await refreshMainAttachments()
   editCurrent.visible = false
 }

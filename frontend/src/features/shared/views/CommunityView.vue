@@ -320,8 +320,10 @@
       </glass-modal>
 
       <!-- Edit Post Modal (GlassModal) -->
-      <glass-modal v-if="editModal.visible" :title="t('shared.community.modal.editTitle') as string" size="md" heightVariant="tall" @close="editModal.visible=false">
-        <form id="editPostForm" @submit.prevent="handleUpdatePost" class="space-y-4">
+      <glass-modal v-if="editModal.visible" :title="t('shared.community.modal.editTitle') as string" size="md" heightVariant="tall" :show-close="!savingEdit" @close="closeEditPost">
+        <form id="editPostForm" @submit.prevent="handleUpdatePost">
+          <p v-if="editUnconfirmed" role="alert" class="mb-3 text-sm">{{ t('shared.community.modal.editUnconfirmed') }}</p>
+          <fieldset class="space-y-4" :disabled="savingEdit" :inert="savingEdit">
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('shared.community.modal.title') }}</label>
               <glass-input v-model="editModal.form.title" />
@@ -372,11 +374,11 @@
                 </ul>
               </div>
             </div>
-          
+          </fieldset>
         </form>
         <template #footer>
-          <Button type="button" variant="secondary" @click="editModal.visible = false">{{ t('shared.community.modal.cancel') }}</Button>
-          <Button type="submit" :disabled="listBusy" form="editPostForm" variant="primary">{{ t('shared.community.modal.save') }}</Button>
+          <Button type="button" variant="secondary" :disabled="savingEdit" @click="closeEditPost">{{ t('shared.community.modal.cancel') }}</Button>
+          <Button type="submit" :disabled="listBusy || savingEdit" form="editPostForm" variant="primary">{{ t('shared.community.modal.save') }}</Button>
         </template>
       </glass-modal>
 
@@ -608,7 +610,15 @@ const askAiForPost = (post: any) => {
   router.push({ ...target, query: { q: content } })
 }
 
+const savingEdit = ref(false)
+const editUnconfirmed = ref(false)
+const closeEditPost = () => {
+  if (!savingEdit.value) editModal.visible = false
+}
+
 const onEditPost = (post: any) => {
+  if (savingEdit.value) return
+  editUnconfirmed.value = false
   editModal.visible = true
   editModal.form.id = post.id
   editModal.form.title = post.title
@@ -622,22 +632,30 @@ const onEditPost = (post: any) => {
 }
 
 const handleUpdatePost = async () => {
-  if (!editModal.form.id) return
-  await communityStore.updatePost(editModal.form.id, {
-    title: editModal.form.title,
-    // 提交给后端中文分类（由稳定 id -> 中文标签）
-    category: categoryIdToLabel[editModal.form.category] || editModal.form.category,
-    content: editModal.form.content,
-    allowComments: editModal.form.allowComments,
-    tags: Array.isArray(editModal.form.tags) ? editModal.form.tags : [],
-  })
-  {
+  const { id, title, category, content, allowComments, tags } = editModal.form
+  if (!id || !editModal.visible || savingEdit.value || listClosed) return
+  savingEdit.value = true
+  editUnconfirmed.value = false
+  try {
+    const confirmed = await communityStore.updatePost(id, {
+      title, category: categoryIdToLabel[category] || category, content, allowComments,
+      tags: Array.isArray(tags) ? [...tags] : [],
+    })
+    if (listClosed) return
+    if (!confirmed) {
+      editUnconfirmed.value = true
+      return
+    }
+    editModal.visible = false
     const { useUIStore } = await import('@/stores/ui')
-    const ui = useUIStore()
-    ui.showNotification({ type: 'success', title: t('shared.community.notify.postUpdatedTitle') as string, message: t('shared.community.notify.postUpdatedMsg') as string })
+    if (listClosed) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.postUpdatedTitle'), message: t('shared.community.notify.postUpdatedMsg') })
+    // 与编辑前一致，回到首页；只重读已提交的筛选，不发送搜索框里的草稿。
+    filterOptions.page = 1
+    void communityStore.refreshPostsPage(1)
+  } finally {
+    savingEdit.value = false
   }
-  editModal.visible = false
-  applyFilters()
 }
 
 // 创建接口返回帖子，上传接口返回文件记录；空业务数据不是写入确认。

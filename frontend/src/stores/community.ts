@@ -164,20 +164,13 @@ export const useCommunityStore = defineStore('community', () => {
 
   const updatePost = async (id: number, data: Partial<PostCreationRequest>) => {
     const response = await handleApiCall(
-      () => communityApi.updatePost(id, data as any),
+      () => communityApi.updatePost(id, data),
       uiStore,
       '编辑帖子失败'
     );
-    if (response) {
-      // 列表中同步更新
-      const idx = posts.value.findIndex(p => p.id === id)
-      if (idx >= 0) {
-        posts.value[idx] = { ...posts.value[idx], ...(response as any) }
-      }
-      if (currentPost.value?.id === id) {
-        currentPost.value = { ...(currentPost.value as any), ...(response as any) } as Post
-      }
-    }
+    // PUT 返回带 id 的 Post，不是完整列表行。仅确认本帖，由调用方重读列表。
+    const returnedId: unknown = response?.id;
+    return (typeof returnedId === 'string' || typeof returnedId === 'number') && String(returnedId) === String(id);
   }
 
   const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }, isCurrent = () => true) => {
