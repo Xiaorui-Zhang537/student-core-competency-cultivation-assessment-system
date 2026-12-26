@@ -23,8 +23,11 @@ class AdminOverviewCountsTest {
     @Intercepts(@Signature(type = StatementHandler.class, method = "prepare", args = {Connection.class, Integer.class}))
     public static class Reads implements Interceptor {
         int count;
+        int gradeCount;
         public Object intercept(Invocation invocation) throws Throwable {
             count++;
+            var sql = ((StatementHandler) invocation.getTarget()).getBoundSql().getSql();
+            if (sql.contains("FROM grades g")) gradeCount++;
             return invocation.proceed();
         }
     }
@@ -59,11 +62,23 @@ class AdminOverviewCountsTest {
                         sql.execute("INSERT INTO posts VALUES (0),(1)");
                         sql.execute("INSERT INTO post_comments VALUES (0),(0)");
                         sql.execute("INSERT INTO behavior_events VALUES (1,CURRENT_TIMESTAMP),(1,CURRENT_TIMESTAMP)");
-                        sql.execute("INSERT INTO grades VALUES (1,' b ',0),(3,'A',0),(7,'C',0)");
+                        sql.execute("INSERT INTO grades VALUES (3,'A',0),(7,'C',0),(99,'D',0),"
+                                + "(1,'e',1),(1,'F',null),(2,null,0),(1,'',0),(2,'A+',0)");
+                        // Distinct totals expose swapped buckets; multiple rows per student count separately.
+                        String[] levels = {"a", " b ", "C", " d", "e ", "F"};
+                        try (var insert = connection.prepareStatement("INSERT INTO grades VALUES (1,?,0)")) {
+                            for (int i = 0; i < levels.length; i++) {
+                                insert.setString(1, levels[i]);
+                                for (int copies = 0; copies <= i; copies++) insert.addBatch();
+                            }
+                            insert.executeBatch();
+                        }
                     }
                     reads.count = 0;
+                    reads.gradeCount = 0;
                     var result = service.getOverview(0);
-                    assertEquals(11, reads.count); // two overview counts plus nine unrelated existing reads
+                    assertEquals(6, reads.count);
+                    assertEquals(1, reads.gradeCount);
                     assertEquals(7, result.get("daysActiveWindow"));
                     assertEquals(Map.of("total", seeded ? 6L : 0L, "students", seeded ? 2L : 0L,
                             "teachers", seeded ? 1L : 0L, "admins", seeded ? 1L : 0L), result.get("users"));
@@ -73,7 +88,9 @@ class AdminOverviewCountsTest {
                     var activity = (Map<?, ?>) result.get("activity");
                     assertEquals(seeded ? 1L : 0L, activity.get("activeUsers"));
                     assertDoesNotThrow(() -> LocalDateTime.parse((String) activity.get("since")));
-                    assertEquals(Map.of("A", 0L, "B", seeded ? 1L : 0L, "C", 0L, "D", 0L, "E", 0L, "F", 0L),
+                    assertEquals(Map.of("A", seeded ? 1L : 0L, "B", seeded ? 2L : 0L,
+                            "C", seeded ? 3L : 0L, "D", seeded ? 4L : 0L,
+                            "E", seeded ? 5L : 0L, "F", seeded ? 6L : 0L),
                             result.get("grades"));
                 }
             }

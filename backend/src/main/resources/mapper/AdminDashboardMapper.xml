@@ -36,14 +36,18 @@
         WHERE e.occurred_at &gt;= #{since}
     </select>
 
-    <select id="countGradesByLevel" resultType="long">
-        SELECT COUNT(1)
+    <select id="countOverviewGradeLevels" resultType="com.noncore.assessment.mapper.AdminDashboardMapper$GradeCounts">
+        SELECT COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'A' THEN 1 END) AS a,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'B' THEN 1 END) AS b,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'C' THEN 1 END) AS c,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'D' THEN 1 END) AS d,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'E' THEN 1 END) AS e,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'F' THEN 1 END) AS f
         FROM grades g
                  JOIN users u ON g.student_id = u.id
         WHERE g.deleted = 0
           AND u.deleted = 0
           AND u.role = 'student'
-          AND UPPER(TRIM(COALESCE(g.grade_level, ''))) = #{level}
     </select>
 
     <select id="abilityRadarOverview" resultType="map">

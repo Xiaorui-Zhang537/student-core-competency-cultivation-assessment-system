@@ -31,7 +31,9 @@ public interface AdminDashboardMapper {
 
     Long countActiveUsersSince(@Param("since") LocalDateTime since);
 
-    Long countGradesByLevel(@Param("level") String level);
+    record GradeCounts(long a, long b, long c, long d, long e, long f) {}
+
+    GradeCounts countOverviewGradeLevels();
 
     List<Map<String, Object>> abilityRadarOverview(@Param("days") int days);
 

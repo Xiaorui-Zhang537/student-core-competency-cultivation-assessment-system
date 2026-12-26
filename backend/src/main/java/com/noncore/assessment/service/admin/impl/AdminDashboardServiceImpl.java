@@ -57,20 +57,9 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
                 "since", since.toString()
         ));
 
-        long gradeA = safe(adminDashboardMapper.countGradesByLevel("A"));
-        long gradeB = safe(adminDashboardMapper.countGradesByLevel("B"));
-        long gradeC = safe(adminDashboardMapper.countGradesByLevel("C"));
-        long gradeD = safe(adminDashboardMapper.countGradesByLevel("D"));
-        long gradeE = safe(adminDashboardMapper.countGradesByLevel("E"));
-        long gradeF = safe(adminDashboardMapper.countGradesByLevel("F"));
-        data.put("grades", Map.of(
-                "A", gradeA,
-                "B", gradeB,
-                "C", gradeC,
-                "D", gradeD,
-                "E", gradeE,
-                "F", gradeF
-        ));
+        var grades = adminDashboardMapper.countOverviewGradeLevels();
+        data.put("grades", Map.of("A", grades.a(), "B", grades.b(), "C", grades.c(),
+                "D", grades.d(), "E", grades.e(), "F", grades.f()));
 
         return data;
     }
