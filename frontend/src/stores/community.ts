@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { communityApi } from '@/api/community.api';
 import { handleApiCall } from '@/utils/api-handler';
 import { useUIStore } from './ui';
+import { i18n } from '@/i18n';
 import type {
   Post,
   PostComment,
@@ -82,14 +83,17 @@ export const useCommunityStore = defineStore('community', () => {
     }
   };
 
-  const fetchPostById = async (id: number) => {
-    const response = await handleApiCall(
-      () => communityApi.getPostById(id),
-      uiStore,
-      '获取帖子详情失败'
-    );
-    if (response) {
+  // 详情读请求只属于发起它的访问；不让已离开的页面改动新帖或提示错误。
+  const postDetailLoading = ref(false);
+  let postDetailRead = 0;
+  const fetchPostById = async (id: number, isCurrentVisit: () => boolean) => {
+    const read = ++postDetailRead;
+    const isCurrent = () => read === postDetailRead && isCurrentVisit();
+    postDetailLoading.value = true;
+    try {
+      const response = await communityApi.getPostById(id);
       const r: any = (response as any)?.data ?? response;
+      if (!isCurrent() || Number(r?.id) !== id) return false;
       const normalizeAuthor = (obj: any) => {
         if (!obj) return undefined
         if (obj.author && (obj.author.avatar || obj.author.username || obj.author.nickname)) {
@@ -114,6 +118,15 @@ export const useCommunityStore = defineStore('community', () => {
         isLiked: r.isLiked ?? r.liked ?? false,
         author: normalizeAuthor(r),
       } as unknown as Post;
+      return true;
+    } catch (e: any) {
+      if (isCurrent()) uiStore.showNotification({
+        type: 'error', title: i18n.global.t('app.notifications.error.title') as string,
+        message: e?.message || '获取帖子详情失败',
+      });
+      return false;
+    } finally {
+      if (read === postDetailRead) postDetailLoading.value = false;
     }
   };
 
@@ -292,6 +305,7 @@ export const useCommunityStore = defineStore('community', () => {
     retryPosts: () => fetchPosts(lastPostsQuery),
     refreshPostsPage: (page: number) => fetchPosts({ ...lastPostsQuery, page }),
     fetchPostById,
+    postDetailLoading,
     createPost,
     toggleLikePost,
     deletePost,

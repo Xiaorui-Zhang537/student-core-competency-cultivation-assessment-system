@@ -1,7 +1,7 @@
 <template>
   <div class="p-6 min-h-screen">
-    <div v-if="loading && !currentPost" class="text-center">{{ t('shared.community.detail.loading') }}</div>
-    <div v-if="!loading && !currentPost" class="text-center">{{ t('shared.community.detail.notFound') }}</div>
+    <div v-if="postDetailLoading && !currentPost" class="text-center">{{ t('shared.community.detail.loading') }}</div>
+    <div v-if="!postDetailLoading && !currentPost" class="text-center">{{ t('shared.community.detail.notFound') }}</div>
     
     <div v-if="currentPost" class="max-w-4xl mx-auto">
       <!-- Back Button -->
@@ -318,7 +318,7 @@ const labelToCategoryId: Record<string, string> = Object.fromEntries(
   Object.entries(categoryIdToLabel).map(([k, v]) => [v, k])
 ) as Record<string, string>
 
-const { currentPost, comments, totalComments, loading } = storeToRefs(communityStore);
+const { currentPost, comments, totalComments, loading, postDetailLoading } = storeToRefs(communityStore);
 const localComments = ref<any[]>([])
 const routePostId = computed(() => {
   const n = Number(route.params.id)
@@ -434,7 +434,7 @@ const handleUpdateCurrentPost = async () => {
     allowComments: editCurrent.form.allowComments,
   })
   if (!confirmed || commentsClosed || activePostId.value !== id) return
-  await communityStore.fetchPostById(id)
+  if (!await readCurrentPost(id)) return
   await refreshMainAttachments()
   editCurrent.visible = false
 }
@@ -454,11 +454,12 @@ const formatDate = (dateString: string) => {
   return `${month} ${d.getDate()}, ${d.getFullYear()} ${h}:${m}`
 }
 
+const readCurrentPost = (id: number) => communityStore.fetchPostById(id, () => !commentsClosed && routePostId.value === id);
+
 onMounted(async () => {
   const postId = routePostId.value;
   if (postId) {
-    await communityStore.fetchPostById(postId);
-    if (commentsClosed) return;
+    if (!await readCurrentPost(postId) || commentsClosed || routePostId.value !== postId) return;
     await Promise.all([
       readComments(1, commentOrderBy.value, postId),
       refreshMainAttachments(),
