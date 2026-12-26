@@ -8,7 +8,7 @@ const files=[{id:10,originalName:'First.png',mimeType:'image/png'},{id:20,origin
 const post={id:71,title:'Practice discussion',content:'A synthetic discussion',category:'学习讨论',authorId:19};
 async function run(b,role,scenario){
  const p=await b.newPage({serviceWorkers:'block',reducedMotion:'reduce'});p.setDefaultTimeout(10000);
- const attachments=[], reads=[],writes=[],outside=[],errors=[];let blocked;
+ const attachments=[], reads=[],writes=[],outside=[],errors=[];let blocked, second; const bounded=process.argv.includes('--bounded');
  const base={TEACHER:'/teacher/community',STUDENT:'/student/community',ADMIN:'/admin/moderation/center'}[role];
  const wait=async(f,msg)=>{let t=Date.now();while(!await f()){assert(Date.now()-t<10000,msg);await new Promise(r=>setTimeout(r,20))}};
  const json=(r,data)=>r.fulfill({json:{code:200,data}});
@@ -39,6 +39,7 @@ async function run(b,role,scenario){
  const m=k.match(/^\/api\/files\/(\d+)\/preview$/);
  if(m){const id=Number(m[1]);reads.push(id);
  if(scenario==='blob-late'&&id===10&&!blocked){blocked=r;return}
+ if(bounded&&scenario==='blob-late'&&id===30){second=r;return}
  if(['decode','recover'].includes(scenario)&&id===10)return png(r,reads.filter(n=>n===10).length>(scenario==='decode'?2:1));
  return png(r)}
  return json(r,k.endsWith('/stats')?{}:/unread.*count/.test(k)?0:[]);
@@ -54,8 +55,10 @@ async function run(b,role,scenario){
  if(scenario==='normal'||scenario==='recover')await wait(()=>p.evaluate(()=>Array.from(document.querySelectorAll('main img')).filter(im=>im.src.startsWith('blob:')&&im.naturalWidth===1).length===2),'First.png not decoded');
  if(scenario==='decode')await wait(async()=>after?(await state()).revoked.length>=2:reads.filter(n=>n===10).length>=3,'decode handling');
  }
+ if(bounded&&scenario==='blob-late')await wait(()=>second,'second held preview missing');
  await p.goBack({waitUntil:'commit'});await p.waitForURL(origin+base);await main.getByRole('heading',{name:post.title,exact:true}).first().waitFor();
  if(scenario==='list-late')await blocked.fulfill({json:{code:200,data:files},headers:{'x-fixture-late':'1'}});
+ if(bounded&&scenario==='blob-late'){await back.waitFor({state:'detached'});const received=p.waitForResponse(res=>res.request()===second.request());await png(second);await (await received).finished()}
  if(scenario==='blob-late')await blocked.fulfill({body:image,contentType:'image/png',headers:{'x-fixture-late':'1'}});
  if(['list-late','blob-late'].includes(scenario))await wait(async()=>(await state()).late,'held response not consumed');
  if(!after&&['list-late','blob-late'].includes(scenario))await wait(async()=>(await state()).created.length>=2,'late baseline allocation');
@@ -65,7 +68,7 @@ async function run(b,role,scenario){
  assert.equal(new Set(created).size,created.length);
  assert.deepEqual(attachments,[{purpose:'community_post',relatedId:'71'}]);
  assert(!reads.includes(20));
- if(after){const exp={normal:[10,30],'blob-late':[10],'list-late':[],decode:[10,10,30],recover:[10,10,30]}[scenario];assert.deepEqual([...reads].sort(),[...exp].sort());assert.equal(created.length,{normal:2,'blob-late':0,'list-late':0,decode:3,recover:3}[scenario])}
+ if(after){const exp={normal:[10,30],'blob-late':bounded?[10,30]:[10],'list-late':[],decode:[10,10,30],recover:[10,10,30]}[scenario];assert.deepEqual([...reads].sort(),[...exp].sort());assert.equal(created.length,{normal:2,'blob-late':0,'list-late':0,decode:3,recover:3}[scenario])}
  assert.deepEqual(writes,[]);assert.deepEqual(outside,[]);assert.deepEqual(errors,[]);
  console.log('PASS',role,scenario,{reads,created:created.length,revoked:revoked.length});
  }finally{await p.close()}
