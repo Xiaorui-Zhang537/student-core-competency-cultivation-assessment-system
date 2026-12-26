@@ -4,6 +4,10 @@
 
     <div class="mt-4">
       <AdminKpiRow :items="kpis" />
+      <div v-if="reportCountFailed" role="alert" class="mt-2 flex items-center gap-2 text-sm">
+        <span>{{ t('admin.console.reportCountUnavailable') }}</span>
+        <Button size="sm" variant="outline" @click="retryReportCount">{{ t('common.retry') }}</Button>
+      </div>
     </div>
 
     <FilterBar tint="secondary" align="center" :dense="false" class="mt-4 mb-2 rounded-full h-19">
@@ -136,7 +140,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import Card from '@/components/ui/Card.vue'
@@ -178,7 +182,9 @@ const series = ref<any>(null)
 const abilityRadar = ref<AdminAbilityRadarOverviewResponse | null>(null)
 const aiUsage = ref<AdminAiUsageOverviewResponse | null>(null)
 
-const abilityReportsTotal = ref(0)
+const abilityReportsTotal = ref<number | null>(null)
+const reportCountFailed = ref(false)
+let reloadVersion = 0
 const postTotals = ref<Record<string, number>>({ published: 0, draft: 0, deleted: 0 })
 
 function toYmd(d: Date): string {
@@ -228,7 +234,7 @@ const kpis = computed(() => ([
   { label: t('admin.kpi.totalUsers') || '用户总数', value: overview.value?.users?.total ?? 0, tint: 'info' as const, icon: UsersIcon },
   { label: t('admin.kpi.totalCourses') || '课程总数', value: overview.value?.courses?.total ?? 0, tint: 'accent' as const, icon: AcademicCapIcon },
   { label: t('admin.kpi.communityPosts') || '社区帖子', value: overview.value?.community?.posts ?? 0, tint: 'success' as const, icon: ShieldCheckIcon },
-  { label: t('admin.kpi.abilityReports') || '能力报告', value: abilityReportsTotal.value ?? 0, tint: 'warning' as const, icon: DocumentTextIcon },
+  { label: t('admin.kpi.abilityReports') || '能力报告', value: abilityReportsTotal.value ?? '—', tint: 'warning' as const, icon: DocumentTextIcon },
 ]))
 
 const userRolePie = computed(() => ([
@@ -335,7 +341,32 @@ const aiUsageSummary = computed(() => ({
   activeUsers: Number(aiUsage.value?.summary?.activeUsers || 0),
 }))
 
+async function loadReportCount(version: number) {
+  reportCountFailed.value = false
+  try {
+    const page = await adminApi.pageAbilityReports({ page: 1, size: 1 })
+    if (version !== reloadVersion) return
+    // 只有接口明确返回了有效总数，才能把 0 当成「没有报告」。
+    const raw: unknown = page?.total
+    const total = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw
+    if (typeof total === 'number' && Number.isSafeInteger(total) && total >= 0) {
+      abilityReportsTotal.value = total
+      return
+    }
+  } catch {
+    if (version !== reloadVersion) return
+  }
+  reportCountFailed.value = true
+}
+
+function retryReportCount() {
+  if (reportCountFailed.value) void loadReportCount(reloadVersion)
+}
+
 async function reload() {
+  const version = ++reloadVersion
+  abilityReportsTotal.value = null
+  reportCountFailed.value = false
   loading.value = true
   error.value = null
   try {
@@ -346,28 +377,25 @@ async function reload() {
       adminApi.getAbilityRadarOverview(0),
       adminApi.getAiUsageOverview(d, 20),
     ])
+    if (version !== reloadVersion) return
     loadedDays.value = d
     overview.value = ov
     series.value = ser
     abilityRadar.value = radar
     aiUsage.value = ai
 
-    try {
-      const res = await adminApi.pageAbilityReports({ page: 1, size: 1 })
-      abilityReportsTotal.value = Number((res as any)?.total || 0)
-    } catch {
-      abilityReportsTotal.value = 0
-    }
+    void loadReportCount(version)
 
     const postStatuses = ['published', 'draft', 'deleted'] as const
     const [published, draft, deleted] = await Promise.all(postStatuses.map(s => counts.countPosts({ status: s, includeDeleted: true })))
-    postTotals.value = { published, draft, deleted }
+    if (version === reloadVersion) postTotals.value = { published, draft, deleted }
   } catch (e: any) {
-    error.value = e?.message || 'Failed to load'
+    if (version === reloadVersion) error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (version === reloadVersion) loading.value = false
   }
 }
 
+onBeforeUnmount(() => { ++reloadVersion })
 onMounted(reload)
 </script>

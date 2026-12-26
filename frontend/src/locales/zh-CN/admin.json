@@ -57,6 +57,7 @@
       "F": "F"
     },
     "console": {
+      "reportCountUnavailable": "暂时无法获取能力报告总数。",
       "daysLabel": "时间窗口",
       "dayOptions": {
         "d7": "7天",

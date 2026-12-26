@@ -57,6 +57,7 @@
       "F": "F"
     },
     "console": {
+      "reportCountUnavailable": "The ability report count is unavailable.",
       "daysLabel": "Window",
       "dayOptions": {
         "d7": "7 days",
