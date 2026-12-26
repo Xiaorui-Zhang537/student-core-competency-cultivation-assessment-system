@@ -33,6 +33,7 @@ async function run(b,scenario) {
    }
    const ok=data=>r.fulfill({json:{code:200,data}})
    if(k==='/api/users/profile')return ok({id:12,role:'ADMIN',username:'Fixture'})
+   if(k==='/api/admin/dashboard/ai-usage-overview')return ok({users:[],summary:{conversationCount:0,messageCount:0,activeUsers:0}})
    if(k==='/api/admin/dashboard/overview')return ok({users:{total:q.get('days')==='30'?4321:1234}})
    if(k==='/api/admin/community/posts'||k==='/api/admin/community/comments'){
     if(size==='1')return ok({items:[],total:4,totalPages:4})

@@ -30,13 +30,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=26b0e64e491395a2a33c4d19f17ff94534ddd297
+          submission=22e472f7371ef6ae2a5ec234d42b4dafab11a58e
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=0cf557767258aa3c4fd11f532585cd5d7e640052
+          expected_tree=256e6ec7e6c5f79aa34c35be52a0180a29d85f75
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -46,7 +46,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 0b17c0f5800585974aa711620a044634eec25429
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 1bb3e46a765c9c707b0a39437e3e6d76e99859dc
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -302,6 +302,7 @@ jobs:
           run_browser_fixture ../post-edit-attachment-list.cjs after --smoke
           run_browser_fixture ../admin-moderation-kpi-recovery.cjs after --smoke
           run_browser_fixture ../admin-console-applied-window.cjs after
+          run_browser_fixture ../admin-console-ai-usage.cjs after
           run_browser_fixture ../admin-console-report-count.cjs after
           run_browser_fixture ../admin-console-post-counts.cjs after
           run_browser_fixture ../admin-people-counts.cjs after
