@@ -107,10 +107,11 @@
                   <div class="text-sm text-base-content truncate" :title="f.originalName || f.fileName">
                     {{ f.originalName || f.fileName || ('#' + f.id) }}
                   </div>
-                  <div class="text-xs text-subtle truncate">{{ t('shared.community.detail.attachmentHint') }}</div>
+                  <div v-if="downloadStates.get(f) === 'failed'" role="status" class="text-xs text-subtle">{{ t('shared.community.detail.attachmentDownloadFailed') }}</div>
+                  <div v-else class="text-xs text-subtle truncate">{{ t('shared.community.detail.attachmentHint') }}</div>
                 </div>
-                <Button size="xs" variant="outline" icon="download" class="shrink-0" @click="downloadAttachment(f)">
-                  {{ t('shared.community.detail.download') }}
+                <Button size="xs" variant="outline" icon="download" class="shrink-0" :disabled="downloadStates.get(f) === 'pending'" @click="downloadAttachment(f)">
+                  {{ t(downloadStates.get(f) === 'failed' ? 'common.retry' : 'shared.community.detail.download') }}
                 </Button>
               </div>
             </div>
@@ -642,8 +643,18 @@ const downloadDetailEditAttachment = async (f: any) => {
 
 
 // 正文区域附件下载（带鉴权）
+const downloadStates = reactive(new WeakMap<object, 'pending' | 'failed'>());
 const downloadAttachment = async (f: any) => {
-  await fileApi.downloadFile(f.id, f.originalName || f.fileName || `attachment_${f.id}`);
+  if (downloadStates.get(f) === 'pending') return;
+  downloadStates.set(f, 'pending');
+  try {
+    await fileApi.downloadFile(f.id, f.originalName || f.fileName || `attachment_${f.id}`);
+    downloadStates.delete(f);
+  } catch {
+    // 状态按当前附件对象隔离，旧请求不会改动重新打开后的同名附件。
+    if (!previewsClosed && attachments.value.includes(f)) downloadStates.set(f, 'failed');
+    else downloadStates.delete(f);
+  }
 };
 
 // 工具：是否为图片

@@ -267,6 +267,7 @@
         "order": "排序：",
         "orderTime": "按时间",
         "orderHot": "按热度",
+        "attachmentDownloadFailed": "此附件下载失败。",
         "attachmentListLoadFailed": "暂时无法加载附件。",
         "commentsLoadFailed": "暂时无法加载评论。",
         "replyLoadFailed": "暂时无法加载回复。",
