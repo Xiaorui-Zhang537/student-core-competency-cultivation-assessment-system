@@ -1,0 +1,360 @@
+name: Full candidate MySQL acceptance (isolated)
+# Pin the post-handoff Help article search-order candidate.
+# Re-run the identical candidate with the FK-valid admin ticket fixture (2026-12-26).
+
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/full-candidate-mysql.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  classroom:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    # Bound the whole serial suite; run 51848513837 reached final native probes at the 30-minute limit.
+    # Retain every gate and allow 10 minutes of measured-run headroom, independent of the coding cycle.
+    timeout-minutes: 40
+    steps:
+      - name: Reassemble exact draft candidate without an old overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          mkdir -p "$root/git" "$root/app" "$root/old" "$root/verify" "$root/front-before" "$root/teacher-before"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          submission=e17865c85aaaa709700f756a5f825c0265be83b0
+          handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
+          frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
+          earlier=151cde61d42a1d76ec80c0236183e348452d1344
+          earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
+          expected_tree=4087a9f3ad7457db9203bc104f01b4724f10d10a
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
+          x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
+          combined=$(printf '%s\n' 'Ephemeral candidate merge' | git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$x" -p "$reconstruction" -p "$grading")
+          tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
+          test "$tree" = "$expected_tree"
+          git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
+          test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
+          echo "Verified combined source tree: $tree"
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 8bacc1a33d6ceff8d26499cb837ef9351f576fce
+          git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
+          frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
+          test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
+          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:frontend")" = ecc64ea30d3aca6b0e03e6017ba9eb703b94d031
+          # Both administrator bundles use the same running candidate backend.
+          test "$(git -C "$root/git" rev-parse "$frontend_baseline_tree:backend")" = 3e810ce019ee29cb80b2318901b8ddeb2ff82ee7
+          git -C "$root/git" archive "$frontend_baseline_tree" frontend | tar -x -C "$root/front-before"
+          teacher_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$teacher_before")
+          test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
+          # Only the teacher baseline frontend is built; both bundles use the candidate server.
+          test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = f66214fb7bdb6461393a52df4151161351d9ff7e
+          git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
+          old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
+          test "$old" = "$earlier_tree"
+          echo "Verified earlier combined source tree: $old"
+          git -C "$root/git" archive "$old" backend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql scripts/engineering/teacher-roster-browser.cjs scripts/engineering/teacher-roster.cjs scripts/engineering/teacher-assignment-list.cjs | tar -x -C "$root/verify"
+
+      # Source has already been checked against the candidate and rollback tree pins.
+      - name: Identify Maven dependency inputs
+        id: maven_inputs
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/stucore-full-mysql"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          # Partial/unknown identities must never restore or populate a cache.
+          key=$(bash verify/scripts/engineering/full-candidate-mysql/maven-cache-key.sh)
+          [[ "$key" =~ ^stucore-road-maven-v2-[0-9a-f]{64}-exact$ ]]
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
+      - name: Restore exact Maven dependency cache
+        id: maven_cache
+        if: steps.maven_inputs.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}
+
+      - name: Build and preflight both complete Spring Boot JARs
+        shell: bash
+        env:
+          MAVEN_EXACT_HIT: ${{ steps.maven_cache.outcome == 'success' && steps.maven_cache.outputs.cache-hit == 'true' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          test -x "$JAVA_HOME/bin/java"
+          java -version
+          repo="$RUNNER_TEMP/stucore-maven-repo"
+          # Never build from a partial restore. A failed/missing cache is a normal cold build.
+          if [[ "$MAVEN_EXACT_HIT" != true && -e "$repo" ]]; then
+            mv "$repo" "$RUNNER_TEMP/stucore-unused-maven-cache"
+          fi
+          mkdir -p "$repo"
+          mvn -B -ntp "-Dmaven.repo.local=$repo" -f "$root/app/backend/pom.xml" clean verify
+          mvn -B -ntp "-Dmaven.repo.local=$repo" -f "$root/old/backend/pom.xml" clean verify
+          sha256sum "$root/old/backend/target/student-assessment-system-1.0.5.jar" | cut -d ' ' -f1 > "$root/old.sha256"
+          jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
+          sha=$(sha256sum "$jar" | cut -d ' ' -f1)
+          printf '%s\n' "$sha" > "$root/jar.sha256"
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          python3 -m unittest discover -s "$kit" -p 'test_*.py' -v
+          python3 "$kit/check.py" "$jar" --expected-sha256 "$sha"
+          python3 "$kit/check_openapi.py" --java "$JAVA_HOME_17_X64/bin/java" --jar "$jar" --sha256 "$sha" --expect generated --require-dialect 3.0.1 --check-course-exports
+
+      - name: Build the exact Vue bundle for teaching and report browser verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          node --version
+          npm --version
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          printf '%s\n' "$chrome" > "$root/chrome.path"
+          cd "$root/app/frontend"
+          cmp package-lock.json "$root/front-before/frontend/package-lock.json"
+          cmp package.json "$root/front-before/frontend/package.json"
+          # Switch only the download host in the throwaway lock copy; preserve pins and SRI.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          VITE_API_BASE_URL=/api npm run build
+          (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend.sha256"
+          wc -l "$root/frontend.sha256"
+          sha256sum "$root/frontend.sha256"
+          cd "$root/front-before/frontend"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          VITE_API_BASE_URL=/api npm run build
+          (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend-before.sha256"
+          sha256sum "$root/frontend-before.sha256"
+          cd "$root/teacher-before/frontend"
+          # The admin baseline lock was already compared to the unmodified candidate lock.
+          cmp package-lock.json "$root/front-before/frontend/package-lock.json"
+          cmp package.json "$root/app/frontend/package.json"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          VITE_API_BASE_URL=/api npm run build
+          cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver"
+          npm ci --ignore-scripts --no-audit --no-fund
+          # The fixture uses two synthetic courses and intercepted responses only.
+          chrome=$(cat "$root/chrome.path")
+          run_browser_fixture() {
+            local script=$1 label="$*" started=$SECONDS rc=0
+            shift
+            CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+              node "$script" "$root/app/frontend/dist" "$@" || rc=$?
+            printf 'Browser fixture: %s (%ss, exit %s)\n' "$label" "$((SECONDS - started))" "$rc"
+            return "$rc"
+          }
+          # Compile the real candidate component with the same locked Vue/Vite dependencies.
+          CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../multi-select-chip-lookups.cjs "$root/app/frontend" after
+          # Recursive comments must release outside-click listeners even after delayed reply reads.
+          CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../comment-menu-listeners.cjs "$root/app/frontend" after
+          CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../comment-menu-listeners.cjs "$root/app/frontend" after pagination
+          CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../avatar-preview-lifecycle.cjs "$root/app/frontend" after
+          CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../single-select-listeners.cjs "$root/app/frontend" after
+          CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../multi-select-listeners.cjs "$root/app/frontend" after
+          CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../liquid-glass-filter-work.cjs "$root/app/frontend" after
+          CHROMIUM_PATH="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../global-toast-reconciliation.cjs "$root/app/frontend" after
+          run_browser_fixture ../global-toast-app.cjs
+          run_browser_fixture ../fluid-cursor-lifetime.cjs after
+          run_browser_fixture ../../teacher-assignment-list.cjs after --single-start --mount-smoke
+          run_browser_fixture ../drawer-contact-order.cjs
+          run_browser_fixture ../drawer-avatar-index.cjs
+          run_browser_fixture ../drawer-same-course.cjs
+          run_browser_fixture ../drawer-course-array.cjs --smoke
+          run_browser_fixture ../grading-history-order.cjs --smoke
+          run_browser_fixture ../grading-history-detail.cjs --smoke
+          run_browser_fixture ../grading-history-score.cjs --smoke
+          # Distinguish incomplete roster from a genuinely empty submission list; read roster alone on retry.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../teacher-submission-roster-retry.cjs \
+              "$root/app/frontend/dist" after partial,no-submissions,empty-success,metadata-empty,metadata-partial,metadata-main-failure
+          run_browser_fixture ../teacher-grading-queue-selection.cjs after --smoke
+          run_browser_fixture ../notification-list-order.cjs after --smoke
+          run_browser_fixture ../notification-page-recovery.cjs after --smoke
+          run_browser_fixture ../notification-bulk-filter.cjs after --smoke
+          run_browser_fixture ../notification-single-receipt.cjs after --smoke
+          run_browser_fixture ../notification-delete-receipt.cjs after --smoke
+          run_browser_fixture ../notification-delete-pages.cjs after --smoke
+          run_browser_fixture ../notification-detail-recovery.cjs after --smoke
+          run_browser_fixture ../notification-related-navigation.cjs after --smoke
+          run_browser_fixture ../admin-roster-dimension-work.cjs after
+          run_browser_fixture ../admin-help-category-index.cjs after --smoke
+          run_browser_fixture ../help-search-highlight.cjs after
+          run_browser_fixture ../help-article-detail-order.cjs after --smoke
+          run_browser_fixture ../help-ticket-deep-link.cjs after --smoke
+          ONLY_CASE='older empty while pending|retry query|revisit|debounce sort' run_browser_fixture ../help-search-order.cjs after
+          run_browser_fixture ../teacher-course-card-labels.cjs after --smoke
+          run_browser_fixture ../student-goal-stats.cjs after --smoke
+          run_browser_fixture ../admin-recipient-search.cjs after --smoke --ticket-counts
+          run_browser_fixture ../teacher-roster-date-sort.cjs after
+          run_browser_fixture ../teacher-roster-activity-time.cjs after
+          run_browser_fixture ../teacher-roster-activity-sort.cjs after
+          run_browser_fixture ../teacher-roster-visible-selection.cjs after
+          run_browser_fixture ../teacher-roster-download-urls.cjs after
+          run_browser_fixture ../language-switcher-lifetime.cjs after
+          run_browser_fixture ../teacher-basic-profile-recovery.cjs after --smoke
+          # Retry the lesson directory and preserve effective progress.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../student-course-lesson-list-retry.cjs \
+              "$root/app/frontend/dist" after --smoke
+          run_browser_fixture ../student-course-resume.cjs after --smoke
+          run_browser_fixture ../student-course-participants-profile.cjs after --smoke
+          run_browser_fixture ../teacher-course-covers.cjs after
+          run_browser_fixture ../teacher-course-detail-cover.cjs after --smoke
+          run_browser_fixture ../teacher-lesson-refresh-order.cjs after --smoke
+          run_browser_fixture ../teacher-lesson-material-pool.cjs after --smoke
+          run_browser_fixture ../teacher-course-libraries.cjs after --smoke
+          run_browser_fixture ../teacher-course-assignments-read.cjs after --smoke
+          run_browser_fixture ../teacher-course-lessons-read.cjs after --smoke
+          run_browser_fixture ../teacher-course-chapters-read.cjs after --smoke
+          # Render assignments independently of course filter options; retain stale-result guard.
+          for scenario in slow-options search-race; do
+            CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+              timeout --kill-after=5s 120s node ../student-assignment-initial-load.cjs \
+                "$root/app/frontend/dist" after "$scenario"
+          done
+          run_browser_fixture ../student-assignment-filter-page.cjs after --smoke --reuse-badges
+          run_browser_fixture ../student-submit-breadcrumb-read.cjs after --smoke
+          run_browser_fixture ../student-submit-draft-hydration.cjs after hold-sub hold-teacher hold-files empty-omitted http-error files-error submit-refresh-error
+          run_browser_fixture ../teacher-assignment-edit-attachments.cjs after --smoke
+          # Protect saved notes after a failed read; all simulated note saves are intercepted locally.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../student-lesson-notes-recovery.cjs \
+              "$root/app/frontend/dist" after --smoke
+          run_browser_fixture ../student-lesson-metadata-retry.cjs after --smoke
+          run_browser_fixture ../student-course-store-membership.cjs after --smoke
+          # Classify only the eligible courses on the synthetic current page.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../student-my-courses-difficulty.cjs \
+              "$root/app/frontend/dist" after --rank-once --smoke
+          # Smoke the stale course result, obsolete fallback, and legitimate fallback.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../student-analysis-compare-options-order.cjs \
+              "$root/app/frontend/dist" after ABA empty currentFallback
+          # Independently retry each failed teacher dashboard read without reloading its sibling.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../teacher-dashboard-section-retry.cjs \
+              "$root/app/frontend/dist" after analytics503 performance503
+          # Verify the course picker can recover after two consecutive list failures.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../teacher-dashboard-course-list.cjs \
+              "$root/app/frontend/dist" after repeated503
+          # Keep one activity/radar pair per course switch in the shared detail view.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../student-detail-course-reads.cjs \
+              "$root/app/frontend/dist" after admin-smoke mount-default mount-watch
+          # A slow previous course cannot replace newer grade rows or pagination.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../student-detail-grade-order.cjs \
+              "$root/app/frontend/dist" after late-success
+          # Prevent a previous student's delayed radar or insight response overriding selection.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../admin-grades-student-selection.cjs \
+              "$root/app/frontend/dist" after dropdown late sequential toggle
+          # Preserve current names in both student selectors when the ranked IDs stay the same.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../analytics-student-option-labels.cjs \
+              "$root/app/frontend/dist" after admin teacher
+          # Retry only the failed ranking read, preserving selection and pagination.
+          CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+            timeout --kill-after=5s 120s node ../admin-grades-ranking-retry.cjs \
+              "$root/app/frontend/dist" after initial page obsolete
+          run_browser_fixture ../admin-course-cover.cjs after --smoke
+          run_browser_fixture ../admin-courses-list-retry.cjs after --smoke
+          run_browser_fixture ../admin-content-assignments-index.cjs after --smoke
+          run_browser_fixture ../admin-related-assignments-retry.cjs after --smoke
+          run_browser_fixture ../admin-report-group-order.cjs after --smoke --parse-once
+          run_browser_fixture ../admin-report-query-order.cjs after --smoke --single-start
+          run_browser_fixture ../admin-report-viewer-order.cjs after --smoke
+          run_browser_fixture ../community-pages.cjs after --smoke
+          run_browser_fixture ../community-pages.cjs after --smoke --search-enter
+          run_browser_fixture ../community-list-read-order.cjs after --smoke
+          run_browser_fixture ../post-attachment-preview-lifetime.cjs after --smoke
+          run_browser_fixture ../post-initial-read-isolation.cjs after
+          run_browser_fixture ../post-comment-pages.cjs after --smoke
+          run_browser_fixture ../top-comment-read-recovery.cjs after
+          run_browser_fixture ../reply-read-recovery.cjs after
+          run_browser_fixture ../comment-create-recovery.cjs after --smoke
+          run_browser_fixture ../comment-delete-recovery.cjs after --smoke
+          run_browser_fixture ../own-post-deletion.cjs after --smoke
+          run_browser_fixture ../post-create-recovery.cjs after --smoke
+          run_browser_fixture ../own-post-edit.cjs after --smoke
+          run_browser_fixture ../post-edit-attachment-list.cjs after --smoke
+          run_browser_fixture ../admin-moderation-kpi-recovery.cjs after --smoke
+          run_browser_fixture ../admin-console-applied-window.cjs after
+          run_browser_fixture ../admin-console-ai-usage.cjs after
+          run_browser_fixture ../admin-console-report-count.cjs after
+          run_browser_fixture ../admin-console-post-counts.cjs after
+          run_browser_fixture ../admin-people-counts.cjs after
+          run_browser_fixture ../admin-course-counts.cjs after
+
+      - name: Verify administrator radar and classroom regressions after restore and rollback on disposable MySQL 8.4.13
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-full-mysql"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          # Pull the pinned image while the last read-only frontend fixture runs.
+          # Neither starts MySQL. Join both and preserve the roster failure first.
+          chrome=$(cat "$root/chrome.path")
+          (
+            cd "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver" &&
+            CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
+              node ../../teacher-roster-browser.cjs "$root/app/frontend/dist" filter-fixed --smoke
+          ) >"$root/teacher-roster.log" 2>&1 &
+          roster_pid=$!
+          pull_rc=0
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref" || pull_rc=$?
+          roster_rc=0
+          wait "$roster_pid" || roster_rc=$?
+          cat "$root/teacher-roster.log"
+          if ((roster_rc != 0)); then exit "$roster_rc"; fi
+          if ((pull_rc != 0)); then exit "$pull_rc"; fi
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Pinned MySQL manifest: $image_ref; local ID: $image_id"
+          python3 "$root/verify/scripts/engineering/full-candidate-mysql/check.py" \
+            "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
+            --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java" --verify-restore \
+            --rollback-jar "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
+            --rollback-sha256 "$(cat "$root/old.sha256")" \
+            --verify-course-report --verify-teacher-selection --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
+            --browser-admin-baseline-dist "$root/front-before/frontend/dist" --browser-teacher-baseline-dist "$root/teacher-before/frontend/dist" \
+            --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          python3 -u "$kit/report_radar_history.py" "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
+            --sha "$(cat "$root/jar.sha256")" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --verify-ticket-creation --verify-article-feedback --verify-course-lesson-page --verify-assignment-statistics --verify-course-export-identity --verify-course-student-export --verify-analytics-roster --verify-notification-recipient-ids --verify-notification-list-filters --verify-admin-overview --verify-admin-ai-usage --verify-admin-ticket-page --verify-admin-moderation-pages --verify-admin-user-page
+
+      # No restore prefixes, settings, credentials, target directories or test results.
+      - name: Save verified Maven dependencies on a cache miss
+        if: success() && steps.maven_cache.outcome == 'success' && steps.maven_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}

@@ -1,0 +1,6 @@
+{
+  "name": "stucore-browser-driver",
+  "dependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

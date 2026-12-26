@@ -1,0 +1,63 @@
+name: Student analysis course-ID projection (isolated)
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/student-analysis-course-ids-mysql.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Build exact baseline and diagnostic overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/stucore-analysis-course-ids"
+          mkdir -p "$root/git" "$root/base" "$root/candidate" "$root/verify"
+          R=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          G=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          N=df706d8a0ffcf6f7f717d5537589081ba6213e1a
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$R" "$G" "$N" "$GITHUB_SHA"
+          t=$(git -C "$root/git" merge-tree --write-tree "$R" "$G")
+          parent=$(git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$t" -p "$R" -p "$G" -m 'Temporary app composition')
+          tree=$(git -C "$root/git" merge-tree --write-tree "$parent" "$N")
+          test "$tree" = c7865bfdbf04fce02c89e9bccbf7a35d2b94edf3
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 6a9e5ba4c755598d6c5d7d13891501ccfe3eba4b
+          git -C "$root/git" archive "$tree" backend | tar -x -C "$root/base"
+          git -C "$root/git" archive "$tree" backend | tar -x -C "$root/candidate"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          git -C "$root/candidate" init -q
+          git -C "$root/candidate" apply --unidiff-zero --check "$kit/student-analysis-course-ids.patch"
+          git -C "$root/candidate" apply --unidiff-zero "$kit/student-analysis-course-ids.patch"
+          git -C "$root/candidate" add backend
+          merged=$(git -C "$root/candidate" write-tree)
+          backend=$(git -C "$root/candidate" rev-parse "$merged:backend")
+          test "$backend" = 0b01af8e48562f0a6053ea5f4e536ef456886cbd
+          echo "Exact baseline: $tree; candidate backend: $backend"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -f "$root/base/backend/pom.xml" clean verify
+          mvn -B -ntp -f "$root/candidate/backend/pom.xml" clean verify
+      - name: Compare ordinary student analysis responses and JDBC projections on temporary MySQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-analysis-course-ids"
+          ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$ref"
+          image=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$ref")
+          [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]]
+          before="$root/base/backend/target/student-assessment-system-1.0.5.jar"
+          after="$root/candidate/backend/target/student-assessment-system-1.0.5.jar"
+          python3 -u "$root/verify/scripts/engineering/full-candidate-mysql/compare_student_analysis_course_ids.py" \
+            --before "$before" --before-sha "$(sha256sum "$before" | cut -d ' ' -f1)" \
+            --after "$after" --after-sha "$(sha256sum "$after" | cut -d ' ' -f1)" \
+            --image "$image" --java "$JAVA_HOME_17_X64/bin/java"
