@@ -270,6 +270,7 @@
         "order": "Order:",
         "orderTime": "By Time",
         "orderHot": "By Hot",
+        "commentsLoadFailed": "Could not load comments.",
         "replyLoadFailed": "Could not load replies.",
         "more": "Load more",
         "page": "Page {page}",

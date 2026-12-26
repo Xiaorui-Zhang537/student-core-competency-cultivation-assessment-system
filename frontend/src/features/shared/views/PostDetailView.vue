@@ -116,7 +116,7 @@
 
       <!-- Comments Section -->
       <div class="panel-v2 panel-v2-primary glass-regular glass-tint-primary rounded-2xl p-6" v-glass="{ strength: 'regular', interactive: true }">
-        <h2 class="text-xl font-bold text-base-content mb-4">{{ t('shared.community.detail.comments', { count: totalComments }) }}</h2>
+        <h2 class="text-xl font-bold text-base-content mb-4">{{ commentsConfirmed ? t('shared.community.detail.comments', { count: totalComments }) : t('shared.community.comments') }}</h2>
         
         <!-- Post Comment Form -->
         <div class="mb-7">
@@ -158,12 +158,16 @@
             :post-title="safePostTitle"
             @deleted="onTopDeleted"
           />
+          <div v-if="failedCommentsRead" class="mt-3 flex items-center gap-2">
+            <span role="status" class="text-sm text-subtle">{{ t('shared.community.detail.commentsLoadFailed') }}</span>
+            <Button size="sm" variant="outline" :disabled="commentsReading" @click="retryComments">{{ t('common.retry') }}</Button>
+          </div>
           <!-- 评论分页 -->
-            <div v-if="totalComments > commentsSize" class="mt-4 flex items-center justify-between">
+            <div v-if="commentsConfirmed && totalComments > commentsSize" class="mt-4 flex items-center justify-between">
               <span class="text-xs text-subtle">{{ t('shared.community.detail.total', { count: totalComments }) }}</span>
             <div class="flex items-center space-x-2">
               <span class="text-xs text-subtle">{{ t('shared.community.detail.page', { page: commentsPage }) }}</span>
-              <Button size="sm" variant="outline" :disabled="commentsReading || commentsPage * commentsSize >= totalComments" @click="loadMoreComments">{{ t('shared.community.detail.more') }}</Button>
+              <Button v-if="!failedCommentsRead" size="sm" variant="outline" :disabled="commentsReading || commentsPage * commentsSize >= totalComments" @click="loadMoreComments">{{ t('shared.community.detail.more') }}</Button>
             </div>
           </div>
         </div>
@@ -322,6 +326,9 @@ const activePostId = computed(() => {
 const safePostTitle = computed(() => String((currentPost.value as any)?.title || ''))
 
 const commentsReading = ref(false);
+const commentsConfirmed = ref(false)
+type CommentsQuery = { postId: number; page: number; order: 'time' | 'hot' }
+const failedCommentsRead = ref<CommentsQuery | null>(null)
 let commentsRead = 0;
 let commentsClosed = false;
 const newComment = ref('');
@@ -469,7 +476,13 @@ async function readComments(page: number, order: 'time' | 'hot', postId = active
   commentsReading.value = true
   try {
     const rows = await communityStore.fetchComments(postId, { page, size: commentsSize.value, orderBy: order }, isCurrent)
-    if (!isCurrent() || !rows) return
+    if (!isCurrent()) return
+    if (!rows) {
+      failedCommentsRead.value = { postId, page, order }
+      return
+    }
+    commentsConfirmed.value = true
+    failedCommentsRead.value = null
     localComments.value = page === 1 ? rows.slice() : [...localComments.value, ...rows]
     commentsPage.value = page
     commentOrderBy.value = order
@@ -479,6 +492,12 @@ async function readComments(page: number, order: 'time' | 'hot', postId = active
       requestedOrder = commentOrderBy.value
     }
   }
+}
+
+const retryComments = () => {
+  const failed = failedCommentsRead.value
+  if (!failed || commentsReading.value || failed.postId !== activePostId.value) return
+  return readComments(failed.page, failed.order, failed.postId)
 }
 
 const loadMoreComments = () => {
