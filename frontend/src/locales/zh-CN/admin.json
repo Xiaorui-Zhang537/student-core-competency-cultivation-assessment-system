@@ -97,6 +97,8 @@
       "gradeLevelDist": "成绩等级分布",
       "userRoleDist": "用户角色分布",
       "courseStatusDist": "课程状态分布",
+      "postCountsUnavailable": "暂时无法获取帖子状态统计。",
+      "noPosts": "已发布、草稿和已删除的帖子均为 0。",
       "postStatusDist": "帖子状态分布",
       "series": {
         "active": "活跃",

@@ -122,11 +122,21 @@
             height="280px"
           />
           <AdminDistributionPanel
-            :title="t('admin.console.postStatusDist') || '帖子状态分布'"
+            v-if="showPostStatusPie"
+            :title="t('admin.console.postStatusDist')"
             tint="success"
             :data="postStatusPie"
             height="280px"
           />
+          <Card v-else padding="md" tint="success">
+            <div class="text-sm font-medium mb-3">{{ t('admin.console.postStatusDist') }}</div>
+            <div v-if="postCountsLoading" role="status" class="text-sm text-subtle">{{ t('common.loading') }}</div>
+            <div v-else-if="missingPostStatuses.length" role="alert" class="flex items-center gap-2 text-sm">
+              <span>{{ t('admin.console.postCountsUnavailable') }}</span>
+              <Button size="sm" variant="outline" @click="retryPostCounts">{{ t('common.retry') }}</Button>
+            </div>
+            <div v-else class="text-sm text-subtle">{{ t('admin.console.noPosts') }}</div>
+          </Card>
           <AdminDistributionPanel
             :title="t('admin.console.gradeLevelDist') || '成绩等级分布'"
             tint="warning"
@@ -185,7 +195,11 @@ const aiUsage = ref<AdminAiUsageOverviewResponse | null>(null)
 const abilityReportsTotal = ref<number | null>(null)
 const reportCountFailed = ref(false)
 let reloadVersion = 0
-const postTotals = ref<Record<string, number>>({ published: 0, draft: 0, deleted: 0 })
+const postStatuses = ['published', 'draft', 'deleted'] as const
+type PostStatus = typeof postStatuses[number]
+const postTotals = ref<Partial<Record<PostStatus, number>>>({})
+const postCountsLoading = ref(false)
+const missingPostStatuses = computed(() => postStatuses.filter(status => postTotals.value[status] === undefined))
 
 function toYmd(d: Date): string {
   const year = d.getFullYear()
@@ -249,11 +263,12 @@ const courseStatusPie = computed(() => ([
   { name: t('admin.courseStatus.archived') || 'archived', value: overview.value?.courses?.archived ?? 0 },
 ]))
 
-const postStatusPie = computed(() => ([
-  { name: t('admin.postStatus.published') || 'published', value: postTotals.value.published ?? 0 },
-  { name: t('admin.postStatus.draft') || 'draft', value: postTotals.value.draft ?? 0 },
-  { name: t('admin.postStatus.deleted') || 'deleted', value: postTotals.value.deleted ?? 0 },
-]))
+const postStatusPie = computed(() => missingPostStatuses.value.length ? [] : postStatuses.map(status => ({
+  name: t(`admin.postStatus.${status}`),
+  value: postTotals.value[status]!,
+})))
+
+const showPostStatusPie = computed(() => !postCountsLoading.value && postStatusPie.value.some(item => item.value > 0))
 
 const gradeLevelPie = computed(() => ([
   { name: t('admin.gradeLevel.A') || 'A', value: overview.value?.grades?.A ?? 0 },
@@ -363,8 +378,28 @@ function retryReportCount() {
   if (reportCountFailed.value) void loadReportCount(reloadVersion)
 }
 
+async function loadPostCounts(version: number, statuses: readonly PostStatus[]) {
+  postCountsLoading.value = true
+  await Promise.all(statuses.map(async status => {
+    try {
+      const total = await counts.countPosts({ status, includeDeleted: true })
+      if (version === reloadVersion) postTotals.value[status] = total
+    } catch {
+      // 此状态保持未知；其他成功的统计仍可供局部重试复用。
+    }
+  }))
+  if (version === reloadVersion) postCountsLoading.value = false
+}
+
+function retryPostCounts() {
+  if (!postCountsLoading.value && missingPostStatuses.value.length) {
+    void loadPostCounts(reloadVersion, missingPostStatuses.value)
+  }
+}
+
 async function reload() {
   const version = ++reloadVersion
+  postTotals.value = {}
   abilityReportsTotal.value = null
   reportCountFailed.value = false
   loading.value = true
@@ -386,9 +421,7 @@ async function reload() {
 
     void loadReportCount(version)
 
-    const postStatuses = ['published', 'draft', 'deleted'] as const
-    const [published, draft, deleted] = await Promise.all(postStatuses.map(s => counts.countPosts({ status: s, includeDeleted: true })))
-    if (version === reloadVersion) postTotals.value = { published, draft, deleted }
+    void loadPostCounts(version, postStatuses)
   } catch (e: any) {
     if (version === reloadVersion) error.value = e?.message || 'Failed to load'
   } finally {

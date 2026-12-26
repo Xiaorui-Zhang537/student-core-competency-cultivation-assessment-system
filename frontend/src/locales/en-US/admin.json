@@ -97,6 +97,8 @@
       "gradeLevelDist": "Grade level distribution",
       "userRoleDist": "User role distribution",
       "courseStatusDist": "Course status distribution",
+      "postCountsUnavailable": "Post status counts are unavailable.",
+      "noPosts": "No published, draft, or deleted posts.",
       "postStatusDist": "Post status distribution",
       "series": {
         "active": "Active",
