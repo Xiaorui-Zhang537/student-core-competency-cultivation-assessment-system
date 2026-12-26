@@ -107,6 +107,7 @@
       }
     },
     "people": {
+      "kpiUnavailable": "暂时无法获取人员统计。",
       "hint": "同一套筛选应用到各 Tab",
       "gotoCourseGrades": "按课程查看成绩",
       "tabSelectorLabel": "人员类型",

@@ -107,6 +107,7 @@
       }
     },
     "people": {
+      "kpiUnavailable": "Unable to load the user count.",
       "hint": "One filter set for all tabs.",
       "gotoCourseGrades": "View grades by course",
       "tabSelectorLabel": "Person Type",

@@ -6,7 +6,7 @@ type CacheEntry = { at: number; value: number; courseRequest?: number }
 const countCache = new Map<string, CacheEntry>()
 let courseRequest = 0
 // 同一状态并发刷新时，过期响应不得重新写入缓存（包括新请求失败之后）。
-const pendingPostCounts = new Map<string, symbol>()
+const pendingStrictCounts = new Map<string, symbol>()
 
 function num(v: any): number {
   const n = Number(v)
@@ -28,13 +28,34 @@ async function cachedCount(key: string, fetcher: () => Promise<number>, ttlMs = 
   return value
 }
 
+export class InvalidAdminCountError extends Error {}
+
+async function strictCachedCount(key: string, fetchTotal: () => Promise<unknown>, invalidMessage: string, ttlMs = 12_000): Promise<number> {
+  const now = Date.now()
+  const hit = countCache.get(key)
+  if (hit && now - hit.at <= ttlMs) return hit.value
+  const request = Symbol()
+  pendingStrictCounts.set(key, request)
+  try {
+    const raw = await fetchTotal()
+    const value = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+      throw new InvalidAdminCountError(invalidMessage)
+    }
+    if (pendingStrictCounts.get(key) === request) countCache.set(key, { at: now, value })
+    return value
+  } finally {
+    if (pendingStrictCounts.get(key) === request) pendingStrictCounts.delete(key)
+  }
+}
+
 export function useAdminCounts() {
   const loading = ref(false)
   const error = ref<string | null>(null)
 
   function clearCache(prefix?: string) {
-    for (const key of pendingPostCounts.keys()) {
-      if (!prefix || key.startsWith(prefix)) pendingPostCounts.delete(key)
+    for (const key of pendingStrictCounts.keys()) {
+      if (!prefix || key.startsWith(prefix)) pendingStrictCounts.delete(key)
     }
     if (!prefix) {
       countCache.clear()
@@ -47,14 +68,8 @@ export function useAdminCounts() {
 
   async function countUsers(params: { role?: string; status?: string; keyword?: string; includeDeleted?: boolean }, ttlMs?: number) {
     const key = `users:${JSON.stringify(params || {})}`
-    return cachedCount(
-      key,
-      async () => {
-        const res = await adminApi.pageUsers({ page: 1, size: 1, ...params })
-        return num((res as any)?.total)
-      },
-      ttlMs
-    )
+    return strictCachedCount(key, async () => (await adminApi.pageUsers({ page: 1, size: 1, ...params }))?.total,
+      'Invalid user count', ttlMs)
   }
 
   async function countCourses(params: { status?: string; query?: string; category?: string; difficulty?: string; teacherId?: number }, ttlMs?: number) {
@@ -71,23 +86,8 @@ export function useAdminCounts() {
 
   async function countPosts(params: { status?: string; keyword?: string; category?: string; pinned?: boolean; includeDeleted?: boolean }, ttlMs?: number) {
     const key = `posts:${JSON.stringify(params || {})}`
-    const now = Date.now()
-    const hit = countCache.get(key)
-    if (hit && now - hit.at <= (ttlMs ?? 12_000)) return hit.value
-    const request = Symbol()
-    pendingPostCounts.set(key, request)
-    try {
-      const res = await adminApi.pageCommunityPosts({ page: 1, size: 1, ...params })
-      const raw: unknown = res?.total
-      const value = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw
-      if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-        throw new Error('Invalid post count')
-      }
-      if (pendingPostCounts.get(key) === request) countCache.set(key, { at: now, value })
-      return value
-    } finally {
-      if (pendingPostCounts.get(key) === request) pendingPostCounts.delete(key)
-    }
+    return strictCachedCount(key, async () => (await adminApi.pageCommunityPosts({ page: 1, size: 1, ...params }))?.total,
+      'Invalid post count', ttlMs)
   }
 
   async function countComments(params: { status?: string; keyword?: string; postId?: number; includeDeleted?: boolean }, ttlMs?: number) {

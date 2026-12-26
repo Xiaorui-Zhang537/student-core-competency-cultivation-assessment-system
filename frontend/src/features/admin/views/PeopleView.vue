@@ -2,18 +2,16 @@
   <div class="p-6">
     <page-header :title="t('admin.sidebar.people')" :subtitle="t('admin.title')" />
 
-    <loading-overlay v-if="kpiLoading" class="mt-4" :text="String(t('common.loading') || '加载中…')" />
-    <error-state
-      v-else-if="kpiError"
-      class="mt-4"
-      :title="String(t('common.error') || '加载失败')"
-      :message="kpiError"
-      :retry-label="String(t('common.retry') || '重试')"
-      @retry="reloadKpis"
-    />
-
-    <div v-else class="mt-4 space-y-6">
+    <div class="mt-4 space-y-6">
       <admin-kpi-row :items="kpis" />
+      <div v-if="pendingKeys.size" role="status" class="text-sm text-subtle">{{ t('common.loading') }}</div>
+      <error-state
+        v-if="kpiError"
+        :title="String(t('common.error'))"
+        :message="kpiError"
+        :retry-label="String(t('common.retry'))"
+        @retry="retryFailedKpis"
+      />
       <filter-bar tint="secondary" align="center" :dense="false" class="rounded-full h-19">
         <template #left>
           <div class="flex items-center gap-3 flex-wrap">
@@ -86,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -98,7 +96,7 @@ import GlassPopoverSelect from '@/components/ui/filters/GlassPopoverSelect.vue'
 import GlassSearchInput from '@/components/ui/inputs/GlassSearchInput.vue'
 import AdminKpiRow from '@/features/admin/components/AdminKpiRow.vue'
 import AdminUserTable from '@/features/admin/components/AdminUserTable.vue'
-import { useAdminCounts } from '@/features/admin/composables/useAdminCounts'
+import { InvalidAdminCountError, useAdminCounts } from '@/features/admin/composables/useAdminCounts'
 import { AcademicCapIcon, ArrowDownTrayIcon, ShieldCheckIcon, UserIcon, UsersIcon } from '@heroicons/vue/24/outline'
 import { adminApi } from '@/api/admin.api'
 import { downloadCsv } from '@/utils/download'
@@ -126,16 +124,22 @@ const tabOptions = computed(() => ([
   { label: t('admin.tabs.teachers') || '教师', value: 'teachers' },
 ]))
 
-const kpiLoading = ref(false)
-const kpiError = ref<string | null>(null)
-const totals = ref<{ users: number; students: number; teachers: number; disabled: number }>({ users: 0, students: 0, teachers: 0, disabled: 0 })
+const kpiQueries = { users: {}, students: { role: 'student' }, teachers: { role: 'teacher' }, disabled: { status: 'disabled' } } as const
+type KpiKey = keyof typeof kpiQueries
+const kpiKeys = Object.keys(kpiQueries) as KpiKey[]
+const totals = ref<Partial<Record<KpiKey, number>>>({})
+const pendingKeys = ref(new Set<KpiKey>())
+const errors = ref<Partial<Record<KpiKey, string>>>({})
+const failedKeys = computed(() => kpiKeys.filter(key => errors.value[key] !== undefined))
+const kpiError = computed(() => errors.value[failedKeys.value[0]])
+let active = true
 const exporting = ref(false)
 
 const kpis = computed(() => ([
-  { label: t('admin.kpi.totalUsers') || '用户总数', value: totals.value.users, tint: 'info' as const, icon: UsersIcon },
-  { label: t('admin.kpi.students') || '学生', value: totals.value.students, tint: 'success' as const, icon: ShieldCheckIcon },
-  { label: t('admin.kpi.teachers') || '教师', value: totals.value.teachers, tint: 'accent' as const, icon: UserIcon },
-  { label: t('admin.kpi.disabledUsers') || '禁用账号', value: totals.value.disabled, tint: 'warning' as const, icon: UsersIcon },
+  { label: t('admin.kpi.totalUsers') || '用户总数', value: totals.value.users ?? '—', tint: 'info' as const, icon: UsersIcon },
+  { label: t('admin.kpi.students') || '学生', value: totals.value.students ?? '—', tint: 'success' as const, icon: ShieldCheckIcon },
+  { label: t('admin.kpi.teachers') || '教师', value: totals.value.teachers ?? '—', tint: 'accent' as const, icon: UserIcon },
+  { label: t('admin.kpi.disabledUsers') || '禁用账号', value: totals.value.disabled ?? '—', tint: 'warning' as const, icon: UsersIcon },
 ]))
 
 function syncQuery() {
@@ -161,25 +165,29 @@ watch(() => route.query, (q) => {
   if (nextTab && nextTab !== tab.value) tab.value = nextTab
 }, { deep: true })
 
-async function reloadKpis() {
-  kpiLoading.value = true
-  kpiError.value = null
+async function loadKpi(key: KpiKey) {
+  if (!active || pendingKeys.value.has(key)) return
+  pendingKeys.value.add(key)
+  delete errors.value[key]
   try {
-    const [users, students, teachers, disabled] = await Promise.all([
-      counts.countUsers({}),
-      counts.countUsers({ role: 'student' }),
-      counts.countUsers({ role: 'teacher' }),
-      counts.countUsers({ status: 'disabled' }),
-    ])
-    totals.value = { users, students, teachers, disabled }
-  } catch (e: any) {
-    kpiError.value = e?.message || 'Failed to load'
+    const value = await counts.countUsers(kpiQueries[key])
+    if (active) totals.value[key] = value
+  } catch (err) {
+    if (!active) return
+    const message = err && typeof err === 'object' && 'message' in err ? err.message : null
+    errors.value[key] = !(err instanceof InvalidAdminCountError) && typeof message === 'string' && message
+      ? message : String(t('admin.people.kpiUnavailable'))
   } finally {
-    kpiLoading.value = false
+    if (active) pendingKeys.value.delete(key)
   }
 }
 
-onMounted(reloadKpis)
+function retryFailedKpis() {
+  failedKeys.value.forEach(key => { void loadKpi(key) })
+}
+
+onMounted(() => { kpiKeys.forEach(key => { void loadKpi(key) }) })
+onBeforeUnmount(() => { active = false })
 
 async function exportCsv() {
   exporting.value = true
