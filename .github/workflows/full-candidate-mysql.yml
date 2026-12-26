@@ -29,13 +29,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=63588f41a8b1d3c2e72d6365f51026bf953dd288
+          submission=99a7d03be50e1e30239af5a4b5f7026805f25649
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=d147f7bb8495fc34ca38f1f325804326cb9e9daf
+          expected_tree=2dbe10c1707c814b5676cd42f99a95c5c891036c
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -45,7 +45,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 9361029cb3750b070aaaf286b9318bdccfddfac8
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 64b46ec21047bb1620db070e5b673d410e51c05a
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -300,6 +300,7 @@ jobs:
           run_browser_fixture ../post-edit-attachment-list.cjs after --smoke
           run_browser_fixture ../admin-moderation-kpi-recovery.cjs after --smoke
           run_browser_fixture ../admin-console-applied-window.cjs after
+          run_browser_fixture ../admin-console-report-count.cjs after
 
       - name: Verify administrator radar and classroom regressions after restore and rollback on disposable MySQL 8.4.13
         shell: bash
