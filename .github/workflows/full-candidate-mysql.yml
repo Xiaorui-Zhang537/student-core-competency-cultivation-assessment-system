@@ -30,13 +30,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=7640d30567a4b9b7ea0b27d457f38c4cdcd40dce
+          submission=26b0e64e491395a2a33c4d19f17ff94534ddd297
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=2f04bc7a3b05a799b6f3673ecfbc3f72f9f2126f
+          expected_tree=0cf557767258aa3c4fd11f532585cd5d7e640052
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -46,7 +46,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 98ea33cfbc8951d01bcd00fd58c22a7d08c4e95f
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 0b17c0f5800585974aa711620a044634eec25429
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -181,6 +181,7 @@ jobs:
           run_browser_fixture ../fluid-cursor-lifetime.cjs after
           run_browser_fixture ../../teacher-assignment-list.cjs after --single-start --mount-smoke
           run_browser_fixture ../drawer-contact-order.cjs
+          run_browser_fixture ../drawer-avatar-index.cjs
           run_browser_fixture ../drawer-same-course.cjs
           run_browser_fixture ../drawer-course-array.cjs --smoke
           run_browser_fixture ../grading-history-order.cjs --smoke
