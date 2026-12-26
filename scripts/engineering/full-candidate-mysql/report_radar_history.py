@@ -260,30 +260,42 @@ def verify_admin_overview(port, db):
         (900030,'Dashboard draft',9,'draft',0),
         (900031,'Dashboard archive',9,'archived',0),
         (900032,'Dashboard historical status',9,NULL,0),
-        (900033,'Removed dashboard course',9,'published',1);""")
-    # Oracle: the eight former counts on the same disposable fixture. Run
+        (900033,'Removed dashboard course',9,'published',1);
+        INSERT INTO grades(student_id,assignment_id,score,max_score,grade_level,status,deleted) VALUES
+        (2001,1058,1,10,' a','draft',0),(2001,1058,1,10,'b ','returned',0),
+        (2001,1058,1,10,'C','published',0),(2001,1058,1,10,'D','draft',0),
+        (2001,1058,1,10,'e','draft',0),(2001,1058,1,10,'f','draft',0),
+        (2001,1058,1,10,'A+','published',0),(2001,1058,1,10,'E','draft',1),
+        (9,1058,1,10,'F','published',0);""")
+    # Oracle: the former individual counts on the same disposable fixture. Run
     # before sampling digests so the observer cannot inflate the HTTP counts.
     sql = []
     for table, field, values in (("users", "role", ("student", "teacher", "admin")),
                                  ("courses", "status", ("draft", "published", "archived"))):
         prefix = f"SELECT COUNT(*) FROM {table} WHERE deleted=false"
         sql.extend([prefix] + [f"{prefix} AND {field}='{value}'" for value in values])
+    levels = "ABCDEF"
+    for level in levels:
+        sql.append("SELECT COUNT(*) FROM grades g JOIN users u ON g.student_id=u.id "
+                   "WHERE g.deleted=0 AND u.deleted=0 AND u.role='student' "
+                   f"AND UPPER(TRIM(COALESCE(g.grade_level,'')))='{level}'")
     counts = [int(n) for n in db.sql((";".join(sql) + ";").encode()).splitlines()]
-    assert len(counts) == 8
+    assert len(counts) == 14
     journey.BASE = f"http://127.0.0.1:{port}/api"
     token = journey.login("fixtureadmin", 101, "admin")
     before = snapshot(db)
     result = journey.api("/admin/dashboard/overview?days=7", token)
     changes = difference(before, snapshot(db))
     assert result["users"] == dict(zip(("total", "students", "teachers", "admins"), counts[:4]))
-    assert result["courses"] == dict(zip(("total", "draft", "published", "archived"), counts[4:]))
+    assert result["courses"] == dict(zip(("total", "draft", "published", "archived"), counts[4:8]))
+    assert result["grades"] == dict(zip(levels, counts[8:]))
     assert result["daysActiveWindow"] == 7
     assert set(result) == {"daysActiveWindow", "users", "courses", "community", "activity", "grades"}
-    for table in ("USERS", "COURSES"):
-        reads = [(" ".join(sql.replace("`", "").upper().split()), vals[0]) for sql, vals in changes.values()]
+    reads = [(" ".join(sql.replace("`", "").upper().split()), vals[0]) for sql, vals in changes.values()]
+    for table in ("USERS", "COURSES", "GRADES"):
         targeted = [(sql, n) for sql, n in reads if sql.startswith("SELECT COUNT") and f" FROM {table} " in sql]
         assert sum(n for _, n in targeted) == 1 and "CASE WHEN" in targeted[0][0], (table, targeted)
-    print("PASS native admin overview: unchanged role/status totals, two counts instead of eight")
+    print("PASS native admin overview: role/status counts 8 to 2; normalized A-F grade counts 6 to 1; exact parity")
 
 
 def sent_bytes(db):
