@@ -18,13 +18,12 @@ import java.util.Map;
 @Mapper
 public interface AdminDashboardMapper {
 
-    Long countUsersAll(@Param("includeDeleted") boolean includeDeleted);
+    record UserCounts(long total, long students, long teachers, long admins) {}
+    record CourseCounts(long total, long draft, long published, long archived) {}
 
-    Long countUsersByRole(@Param("role") String role, @Param("includeDeleted") boolean includeDeleted);
+    UserCounts countOverviewUsers();
 
-    Long countCoursesAll();
-
-    Long countCoursesByStatus(@Param("status") String status);
+    CourseCounts countOverviewCourses();
 
     Long countPostsAll();
 

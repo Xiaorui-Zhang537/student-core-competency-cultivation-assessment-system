@@ -33,30 +33,13 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         Map<String, Object> data = new HashMap<>();
         data.put("daysActiveWindow", days);
 
-        // 用户
-        long usersAll = safe(adminDashboardMapper.countUsersAll(false));
-        long students = safe(adminDashboardMapper.countUsersByRole("student", false));
-        long teachers = safe(adminDashboardMapper.countUsersByRole("teacher", false));
-        long admins = safe(adminDashboardMapper.countUsersByRole("admin", false));
+        var users = adminDashboardMapper.countOverviewUsers();
+        data.put("users", Map.of("total", users.total(), "students", users.students(),
+                "teachers", users.teachers(), "admins", users.admins()));
 
-        data.put("users", Map.of(
-                "total", usersAll,
-                "students", students,
-                "teachers", teachers,
-                "admins", admins
-        ));
-
-        // 课程
-        long coursesAll = safe(adminDashboardMapper.countCoursesAll());
-        long draft = safe(adminDashboardMapper.countCoursesByStatus("draft"));
-        long published = safe(adminDashboardMapper.countCoursesByStatus("published"));
-        long archived = safe(adminDashboardMapper.countCoursesByStatus("archived"));
-        data.put("courses", Map.of(
-                "total", coursesAll,
-                "draft", draft,
-                "published", published,
-                "archived", archived
-        ));
+        var courses = adminDashboardMapper.countOverviewCourses();
+        data.put("courses", Map.of("total", courses.total(), "draft", courses.draft(),
+                "published", courses.published(), "archived", courses.archived()));
 
         // 社区
         long posts = safe(adminDashboardMapper.countPostsAll());

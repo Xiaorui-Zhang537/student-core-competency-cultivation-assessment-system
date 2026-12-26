@@ -4,38 +4,22 @@
 
 <mapper namespace="com.noncore.assessment.mapper.AdminDashboardMapper">
 
-    <select id="countUsersAll" resultType="long">
-        SELECT COUNT(1)
-        FROM users u
-        <if test="includeDeleted == false">
-            WHERE u.deleted = false
-        </if>
+    <select id="countOverviewUsers" resultType="com.noncore.assessment.mapper.AdminDashboardMapper$UserCounts">
+        SELECT COUNT(*) AS total,
+               COUNT(CASE WHEN role = 'student' THEN 1 END) AS students,
+               COUNT(CASE WHEN role = 'teacher' THEN 1 END) AS teachers,
+               COUNT(CASE WHEN role = 'admin' THEN 1 END) AS admins
+        FROM users
+        WHERE deleted = false
     </select>
 
-    <select id="countUsersByRole" resultType="long">
-        SELECT COUNT(1)
-        FROM users u
-        <where>
-            <if test="includeDeleted == false">
-                u.deleted = false
-            </if>
-            <if test="role != null and role != ''">
-                <if test="includeDeleted == false">
-                    AND
-                </if>
-                u.role = #{role}
-            </if>
-        </where>
-    </select>
-
-    <select id="countCoursesAll" resultType="long">
-        SELECT COUNT(1) FROM courses c WHERE c.deleted = false
-    </select>
-
-    <select id="countCoursesByStatus" resultType="long">
-        SELECT COUNT(1)
-        FROM courses c
-        WHERE c.deleted = false AND c.status = #{status}
+    <select id="countOverviewCourses" resultType="com.noncore.assessment.mapper.AdminDashboardMapper$CourseCounts">
+        SELECT COUNT(*) AS total,
+               COUNT(CASE WHEN status = 'draft' THEN 1 END) AS draft,
+               COUNT(CASE WHEN status = 'published' THEN 1 END) AS published,
+               COUNT(CASE WHEN status = 'archived' THEN 1 END) AS archived
+        FROM courses
+        WHERE deleted = false
     </select>
 
     <select id="countPostsAll" resultType="long">
