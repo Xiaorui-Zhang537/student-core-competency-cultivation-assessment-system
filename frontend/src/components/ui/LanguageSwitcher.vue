@@ -32,7 +32,7 @@
  </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, watchEffect } from 'vue'
+import { ref, computed, nextTick, watch, watchEffect } from 'vue'
 import { useLocale } from '@/i18n/useLocale'
 import { loadLocaleMessages, REQUIRED_NAMESPACES } from '@/i18n'
 import { useI18n } from 'vue-i18n'
@@ -99,8 +99,13 @@ watchEffect(async () => {
   } catch {}
 })
 
-// 统一响应“关闭顶栏弹层”事件
-try { window.addEventListener('ui:close-topbar-popovers', () => (open.value = false)) } catch {}
+// 仅在菜单打开时监听；关闭菜单或离开当前布局时自动解绑。
+watch(open, (isOpen, _, onCleanup) => {
+  if (!isOpen) return
+  const close = () => { open.value = false }
+  window.addEventListener('ui:close-topbar-popovers', close)
+  onCleanup(() => window.removeEventListener('ui:close-topbar-popovers', close))
+}, { flush: 'sync' })
 </script>
 
 

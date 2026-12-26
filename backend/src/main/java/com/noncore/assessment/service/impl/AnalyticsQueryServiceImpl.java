@@ -13,6 +13,7 @@ import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.*;
+import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.projection.ReportGradeTotals;
 import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
 import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
@@ -33,13 +34,13 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 @Service
 @Transactional(readOnly = true)
@@ -221,7 +222,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         if (studentId == null) return Optional.empty();
 
         // Use the report's original roster, including completed enrollments.
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
+        List<CourseRosterUser> students = userMapper.selectAnalyticsCourseRosterUsers(courseId);
         if (students.size() > RADAR_EXPORT_MAX_ROWS) {
             // Preserve the old cutoff by radar rank if the roster exceeds the CSV limit.
             var report = getCourseStudentPerformance(
@@ -233,7 +234,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     .map(item -> radarExportIdentity(item.getStudentId(), item.getStudentName(), item.getStudentNo()))
                     .findFirst();
         }
-        return students.stream().filter(student -> studentId.equals(student.getId())).findFirst()
+        return students.stream().filter(student -> studentId.equals(student.id())).findFirst()
                 .map(student -> radarExportIdentity(studentId, resolveDisplayName(student), resolveStudentIdentifier(student)));
     }
 
@@ -253,7 +254,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         Course course = access.course();
         boolean isAdmin = access.admin();
 
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
+        List<CourseRosterUser> students = userMapper.selectAnalyticsCourseRosterUsers(courseId);
         // 仅按展示姓名和学号预筛选，保留原顺序及匹配语义。
         if (search != null && !search.isBlank()) {
             String query = search.toLowerCase();
@@ -269,18 +270,17 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             String activity = activityFilter.toLowerCase();
             students = students.stream()
                     .filter(student -> activity.equals(reportActivity(
-                            weeklyWatchTime.getOrDefault(student.getId(), 0L).intValue())))
+                            weeklyWatchTime.getOrDefault(student.id(), 0L).intValue())))
                     .toList();
         }
         if (progressFilter != null && !progressFilter.isBlank()) {
             String progress = progressFilter.toLowerCase();
             students = students.stream()
-                    .filter(student -> matchesReportProgress(completionRates.getOrDefault(student.getId(), 0), progress))
+                    .filter(student -> matchesReportProgress(completionRates.getOrDefault(student.id(), 0), progress))
                     .toList();
         }
 
-        List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
-        final Set<Long> courseAssignmentIds = assignments.stream().map(Assignment::getId).collect(Collectors.toSet());
+        Set<Long> courseAssignmentIds = new HashSet<>(assignmentMapper.selectReportAssignmentIds(courseId));
         Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
         Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
         Map<Long, LocalDateTime> accessTimes = collectEnrollmentAccess(courseId, students);
@@ -291,23 +291,23 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
         // 构建条目并计算平均分（基于该课程的作业）
         List<CourseStudentPerformanceItem> items = new ArrayList<>();
-        for (User s : students) {
-            ReportGradeTotals totals = fallbackTotals.get(s.getId());
+        for (CourseRosterUser s : students) {
+            ReportGradeTotals totals = fallbackTotals.get(s.id());
             double averageScore = totals == null ? 0.0 : totals.scoreSum()
                     .divide(BigDecimal.valueOf(totals.rowCount()), 2, RoundingMode.HALF_UP).doubleValue();
 
             // 进度与活跃度（简化聚合示例）
-            int weekly = weeklyWatchTime.getOrDefault(s.getId(), 0L).intValue();
+            int weekly = weeklyWatchTime.getOrDefault(s.id(), 0L).intValue();
             String activity = reportActivity(weekly);
 
-            ReportLessonActivity activityRow = lessonActivity.getOrDefault(s.getId(), EMPTY_LESSON_ACTIVITY);
+            ReportLessonActivity activityRow = lessonActivity.getOrDefault(s.id(), EMPTY_LESSON_ACTIVITY);
             int completedLessons = activityRow.completedCount();
             LocalDateTime lpLastStudiedAt = activityRow.lastStudiedAt();
 
-            LocalDateTime lastSubmissionAt = lastSubmissions.get(s.getId());
+            LocalDateTime lastSubmissionAt = lastSubmissions.get(s.id());
 
             // enrollment 回退（进入课程/访问行为）
-            LocalDateTime enrollmentLastAccess = accessTimes.get(s.getId());
+            LocalDateTime enrollmentLastAccess = accessTimes.get(s.id());
 
             // 统一 lastActiveAt：取三者最大
             java.time.LocalDateTime lastActiveAt = null;
@@ -325,9 +325,9 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             try {
                 AbilityRadarQuery radarQuery = new AbilityRadarQuery();
                 radarQuery.setCourseId(courseId);
-                radarQuery.setStudentId(s.getId());
+                radarQuery.setStudentId(s.id());
                 AbilityRadarResponse radarResponse = isAdmin
-                        ? abilityAnalyticsService.getRadarForStudent(radarQuery, s.getId())
+                        ? abilityAnalyticsService.getRadarForStudent(radarQuery, s.id())
                         : abilityAnalyticsService.getRadar(radarQuery, teacherId);
                 dimensionScores = buildDimensionScoreMap(radarResponse);
                 if (!dimensionScores.isEmpty()) {
@@ -340,15 +340,15 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     }
                 }
             } catch (Exception e) {
-                logger.warn("生成学生雷达评分失败 studentId={}, courseId={}", s.getId(), courseId, e);
+                logger.warn("生成学生雷达评分失败 studentId={}, courseId={}", s.id(), courseId, e);
             }
 
             CourseStudentPerformanceItem item = CourseStudentPerformanceItem.builder()
-                    .studentId(s.getId())
+                    .studentId(s.id())
                     .studentName(resolveDisplayName(s))
                     .studentNo(resolveStudentIdentifier(s))
-                    .avatar(s.getAvatar())
-                    .progress(completionRates.getOrDefault(s.getId(), 0))
+                    .avatar(s.avatar())
+                    .progress(completionRates.getOrDefault(s.id(), 0))
                     .completedLessons(completedLessons)
                     .totalLessons(totalLessons)
                     .averageGrade(averageScore)
@@ -477,8 +477,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         }
     }
 
-    private Map<Long, ReportLessonActivity> collectLessonActivity(Long courseId, List<User> students) {
-        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+    private Map<Long, ReportLessonActivity> collectLessonActivity(Long courseId, List<CourseRosterUser> students) {
+        List<Long> ids = students.stream().map(CourseRosterUser::id).distinct().toList();
         Map<Long, ReportLessonActivity> activity = new HashMap<>();
         for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
             List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
@@ -491,11 +491,11 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         return activity;
     }
 
-    private Map<Long, ReportGradeTotals> collectFallbackGrades(List<User> students, Set<Long> assignmentIds) {
+    private Map<Long, ReportGradeTotals> collectFallbackGrades(List<CourseRosterUser> students, Set<Long> assignmentIds) {
         if (students.isEmpty() || assignmentIds.isEmpty()) {
             return Collections.emptyMap();
         }
-        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+        List<Long> ids = students.stream().map(CourseRosterUser::id).distinct().toList();
         List<Long> assignments = new ArrayList<>(assignmentIds);
         Map<Long, ReportGradeTotals> totals = new HashMap<>();
         for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
@@ -511,8 +511,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         return totals;
     }
 
-    private Map<Long, LocalDateTime> collectEnrollmentAccess(Long courseId, List<User> students) {
-        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+    private Map<Long, LocalDateTime> collectEnrollmentAccess(Long courseId, List<CourseRosterUser> students) {
+        List<Long> ids = students.stream().map(CourseRosterUser::id).distinct().toList();
         Map<Long, LocalDateTime> accessTimes = new HashMap<>();
         for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
             List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
@@ -523,8 +523,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         return accessTimes;
     }
 
-    private Map<Long, Integer> collectCompletionRates(Long courseId, List<User> students) {
-        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+    private Map<Long, Integer> collectCompletionRates(Long courseId, List<CourseRosterUser> students) {
+        List<Long> ids = students.stream().map(CourseRosterUser::id).distinct().toList();
         Map<Long, Integer> rates = new HashMap<>();
         for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
             List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
@@ -535,8 +535,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         return rates;
     }
 
-    private Map<Long, Long> collectWeeklyWatchTime(List<User> students) {
-        List<Long> ids = students.stream().map(User::getId).distinct().toList();
+    private Map<Long, Long> collectWeeklyWatchTime(List<CourseRosterUser> students) {
+        List<Long> ids = students.stream().map(CourseRosterUser::id).distinct().toList();
         Map<Long, Long> watchTime = new HashMap<>();
         for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
             List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
@@ -547,11 +547,11 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         return watchTime;
     }
 
-    private Map<Long, LocalDateTime> latestSubmissions(List<User> students, Set<Long> assignmentIds) {
+    private Map<Long, LocalDateTime> latestSubmissions(List<CourseRosterUser> students, Set<Long> assignmentIds) {
         if (students.isEmpty() || assignmentIds.isEmpty()) {
             return Collections.emptyMap();
         }
-        List<Long> studentIds = students.stream().map(User::getId).distinct().toList();
+        List<Long> studentIds = students.stream().map(CourseRosterUser::id).distinct().toList();
         List<Long> assignments = new ArrayList<>(assignmentIds);
         Map<Long, LocalDateTime> latest = new HashMap<>();
         for (int i = 0; i < studentIds.size(); i += REPORT_BATCH_SIZE) {
@@ -566,44 +566,44 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         return latest;
     }
 
-    private String resolveDisplayName(User user) {
+    private String resolveDisplayName(CourseRosterUser user) {
         if (user == null) {
             return "";
         }
         StringBuilder sb = new StringBuilder();
-        if (hasText(user.getLastName())) {
-            sb.append(user.getLastName());
+        if (hasText(user.lastName())) {
+            sb.append(user.lastName());
         }
-        if (hasText(user.getFirstName())) {
-            sb.append(user.getFirstName());
+        if (hasText(user.firstName())) {
+            sb.append(user.firstName());
         }
         if (sb.length() > 0) {
             return sb.toString();
         }
-        if (hasText(user.getNickname())) {
-            return user.getNickname();
+        if (hasText(user.nickname())) {
+            return user.nickname();
         }
-        if (hasText(user.getUsername())) {
-            return user.getUsername();
+        if (hasText(user.username())) {
+            return user.username();
         }
-        if (user.getId() != null) {
-            return "#" + user.getId();
+        if (user.id() != null) {
+            return "#" + user.id();
         }
         return "";
     }
 
-    private String resolveStudentIdentifier(User user) {
+    private String resolveStudentIdentifier(CourseRosterUser user) {
         if (user == null) {
             return "";
         }
-        if (hasText(user.getStudentNo())) {
-            return user.getStudentNo();
+        if (hasText(user.studentNo())) {
+            return user.studentNo();
         }
-        if (hasText(user.getUsername())) {
-            return user.getUsername();
+        if (hasText(user.username())) {
+            return user.username();
         }
-        if (user.getId() != null) {
-            return String.valueOf(user.getId());
+        if (user.id() != null) {
+            return String.valueOf(user.id());
         }
         return "";
     }

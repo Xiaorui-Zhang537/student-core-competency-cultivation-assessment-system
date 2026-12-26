@@ -319,4 +319,10 @@
         SELECT student_id FROM enrollments WHERE course_id = #{courseId} AND status = 'active'
     </select>
 
+    <select id="selectActivePeerIdsByTeacher" resultType="long">
+        SELECT DISTINCT e.student_id
+        FROM courses c JOIN enrollments e ON e.course_id = c.id
+        WHERE c.teacher_id = #{teacherId} AND c.deleted = false AND e.status = 'active'
+    </select>
+
 </mapper>

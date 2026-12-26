@@ -7,68 +7,57 @@
     >
       <div
         v-for="item in displayItems"
-        :key="item.__key"
+        :key="item.id"
         class="animated-list-item"
       >
-        <slot name="item" :item="item.payload" />
+        <slot name="item" :item="item" />
       </div>
     </transition-group>
   </div>
   
 </template>
 
-<script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch, type PropType } from 'vue'
+<script setup lang="ts" generic="T extends { id: string | number }">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
-interface AnimatedItem<T = any> {
-  __key: string
-  payload: T
-}
+const props = withDefaults(defineProps<{
+  items: T[]
+  delay?: number
+  reverse?: boolean
+}>(), { delay: 120, reverse: true })
 
-const props = defineProps({
-  items: { type: Array as PropType<any[]>, required: true },
-  delay: { type: Number, default: 120 }, // 每项添加间隔（毫秒）
-  reverse: { type: Boolean, default: true }, // 新项置顶
+type Id = string | number
+const shown = ref(new Set<Id>())
+let pending: Id[] = []
+let timer: number | undefined
+
+const displayItems = computed(() => {
+  const items = props.items.filter(item => shown.value.has(item.id))
+  return props.reverse ? items.reverse() : items
 })
 
-const displayItems = ref<AnimatedItem[]>([])
-let timer: number | null = null
+function stopTimer() {
+  if (timer !== undefined) window.clearInterval(timer)
+  timer = undefined
+}
 
-const clearTimer = () => {
-  if (timer !== null) {
-    window.clearInterval(timer)
-    timer = null
+watch(() => props.items.map(item => item.id), ids => {
+  const live = new Set(ids)
+  for (const id of shown.value) {
+    if (!live.has(id)) shown.value.delete(id)
   }
-}
-
-const enqueueAll = () => {
-  clearTimer()
-  const queue = (props.items || []).map((p, idx) => ({ __key: `${Date.now()}-${idx}-${Math.random().toString(36).slice(2)}`, payload: p }))
-  let i = 0
-  if (queue.length === 0) { displayItems.value = []; return }
-  // 逐个加入，形成顺序入场效果
+  // 保留已入场项；只让仍在列表中的新 ID 按原顺序依次入场。
+  pending = ids.filter(id => !shown.value.has(id)).reverse()
+  if (!pending.length) { stopTimer(); return }
+  if (timer !== undefined) return
   timer = window.setInterval(() => {
-    const next = queue[i]
-    if (!next) { clearTimer(); return }
-    if (props.reverse) displayItems.value = [next, ...displayItems.value]
-    else displayItems.value = [...displayItems.value, next]
-    i++
-    if (i >= queue.length) clearTimer()
-  }, Math.max(16, props.delay)) as unknown as number
-}
+    const id = pending.pop()
+    if (id !== undefined) shown.value.add(id)
+    if (!pending.length) stopTimer()
+  }, Math.max(16, props.delay))
+}, { immediate: true })
 
-watch(() => props.items, () => {
-  // 当 items 变化，重放入场队列
-  enqueueAll()
-}, { deep: true, immediate: true })
-
-onMounted(() => {
-  enqueueAll()
-})
-
-onUnmounted(() => {
-  clearTimer()
-})
+onBeforeUnmount(stopTimer)
 </script>
 
 <style scoped>

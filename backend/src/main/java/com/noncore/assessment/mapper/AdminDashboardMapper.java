@@ -18,13 +18,12 @@ import java.util.Map;
 @Mapper
 public interface AdminDashboardMapper {
 
-    Long countUsersAll(@Param("includeDeleted") boolean includeDeleted);
+    record UserCounts(long total, long students, long teachers, long admins) {}
+    record CourseCounts(long total, long draft, long published, long archived) {}
 
-    Long countUsersByRole(@Param("role") String role, @Param("includeDeleted") boolean includeDeleted);
+    UserCounts countOverviewUsers();
 
-    Long countCoursesAll();
-
-    Long countCoursesByStatus(@Param("status") String status);
+    CourseCounts countOverviewCourses();
 
     Long countPostsAll();
 
@@ -32,15 +31,17 @@ public interface AdminDashboardMapper {
 
     Long countActiveUsersSince(@Param("since") LocalDateTime since);
 
-    Long countGradesByLevel(@Param("level") String level);
+    record GradeCounts(long a, long b, long c, long d, long e, long f) {}
+
+    GradeCounts countOverviewGradeLevels();
 
     List<Map<String, Object>> abilityRadarOverview(@Param("days") int days);
 
-    Long countAiConversationsSince(@Param("since") LocalDateTime since);
+    record ConversationCounts(long createdConversations, long activeUsers) {}
+
+    ConversationCounts countConversationUsageSince(@Param("since") LocalDateTime since);
 
     Long countAiMessagesSince(@Param("since") LocalDateTime since);
-
-    Long countAiActiveUsersSince(@Param("since") LocalDateTime since);
 
     List<Map<String, Object>> aiUsageByUser(@Param("since") LocalDateTime since, @Param("limit") int limit);
 }

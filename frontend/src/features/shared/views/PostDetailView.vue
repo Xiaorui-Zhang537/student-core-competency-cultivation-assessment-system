@@ -94,9 +94,9 @@
             >
               <img
                 v-if="isImageAttachment(f)"
-                :src="f._previewUrl || ''"
+                :src="f._previewUrl || undefined"
                 class="w-full h-32 object-cover glass-img-border"
-                @error="loadPreview(f)"
+                @error="loadPreview(f, true)"
               />
               <div class="p-3 flex items-center justify-between gap-3">
                 <div class="min-w-0">
@@ -116,14 +116,14 @@
 
       <!-- Comments Section -->
       <div class="panel-v2 panel-v2-primary glass-regular glass-tint-primary rounded-2xl p-6" v-glass="{ strength: 'regular', interactive: true }">
-        <h2 class="text-xl font-bold text-base-content mb-4">{{ t('shared.community.detail.comments', { count: totalComments }) }}</h2>
+        <h2 class="text-xl font-bold text-base-content mb-4">{{ commentsConfirmed ? t('shared.community.detail.comments', { count: totalComments }) : t('shared.community.comments') }}</h2>
         
         <!-- Post Comment Form -->
         <div class="mb-7">
             <glass-textarea v-model="newComment" :rows="3" :placeholder="t('shared.community.detail.writeComment') as string" class="w-full" />
             <div class="mt-4 md:mt-5 flex items-center gap-4">
               <emoji-picker size="sm" variant="outline" tint="accent" @select="onEmojiSelect" />
-              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="!newComment.trim() || loading">
+              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="postingComment || !newComment.trim() || loading">
                 <paper-airplane-icon class="w-4 h-4 mr-2" />
                 {{ t('shared.community.detail.postComment') }}
               </Button>
@@ -158,12 +158,16 @@
             :post-title="safePostTitle"
             @deleted="onTopDeleted"
           />
+          <div v-if="failedCommentsRead" class="mt-3 flex items-center gap-2">
+            <span role="status" class="text-sm text-subtle">{{ t('shared.community.detail.commentsLoadFailed') }}</span>
+            <Button size="sm" variant="outline" :disabled="commentsReading" @click="retryComments">{{ t('common.retry') }}</Button>
+          </div>
           <!-- 评论分页 -->
-            <div v-if="totalComments > commentsSize" class="mt-4 flex items-center justify-between">
+            <div v-if="commentsConfirmed && totalComments > commentsSize" class="mt-4 flex items-center justify-between">
               <span class="text-xs text-subtle">{{ t('shared.community.detail.total', { count: totalComments }) }}</span>
             <div class="flex items-center space-x-2">
               <span class="text-xs text-subtle">{{ t('shared.community.detail.page', { page: commentsPage }) }}</span>
-              <Button size="sm" variant="outline" :disabled="commentsPage * commentsSize >= totalComments" @click="loadMoreComments">{{ t('shared.community.detail.more') }}</Button>
+              <Button v-if="!failedCommentsRead" size="sm" variant="outline" :disabled="commentsReading || commentsPage * commentsSize >= totalComments" @click="loadMoreComments">{{ t('shared.community.detail.more') }}</Button>
             </div>
           </div>
         </div>
@@ -321,7 +325,14 @@ const activePostId = computed(() => {
 })
 const safePostTitle = computed(() => String((currentPost.value as any)?.title || ''))
 
+const commentsReading = ref(false);
+const commentsConfirmed = ref(false)
+type CommentsQuery = { postId: number; page: number; order: 'time' | 'hot' }
+const failedCommentsRead = ref<CommentsQuery | null>(null)
+let commentsRead = 0;
+let commentsClosed = false;
 const newComment = ref('');
+const postingComment = ref(false);
 const attachments = ref<any[]>([]);
 const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
@@ -366,37 +377,22 @@ const categoryOptions = computed(() => [
 // 改为递归组件内部管理回复，无需本地 replyBoxFor/commentReplies
 
 const handlePostComment = async () => {
-  if (!activePostId.value) return;
-  await communityStore.postComment(activePostId.value, newComment.value);
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
-  newComment.value = '';
-  // 重新拉取第一页评论，保证新评论立即可见
-  commentsPage.value = 1;
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value });
-  localComments.value = comments.value.slice();
+  const postId = activePostId.value
+  const draft = newComment.value
+  if (!postId || !draft.trim() || postingComment.value) return
+  postingComment.value = true
+  try {
+    const created = await communityStore.postComment(postId, draft)
+    if (!created || commentsClosed || activePostId.value !== postId) return
+    const { useUIStore } = await import('@/stores/ui')
+    if (commentsClosed || activePostId.value !== postId) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
+    if (newComment.value === draft) newComment.value = ''
+    await readComments(1, requestedOrder, postId)
+  } finally {
+    postingComment.value = false
+  }
 };
-
-const handleDeleteComment = async (commentId: number) => {
-  if (!activePostId.value) return;
-  if (!confirm(t('shared.community.confirm.deleteComment') as string)) return;
-  await communityStore.deleteComment(commentId, activePostId.value);
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentDeletedTitle') as string, message: t('shared.community.notify.commentDeletedMsg') as string })
-}
-
-const onDeleteCurrentPost = async () => {
-  if (!activePostId.value) return;
-  if (!confirm(t('shared.community.confirm.deletePost') as string)) return;
-  await communityStore.deletePost(activePostId.value);
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.postDeletedTitle') as string, message: t('shared.community.notify.postDeletedMsg') as string })
-  // 返回社区
-  window.history.back();
-}
 
 const editCurrent = reactive<{ visible: boolean; form: { title: string; category: string; content: string; allowComments: boolean } }>({
   visible: false,
@@ -421,14 +417,16 @@ const openEditCurrentPost = () => {
 
 const handleUpdateCurrentPost = async () => {
   if (!activePostId.value) return
-  await communityStore.updatePost(activePostId.value, {
+  const id = activePostId.value
+  const confirmed = await communityStore.updatePost(id, {
     title: editCurrent.form.title,
     // 提交给后端中文分类（由稳定 id -> 中文标签）
     category: categoryIdToLabel[editCurrent.form.category] || editCurrent.form.category,
     content: editCurrent.form.content,
     allowComments: editCurrent.form.allowComments,
   })
-  await communityStore.fetchPostById(activePostId.value)
+  if (!confirmed || commentsClosed || activePostId.value !== id) return
+  await communityStore.fetchPostById(id)
   await refreshMainAttachments()
   editCurrent.visible = false
 }
@@ -452,41 +450,66 @@ onMounted(async () => {
   const postId = routePostId.value;
   if (postId) {
     await communityStore.fetchPostById(postId);
-    await communityStore.fetchComments(postId, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value });
-    localComments.value = comments.value.slice();
-    await refreshMainAttachments();
+    if (commentsClosed) return;
+    await Promise.all([
+      readComments(1, commentOrderBy.value, postId),
+      refreshMainAttachments(),
+    ]);
   }
 });
 
 onUnmounted(() => {
+  commentsClosed = true;
+  ++commentsRead;
+  previewsClosed = true;
+  releasePreviews();
   currentPost.value = null;
   comments.value = [];
   attachments.value = [];
 });
 
-const changeCommentsPage = async (page: number) => {
-  if (!activePostId.value) return;
-  if (page < 1) return;
-  commentsPage.value = page;
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value });
+// 只在响应成功时推进页码；排序刷新可以取代旧请求。
+let requestedOrder: 'time' | 'hot' = 'time'
+async function readComments(page: number, order: 'time' | 'hot', postId = activePostId.value) {
+  if (!postId || commentsClosed) return
+  const read = ++commentsRead
+  const isCurrent = () => read === commentsRead && !commentsClosed
+  requestedOrder = order
+  commentsReading.value = true
+  try {
+    const rows = await communityStore.fetchComments(postId, { page, size: commentsSize.value, orderBy: order }, isCurrent)
+    if (!isCurrent()) return
+    if (!rows) {
+      failedCommentsRead.value = { postId, page, order }
+      return
+    }
+    commentsConfirmed.value = true
+    failedCommentsRead.value = null
+    localComments.value = page === 1 ? rows.slice() : [...localComments.value, ...rows]
+    commentsPage.value = page
+    commentOrderBy.value = order
+  } finally {
+    if (isCurrent()) {
+      commentsReading.value = false
+      requestedOrder = commentOrderBy.value
+    }
+  }
 }
 
-const loadMoreComments = async () => {
-  if (!activePostId.value) return;
-  if (commentsPage.value * commentsSize.value >= totalComments.value) return;
-  commentsPage.value += 1;
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value });
-  // 追加到本地列表
-  localComments.value = [...localComments.value, ...comments.value];
+const retryComments = () => {
+  const failed = failedCommentsRead.value
+  if (!failed || commentsReading.value || failed.postId !== activePostId.value) return
+  return readComments(failed.page, failed.order, failed.postId)
 }
 
-const setOrder = async (order: 'time' | 'hot') => {
-  if (!activePostId.value) return
-  if (commentOrderBy.value === order) return
-  commentOrderBy.value = order
-  commentsPage.value = 1
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value })
-  localComments.value = comments.value.slice()
+const loadMoreComments = () => {
+  if (commentsReading.value || commentsPage.value * commentsSize.value >= totalComments.value) return
+  return readComments(commentsPage.value + 1, commentOrderBy.value)
+}
+
+const setOrder = (order: 'time' | 'hot') => {
+  if (requestedOrder === order) return
+  return readComments(1, order)
 }
 
 const onTopDeleted = (id: number) => {
@@ -624,18 +647,30 @@ const isImageAttachment = (f: any) => {
   return mime.startsWith('image/') || ['png','jpg','jpeg','gif','webp','bmp'].includes(ext);
 };
 
-// 加载/刷新正文附件与预览
+// 只管理此详情页创建的 blob URL，不动下载链接或其他页面的预览。
+const previews = new Map<object, { url: string; retried: boolean }>();
+let previewListVersion = 0;
+let previewsClosed = false;
+const releasePreviews = () => {
+  for (const { url } of previews.values()) {
+    if (url) URL.revokeObjectURL(url);
+  }
+  previews.clear();
+};
+
 const refreshMainAttachments = async () => {
-  if (!currentPost.value) return;
-  if (!activePostId.value) return;
-  const files: any = await fileApi.getRelatedFiles('community_post', activePostId.value);
-  const list = (files?.data || files || []) as any[];
-  attachments.value = list;
-  // 为图片准备预览 URL（鉴权 blob）
+  const postId = activePostId.value;
+  if (previewsClosed || !currentPost.value || !postId) return;
+  const version = ++previewListVersion;
+  const files: any = await fileApi.getRelatedFiles('community_post', postId);
+  if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) return;
+  releasePreviews();
+  attachments.value = (files?.data || files || []) as any[];
   for (const f of attachments.value) {
-    if (isImageAttachment(f)) {
-      await loadPreview(f);
-    }
+    if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) break;
+    if (!isImageAttachment(f)) continue;
+    previews.set(f, { url: '', retried: false });
+    await loadPreview(f);
   }
 };
 
@@ -644,12 +679,24 @@ const onEmojiSelect = (emoji: string) => {
   newComment.value = (newComment.value || '') + emoji
 }
 
-const loadPreview = async (f: any) => {
+const loadPreview = async (f: any, decodeFailed = false) => {
+  const state = previews.get(f);
+  if (!state) return;
+  if (decodeFailed) {
+    if (!state.url) return;
+    URL.revokeObjectURL(state.url);
+    state.url = '';
+    f._previewUrl = '';
+    if (state.retried) return;
+    state.retried = true;
+  }
   try {
     const blob = await fileApi.getPreview(f.id);
-    f._previewUrl = URL.createObjectURL(blob);
+    if (previews.get(f) !== state) return;
+    state.url = URL.createObjectURL(blob);
+    f._previewUrl = state.url;
   } catch (_) {
-    f._previewUrl = '';
+    if (previews.get(f) === state) f._previewUrl = '';
   }
 };
 

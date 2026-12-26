@@ -62,18 +62,22 @@ export const notificationAPI = {
   },
 
   // 标记通知为已读
-  markAsRead: (notificationId: string): Promise<void> => {
-    return api.put(`/notifications/${notificationId}/read`)
+  markAsRead: async (notificationId: string): Promise<void> => {
+    const result = await api.put<{ code?: number; message?: string } | null>(`/notifications/${notificationId}/read`)
+    if (result?.code !== undefined && result.code !== 200) throw new Error(result.message || '标记已读失败')
   },
 
   // 全部标记为已读
-  markAllAsRead: (): Promise<void> => {
-    return api.put('/notifications/all/read')
+  markAllAsRead: async (): Promise<void> => {
+    // 无 data 的业务错误不会被通用拦截器解包，不能把 HTTP 200 当作写入成功。
+    const result = await api.put<{ code?: number; message?: string } | null>('/notifications/all/read')
+    if (result?.code !== undefined && result.code !== 200) throw new Error(result.message || '全部标记已读失败')
   },
 
   // 删除通知
-  deleteNotification: (notificationId: string): Promise<void> => {
-    return api.delete(`/notifications/${notificationId}`)
+  deleteNotification: async (notificationId: string): Promise<void> => {
+    const result = await api.delete<{ code?: number; message?: string } | null>(`/notifications/${notificationId}`)
+    if (result?.code !== undefined && result.code !== 200) throw new Error(result.message || '删除通知失败')
   },
 
   // 获取未读通知数量

@@ -34,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class TeacherStudentServiceImpl implements TeacherStudentService {
@@ -99,24 +100,12 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         Integer rank = null;
         Double percentile = null;
         if (avg != null) {
-            java.util.Set<Long> peerStudentIds = collectActiveStudentIdsByTeacher(teacherId);
+            java.util.Set<Long> peerStudentIds = new java.util.LinkedHashSet<>(enrollmentMapper.selectActivePeerIdsByTeacher(teacherId));
             peerStudentIds.add(studentId);
 
-            int higherCount = 0;
-            int totalRanked = 0;
-            for (Long peerStudentId : peerStudentIds) {
-                if (peerStudentId == null) {
-                    continue;
-                }
-                BigDecimal peerAverage = gradeMapper.calculateAverageScore(peerStudentId);
-                if (peerAverage != null) {
-                    totalRanked++;
-                    if (peerAverage.compareTo(avg) > 0) {
-                        higherCount++;
-                    }
-                }
-            }
-
+            List<Long> rankedIds = peerStudentIds.stream().filter(Objects::nonNull).toList();
+            int totalRanked = rankedIds.size();
+            int higherCount = countPeersAbove(rankedIds, avg);
             if (totalRanked > 0) {
                 rank = higherCount + 1;
                 percentile = totalRanked <= 1
@@ -216,21 +205,28 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             }
         }
 
-        List<CourseStudentBasicItem> items = new ArrayList<>();
+        int p = (page == null || page < 1) ? 1 : page;
+        int s = (size == null || size < 1) ? 10000 : size;
+        long offset = (long) (p - 1) * s;
+        long matched = 0;
+        String kw = keyword == null || keyword.trim().isEmpty() ? null : keyword.toLowerCase();
+        List<CourseStudentBasicItem> paged = new ArrayList<>();
         for (Enrollment enrollment : enrollments) {
             Long sid = enrollment.getStudentId();
             CourseRosterUser u = userById.get(sid);
             if (u == null) continue;
-            if (keyword != null && !keyword.trim().isEmpty()) {
+            if (kw != null) {
                 String name = u.nickname() != null ? u.nickname() : u.username();
                 String no = u.studentNo();
-                String kw = keyword.toLowerCase();
                 String nm = name == null ? "" : name.toLowerCase();
                 String sno = no == null ? "" : no.toLowerCase();
                 if (!nm.contains(kw) && !sno.contains(kw)) {
                     continue;
                 }
             }
+            // 所有匹配行都计入总数，只有本页构造展示数据；保留选课原始顺序。
+            long index = matched++;
+            if (index < offset || paged.size() >= s) continue;
             Double progress = firstEnrollmentByStudentId.get(sid).getProgress();
             String displayName;
             boolean hasCnName = (u.lastName() != null && !u.lastName().isBlank()) || (u.firstName() != null && !u.firstName().isBlank());
@@ -242,7 +238,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             } else {
                 displayName = u.username();
             }
-            items.add(CourseStudentBasicItem.builder()
+            paged.add(CourseStudentBasicItem.builder()
                     .studentId(sid)
                     .studentName(displayName)
                     .firstName(u.firstName())
@@ -257,18 +253,12 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                     .build());
         }
 
-        // 简单分页
-        int p = (page == null || page < 1) ? 1 : page;
-        int s = (size == null || size < 1) ? 10000 : size;
-        int from = (p - 1) * s;
-        int to = Math.min(from + s, items.size());
-        List<CourseStudentBasicItem> paged = from >= items.size() ? java.util.Collections.emptyList() : items.subList(from, to);
         fillRosterAverageGrades(courseId, paged);
 
         return CourseStudentBasicResponse.builder()
                 .courseId(course.id())
                 .courseTitle(course.title())
-                .total((long) items.size())
+                .total(matched)
                 .page(p)
                 .size(s)
                 .items(paged)
@@ -307,7 +297,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         java.time.LocalDateTime maxAccess = enrollmentMapper.selectLatestAccessTimeByStudentId(studentId);
 
         // 近一周学习总时长（分钟）
-        Long weeklyMinutes = lessonProgressMapper.calculateWeeklyStudyTime(studentId);
+        Long weeklySeconds = lessonProgressMapper.calculateWeeklyStudyTime(studentId);
+        Long weeklyMinutes = weeklySeconds == null ? null : TimeUnit.SECONDS.toMinutes(weeklySeconds);
 
         // 只展示本教师与学生共同课程中的章节；学生自己的最近学习接口仍保留原字段。
         List<TeacherStudentActivityResponse.RecentLessonDto> recentDtos =
@@ -659,22 +650,18 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         return list;
     }
 
-    private java.util.Set<Long> collectActiveStudentIdsByTeacher(Long teacherId) {
-        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
-        List<Long> teacherCourseIds = courseMapper.selectCourseIdsByTeacherId(teacherId);
-        if (teacherCourseIds == null || teacherCourseIds.isEmpty()) {
-            return ids;
-        }
-        for (Long courseId : teacherCourseIds) {
-            if (courseId == null) {
-                continue;
+    private int countPeersAbove(List<Long> rankedIds, BigDecimal average) {
+        int higher = 0;
+        for (int start = 0; start < rankedIds.size(); start += ROSTER_QUERY_BATCH_SIZE) {
+            List<Long> batch = rankedIds.subList(start, Math.min(start + ROSTER_QUERY_BATCH_SIZE, rankedIds.size()));
+            List<BigDecimal> scores = gradeMapper.selectPeerAverageScores(batch);
+            for (BigDecimal score : scores) {
+                if (score.compareTo(average) > 0) higher++;
             }
-            List<Long> studentIds = enrollmentMapper.findActiveStudentIdsByCourse(courseId);
-            if (studentIds != null) {
-                ids.addAll(studentIds);
-            }
+            // 原单人查询令无匹配成绩者均分为零；分组查询不会为这些学生返回行。
+            if (average.signum() < 0) higher += batch.size() - scores.size();
         }
-        return ids;
+        return higher;
     }
 
     private static double round2(double value) {

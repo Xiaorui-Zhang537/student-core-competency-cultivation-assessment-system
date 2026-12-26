@@ -182,12 +182,17 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     @Override
-    public PageResult<Notification> getUserNotifications(Long userId, String type, Integer page, Integer size) {
+    public PageResult<Notification> getUserNotifications(Long userId, String type, Boolean isRead, String priority, Integer page, Integer size) {
         logger.info("获取用户通知列表，用户ID: {}, 类型: {}", userId, type);
 
         int offset = (page - 1) * size;
-        List<Notification> notifications = notificationMapper.selectByRecipientWithPagination(userId, type, offset, size);
-        int total = notificationMapper.countByRecipient(userId, type);
+        List<Notification> notifications = notificationMapper.selectByRecipientWithPagination(userId, type, isRead, priority, offset, size);
+        // A short first page exhausts this single-table query. Preserve the old
+        // count path for full/later pages and out-of-range pagination arithmetic.
+        int rows = notifications.size();
+        boolean completeFirstPage = page == 1 && size > 0 && rows < size
+                && (long) rows + size - 1 <= Integer.MAX_VALUE;
+        int total = completeFirstPage ? rows : notificationMapper.countByRecipient(userId, type, isRead, priority);
 
         return PageResult.of(notifications, page, size, (long) total, (total + size - 1) / size);
     }
@@ -433,9 +438,7 @@ public class NotificationServiceImpl implements NotificationService {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
 
-        // 获取课程学生列表
-        List<User> students = userMapper.selectStudentsByCourseId(assignment.getCourseId());
-        List<Long> studentIds = students.stream().map(User::getId).toList();
+        List<Long> studentIds = userMapper.selectCourseNotificationRecipientIds(assignment.getCourseId());
 
         String title;
         String content = switch (type) {
@@ -470,9 +473,7 @@ public class NotificationServiceImpl implements NotificationService {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
 
-        // 获取课程学生列表
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
-        List<Long> studentIds = students.stream().map(User::getId).toList();
+        List<Long> studentIds = userMapper.selectCourseNotificationRecipientIds(courseId);
 
         String title;
         String content = switch (type) {
@@ -561,30 +562,24 @@ public class NotificationServiceImpl implements NotificationService {
     public Map<String, Object> getNotificationStats(Long userId) {
         logger.info("获取通知统计信息，用户ID: {}", userId);
 
+        // 所有类型分组都属于当前收件人；历史空类型计入总数，但不作为 byType 的键。
+        long groupedTotal = 0;
+        Map<String, Long> typeStats = new HashMap<>();
+        for (Map<String, Object> row : notificationMapper.countByRecipientGroupByType(userId)) {
+            long count = ((Number) row.get("count")).longValue();
+            groupedTotal += count;
+            Object type = row.get("type");
+            if (type != null) {
+                typeStats.put(String.valueOf(type), count);
+            }
+        }
+        int total = Math.toIntExact(groupedTotal);
+        int unreadCount = getUnreadCount(userId, null);
         Map<String, Object> stats = new HashMap<>();
-        
-        // 总通知数和未读数
-        Integer total = notificationMapper.countByRecipient(userId, null);
-        Integer unreadCount = getUnreadCount(userId, null); // Use cached method
-        
         stats.put("total", total);
         stats.put("unread", unreadCount);
         stats.put("read", total - unreadCount);
-        
-        // 按类型统计（XML 返回多行 map：{type, count}）
-        java.util.List<java.util.Map<String, Object>> rows = notificationMapper.countByRecipientGroupByType(userId);
-        java.util.Map<String, Long> typeStats = new java.util.HashMap<>();
-        if (rows != null) {
-            for (java.util.Map<String, Object> row : rows) {
-                Object t = row.get("type");
-                Object c = row.get("count");
-                if (t != null && c instanceof Number num) {
-                    typeStats.put(String.valueOf(t), num.longValue());
-                }
-            }
-        }
         stats.put("byType", typeStats);
-        
         return stats;
     }
 

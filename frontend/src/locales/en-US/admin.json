@@ -57,6 +57,7 @@
       "F": "F"
     },
     "console": {
+      "reportCountUnavailable": "The ability report count is unavailable.",
       "daysLabel": "Window",
       "dayOptions": {
         "d7": "7 days",
@@ -87,6 +88,7 @@
         "academic": "Academic grade"
       },
       "radarEmptyHint": "No effective ability assessments in the current window; showing baseline dimensions.",
+      "aiUsageUnavailable": "AI usage statistics are unavailable.",
       "aiUsageTitle": "AI usage ranking (visits)",
       "aiUsageSubtitle": "Top users by message count in last {days} days",
       "aiVisitsSeries": "Visits",
@@ -96,6 +98,8 @@
       "gradeLevelDist": "Grade level distribution",
       "userRoleDist": "User role distribution",
       "courseStatusDist": "Course status distribution",
+      "postCountsUnavailable": "Post status counts are unavailable.",
+      "noPosts": "No published, draft, or deleted posts.",
       "postStatusDist": "Post status distribution",
       "series": {
         "active": "Active",
@@ -104,6 +108,7 @@
       }
     },
     "people": {
+      "kpiUnavailable": "Unable to load the user count.",
       "hint": "One filter set for all tabs.",
       "gotoCourseGrades": "View grades by course",
       "tabSelectorLabel": "Person Type",
@@ -190,6 +195,8 @@
       }
     },
     "courses": {
+      "statsUnavailable": "Some course counts are unavailable.",
+      "assignmentsUnavailable": "Related assignments could not be loaded.",
       "statusLabel": "Status",
       "statusDistTitle": "Course status distribution",
       "statusDistSubtitle": "Totals are computed for current query (size=1).",

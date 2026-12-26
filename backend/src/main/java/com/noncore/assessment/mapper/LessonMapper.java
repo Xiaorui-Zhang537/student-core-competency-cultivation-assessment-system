@@ -45,7 +45,7 @@ public interface LessonMapper {
      * 分页查询章节
      */
     List<Lesson> selectLessonsWithPagination(@Param("courseId") Long courseId, 
-                                           @Param("offset") int offset, 
+                                           @Param("offset") long offset,
                                            @Param("size") Integer size);
 
     /**

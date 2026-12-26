@@ -87,7 +87,7 @@ class CommunityListLikesTest {
         var postMapper = stub(PostMapper.class, "selectDetailList", args -> posts);
         var commentMapper = stub(PostCommentMapper.class, null, args -> switch ((String) args[0]) {
             case "selectByPostId", "selectDetailList" -> comments;
-            case "selectLastByPostId" -> null;
+            case "selectLastByPostIds" -> List.of();
             default -> fail("Unexpected comment mapper call: " + args[0]);
         });
         var tagMapper = stub(TagMapper.class, "selectByPostIds", args -> List.of());

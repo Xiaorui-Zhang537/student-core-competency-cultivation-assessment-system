@@ -120,7 +120,9 @@
                 <th class="px-8 py-3 text-center w-14">
                   <input
                     type="checkbox"
-                    :checked="selectedStudents.length === filteredStudents.length"
+                    :checked="paginatedStudents.length > 0 && selectedStudents.length === paginatedStudents.length"
+                    :indeterminate="selectedStudents.length > 0 && selectedStudents.length < paginatedStudents.length"
+                    :disabled="paginatedStudents.length === 0"
                     @change="toggleSelectAll"
                     class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
                   />
@@ -443,6 +445,7 @@ import { useCourseStore } from '@/stores/course'
 import { useChatStore } from '@/stores/chat'
 // @ts-ignore shim for vue-i18n types in this project
 import { useI18n } from 'vue-i18n'
+import { downloadBlobAsFile } from '@/utils/download'
 import { debounce } from '@/shared/utils/debounce'
 import {
   formatRadarArea,
@@ -608,8 +611,8 @@ const fetchCourseStudents = async () => {
       averageGrade: i.averageGrade ?? undefined,
       activityLevel: i.activityLevel || 'medium',
       studyTime: i.studyTimePerWeek || 0,
-      lastActiveAt: i.lastActiveAt || new Date().toISOString(),
-      joinedAt: new Date().toISOString(),
+      // 名单接口允许最后活动为空，且不提供入课时间；不要用读取时刻冒充。
+      lastActiveAt: i.lastActiveAt ?? '',
       radarArea: i.radarArea ?? 0,
       radarClassification: i.radarClassification || 'D',
       dimensionScores: i.dimensionScores || {}
@@ -666,7 +669,8 @@ const filteredStudents = computed(() => {
   }
   // 排序
   const by = sortBy.value
-  if (arr.length < 2) return arr
+  // 活跃度已在服务端分页前排序；保留该页顺序，也保留同等级的先后顺序。
+  if (arr.length < 2 || by === 'activity') return arr
   if (by === 'lastActive' || by === 'joinDate') {
     const field = by === 'lastActive' ? 'lastActiveAt' : 'joinedAt'
     // 只解析各行时间一次，保留原比较器对相同或无效时间的处理。
@@ -691,6 +695,14 @@ const totalPages = computed(() => Math.max(1, Math.ceil((serverTotal.value || 0)
 const paginatedStudents = computed(() => {
   // 服务器已分页返回本页数据，这里仅做本地二次过滤（关键词/兜底）
   return filteredStudents.value
+})
+
+// 批量导出与全选都针对可见行；筛选或刷新后只保留仍在名单中的勾选。
+watch(paginatedStudents, rows => {
+  if (!selectedStudents.value.length) return
+  const visibleIds = new Set(rows.map(row => row.id))
+  const retained = selectedStudents.value.filter(id => visibleIds.has(id))
+  if (retained.length !== selectedStudents.value.length) selectedStudents.value = retained
 })
 
 const pageNumbers = computed(() => {
@@ -785,9 +797,10 @@ const buildStudentIdentifier = (user: any) => {
 }
 
 const formatRelativeTime = (timestamp: string) => {
-  const now = new Date()
+  if (!timestamp) return '--'
   const time = new Date(timestamp)
-  const diff = now.getTime() - time.getTime()
+  if (!Number.isFinite(time.getTime())) return '--'
+  const diff = Date.now() - time.getTime()
   const minutes = Math.floor(diff / 60000)
   const hours = Math.floor(minutes / 60)
   const days = Math.floor(hours / 24)
@@ -907,12 +920,7 @@ const exportStudentData = async (_studentId: string) => {
   ]
   const csv = `${headers.join(',')}\n${row.join(',')}\n`
   const blob = new Blob([csv], { type: 'text/csv;charset=UTF-8' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = `course_${courseId}_student_${_studentId}.csv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  downloadBlobAsFile(blob, `course_${courseId}_student_${_studentId}.csv`)
 }
 
 const removeStudent = async (studentId: string) => {
@@ -995,12 +1003,7 @@ const batchExport = async () => {
   ].join(','))
   const csv = `${headers.join(',')}\n${rows.join('\n')}\n`
   const blob = new Blob([csv], { type: 'text/csv;charset=UTF-8' })
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(blob)
-  link.download = `course_${courseId}_students_selected.csv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  downloadBlobAsFile(blob, `course_${courseId}_students_selected.csv`)
   uiStore.showNotification({ type: 'success', title: t('app.notifications.success.title') as string, message: `${selected.length} ${t('teacher.students.batch.export')}` })
 }
 
@@ -1047,12 +1050,7 @@ const exportData = async () => {
     if (progressFilter.value) params.progress = progressFilter.value
     const res: any = await teacherApi.exportCourseStudents(courseId, params)
     const blob = new Blob([res as any], { type: 'text/csv;charset=UTF-8' })
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(blob)
-    link.download = `course_${courseId}_students.csv`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    downloadBlobAsFile(blob, `course_${courseId}_students.csv`)
   } catch (e: any) {
     uiStore.showNotification({ type: 'error', title: t('teacher.students.export.failTitle'), message: e?.message || t('teacher.students.export.failMsg') })
   }
@@ -1160,6 +1158,7 @@ function scheduleRosterRefresh() {
 }
 
 watch(currentPage, () => {
+  selectedStudents.value = []
   scheduleRosterRefresh()
 })
 

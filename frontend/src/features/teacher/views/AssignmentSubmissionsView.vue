@@ -20,7 +20,7 @@
               variant="primary"
               @click="remindUnsubmitted"
               :loading="reminding"
-              :disabled="reminding || !stats || stats.unsubmittedCount === 0 || isPastDue"
+              :disabled="metadataUnavailable || reminding || !stats || stats.unsubmittedCount === 0 || isPastDue"
             >
               {{ t('teacher.submissions.actions.remindUnsubmitted') }}
             </Button>
@@ -75,13 +75,13 @@
     <div v-else>
       <card v-if="errorMessage" padding="md" tint="danger" class="text-center">
         <p class="mb-3">{{ errorMessage }}</p>
-         <Button variant="info" @click="fetch()">
+         <Button variant="info" @click="fetch(true)">
            <arrow-path-icon class="w-4 h-4 mr-2" />
            {{ t('teacher.submissions.retry') }}
          </Button>
       </card>
       <card v-if="rosterUnavailable && !errorMessage" padding="md" tint="warning" class="mb-3">
-        <div role="status">{{ t('teacher.submissions.rosterUnavailable') }}</div>
+        <div role="status">{{ metadataUnavailable ? t('teacher.submissions.metadataUnavailable') : t('teacher.submissions.rosterUnavailable') }}</div>
         <Button size="sm" variant="info" :disabled="rosterRetrying" @click="retryRoster">{{ t('teacher.submissions.retry') }}</Button>
       </card>
       <card v-if="!errorMessage && !rosterUnavailable && displayRows.length === 0" padding="md" tint="info" class="text-center text-gray-500">{{ t('teacher.submissions.empty') }}</card>
@@ -173,6 +173,7 @@ const loading = ref(true);
 const errorMessage = ref('');
 let activeView = true
 let loadVersion = 0
+const metadataUnavailable = ref(false)
 const rosterUnavailable = ref(false)
 const rosterRetrying = ref(false)
 const currentPage = ref(1);
@@ -280,6 +281,15 @@ async function retryRoster() {
   const version = loadVersion
   rosterRetrying.value = true
   try {
+    // 元数据失败不同于作业确实没有课程；仅补读缺失的依赖。
+    if (metadataUnavailable.value) {
+      const ok = await readAssignmentMetadata(version)
+      if (!ok || version !== loadVersion) return
+      if (!courseId.value) {
+        rosterUnavailable.value = false
+        return
+      }
+    }
     const roster = await loadCourseRoster()
     if (version === loadVersion && roster !== undefined) {
       students.value = roster
@@ -290,13 +300,17 @@ async function retryRoster() {
   }
 }
 
-async function fetch() {
+async function fetch(retryMissingMetadata = false) {
   if (!activeView) return
   const version = ++loadVersion
   rosterRetrying.value = false
   loading.value = true
   errorMessage.value = ''
   try {
+    if (retryMissingMetadata && metadataUnavailable.value) {
+      await readAssignmentMetadata(version)
+      if (version !== loadVersion) return
+    }
     const [res, newStats, roster, grades] = await Promise.all([
       submissionApi.getSubmissionsByAssignment(assignmentId, { page: 1, size: 1000 }),
       loadSubmissionStats(),
@@ -307,7 +321,7 @@ async function fetch() {
     const payload: any = (res as any)?.data ?? res
     const items = payload?.items ?? payload?.data ?? payload?.list ?? payload ?? []
     submissions.value = Array.isArray(items) ? items : []
-    rosterUnavailable.value = !!courseId.value && roster === undefined
+    rosterUnavailable.value = metadataUnavailable.value || (!!courseId.value && roster === undefined)
     if (roster !== undefined) students.value = roster
     if (grades !== undefined) gradesByStudent.value = grades
     if (newStats !== undefined) stats.value = newStats
@@ -464,24 +478,25 @@ function changePageSize() {
   currentPage.value = 1;
 }
 
-onMounted(async () => {
-  debouncedSearchText.value = String(searchText.value || '').trim().toLowerCase()
-  // 先获取作业信息以解析 courseId 用于面包屑
+async function readAssignmentMetadata(version: number) {
   try {
     const a: any = await assignmentApi.getAssignmentById(assignmentId)
+    if (!activeView || version !== loadVersion) return false
     courseId.value = a?.courseId ? String(a.courseId) : null
     courseTitle.value = a?.courseName || null
-    // 计算是否已过截止
-    try {
-      const dv = a?.dueDate || a?.dueAt
-      if (dv) {
-        const d = new Date(dv)
-        isPastDue.value = !isNaN(d.getTime()) && Date.now() > d.getTime()
-      } else {
-        isPastDue.value = false
-      }
-    } catch { isPastDue.value = false }
-  } catch {}
+    const dv = a?.dueDate || a?.dueAt
+    isPastDue.value = !!dv && Date.now() > new Date(dv).getTime()
+    metadataUnavailable.value = false
+    return true
+  } catch {
+    if (activeView && version === loadVersion) metadataUnavailable.value = true
+    return false
+  }
+}
+
+onMounted(async () => {
+  debouncedSearchText.value = String(searchText.value || '').trim().toLowerCase()
+  await readAssignmentMetadata(loadVersion)
   await fetch()
 });
 
@@ -492,7 +507,7 @@ onUnmounted(() => {
 })
 
 async function remindUnsubmitted() {
-  if (reminding.value) return
+  if (reminding.value || metadataUnavailable.value) return
   reminding.value = true
   try {
     const res = await assignmentApi.remindUnsubmitted(assignmentId)

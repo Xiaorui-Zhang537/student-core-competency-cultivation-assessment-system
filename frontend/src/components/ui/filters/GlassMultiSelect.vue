@@ -50,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount, type CSSProperties } from 'vue'
+import { computed, ref, watch, type CSSProperties } from 'vue'
 import Button from '@/components/ui/Button.vue'
 
 interface Option { label: string; value: string | number; disabled?: boolean }
@@ -96,8 +96,26 @@ const checkedMap = computed(() => {
   return m
 })
 
+// 多选时复用索引；字符串/数字代表同一键时仍取原列表中第一个选项。
+const optionsByKey = computed(() => {
+  const byKey = new Map<string, Option>()
+  for (const option of props.options) {
+    const key = String(option.value)
+    if (!byKey.has(key)) byKey.set(key, option)
+  }
+  return byKey
+})
+
 const displayValues = computed(() => {
-  return props.modelValue.map(v => ({ value: v, label: props.options.find(o => String(o.value)===String(v))?.label || String(v) }))
+  const values = props.modelValue
+  // 空选和单选不构建整页索引，单选仍可在首次命中时停止。
+  return values.map(value => {
+    const key = String(value)
+    const option = values.length === 1
+      ? props.options.find(o => String(o.value) === key)
+      : optionsByKey.value.get(key)
+    return { value, label: option?.label || key }
+  })
 })
 
 function computePos() {
@@ -155,17 +173,18 @@ const checkboxBoxStyle = (val: string | number): CSSProperties => {
   }
 }
 
-onMounted(() => {
+// Only an open menu needs global dismissal and position updates.
+watch(open, (isOpen, _, onCleanup) => {
+  if (!isOpen) return
   window.addEventListener('resize', onWindow, { passive: true })
   window.addEventListener('scroll', onWindow, { passive: true })
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onKeydown)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', onWindow)
-  window.removeEventListener('scroll', onWindow)
-  document.removeEventListener('click', onDocClick)
-  document.removeEventListener('keydown', onKeydown)
-})
+  onCleanup(() => {
+    window.removeEventListener('resize', onWindow)
+    window.removeEventListener('scroll', onWindow)
+    document.removeEventListener('click', onDocClick)
+    document.removeEventListener('keydown', onKeydown)
+  })
+}, { flush: 'sync' })
 </script>

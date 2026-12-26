@@ -4,38 +4,22 @@
 
 <mapper namespace="com.noncore.assessment.mapper.AdminDashboardMapper">
 
-    <select id="countUsersAll" resultType="long">
-        SELECT COUNT(1)
-        FROM users u
-        <if test="includeDeleted == false">
-            WHERE u.deleted = false
-        </if>
+    <select id="countOverviewUsers" resultType="com.noncore.assessment.mapper.AdminDashboardMapper$UserCounts">
+        SELECT COUNT(*) AS total,
+               COUNT(CASE WHEN role = 'student' THEN 1 END) AS students,
+               COUNT(CASE WHEN role = 'teacher' THEN 1 END) AS teachers,
+               COUNT(CASE WHEN role = 'admin' THEN 1 END) AS admins
+        FROM users
+        WHERE deleted = false
     </select>
 
-    <select id="countUsersByRole" resultType="long">
-        SELECT COUNT(1)
-        FROM users u
-        <where>
-            <if test="includeDeleted == false">
-                u.deleted = false
-            </if>
-            <if test="role != null and role != ''">
-                <if test="includeDeleted == false">
-                    AND
-                </if>
-                u.role = #{role}
-            </if>
-        </where>
-    </select>
-
-    <select id="countCoursesAll" resultType="long">
-        SELECT COUNT(1) FROM courses c WHERE c.deleted = false
-    </select>
-
-    <select id="countCoursesByStatus" resultType="long">
-        SELECT COUNT(1)
-        FROM courses c
-        WHERE c.deleted = false AND c.status = #{status}
+    <select id="countOverviewCourses" resultType="com.noncore.assessment.mapper.AdminDashboardMapper$CourseCounts">
+        SELECT COUNT(*) AS total,
+               COUNT(CASE WHEN status = 'draft' THEN 1 END) AS draft,
+               COUNT(CASE WHEN status = 'published' THEN 1 END) AS published,
+               COUNT(CASE WHEN status = 'archived' THEN 1 END) AS archived
+        FROM courses
+        WHERE deleted = false
     </select>
 
     <select id="countPostsAll" resultType="long">
@@ -52,14 +36,18 @@
         WHERE e.occurred_at &gt;= #{since}
     </select>
 
-    <select id="countGradesByLevel" resultType="long">
-        SELECT COUNT(1)
+    <select id="countOverviewGradeLevels" resultType="com.noncore.assessment.mapper.AdminDashboardMapper$GradeCounts">
+        SELECT COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'A' THEN 1 END) AS a,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'B' THEN 1 END) AS b,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'C' THEN 1 END) AS c,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'D' THEN 1 END) AS d,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'E' THEN 1 END) AS e,
+               COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'F' THEN 1 END) AS f
         FROM grades g
                  JOIN users u ON g.student_id = u.id
         WHERE g.deleted = 0
           AND u.deleted = 0
           AND u.role = 'student'
-          AND UPPER(TRIM(COALESCE(g.grade_level, ''))) = #{level}
     </select>
 
     <select id="abilityRadarOverview" resultType="map">
@@ -155,24 +143,19 @@
         ORDER BY d.sort_order ASC
     </select>
 
-    <select id="countAiConversationsSince" resultType="long">
-        SELECT COUNT(1)
+    <!-- 新会话只按创建时间算；活跃用户也包括在窗口内更新的旧会话。 -->
+    <select id="countConversationUsageSince" resultType="com.noncore.assessment.mapper.AdminDashboardMapper$ConversationCounts">
+        SELECT COUNT(CASE WHEN c.created_at &gt;= #{since} THEN 1 END) AS createdConversations,
+               COUNT(DISTINCT c.user_id) AS activeUsers
         FROM ai_conversations c
         WHERE c.deleted = 0
-          AND c.created_at &gt;= #{since}
+          AND (c.updated_at &gt;= #{since} OR c.created_at &gt;= #{since})
     </select>
 
     <select id="countAiMessagesSince" resultType="long">
         SELECT COUNT(1)
         FROM ai_messages m
         WHERE m.created_at &gt;= #{since}
-    </select>
-
-    <select id="countAiActiveUsersSince" resultType="long">
-        SELECT COUNT(DISTINCT c.user_id)
-        FROM ai_conversations c
-        WHERE c.deleted = 0
-          AND (c.updated_at &gt;= #{since} OR c.created_at &gt;= #{since})
     </select>
 
     <select id="aiUsageByUser" resultType="map">

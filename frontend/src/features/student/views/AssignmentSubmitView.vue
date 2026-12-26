@@ -19,19 +19,24 @@
           {{ pastDue ? (t('student.assignments.submit.readOnlyBannerDue') as string) : (t('student.assignments.submit.readOnlyBannerSubmitted') as string) }}
         </div>
 
+        <div v-if="draftState === 'loading'" role="status">{{ t('student.assignments.submit.loading') }}</div>
+        <div v-else-if="draftState === 'error' || draftState === 'filesError'" role="alert" class="flex items-center gap-3">
+          {{ t(draftState === 'filesError' ? 'student.assignments.submit.errors.attachmentReadFailed' : 'student.assignments.submit.errors.draftReadFailed') }}
+          <Button variant="outline" size="sm" @click="retryDraft">{{ t('common.retry') }}</Button>
+        </div>
         <!-- 中部：提交内容 + 上传附件 并排 -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <card tint="secondary">
             <template #header>
               <h2 class="text-xl font-semibold">{{ t('student.assignments.submit.contentTitle') }}</h2>
             </template>
-            <glass-textarea v-model="form.content" :rows="10" class="w-full" :disabled="readOnly" :placeholder="t('student.assignments.submit.contentPlaceholder') as string" />
+            <glass-textarea v-model="form.content" :rows="10" class="w-full" :disabled="readOnly || draftState !== 'ready'" :placeholder="t('student.assignments.submit.contentPlaceholder') as string" />
           </card>
           <card tint="info">
             <template #header>
               <h2 class="text-xl font-semibold">{{ t('student.assignments.submit.uploadTitle') }}</h2>
             </template>
-            <file-upload v-if="!readOnly"
+            <file-upload v-if="!readOnly && draftState === 'ready'"
               ref="attachmentPicker"
               :accept="'*'"
               :multiple="true"
@@ -48,7 +53,7 @@
               <div v-for="file in uploadedFiles" :key="file.id" class="flex justify-between items-center p-2 rounded glass-ultraThin glass-tint-secondary" v-glass="{ strength: 'ultraThin', interactive: false }">
                 <span>{{ (file as any).originalName || file.fileName }}</span>
                 <div class="flex items-center gap-2">
-                  <Button v-if="!readOnly" size="sm" variant="danger" @click="removeFile(file.id)">
+                  <Button v-if="!readOnly" size="sm" variant="danger" :disabled="draftState !== 'ready'" @click="removeFile(file.id)">
                     <template #icon>
                       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                     </template>
@@ -186,6 +191,7 @@ import { fileApi } from '@/api/file.api';
 import { gradeApi } from '@/api/grade.api';
 import { submissionApi } from '@/api/submission.api';
 import { lessonApi } from '@/api/lesson.api'
+import type { Submission } from '@/types/submission';
 import type { FileInfo } from '@/types/file';
 import { useUIStore } from '@/stores/ui';
 import FileUpload from '@/components/forms/FileUpload.vue'
@@ -279,10 +285,8 @@ const assignment = computed(() => {
   const detail = assignmentStore.selectedAssignment
   return detail && detailKey(detail.id) === detailId.value ? detail : null
 })
-const submission = computed(() => {
-    const assignmentId = route.params.id as string;
-    return submissionStore.submissions.get(assignmentId);
-});
+const submission = ref<Submission | null>(null);
+const draftState = ref<'loading' | 'ready' | 'error' | 'filesError'>('loading');
 
 // 课程作业（course_bound）默认无截止时间
 const isCourseBoundAssignment = computed(() => {
@@ -387,7 +391,7 @@ const displayGradedAt = computed(() => {
 const readOnly = computed(() => pastDue.value)
 
 // 禁用条件：加载或过期
-const disableActions = computed(() => submissionStore.loading || pastDue.value)
+const disableActions = computed(() => draftState.value !== 'ready' || submissionStore.loading || pastDue.value)
 
 // 归一化状态到前端显示语义（含被打回）
 const normalizeStatus = (raw?: string) => {
@@ -426,7 +430,7 @@ const statusText = (status: string | undefined) => {
 }
 
 const onFilesSelected = async (files: File[]) => {
-  if (!files || files.length === 0) return;
+  if (draftState.value !== 'ready' || !files?.length) return;
   const assignmentId = route.params.id as string;
   pendingUploadBatches.value += 1;
   let hadFailure = false;
@@ -452,6 +456,7 @@ const onFilesSelected = async (files: File[]) => {
 };
 
 const onFileRemoved = async (_file: File, _index: number) => {
+  if (draftState.value !== 'ready') return;
   // 保持与下方 removeFile 一致的行为：如果已上传过，调用删除接口
   try {
     const id = String((_file as any)?.id || (_file as any)?.fileId || '');
@@ -460,6 +465,7 @@ const onFileRemoved = async (_file: File, _index: number) => {
 };
 
 const removeFile = async (fileId: string | number) => {
+  if (draftState.value !== 'ready') return;
   const id = String(fileId);
   try {
     await fileApi.deleteFile(id);
@@ -471,17 +477,18 @@ const removeFile = async (fileId: string | number) => {
 };
 
 const handleSaveDraft = async () => {
+  if (disableActions.value) return;
   if (!form.content || !form.content.trim()) {
     uiStore.showNotification({ type: 'error', title: t('app.notifications.error.title') as string, message: (t('student.assignments.submit.errors.contentEmptyMsg') as string) || '请输入内容后再保存草稿' })
     return
   }
   const assignmentId = route.params.id as string;
   await submissionStore.saveDraft(assignmentId, form);
-  await submissionStore.fetchSubmissionForAssignment(assignmentId);
+  await refreshSubmission(assignmentId);
 };
 
 const handleSubmit = async () => {
-  if (isUploading.value || submissionStore.loading) return;
+  if (isUploading.value || disableActions.value) return;
   if (!form.content) {
     uiStore.showNotification({ type: 'error', title: t('student.assignments.submit.errors.contentEmptyTitle') as string, message: t('student.assignments.submit.errors.contentEmptyMsg') as string });
     return;
@@ -489,7 +496,9 @@ const handleSubmit = async () => {
   const assignmentId = route.params.id as string;
   const res = await submissionStore.submitAssignment(assignmentId, form);
   if (res) {
-    await submissionStore.fetchSubmissionForAssignment(assignmentId);
+    // A failed follow-up GET must not hide a successful submit response.
+    if (mountActive && matchesSubmission(res, assignmentId)) submission.value = res
+    await refreshSubmission(assignmentId);
   }
 };
 
@@ -540,9 +549,55 @@ onMounted(async () => {
     uiStore.showNotification({ type: 'error', title: i18nText('student.assignments.detail.notFoundTitle', '作业不存在'), message: i18nText('student.assignments.detail.notFoundMsg', '该作业可能已被删除或不可访问。') })
     return router.push('/student/assignments')
   }
-  await loadLessonBreadcrumbTitle()
+  // 普通入口无需等待面包屑标题；旧链接重定向时仍等待原页面退出。
+  const breadcrumbLoad = loadLessonBreadcrumbTitle()
+  if (resolvedId !== assignmentId) await breadcrumbLoad
   if (!mountActive) return
-  await submissionStore.fetchSubmissionForAssignment(resolvedId);
+  await loadDraft(resolvedId)
+});
+
+function matchesSubmission(row: Submission, id: string) {
+  return row.id != null && detailKey(row.assignmentId) === detailKey(id)
+    && (row.content == null || typeof row.content === 'string')
+}
+
+async function refreshSubmission(id: string) {
+  const result = await submissionStore.readSubmissionForAssignment(id)
+  if (!mountActive || !result) return false
+  const row = result.submission
+  if (row && !matchesSubmission(row, id)) return false
+  submission.value = row
+  return true
+}
+
+async function loadOwnFiles(submissionId: string) {
+  try {
+    const list = await fileApi.getRelatedFiles('submission', submissionId)
+    if (!mountActive || !Array.isArray(list) || list.some(file => !file?.id)) return false
+    if (list.length) {
+      uploadedFiles.value = list
+      form.fileIds = list.map(file => String(file.id))
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function retryDraft() {
+  if (draftState.value === 'error') return loadDraft(detailId.value)
+  if (draftState.value !== 'filesError' || !submission.value) return
+  draftState.value = 'loading'
+  const ok = await loadOwnFiles(String(submission.value.id))
+  if (mountActive) draftState.value = ok ? 'ready' : 'filesError'
+}
+
+async function loadDraft(resolvedId: string) {
+  draftState.value = 'loading'
+  if (!await refreshSubmission(resolvedId)) {
+    if (mountActive) draftState.value = 'error'
+    return
+  }
   if (!mountActive) return
 
   // 拉取教师附件
@@ -552,6 +607,7 @@ onMounted(async () => {
   } catch {}
 
   if (!mountActive) return
+  let filesReady = true
   if (submission.value) {
     form.content = (submission.value as any)?.content || '';
     const ids = (submission.value as any)?.fileIds;
@@ -564,18 +620,7 @@ onMounted(async () => {
       } catch {}
     }
     if (!mountActive) return
-    // 无 fileIds 或补充：直接按 submission 关联读取（确保刷新后也能看到附件）
-    try {
-      const sid = String((submission.value as any)?.id || '')
-      if (sid) {
-        const rel: any = await fileApi.getRelatedFiles('submission', sid)
-        const list: any[] = (rel?.data || rel || []) as any[]
-        if (Array.isArray(list) && list.length) {
-          uploadedFiles.value = list
-          form.fileIds = list.map((f: any) => String(f?.id || ''))
-        }
-      }
-    } catch {}
+    filesReady = await loadOwnFiles(String(submission.value.id))
   }
   if (!mountActive) return
   // 拉取成绩（用于判断是否被打回/重交截止，以及展示成绩）
@@ -601,6 +646,7 @@ onMounted(async () => {
   } catch {}
 
   if (!mountActive) return
+  draftState.value = filesReady ? 'ready' : 'filesError'
   // 拉取最新能力报告供展示（若存在）
   try {
     // 优先按上下文获取与本作业/提交关联的最新AI报告
@@ -641,7 +687,7 @@ onMounted(async () => {
       }
     }
   } catch {}
-});
+}
 
 async function loadLessonBreadcrumbTitle() {
   if (!isCourseBoundAssignment.value) return
@@ -650,9 +696,9 @@ async function loadLessonBreadcrumbTitle() {
   try {
     const res: any = await lessonApi.getLesson(lid)
     const row = (res?.data || res || {}) as any
-    lessonBreadcrumbTitle.value = String(row?.title || '').trim()
+    if (mountActive && courseBoundLessonId.value === lid) lessonBreadcrumbTitle.value = String(row?.title || '').trim()
   } catch {
-    lessonBreadcrumbTitle.value = ''
+    if (mountActive && courseBoundLessonId.value === lid) lessonBreadcrumbTitle.value = ''
   }
 }
 

@@ -186,6 +186,20 @@
         LIMIT 1
     </select>
 
+    <!-- 仅对当前页逐帖取一条，避免将整个评论历史传回服务层。 -->
+    <select id="selectLastByPostIds" resultMap="DetailResultMap">
+        SELECT <include refid="Detail_Column_List"/>
+        FROM posts p
+        JOIN post_comments c ON c.id = (
+            SELECT pc.id FROM post_comments pc
+            WHERE pc.post_id = p.id AND pc.deleted = false AND pc.status = 'published'
+            ORDER BY pc.created_at DESC LIMIT 1
+        )
+        LEFT JOIN users u ON c.author_id = u.id
+        WHERE p.id IN
+        <foreach collection="postIds" item="postId" open="(" separator="," close=")">#{postId}</foreach>
+    </select>
+
     <!-- 点赞/取消点赞 -->
     <update id="incrementLikes">
         UPDATE post_comments SET likes_count = likes_count + 1, updated_at = NOW() WHERE id = #{id}

@@ -57,6 +57,7 @@
       "F": "F"
     },
     "console": {
+      "reportCountUnavailable": "暂时无法获取能力报告总数。",
       "daysLabel": "时间窗口",
       "dayOptions": {
         "d7": "7天",
@@ -87,6 +88,7 @@
         "academic": "学业成绩"
       },
       "radarEmptyHint": "当前时间窗口暂无有效能力评估数据，已展示基础维度占位。",
+      "aiUsageUnavailable": "暂时无法获取 AI 使用统计。",
       "aiUsageTitle": "AI 使用排行（访问数）",
       "aiUsageSubtitle": "近 {days} 天按消息数 Top 用户",
       "aiVisitsSeries": "访问数",
@@ -96,6 +98,8 @@
       "gradeLevelDist": "成绩等级分布",
       "userRoleDist": "用户角色分布",
       "courseStatusDist": "课程状态分布",
+      "postCountsUnavailable": "暂时无法获取帖子状态统计。",
+      "noPosts": "已发布、草稿和已删除的帖子均为 0。",
       "postStatusDist": "帖子状态分布",
       "series": {
         "active": "活跃",
@@ -104,6 +108,7 @@
       }
     },
     "people": {
+      "kpiUnavailable": "暂时无法获取人员统计。",
       "hint": "同一套筛选应用到各 Tab",
       "gotoCourseGrades": "按课程查看成绩",
       "tabSelectorLabel": "人员类型",
@@ -190,6 +195,8 @@
       }
     },
     "courses": {
+      "statsUnavailable": "部分课程统计暂时无法获取。",
+      "assignmentsUnavailable": "关联作业暂时无法加载。",
       "statusLabel": "状态",
       "statusDistTitle": "课程状态分布",
       "statusDistSubtitle": "基于当前搜索条件（query）统计 totals，便于快速判断整体结构",

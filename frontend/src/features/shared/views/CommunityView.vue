@@ -99,7 +99,7 @@
               <template #left>
                 <div class="flex items-center gap-2 min-w-0">
                   <h2 class="text-base md:text-lg font-semibold text-base-content truncate">{{ currentCategoryName }}</h2>
-                  <span class="text-xs text-subtle whitespace-nowrap">{{ t('shared.community.list.total', { count: totalPosts }) }}</span>
+                  <span v-if="!listBusy && !postsError" class="text-xs text-subtle whitespace-nowrap">{{ t('shared.community.list.total', { count: totalPosts }) }}</span>
                   <span
                     v-if="selectedTopicTag"
                     class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-soft-primary text-strong ring-soft-primary"
@@ -136,7 +136,7 @@
             </filter-bar>
 
             <!-- Posts List -->
-            <div v-if="!loading && posts.length" class="space-y-4">
+            <div v-if="!listBusy && !postsError && posts.length" class="space-y-4">
               <div
                 v-for="post in posts"
                 :key="post.id"
@@ -185,6 +185,7 @@
                             variant="outline"
                             size="xs"
                             icon="delete"
+                            :disabled="deletingPosts.has(post.id)"
                             class="text-subtle"
                             @click.stop="onDeletePost(post.id)"
                           >
@@ -233,12 +234,20 @@
             </div>
 
             <!-- Loading State -->
-             <div v-if="loading" class="text-center py-12">
+             <div v-if="listBusy" class="text-center py-12">
               <p>{{ t('shared.community.detail.loading') }}</p>
             </div>
 
+            <error-state
+              v-else-if="postsError"
+              :title="t('common.error')"
+              :message="postsError"
+              :retry-label="t('common.retry')"
+              @retry="communityStore.retryPosts"
+            />
+
             <!-- Empty State -->
-            <div v-if="!loading && !posts.length" class="text-center py-12">
+            <div v-else-if="!posts.length" class="text-center py-12">
               <chat-bubble-left-icon class="w-16 h-16 text-gray-400 mx-auto mb-4" />
               <h3 class="text-lg font-medium text-base-content mb-2">{{ t('shared.community.list.emptyTitle') }}</h3>
               <p class="text-subtle mb-4">
@@ -251,7 +260,7 @@
             </div>
 
             <!-- Pagination -->
-            <div v-if="!loading && totalPosts > filterOptions.size" class="mt-6 flex justify-between items-center">
+            <div v-if="!listBusy && !postsError && totalPosts > filterOptions.size" class="mt-6 flex justify-between items-center">
                <span class="text-sm text-subtle">{{ t('shared.community.list.total', { count: totalPosts }) }}</span>
               <div class="flex space-x-1">
                 <Button size="sm" variant="outline" @click="changePage(filterOptions.page - 1)" :disabled="filterOptions.page === 1">{{ t('shared.community.list.prev') }}</Button>
@@ -263,8 +272,10 @@
       </div>
 
       <!-- Create Post Modal (GlassModal) -->
-      <glass-modal v-if="showCreatePostModal" :title="t('shared.community.modal.createTitle') as string" size="md" heightVariant="tall" @close="showCreatePostModal=false">
-        <form id="createPostForm" @submit.prevent="handleCreatePost" class="space-y-4">
+      <glass-modal v-if="showCreatePostModal" :title="t('shared.community.modal.createTitle') as string" size="md" heightVariant="tall" :show-close="!publishing" @close="closeCreatePost">
+        <form id="createPostForm" @submit.prevent="handleCreatePost">
+          <p v-if="createNotice" role="alert" class="mb-3 text-sm">{{ createNotice }}</p>
+          <fieldset class="space-y-4" :disabled="publishing || !!confirmedPostId" :inert="publishing || !!confirmedPostId">
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('shared.community.modal.title') }}</label>
               <glass-input v-model="newPost.title" :placeholder="t('shared.community.modal.title') as string" />
@@ -296,21 +307,23 @@
                 :upload-url="`${baseURL}/files/upload`"
                 :upload-headers="uploadHeaders"
                 :upload-data="postUploadData"
-                @upload-success="onPostUploadSuccess"
-                @upload-error="onPostUploadError"
+                :disabled="publishing || !!confirmedPostId"
+                @update:files="postFiles = [...$event]"
               />
             </div>
-          
+          </fieldset>
         </form>
         <template #footer>
-          <Button type="button" variant="secondary" @click="showCreatePostModal = false">{{ t('shared.community.modal.cancel') }}</Button>
-          <Button type="submit" form="createPostForm" variant="primary" :disabled="loading">{{ t('shared.community.modal.publish') }}</Button>
+          <Button type="button" variant="secondary" :disabled="publishing" @click="closeCreatePost">{{ t(confirmedPostId ? 'common.close' : 'shared.community.modal.cancel') }}</Button>
+          <Button type="submit" form="createPostForm" variant="primary" :disabled="publishing || (!confirmedPostId && listBusy)">{{ t(confirmedPostId ? 'shared.community.modal.retryAttachments' : 'shared.community.modal.publish') }}</Button>
         </template>
       </glass-modal>
 
       <!-- Edit Post Modal (GlassModal) -->
-      <glass-modal v-if="editModal.visible" :title="t('shared.community.modal.editTitle') as string" size="md" heightVariant="tall" @close="editModal.visible=false">
-        <form id="editPostForm" @submit.prevent="handleUpdatePost" class="space-y-4">
+      <glass-modal v-if="editModal.visible" :title="t('shared.community.modal.editTitle') as string" size="md" heightVariant="tall" :show-close="!savingEdit" @close="closeEditPost">
+        <form id="editPostForm" @submit.prevent="handleUpdatePost">
+          <p v-if="editUnconfirmed" role="alert" class="mb-3 text-sm">{{ t('shared.community.modal.editUnconfirmed') }}</p>
+          <fieldset class="space-y-4" :disabled="savingEdit" :inert="savingEdit">
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('shared.community.modal.title') }}</label>
               <glass-input v-model="editModal.form.title" />
@@ -341,11 +354,16 @@
                 :autoUpload="true"
                 :upload-url="`${baseURL}/files/upload`"
                 :upload-headers="uploadHeaders"
-                :upload-data="editUploadData"
-                @upload-success="onEditUploadSuccess"
+                :key="editFileVisit"
+                v-bind="editFileUpload"
                 @upload-error="onPostUploadError"
               />
-              <div v-if="editAttachments.length" class="mt-3">
+              <p v-if="editFilesState === 'loading'" role="status" class="mt-3 text-sm">{{ t('common.loading') }}</p>
+              <div v-else-if="editFilesState === 'error'" class="mt-3">
+                <p role="alert" class="text-sm">{{ t('shared.community.modal.editFilesUnavailable') }}</p>
+                <Button size="sm" type="button" variant="outline" @click="refreshEditAttachments()">{{ t('common.retry') }}</Button>
+              </div>
+              <div v-else-if="editAttachments.length" class="mt-3">
                 <h4 class="text-sm font-medium mb-2">{{ t('shared.community.modal.existingTitle') }}</h4>
                 <ul class="divide-y divide-gray-200 dark:divide-gray-700">
                   <li v-for="f in editAttachments" :key="f.id" class="py-2 flex items-center justify-between">
@@ -361,11 +379,11 @@
                 </ul>
               </div>
             </div>
-          
+          </fieldset>
         </form>
         <template #footer>
-          <Button type="button" variant="secondary" @click="editModal.visible = false">{{ t('shared.community.modal.cancel') }}</Button>
-          <Button type="submit" :disabled="loading" form="editPostForm" variant="primary">{{ t('shared.community.modal.save') }}</Button>
+          <Button type="button" variant="secondary" :disabled="savingEdit" @click="closeEditPost">{{ t('shared.community.modal.cancel') }}</Button>
+          <Button type="submit" :disabled="listBusy || savingEdit" form="editPostForm" variant="primary">{{ t('shared.community.modal.save') }}</Button>
         </template>
       </glass-modal>
 
@@ -386,7 +404,7 @@
         </div>
         <template #footer>
           <Button type="button" variant="secondary" @click="closeBlockModal">{{ t('common.cancel') || '取消' }}</Button>
-          <Button type="button" variant="danger" :disabled="!adminBlock.reason.trim() || loading" @click="confirmBlockPost">
+          <Button type="button" variant="danger" :disabled="!adminBlock.reason.trim() || listBusy" @click="confirmBlockPost">
             <shield-exclamation-icon class="w-4 h-4 mr-1" />
             {{ t('admin.moderation.confirmBlock') || '确认屏蔽' }}
           </Button>
@@ -397,7 +415,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue';
+import { ref, reactive, onMounted, onUnmounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useCommunityStore } from '@/stores/community';
@@ -418,6 +436,7 @@ import Badge from '@/components/ui/Badge.vue'
 import GlassSearchInput from '@/components/ui/inputs/GlassSearchInput.vue'
 import GlassTagsInput from '@/components/ui/inputs/GlassTagsInput.vue'
 import { resolveUserDisplayName } from '@/shared/utils/user'
+import ErrorState from '@/components/ui/ErrorState.vue'
 import FilterBar from '@/components/ui/filters/FilterBar.vue'
 
 import { useAuthStore } from '@/stores/auth';
@@ -438,7 +457,9 @@ import { useI18n } from 'vue-i18n'
 const { t, locale } = useI18n()
 
 
-const { posts, totalPosts, stats, hotTopics, activeUsers, loading } = storeToRefs(communityStore);
+const { posts, totalPosts, postsLoading, postsError, stats, hotTopics, activeUsers, loading } = storeToRefs(communityStore);
+// Keep mutation busy states while giving the current list request its own lifetime.
+const listBusy = computed(() => loading.value || postsLoading.value);
 const isAdminModeration = computed(() =>
   authStore.userRole === 'ADMIN' && String(route.path || '').startsWith('/admin/moderation/center')
 )
@@ -454,6 +475,11 @@ const safeStats = computed(() => ({
 }))
 
 const showCreatePostModal = ref(false);
+const publishing = ref(false);
+const confirmedPostId = ref<number | string>();
+const postFiles = ref<File[]>([]);
+const pendingUploads = ref<File[]>([]);
+const createNotice = ref('');
 const selectedTopicTag = ref('');
 const filterOptions = reactive<{ page: number; size: number; category: string; keyword: string; orderBy: 'latest' | 'hot' | 'comments' | 'likes' | 'views' }>({
   page: 1,
@@ -486,7 +512,9 @@ const adminBlock = reactive<{ visible: boolean; postId?: number; authorId?: numb
 const postUploader = ref();
 const postEditUploader = ref();
 const postUploadData = reactive<{ purpose: string; relatedId?: string | number }>({ purpose: 'community_post' });
-const editUploadData = reactive<{ purpose: string; relatedId?: string | number }>({ purpose: 'community_post' });
+const editFileVisit = ref(0)
+let editFileRead = 0
+const editFilesState = ref<'loading' | 'ready' | 'error'>('loading')
 const editAttachments = ref<any[]>([]);
 const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
@@ -589,7 +617,15 @@ const askAiForPost = (post: any) => {
   router.push({ ...target, query: { q: content } })
 }
 
+const savingEdit = ref(false)
+const editUnconfirmed = ref(false)
+const closeEditPost = () => {
+  if (!savingEdit.value) editModal.visible = false
+}
+
 const onEditPost = (post: any) => {
+  if (savingEdit.value) return
+  editUnconfirmed.value = false
   editModal.visible = true
   editModal.form.id = post.id
   editModal.form.title = post.title
@@ -598,86 +634,156 @@ const onEditPost = (post: any) => {
   editModal.form.content = post.content
   editModal.form.tags = Array.isArray(post.tags) ? post.tags.map((t:any)=> String(t.name || t)) : []
   editModal.form.allowComments = Boolean((post as any).allowComments ?? true)
-  editUploadData.relatedId = post.id
-  refreshEditAttachments(post.id)
+  ++editFileVisit.value
+  void refreshEditAttachments()
 }
 
 const handleUpdatePost = async () => {
-  if (!editModal.form.id) return
-  await communityStore.updatePost(editModal.form.id, {
-    title: editModal.form.title,
-    // 提交给后端中文分类（由稳定 id -> 中文标签）
-    category: categoryIdToLabel[editModal.form.category] || editModal.form.category,
-    content: editModal.form.content,
-    allowComments: editModal.form.allowComments,
-    tags: Array.isArray(editModal.form.tags) ? editModal.form.tags : [],
-  })
-  {
+  const { id, title, category, content, allowComments, tags } = editModal.form
+  if (!id || !editModal.visible || savingEdit.value || listClosed) return
+  savingEdit.value = true
+  editUnconfirmed.value = false
+  try {
+    const confirmed = await communityStore.updatePost(id, {
+      title, category: categoryIdToLabel[category] || category, content, allowComments,
+      tags: Array.isArray(tags) ? [...tags] : [],
+    })
+    if (listClosed) return
+    if (!confirmed) {
+      editUnconfirmed.value = true
+      return
+    }
+    editModal.visible = false
     const { useUIStore } = await import('@/stores/ui')
-    const ui = useUIStore()
-    ui.showNotification({ type: 'success', title: t('shared.community.notify.postUpdatedTitle') as string, message: t('shared.community.notify.postUpdatedMsg') as string })
+    if (listClosed) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.postUpdatedTitle'), message: t('shared.community.notify.postUpdatedMsg') })
+    // 与编辑前一致，回到首页；只重读已提交的筛选，不发送搜索框里的草稿。
+    filterOptions.page = 1
+    void communityStore.refreshPostsPage(1)
+  } finally {
+    savingEdit.value = false
   }
-  editModal.visible = false
-  applyFilters()
+}
+
+// 创建接口返回帖子，上传接口返回文件记录；空业务数据不是写入确认。
+const confirmedRecordId = (result: unknown): string | number | undefined => {
+  if (!result || typeof result !== 'object') return
+  if ('code' in result && result.code !== 200) return
+  const record = 'data' in result ? result.data : result
+  if (!record || typeof record !== 'object' || !('id' in record)) return
+  const { id } = record
+  if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return id
+  if (typeof id === 'string' && /^[1-9]\d*$/.test(id)) return id
+}
+
+const closeCreatePost = () => {
+  if (publishing.value) return
+  showCreatePostModal.value = false
+  createNotice.value = ''
+  postFiles.value = []
+  pendingUploads.value = []
+  if (confirmedPostId.value) {
+    // 只在附件处理完毕或用户明确关闭时刷新，列表包含最终确认的附件。
+    filterOptions.page = 1
+    void communityStore.refreshPostsPage(1)
+    confirmedPostId.value = undefined
+    delete postUploadData.relatedId
+    Object.assign(newPost, { title: '', content: '', tagsInput: '', tagSearch: '', selectedTags: [], category: 'study' })
+  }
 }
 
 const handleCreatePost = async () => {
-  const postData = {
-    title: newPost.title,
-    content: newPost.content,
-    // 提交给后端中文分类（由稳定 id -> 中文标签）
-    category: categoryIdToLabel[newPost.category] || newPost.category,
-    allowComments: true,
-    tags: Array.from(new Set([...(newPost.selectedTags || [])])),
-  };
-  
-  const created = await communityStore.createPost(postData);
-  if (created) {
-    const { useUIStore } = await import('@/stores/ui')
-    const ui = useUIStore()
-    ui.showNotification({ type: 'success', title: t('shared.community.notify.postCreatedTitle') as string, message: t('shared.community.notify.postCreatedMsg') as string })
-    const postId = (created as any)?.id || (created as any)?.data?.id;
-    if (postId && postUploader.value) {
-      postUploadData.relatedId = postId;
-      await postUploader.value.uploadFiles?.();
+  if (publishing.value || listClosed) return
+  publishing.value = true
+  createNotice.value = ''
+  let finished = false
+  try {
+    if (!confirmedPostId.value) {
+      const result = await communityStore.createPost({
+        title: newPost.title, content: newPost.content,
+        category: categoryIdToLabel[newPost.category] || newPost.category,
+        allowComments: true, tags: [...new Set(newPost.selectedTags)]
+      })
+      if (listClosed) return
+      const id = confirmedRecordId(result)
+      if (!id) {
+        createNotice.value = t('shared.community.modal.createUnconfirmed')
+        return
+      }
+      confirmedPostId.value = id
+      postUploadData.relatedId = id
+      pendingUploads.value = [...postFiles.value]
+      const { useUIStore } = await import('@/stores/ui')
+      if (listClosed) return
+      useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.postCreatedTitle'), message: t('shared.community.notify.postCreatedMsg') })
     }
-    showCreatePostModal.value = false;
-    newPost.title = '';
-    newPost.content = '';
-    newPost.tagsInput = '';
-    newPost.tagSearch = '';
-    newPost.selectedTags = [];
-    newPost.category = 'study';
-    applyFilters(); // Refresh list
+    // 仅重试尚未确认的附件，不再提交已发布的正文或已成功的文件。
+    const failed: File[] = []
+    for (const file of pendingUploads.value) {
+      if (listClosed) return
+      const unconfirmed = await postUploader.value.uploadFiles([file], (r: unknown) => !!confirmedRecordId(r))
+      if (unconfirmed.length) failed.push(file)
+    }
+    if (listClosed) return
+    pendingUploads.value = failed
+    if (failed.length) {
+      createNotice.value = t('shared.community.modal.attachmentsUnconfirmed', { names: failed.map(f => f.name).join(', ') })
+      return
+    }
+    finished = true
+  } finally {
+    publishing.value = false
+    if (finished) closeCreatePost()
   }
-};
+}
 
-const onPostUploadSuccess = () => {
-  // 可选：提示成功
-};
 const onPostUploadError = (msg: string) => {
   console.error('帖子附件上传失败:', msg);
 };
 
-const refreshEditAttachments = async (postId: number | string) => {
-  const res: any = await fileApi.getRelatedFiles('community_post', postId);
-  editAttachments.value = res?.data || res || [];
-};
+const isCurrentFileVisit = (visit: number) =>
+  !listClosed && editModal.visible && editFileVisit.value === visit
 
-const onEditUploadSuccess = async () => {
-  if (editModal.form.id) {
-    await refreshEditAttachments(editModal.form.id);
+const refreshEditAttachments = async () => {
+  const visit = editFileVisit.value
+  const id = editModal.form.id
+  if (!id || !isCurrentFileVisit(visit)) return
+  const read = ++editFileRead
+  const isCurrent = () => read === editFileRead && isCurrentFileVisit(visit)
+  editAttachments.value = []
+  editFilesState.value = 'loading'
+  try {
+    const result: unknown = await fileApi.getRelatedFiles('community_post', id)
+    if (!isCurrent()) return
+    const files = result && typeof result === 'object' && 'data' in result ? result.data : result
+    if (!Array.isArray(files)) throw new Error('Invalid attachment list')
+    editAttachments.value = files
+    editFilesState.value = 'ready'
+  } catch {
+    if (isCurrent()) editFilesState.value = 'error'
   }
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.attachmentUploadedTitle') as string, message: t('shared.community.notify.attachmentUploadedMsg') as string })
-};
+}
+
+// 锁定本次打开的帖子，多文件上传即使在编辑器关闭后结束，也不会改用下一帖的关联 ID。
+const editFileUpload = computed(() => {
+  const visit = editFileVisit.value
+  return {
+    uploadData: { purpose: 'community_post', relatedId: editModal.form.id },
+    onUploadSuccess: async () => {
+      if (!isCurrentFileVisit(visit)) return
+      await refreshEditAttachments()
+      const { useUIStore } = await import('@/stores/ui')
+      if (isCurrentFileVisit(visit)) useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.attachmentUploadedTitle'), message: t('shared.community.notify.attachmentUploadedMsg') })
+    },
+  }
+})
 
 const deleteEditAttachment = async (fileId: number | string) => {
-  if (!editModal.form.id) return;
-  await fileApi.deleteFile(String(fileId));
-  await refreshEditAttachments(editModal.form.id);
-};
+  const visit = editFileVisit.value
+  if (!isCurrentFileVisit(visit) || editFilesState.value !== 'ready') return
+  await fileApi.deleteFile(String(fileId))
+  if (isCurrentFileVisit(visit)) await refreshEditAttachments()
+}
 
 const downloadEditAttachment = async (f: any) => {
   await fileApi.downloadFile(f.id, f.originalName || f.fileName || `attachment_${f.id}`);
@@ -881,13 +987,34 @@ const onAdminDeletePost = async (post: any) => {
   }
 }
 
+const deletingPosts = reactive(new Set<number>())
+let listClosed = false
+onUnmounted(() => { listClosed = true })
+
 const onDeletePost = async (postId: number) => {
-  if (!confirm(t('shared.community.confirm.deletePost') as string)) return;
-  await communityStore.deletePost(postId);
-  {
+  if (deletingPosts.has(postId) || !confirm(t('shared.community.confirm.deletePost') as string)) return
+  deletingPosts.add(postId)
+  try {
+    const deleted = await communityStore.deletePost(postId, () => !listClosed)
+    if (!deleted || listClosed) return
     const { useUIStore } = await import('@/stores/ui')
-    const ui = useUIStore()
-    ui.showNotification({ type: 'success', title: t('shared.community.notify.postDeletedTitle') as string, message: t('shared.community.notify.postDeletedMsg') as string })
+    if (listClosed) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.postDeletedTitle') as string, message: t('shared.community.notify.postDeletedMsg') as string })
+    const { page, size } = filterOptions
+    // 已切换查询时，帖子不在当前页不代表它不在查询结果里；按已提交条件读取准确总数。
+    const reconcile = postsLoading.value || postsError.value || !deleted.removedFromPage
+    if (reconcile) {
+      await communityStore.refreshPostsPage(page)
+      if (listClosed || filterOptions.page !== page || postsLoading.value || postsError.value) return
+    }
+    const validPage = Math.min(page, Math.max(1, Math.ceil(totalPosts.value / size)))
+    const expectedRows = Math.min(size, Math.max(0, totalPosts.value - (validPage - 1) * size))
+    if (validPage !== page || (!reconcile && posts.value.length < expectedRows)) {
+      filterOptions.page = validPage
+      await communityStore.refreshPostsPage(validPage)
+    }
+  } finally {
+    deletingPosts.delete(postId)
   }
 }
 

@@ -3,6 +3,7 @@
     <page-header :title="t('notifications.detail.title') || t('shared.notifications.title') || '通知详情'" />
 
     <div v-if="loading" class="text-center text-gray-500 dark:text-gray-400 py-12">{{ t('notifications.loading') || '加载中...' }}</div>
+    <error-state v-else-if="detailFailed" :title="t('notifications.detail.loadFailed')" :retry-label="t('common.retry')" @retry="loadDetail" />
     <div v-else-if="!notification" class="text-center text-gray-500 dark:text-gray-400 py-12">{{ t('notifications.empty') || '暂无通知' }}</div>
 
     <div v-else class="space-y-4">
@@ -84,21 +85,24 @@
 
       <!-- 操作按钮 -->
       <div v-if="!notification.isRead" class="flex flex-wrap gap-3">
-        <Button variant="primary" size="sm" @click="markRead">
+        <Button variant="primary" size="sm" :disabled="markPending" @click="markRead">
           <svg class="w-4 h-4 mr-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
           {{ t('notifications.actions.markRead') || '标记已读' }}
         </Button>
+        <span v-if="markFailed" role="alert" class="self-center text-sm text-red-600">
+          {{ t('notifications.notify.markReadError') }}
+        </span>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, computed } from 'vue'
+import { onMounted, onBeforeUnmount, computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useNotificationsStore } from '@/stores/notifications'
 import { useChatStore } from '@/stores/chat'
-import { storeToRefs } from 'pinia'
+import ErrorState from '@/components/ui/ErrorState.vue'
 import { useI18n } from 'vue-i18n'
 import UserAvatar from '@/components/ui/UserAvatar.vue'
 import Button from '@/components/ui/Button.vue'
@@ -121,10 +125,12 @@ const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
 const notificationsStore = useNotificationsStore()
-const { currentNotification: notification, loading } = storeToRefs(notificationsStore)
+const loading = ref(true)
+const detailFailed = ref(false)
 const chatStore = useChatStore()
 
-const id = route.params.id as string
+const id = String(route.params.id)
+const notification = computed(() => String(notificationsStore.currentNotification?.id) === id ? notificationsStore.currentNotification : null)
 const base = computed(() => {
   const path = String(route.path || '')
   if (path.startsWith('/admin')) return '/admin'
@@ -134,9 +140,23 @@ const base = computed(() => {
 const isTeacher = computed(() => base.value === '/teacher')
 const isZh = computed(() => String(locale.value || '').toLowerCase().startsWith('zh'))
 
-onMounted(async () => {
-  await notificationsStore.fetchNotificationDetail(id)
-})
+let generation = 0
+let relatedNavigation = 0
+async function loadDetail() {
+  const request = ++generation
+  const isCurrent = () => request === generation && String(route.params.id) === id
+  loading.value = true
+  detailFailed.value = false
+  try {
+    await notificationsStore.fetchNotificationDetail(id, isCurrent)
+  } catch {
+    if (isCurrent()) detailFailed.value = true
+  } finally {
+    if (isCurrent()) loading.value = false
+  }
+}
+onMounted(loadDetail)
+onBeforeUnmount(() => { ++generation; ++relatedNavigation })
 
 // ---- 类型相关计算属性 ----
 const nType = computed(() => String(notification.value?.type || '').toLowerCase())
@@ -260,12 +280,27 @@ const formatDetailTime = (timestamp: string) => {
 }
 
 // ---- 操作 ----
-const markRead = async () => { await notificationsStore.markAsRead(id) }
-const goCenter = () => { router.push(`${base.value}/notifications`) }
+const markPending = ref(false)
+const markFailed = ref(false)
+const markRead = async () => {
+  if (markPending.value || !notification.value || notification.value.isRead || String(route.params.id) !== id) return
+  markPending.value = true
+  markFailed.value = false
+  try {
+    await notificationsStore.markAsRead(id)
+  } catch {
+    markFailed.value = true
+  } finally {
+    markPending.value = false
+  }
+}
+const goCenter = () => { ++relatedNavigation; router.push(`${base.value}/notifications`) }
 
 const goRelated = async () => {
   const n: any = notification.value
   if (!n) return
+  const intent = ++relatedNavigation
+  const origin = route.path
   const rt = String(n.relatedType || '').toLowerCase()
   const tp = String(n.type || '').toLowerCase()
 
@@ -325,7 +360,8 @@ const goRelated = async () => {
     } catch { return '' }
   }
 
-  switch (rt || tp) {
+  const kind = rt || tp
+  switch (kind) {
     case 'goal_deadline':
     case 'goal_overdue':
       if (base.value === '/student') {
@@ -340,16 +376,15 @@ const goRelated = async () => {
     case 'assignment_updated':
     case 'assignment_returned':
     case 'assignment_deadline':
-    case 'deadline_reminder': {
-      const aid = await resolveAssignmentId()
-      if (aid) { router.push(isTeacher.value ? `${base.value}/assignments/${aid}/submissions` : `${base.value}/assignments/${aid}/submit`); return }
-      break
-    }
+    case 'deadline_reminder':
     case 'grade':
     case 'grade_published': {
       const aid = await resolveAssignmentId()
+      // 只处理当前详情页最近一次点击，离开或重开后不再跳转。
+      if (intent !== relatedNavigation || route.path !== origin || !notification.value) return
       if (aid) { router.push(isTeacher.value ? `${base.value}/assignments/${aid}/submissions` : `${base.value}/assignments/${aid}/submit`); return }
-      router.push(`${base.value}/assignments`); return
+      if (kind === 'grade' || kind === 'grade_published') { router.push(`${base.value}/assignments`); return }
+      break
     }
     case 'course':
     case 'course_update':

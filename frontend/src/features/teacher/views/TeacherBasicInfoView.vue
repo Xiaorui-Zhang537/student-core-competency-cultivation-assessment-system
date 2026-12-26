@@ -16,7 +16,10 @@
         </page-header>
       </div>
 
-      <card padding="md" tint="info">
+      <ErrorState v-if="readState === 'error'" :title="t('teacher.profileBasic.loadFailed')"
+        :retry-label="t('common.retry')" @retry="loadProfile" />
+      <p v-else-if="!profile" role="status" class="text-center py-12">{{ t('common.loading') }}</p>
+      <card v-else padding="md" tint="info">
         <div class="flex items-center justify-between gap-4">
           <div class="min-w-0 flex items-center gap-4">
             <user-avatar :avatar="profile.avatar" :size="56" :rounded="true" :fit="'cover'" />
@@ -33,13 +36,13 @@
             </div>
             <div class="glass-badge px-3 py-2 justify-between">
               <span class="text-subtle">{{ t('shared.profile.fields.email') || '邮箱' }}</span>
-              <span class="font-semibold">{{ profile.emailVerified ? (t('shared.profile.status.verified') || '已验证') : (t('shared.profile.status.notVerified') || '未验证') }}</span>
+              <span class="font-semibold">{{ profile.emailVerified == null ? '-' : t(profile.emailVerified ? 'shared.profile.status.verified' : 'shared.profile.status.notVerified') }}</span>
             </div>
           </div>
         </div>
       </card>
 
-      <card padding="md" tint="secondary">
+      <card v-if="profile" padding="md" tint="secondary">
         <h3 class="text-lg font-semibold mb-4">{{ t('shared.profile.section.profileInfo') || '个人信息' }}</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div><label class="block text-sm font-medium mb-1">{{ t('shared.profile.fields.username') }}</label><p class="text-sm">{{ profile.username || '-' }}</p></div>
@@ -62,10 +65,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ChevronRightIcon } from '@heroicons/vue/24/outline'
+import type { UserProfileResponse } from '@/types/user'
+import ErrorState from '@/components/ui/ErrorState.vue'
 import { userApi } from '@/api/user.api'
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
@@ -75,36 +80,25 @@ import UserAvatar from '@/components/ui/UserAvatar.vue'
 const { t } = useI18n()
 const router = useRouter()
 
-const profile = reactive<any>({
-  username: '',
-  nickname: '',
-  email: '',
-  role: '',
-  emailVerified: false,
-  avatar: '',
-  firstName: '',
-  lastName: '',
-  gender: '',
-  mbti: '',
-  school: '',
-  subject: '',
-  teacherNo: '',
-  phone: '',
-  birthday: '',
-  country: '',
-  province: '',
-  city: '',
-  bio: '',
-})
+const profile = ref<UserProfileResponse | null>(null)
+const readState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
 function goEditProfile() {
   router.push('/teacher/profile')
 }
 
 async function loadProfile() {
-  const res: any = await userApi.getProfile()
-  const data = res?.data ?? res
-  Object.assign(profile, data || {})
+  if (readState.value === 'loading') return
+  readState.value = 'loading'
+  try {
+    const response: UserProfileResponse | { data: UserProfileResponse } = await userApi.getProfile()
+    const data = response && 'data' in response ? response.data : response
+    if (!data || typeof data.username !== 'string') throw new Error('Invalid profile response')
+    profile.value = data
+    readState.value = 'ready'
+  } catch {
+    readState.value = 'error'
+  }
 }
 
 onMounted(loadProfile)

@@ -5,6 +5,7 @@ import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.io.Resources;
 import org.apache.ibatis.mapping.Environment;
+import org.apache.ibatis.session.AutoMappingUnknownColumnBehavior;
 import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.session.SqlSessionFactoryBuilder;
 import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
@@ -33,6 +34,8 @@ class CourseRosterUsersTest {
                                              (8,'deleted','beta',NULL,NULL,NULL,NULL,TRUE,NULL)
                     """);
             var cfg = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
+            // A valid record projection must not fall through to unknown-property mapping.
+            cfg.setAutoMappingUnknownColumnBehavior(AutoMappingUnknownColumnBehavior.FAILING);
             String file = "mapper/UserMapper.xml";
             try (var in = Resources.getResourceAsStream(file)) {
                 new XMLMapperBuilder(in, cfg, file, cfg.getSqlFragments()).parse();

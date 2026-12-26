@@ -29,22 +29,21 @@ export const useCommunityStore = defineStore('community', () => {
   const loading = computed(() => uiStore.loading);
 
   // Actions
-  const fetchPosts = async (params: {
-    page?: number;
-    size?: number;
-    category?: string;
-    keyword?: string;
-    tag?: string;
-    orderBy?: 'latest' | 'popular' | 'hot' | 'comments' | 'likes' | 'views';
-  }) => {
+  type PostsQuery = Parameters<typeof communityApi.getPosts>[0];
+  const postsLoading = ref(false);
+  const postsError = ref<string | null>(null);
+  let postsRead = 0;
+  let lastPostsQuery: PostsQuery = {};
+  const fetchPosts = async (params: PostsQuery) => {
+    const read = ++postsRead;
+    lastPostsQuery = { ...params };
+    postsLoading.value = true;
+    postsError.value = null;
     // 兼容后端排序参数：将 popular 映射为 hot
     const orderBy = params?.orderBy === 'popular' ? 'hot' : params?.orderBy;
-    const response = await handleApiCall(
-      () => communityApi.getPosts({ ...params, orderBy }),
-      uiStore,
-      '获取帖子列表失败'
-    );
-    if (response) {
+    try {
+      const response = await communityApi.getPosts({ ...params, orderBy });
+      if (read !== postsRead) return;
       const data = response as unknown as PaginatedResponse<any>;
       // 字段兼容映射
       const normalizeAuthor = (obj: any) => {
@@ -76,6 +75,10 @@ export const useCommunityStore = defineStore('community', () => {
         } as Post
       });
       totalPosts.value = data.total;
+    } catch (e: any) {
+      if (read === postsRead) postsError.value = e?.response?.data?.message || e?.message || '获取帖子列表失败';
+    } finally {
+      if (read === postsRead) postsLoading.value = false;
     }
   };
 
@@ -114,18 +117,10 @@ export const useCommunityStore = defineStore('community', () => {
     }
   };
 
-  const createPost = async (data: PostCreationRequest) => {
-    const response = await handleApiCall(
-      () => communityApi.createPost(data),
-      uiStore,
-      '发布帖子失败'
-    );
-    if (response) {
-      await fetchPosts({}); // Refresh posts list
-    }
-    return (response as any)?.id ? response : { data: response };
-  };
-  
+  // 创建与列表刷新分别确认；读取失败不能触发再次发帖。
+  const createPost = (data: PostCreationRequest) =>
+    handleApiCall(() => communityApi.createPost(data), uiStore, '发布帖子失败');
+
   const toggleLikePost = async (id: number) => {
     const response = await handleApiCall(
       () => communityApi.likePost(id),
@@ -150,43 +145,41 @@ export const useCommunityStore = defineStore('community', () => {
     }
   };
 
-  const deletePost = async (postId: number) => {
-    const response = await handleApiCall(
-      () => communityApi.deletePost(postId),
-      uiStore,
-      '删除帖子失败'
-    );
-    if (response) {
-      posts.value = posts.value.filter(p => p.id !== postId);
-      if (currentPost.value?.id === postId) currentPost.value = null;
+  const deletePost = async (postId: number, isCurrent = () => true) => {
+    const deleted = await handleApiCall(async () => {
+      await communityApi.deletePost(postId);
+      // 删除接口成功时没有业务数据。
+      return true;
+    }, uiStore, '删除帖子失败');
+    if (!deleted || !isCurrent()) return null;
+    const remaining = posts.value.filter(p => p.id !== postId);
+    const removedFromPage = remaining.length < posts.value.length;
+    if (removedFromPage) {
+      posts.value = remaining;
+      totalPosts.value = Math.max(0, totalPosts.value - 1);
     }
+    if (currentPost.value?.id === postId) currentPost.value = null;
+    return { removedFromPage };
   }
 
   const updatePost = async (id: number, data: Partial<PostCreationRequest>) => {
     const response = await handleApiCall(
-      () => communityApi.updatePost(id, data as any),
+      () => communityApi.updatePost(id, data),
       uiStore,
       '编辑帖子失败'
     );
-    if (response) {
-      // 列表中同步更新
-      const idx = posts.value.findIndex(p => p.id === id)
-      if (idx >= 0) {
-        posts.value[idx] = { ...posts.value[idx], ...(response as any) }
-      }
-      if (currentPost.value?.id === id) {
-        currentPost.value = { ...(currentPost.value as any), ...(response as any) } as Post
-      }
-    }
+    // PUT 返回带 id 的 Post，不是完整列表行。仅确认本帖，由调用方重读列表。
+    const returnedId: unknown = response?.id;
+    return (typeof returnedId === 'string' || typeof returnedId === 'number') && String(returnedId) === String(id);
   }
 
-  const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }) => {
+  const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }, isCurrent = () => true) => {
     const response = await handleApiCall(
       () => communityApi.getCommentsByPostId(postId, params),
       uiStore,
       '获取评论失败'
     );
-    if (response) {
+    if (response && isCurrent()) {
       const data = response as unknown as PaginatedResponse<any>;
       const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true';
       const toNum = (v: any) => {
@@ -203,7 +196,9 @@ export const useCommunityStore = defineStore('community', () => {
           : undefined),
       })) as PostComment[];
       totalComments.value = data.total;
+      return comments.value;
     }
+    return null;
   };
 
   const toggleLikeComment = async (commentId: number) => {
@@ -219,26 +214,27 @@ export const useCommunityStore = defineStore('community', () => {
     return undefined
   }
 
-  const postComment = async (postId: number, content: string, parentId?: number) => {
+  const postComment = async (postId: number, content: string, parentId?: number, isCurrent = () => true) => {
     const response = await handleApiCall(
         () => communityApi.createComment(postId, content, parentId),
         uiStore,
         '发表评论失败'
     );
-    if (response) {
-        await fetchComments(postId, {}); // Refresh comments
-    }
+    if (!response) return false;
+    // 顶层编辑器会按当前排序刷新；回复另行刷新该节点和帖子计数。
+    if (parentId != null && isCurrent()) await fetchComments(postId, {}, isCurrent);
+    return true;
   };
 
-  const deleteComment = async (commentId: number, postId: number) => {
-    const response = await handleApiCall(
-      () => communityApi.deleteComment(commentId),
-      uiStore,
-      '删除评论失败'
-    );
-    if (response) {
-      await fetchComments(postId, {});
-    }
+  const deleteComment = async (commentId: number, postId: number, isCurrent = () => true) => {
+    const deleted = await handleApiCall(async () => {
+      await communityApi.deleteComment(commentId);
+      // 删除成功没有业务数据，不能用响应内容判断是否成功。
+      return true;
+    }, uiStore, '删除评论失败');
+    if (!deleted) return false;
+    if (isCurrent()) await fetchComments(postId, {}, isCurrent);
+    return true;
   }
 
   const fetchCommunityStats = async () => {
@@ -291,6 +287,10 @@ export const useCommunityStore = defineStore('community', () => {
     activeUsers,
     loading,
     fetchPosts,
+    postsLoading,
+    postsError,
+    retryPosts: () => fetchPosts(lastPostsQuery),
+    refreshPostsPage: (page: number) => fetchPosts({ ...lastPostsQuery, page }),
     fetchPostById,
     createPost,
     toggleLikePost,

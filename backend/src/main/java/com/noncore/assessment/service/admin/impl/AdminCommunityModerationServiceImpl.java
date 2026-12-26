@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * 管理员-社区治理服务实现。
@@ -45,7 +46,8 @@ public class AdminCommunityModerationServiceImpl implements AdminCommunityModera
         int s = Math.min(Math.max(1, size), 100);
         int offset = (p - 1) * s;
         List<Post> items = adminCommunityMapper.pagePosts(keyword, category, status, pinned, includeDeleted, offset, s);
-        long total = safe(adminCommunityMapper.countPosts(keyword, category, status, pinned, includeDeleted));
+        long total = pageTotal(p, s, items, () ->
+                adminCommunityMapper.countPosts(keyword, category, status, pinned, includeDeleted));
         int totalPages = (int) Math.ceil(total / (double) s);
         return PageResult.of(items, p, s, total, totalPages);
     }
@@ -74,7 +76,8 @@ public class AdminCommunityModerationServiceImpl implements AdminCommunityModera
         int s = Math.min(Math.max(1, size), 100);
         int offset = (p - 1) * s;
         List<PostComment> items = adminCommunityMapper.pageComments(postId, keyword, status, includeDeleted, offset, s);
-        long total = safe(adminCommunityMapper.countComments(postId, keyword, status, includeDeleted));
+        long total = pageTotal(p, s, items, () ->
+                adminCommunityMapper.countComments(postId, keyword, status, includeDeleted));
         int totalPages = (int) Math.ceil(total / (double) s);
         return PageResult.of(items, p, s, total, totalPages);
     }
@@ -94,8 +97,11 @@ public class AdminCommunityModerationServiceImpl implements AdminCommunityModera
         }
     }
 
-    private long safe(Long v) {
-        return v == null ? 0L : v;
+    private static long pageTotal(int page, int size, List<?> items, Supplier<Long> count) {
+        // 首屏未满已列出所有匹配记录；满页或后续页不能由行数推断总数。
+        if (page == 1 && items != null && items.size() < size) return items.size();
+        Long total = count.get();
+        return total != null ? total : 0L;
     }
 }
 

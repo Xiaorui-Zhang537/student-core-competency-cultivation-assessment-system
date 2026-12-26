@@ -24,7 +24,7 @@ outline: [2, 3]
 
 ## 示例
 ```ts
-// 我的通知（未读优先）
+// 我的通知（仅未读）
 const page = await notificationAPI.getMyNotifications({ page: 1, size: 20, isRead: false })
 
 // 标记已读/全部已读

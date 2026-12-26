@@ -80,28 +80,15 @@
             LIMIT #{limit}
     </select>
 
-    <select id="countCoursesByTeacher" resultType="long">
-        SELECT COUNT(1)
-        FROM courses c
-        WHERE c.teacher_id = #{teacherId}
-          AND c.deleted = false
-    </select>
-
-    <select id="countAssignmentsByTeacher" resultType="long">
-        SELECT COUNT(1)
-        FROM assignments a
-        WHERE a.teacher_id = #{teacherId}
-          AND a.deleted = false
-    </select>
-
-    <select id="countActiveEnrollmentsForTeacher" resultType="long">
-        SELECT COUNT(1)
-        FROM enrollments e
-        INNER JOIN courses c ON c.id = e.course_id
-        WHERE c.teacher_id = #{teacherId}
-          AND c.deleted = false
-          AND e.status = 'active'
+    <!-- Separate count scopes: assignments belong to their author; active enrollments belong to the teacher's courses. -->
+    <select id="getTeacherCounts" resultType="com.noncore.assessment.mapper.AdminPeopleMapper$TeacherCounts">
+        SELECT (SELECT COUNT(*) FROM courses c
+                WHERE c.teacher_id = #{teacherId} AND c.deleted = false) AS courses,
+               (SELECT COUNT(*) FROM assignments a
+                WHERE a.teacher_id = #{teacherId} AND a.deleted = false) AS assignments,
+               (SELECT COUNT(*) FROM enrollments e
+                INNER JOIN courses c ON c.id = e.course_id
+                WHERE c.teacher_id = #{teacherId} AND c.deleted = false AND e.status = 'active') AS activeEnrollments
     </select>
 
 </mapper>
-

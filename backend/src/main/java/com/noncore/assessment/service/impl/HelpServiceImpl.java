@@ -16,6 +16,7 @@ import com.noncore.assessment.service.HelpService;
 import com.noncore.assessment.service.NotificationService;
 import com.noncore.assessment.util.PageResult;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
@@ -113,6 +114,7 @@ public class HelpServiceImpl implements HelpService {
     }
 
     @Override
+    @Transactional
     public HelpArticle submitArticleFeedback(HelpArticleFeedback feedback) {
         if (feedback == null || feedback.getArticleId() == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
@@ -129,6 +131,7 @@ public class HelpServiceImpl implements HelpService {
     }
 
     @Override
+    @Transactional
     public HelpTicket createTicket(Long userId, String sourceRole, HelpTicketCreateRequest request) {
         String content = requireContent(request);
         String title = requireTitle(request == null ? null : request.getTitle());
@@ -170,6 +173,7 @@ public class HelpServiceImpl implements HelpService {
     }
 
     @Override
+    @Transactional
     public HelpTicketDetailResponse replyMyTicket(Long userId, String sourceRole, Long ticketId, String content) {
         HelpTicket ticket = helpMapper.selectTicketByIdAndUser(ticketId, userId);
         if (ticket == null) {
@@ -235,13 +239,16 @@ public class HelpServiceImpl implements HelpService {
                 offset,
                 safeSize
         );
-        long total = helpMapper.countTicketsForAdmin(
-                blankToNull(status),
-                blankToNull(channel),
-                blankToNull(priority),
-                blankToNull(normalizeRole(sourceRole)),
-                blankToNull(keyword)
-        );
+        // Only a short first page contains the entire filtered result.
+        long total = safePage == 1 && items != null && items.size() < safeSize
+                ? items.size()
+                : helpMapper.countTicketsForAdmin(
+                        blankToNull(status),
+                        blankToNull(channel),
+                        blankToNull(priority),
+                        blankToNull(normalizeRole(sourceRole)),
+                        blankToNull(keyword)
+                );
         int totalPages = safeSize == 0 ? 0 : (int) Math.ceil(total / (double) safeSize);
         return PageResult.of(items, safePage, safeSize, total, totalPages);
     }
