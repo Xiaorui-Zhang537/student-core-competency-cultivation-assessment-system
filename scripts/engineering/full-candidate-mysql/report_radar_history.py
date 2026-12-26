@@ -2,6 +2,7 @@
 import argparse
 import csv
 import io
+from urllib.parse import parse_qs
 from urllib.request import Request
 from pathlib import Path
 import shutil
@@ -198,6 +199,17 @@ def verify_notification_list_filters(port, db):
     assert db.sql(b"SELECT COUNT(*) FROM ability_goals WHERE student_id=900024;").strip() == "0"
     journey.BASE = f"http://127.0.0.1:{port}/api"
     token = journey.login("filterfixture", 900024, "student")
+    # Both reads in the original service share a repeatable-read snapshot on
+    # this fixture. Confirm the baseline context rather than assuming it.
+    assert db.sql(b"SELECT @@session.transaction_isolation, ENGINE FROM information_schema.TABLES "
+                  b"WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='notifications';").strip() == "REPEATABLE-READ\tInnoDB"
+
+    def notification_selects(before):
+        changes = difference(before, snapshot(db))
+        shapes = [(" ".join(sql.replace("`", "").upper().split()), values[0])
+                  for sql, values in changes.values()]
+        return [(sql, n) for sql, n in shapes if " FROM NOTIFICATIONS " in sql]
+
     for query, ids, total, pages in (
             ("", [910007, 910004, 910003, 910002, 910001], 5, 1),
             ("isRead=false", [910007, 910004, 910003, 910001], 4, 1),
@@ -207,15 +219,27 @@ def verify_notification_list_filters(port, db):
             ("type=course&isRead=false&priority=high&size=1&page=1", [910004], 2, 2),
             ("type=course&isRead=false&priority=high&size=1&page=2", [910001], 2, 2),
             ("type=course&isRead=false&priority=high&size=1&page=3", [], 2, 2),
+            ("size=5&page=1", [910007, 910004, 910003, 910002, 910001], 5, 1),
+            ("size=3&page=2", [910002, 910001], 5, 2),
             ("type=course&isRead=true&priority=low", [], 0, 0)):
+        before = snapshot(db)
         data = journey.api("/notifications/my" + ("?" + query if query else ""), token)
         assert [int(n["id"]) for n in data["items"]] == ids, query
         assert (data["total"], data["totalPages"]) == (total, pages), query
+        params = parse_qs(query)
+        page, size = int(params.get("page", ["1"])[0]), int(params.get("size", ["20"])[0])
+        assert (data["page"], data["size"], data["hasNext"], data["hasPrevious"]) == (
+            page, size, page < pages, page > 1), query
+        reads = notification_selects(before)
+        wants_count = int(page != 1 or len(ids) == size)
+        assert sum(n for sql, n in reads if " ORDER BY " in sql) == 1, (query, reads)
+        assert sum(n for sql, n in reads if sql.startswith("SELECT COUNT")) == wants_count, (query, reads)
+        assert sum(n for _, n in reads) == 1 + wants_count, (query, reads)
         for row in data["items"]:
             if int(row["id"]) == 910007:
                 assert row["isRead"] is False and row["priority"] == "normal"
     assert db.sql(b"SELECT COUNT(*) FROM notifications WHERE user_id=900024;").strip() == "6"
-    print("PASS native notification filters: read, priority, combined pages, empty result and scoped totals")
+    print("PASS native notification filters: unchanged scoped pages; partial/empty first page 1 SELECT, full/later pages 2")
 
     # Reuse the same isolated account. NULL is_read is not counted by the
     # existing unread counter, even though it is shown as unread on list rows.
@@ -223,11 +247,8 @@ def verify_notification_list_filters(port, db):
     for cold in (True, False):
         before = snapshot(db)
         result = journey.api("/notifications/stats", token)
-        changes = difference(before, snapshot(db))
+        notification_reads = notification_selects(before)
         assert result == expected, result
-        shapes = [(" ".join(sql.replace("`", "").upper().split()), values[0])
-                  for sql, values in changes.values()]
-        notification_reads = [(sql, n) for sql, n in shapes if " FROM NOTIFICATIONS " in sql]
         assert sum(n for sql, n in notification_reads if " GROUP BY " in sql) == 1, notification_reads
         assert sum(n for sql, n in notification_reads if "IS_READ" in sql) == int(cold), notification_reads
         assert sum(n for _, n in notification_reads) == 1 + int(cold), notification_reads
