@@ -5,8 +5,12 @@
     </div>
 
     <div class="mt-4 space-y-6">
-      <loading-overlay v-if="statsLoading" :text="String(t('common.loading') || '加载中…')" />
-      <admin-kpi-row v-else :items="statsKpis" />
+      <loading-overlay v-if="stats?.initialLoading" :text="String(t('common.loading'))" />
+      <admin-kpi-row v-else-if="stats" :items="statsKpis" />
+      <div v-if="stats && !stats.initialLoading && failedKeys.length" role="status" class="flex items-center gap-2 text-sm">
+        <span>{{ t('admin.courses.statsUnavailable') }}</span>
+        <Button size="sm" variant="outline" @click="retryStats">{{ t('common.retry') }}</Button>
+      </div>
       <!-- filters (under KPI cards) -->
       <filter-bar tint="secondary" align="center" :dense="false" class="rounded-full h-19">
         <template #left>
@@ -196,41 +200,50 @@ const difficultyOptions = computed(() => ([
   { label: String(t('shared.course.difficultyMap.advanced') || 'advanced'), value: 'advanced' },
 ]))
 
-const statsLoading = ref(false)
-const stats = ref<{ total: number; draft: number; published: number; archived: number }>({ total: 0, draft: 0, published: 0, archived: 0 })
+const statKeys = ['total', 'draft', 'published', 'archived'] as const
+type StatKey = typeof statKeys[number]
+type StatScope = {
+  initialLoading: boolean
+  query?: string
+  difficulty?: string
+  totals: Partial<Record<StatKey, number>>
+  failed: Set<StatKey>
+}
+const stats = ref<StatScope | null>(null)
+const failedKeys = computed(() => [...(stats.value?.failed || [])])
+const statsKpis = computed(() => [
+  { label: t('admin.kpi.totalCourses'), value: stats.value?.totals.total ?? '-', tint: 'info' as const, icon: AcademicCapIcon },
+  { label: t('admin.courseStatus.draft'), value: stats.value?.totals.draft ?? '-', tint: 'secondary' as const, icon: PencilSquareIcon },
+  { label: t('admin.courseStatus.published'), value: stats.value?.totals.published ?? '-', tint: 'success' as const, icon: CheckBadgeIcon },
+  { label: t('admin.courseStatus.archived'), value: stats.value?.totals.archived ?? '-', tint: 'warning' as const, icon: ArchiveBoxIcon },
+])
 
-const statsKpis = ref<any[]>([])
-
-// 列表及其统计共用一次加载的版本号，避免 A → B → A 时旧响应重新生效。
 let loadVersion = 0
 let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
-async function reloadStats(version: number, q?: string, diff?: string) {
-  statsLoading.value = true
+async function loadStat(scope: StatScope, key: StatKey) {
+  scope.failed.delete(key)
   try {
-    const [total, draft, published, archived] = await Promise.all([
-      counts.countCourses({ query: q, difficulty: diff }),
-      counts.countCourses({ query: q, difficulty: diff, status: 'draft' }),
-      counts.countCourses({ query: q, difficulty: diff, status: 'published' }),
-      counts.countCourses({ query: q, difficulty: diff, status: 'archived' }),
-    ])
-    if (version !== loadVersion) return
-    stats.value = { total, draft, published, archived }
-    statsKpis.value = [
-      { label: t('admin.kpi.totalCourses') || '课程总数', value: total, tint: 'info', icon: AcademicCapIcon },
-      { label: t('admin.courseStatus.draft') || 'draft', value: draft, tint: 'secondary', icon: PencilSquareIcon },
-      { label: t('admin.courseStatus.published') || 'published', value: published, tint: 'success', icon: CheckBadgeIcon },
-      { label: t('admin.courseStatus.archived') || 'archived', value: archived, tint: 'warning', icon: ArchiveBoxIcon },
-    ]
+    const count = await counts.countCourses({
+      query: scope.query, difficulty: scope.difficulty, status: key === 'total' ? undefined : key,
+    })
+    if (scope === stats.value) scope.totals[key] = count
   } catch {
-    if (version !== loadVersion) return
-    // KPI 失败不阻塞列表
-    statsKpis.value = [
-      { label: t('admin.kpi.totalCourses') || '课程总数', value: '-', tint: 'info', icon: AcademicCapIcon },
-    ]
-  } finally {
-    if (version === loadVersion) statsLoading.value = false
+    if (scope === stats.value) scope.failed.add(key)
   }
+}
+
+function reloadStats(query?: string, difficulty?: string) {
+  stats.value = { query, difficulty, initialLoading: true, totals: {}, failed: new Set() }
+  const scope = stats.value
+  void Promise.all(statKeys.map(key => loadStat(scope, key))).then(() => {
+    if (scope === stats.value) scope.initialLoading = false
+  })
+}
+
+function retryStats() {
+  const scope = stats.value
+  if (scope) failedKeys.value.forEach(key => { void loadStat(scope, key) })
 }
 
 function normalizeStatus(v: any): string {
@@ -281,10 +294,9 @@ async function reload() {
     total.value = Number(res?.total || 0)
     totalPages.value = Number(res?.totalPages || 1)
     // 课程概览卡片：按当前 query 维度统计（不受 status filter 影响）
-    void reloadStats(version, q, diff)
+    reloadStats(q, diff)
   } catch (e: any) {
     if (version !== loadVersion) return
-    statsLoading.value = false
     error.value = e?.message || 'Failed to load'
   } finally {
     if (version === loadVersion) loading.value = false
@@ -296,8 +308,7 @@ watch([query, status, difficulty], ([q, , diff], [oldQ, , oldDiff]) => {
   loadVersion++
   loading.value = true
   if (q !== oldQ || diff !== oldDiff) {
-    statsKpis.value = []
-    statsLoading.value = false
+    stats.value = null
   }
   page.value = 1
   clearTimeout(debounceTimer)
@@ -305,6 +316,7 @@ watch([query, status, difficulty], ([q, , diff], [oldQ, , oldDiff]) => {
 }, { flush: 'sync' })
 
 onBeforeUnmount(() => {
+  stats.value = null
   loadVersion++
   clearTimeout(debounceTimer)
 })

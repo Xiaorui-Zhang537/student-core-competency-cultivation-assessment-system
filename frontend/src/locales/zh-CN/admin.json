@@ -194,6 +194,7 @@
       }
     },
     "courses": {
+      "statsUnavailable": "部分课程统计暂时无法获取。",
       "assignmentsUnavailable": "关联作业暂时无法加载。",
       "statusLabel": "状态",
       "statusDistTitle": "课程状态分布",

@@ -194,6 +194,7 @@
       }
     },
     "courses": {
+      "statsUnavailable": "Some course counts are unavailable.",
       "assignmentsUnavailable": "Related assignments could not be loaded.",
       "statusLabel": "Status",
       "statusDistTitle": "Course status distribution",
