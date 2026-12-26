@@ -330,6 +330,8 @@ def main():
                    help="verify filtered notification pages on a synthetic recipient with no goals")
     p.add_argument("--verify-admin-overview", action="store_true",
                    help="check dashboard user and course counts against their original predicates")
+    p.add_argument("--verify-admin-ai-usage", action="store_true",
+                   help="verify read-only AI usage summary counts on the disposable classroom")
     args = p.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-radar-") as tmp:
@@ -375,6 +377,9 @@ def main():
                     verify_notification_list_filters(port, db)
                 if args.verify_admin_overview:
                     verify_admin_overview(port, db)
+                if args.verify_admin_ai_usage:
+                    import admin_ai_usage_counts
+                    admin_ai_usage_counts.verify(port, db)
         finally:
             db.close()
     print("PASS mixed radar baseline with exact role/cache/CSV parity")
