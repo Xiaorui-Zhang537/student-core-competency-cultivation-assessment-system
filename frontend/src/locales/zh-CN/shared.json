@@ -267,6 +267,7 @@
         "order": "排序：",
         "orderTime": "按时间",
         "orderHot": "按热度",
+        "replyLoadFailed": "暂时无法加载回复。",
         "more": "加载更多",
         "page": "第 {page} 页",
         "total": "共 {count} 条",

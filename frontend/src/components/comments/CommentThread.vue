@@ -128,7 +128,7 @@
       </div>
 
       <!-- 子评论列表（递归） -->
-      <div class="mt-4 pl-4 border-l border-gray-200 dark:border-gray-600" v-if="replies.items.length">
+      <div class="mt-4 pl-4 border-l border-gray-200 dark:border-gray-600" v-if="replies.items.length || failedReplyRead">
         <CommentThread
           v-for="rc in replies.items"
           :key="rc.id"
@@ -138,7 +138,11 @@
           :post-title="props.postTitle"
           @deleted="handleChildDeleted"
         />
-        <Button v-if="replies.items.length < replies.total" variant="ghost" size="sm" class="mt-3" :disabled="repliesLoading" @click="loadMoreReplies">{{ t('shared.community.detail.more') }}</Button>
+        <div v-if="failedReplyRead" class="mt-3 flex items-center gap-2">
+          <span role="status" class="text-sm text-subtle">{{ t('shared.community.detail.replyLoadFailed') }}</span>
+          <Button variant="ghost" size="sm" :disabled="repliesLoading" @click="retryReplies">{{ t('common.retry') }}</Button>
+        </div>
+        <Button v-else-if="replies.items.length < replies.total" variant="ghost" size="sm" class="mt-3" :disabled="repliesLoading" @click="loadMoreReplies">{{ t('shared.community.detail.more') }}</Button>
       </div>
     </div>
   </div>
@@ -212,6 +216,7 @@ const postingReply = ref(false)
 const deletingSelf = ref(false)
 const replies = ref<{ items: any[]; page: number; size: number; total: number }>({ items: [], page: 0, size: 10, total: 0 })
 const repliesLoading = ref(false)
+const failedReplyRead = ref<{ reset: boolean; page: number } | null>(null)
 let replyRead = 0
 let disposed = false
 const safeLikeCount = computed(() => {
@@ -265,13 +270,12 @@ const submitReply = async () => {
   }
 }
 
-const loadReplies = async (reset = false) => {
+const loadReplies = async (reset = false, nextPage = reset ? 1 : replies.value.page + 1) => {
   // 每个评论独立分页；刷新第一页时，先前分页的结果不能再追加。
   if (disposed || (!reset && repliesLoading.value)) return
   const request = ++replyRead
   repliesLoading.value = true
   try {
-    const nextPage = reset ? 1 : replies.value.page + 1
     const { communityApi } = await import('@/api/community.api')
     if (request !== replyRead) return
     const res = await communityApi.getCommentsByPostId(props.postId, { page: nextPage, size: replies.value.size, parentId: props.comment.id })
@@ -293,11 +297,17 @@ const loadReplies = async (reset = false) => {
       size: replies.value.size,
       total
     }
-  } catch (error) {
-    if (request === replyRead) throw error
+    failedReplyRead.value = null
+  } catch {
+    if (request === replyRead) failedReplyRead.value = { reset, page: nextPage }
   } finally {
     if (request === replyRead) repliesLoading.value = false
   }
+}
+
+const retryReplies = () => {
+  const failed = failedReplyRead.value
+  if (failed && !repliesLoading.value) return loadReplies(failed.reset, failed.page)
 }
 
 const loadMoreReplies = async () => {
