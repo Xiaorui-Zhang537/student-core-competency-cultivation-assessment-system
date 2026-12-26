@@ -270,6 +270,7 @@
         "order": "Order:",
         "orderTime": "By Time",
         "orderHot": "By Hot",
+        "postLoadFailed": "Could not load this post.",
         "attachmentDownloadFailed": "Could not download this file.",
         "attachmentListLoadFailed": "Could not load attachments.",
         "commentsLoadFailed": "Could not load comments.",
