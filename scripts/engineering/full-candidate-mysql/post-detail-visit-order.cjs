@@ -48,7 +48,10 @@ async function run(b,role,scenario) {
       // getPostDetail returns success(null) for a missing row; non_null serialization omits data.
       const shaped = {mismatch:json(detail(72,'Wrong detail')), missing:{json:{code:200,message:'Success'}}, null:json(null)}
       await enter(71);await reply(0,shaped[scenario] || {status:Number(scenario),json:{message:'Fixture missing detail'}})
-      if(after || !['mismatch','missing'].includes(scenario))await main.getByText('Post not found.',{exact:true}).waitFor()
+      if(process.argv.includes('--recovery') && ['503','mismatch'].includes(scenario)) {
+        await main.getByRole('status').filter({hasText:'Could not load this post.'}).waitFor()
+        await main.getByRole('button',{name:'Retry',exact:true}).waitFor()
+      } else if(after || !['mismatch','missing'].includes(scenario))await main.getByText('Post not found.',{exact:true}).waitFor()
       else if(scenario==='missing')await main.getByRole('button',{name:'Back to Community',exact:true}).waitFor()
       else await heading('Wrong detail').waitFor()
       const expectedFiles=!after&&scenario==='mismatch'?[72]:!after&&scenario==='missing'?[71]:[]
