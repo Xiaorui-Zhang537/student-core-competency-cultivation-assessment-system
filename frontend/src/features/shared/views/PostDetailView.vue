@@ -81,9 +81,13 @@
         <div class="prose prose-readable dark:prose-invert max-w-none whitespace-pre-line" v-html="currentPost.content"></div>
 
         <!-- Attachments: resources-style -->
-        <div v-if="attachments.length" class="mt-8">
+        <div v-if="attachments.length || attachmentListFailed" class="mt-8">
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-semibold text-base-content">{{ t('shared.community.detail.attachments') }}</h3>
+          </div>
+          <div v-if="attachmentListFailed" class="mb-3 flex items-center gap-2">
+            <span role="status" class="text-sm text-subtle">{{ t('shared.community.detail.attachmentListLoadFailed') }}</span>
+            <Button size="sm" variant="outline" :disabled="attachmentListReading" @click="retryAttachmentList">{{ t('common.retry') }}</Button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div
@@ -334,6 +338,9 @@ let commentsClosed = false;
 const newComment = ref('');
 const postingComment = ref(false);
 const attachments = ref<any[]>([]);
+const failedAttachmentPostId = ref<number | null>(null);
+const attachmentListReading = ref(false);
+const attachmentListFailed = computed(() => failedAttachmentPostId.value === activePostId.value);
 const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
 };
@@ -662,16 +669,33 @@ const refreshMainAttachments = async () => {
   const postId = activePostId.value;
   if (previewsClosed || !currentPost.value || !postId) return;
   const version = ++previewListVersion;
-  const files: any = await fileApi.getRelatedFiles('community_post', postId);
-  if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) return;
+  const isCurrent = () => !previewsClosed && version === previewListVersion && activePostId.value === postId;
+  attachmentListReading.value = true;
+  let nextFiles: any[];
+  try {
+    const result: any = await fileApi.getRelatedFiles('community_post', postId);
+    nextFiles = result?.data ?? result;
+    if (!Array.isArray(nextFiles)) throw new Error('Expected an attachment list');
+  } catch {
+    if (isCurrent()) failedAttachmentPostId.value = postId;
+    return;
+  } finally {
+    if (isCurrent()) attachmentListReading.value = false;
+  }
+  if (!isCurrent()) return;
+  failedAttachmentPostId.value = null;
   releasePreviews();
-  attachments.value = (files?.data || files || []) as any[];
+  attachments.value = nextFiles;
   for (const f of attachments.value) {
     if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) break;
     if (!isImageAttachment(f)) continue;
     previews.set(f, { url: '', retried: false });
     await loadPreview(f);
   }
+};
+
+const retryAttachmentList = () => {
+  if (attachmentListFailed.value && !attachmentListReading.value) return refreshMainAttachments();
 };
 
 // 选择表情回调（避免模板中隐式 any）
