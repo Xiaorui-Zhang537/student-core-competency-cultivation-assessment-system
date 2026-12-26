@@ -8,8 +8,10 @@ from profile_report_selects import difference, snapshot
 def verify(port, db):
     journey.BASE = f"http://127.0.0.1:{port}/api"
     admin = journey.login("fixtureadmin", 101, "admin")
+    # Native help_ticket requires a real owner. Keep the body-only match independent of its username.
     db.sql(b"""INSERT INTO users(id,username,email,password,role) VALUES
-        (946010,'d26tkt-owner','d26tkt@example.test','unused','student');
+        (946010,'d26tkt-owner','d26tkt@example.test','unused','student'),
+        (946098,'fixture-ticket-body-owner','fixture-ticket-body-owner@example.test','unused','student');
         INSERT INTO help_ticket(id,user_id,title,description,channel,priority,source_role,contact,
           is_anonymous,status,assignee_admin_id,created_at,updated_at,last_reply_at) VALUES
         (946001,946010,'ordinary','body','support','high','student','fixture-contact',1,'open',101,'2025-01-02',NULL,NULL),
@@ -64,5 +66,5 @@ def verify(port, db):
             elif row["id"] == 946002:
                 assert row["username"] == "fixtureteacher" and row.get("assigneeName") is None
             else:
-                assert row.get("username") is None and row.get("assigneeName") is None
+                assert row["username"] == "fixture-ticket-body-owner" and row.get("assigneeName") is None
     print("PASS native admin ticket pagination: partial/empty first page 1 SELECT; full/later pages 2; original totals/order")
