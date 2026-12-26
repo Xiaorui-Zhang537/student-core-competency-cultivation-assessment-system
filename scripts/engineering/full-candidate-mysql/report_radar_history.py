@@ -255,6 +255,37 @@ def verify_notification_list_filters(port, db):
     print("PASS native notification stats: scoped response parity; 2 cold / 1 warm notification SELECTs")
 
 
+def verify_admin_overview(port, db):
+    db.sql(b"""INSERT INTO courses(id,title,teacher_id,status,deleted) VALUES
+        (900030,'Dashboard draft',9,'draft',0),
+        (900031,'Dashboard archive',9,'archived',0),
+        (900032,'Dashboard historical status',9,NULL,0),
+        (900033,'Removed dashboard course',9,'published',1);""")
+    # Oracle: the eight former counts on the same disposable fixture. Run
+    # before sampling digests so the observer cannot inflate the HTTP counts.
+    sql = []
+    for table, field, values in (("users", "role", ("student", "teacher", "admin")),
+                                 ("courses", "status", ("draft", "published", "archived"))):
+        prefix = f"SELECT COUNT(*) FROM {table} WHERE deleted=false"
+        sql.extend([prefix] + [f"{prefix} AND {field}='{value}'" for value in values])
+    counts = [int(n) for n in db.sql((";".join(sql) + ";").encode()).splitlines()]
+    assert len(counts) == 8
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    token = journey.login("fixtureadmin", 101, "admin")
+    before = snapshot(db)
+    result = journey.api("/admin/dashboard/overview?days=7", token)
+    changes = difference(before, snapshot(db))
+    assert result["users"] == dict(zip(("total", "students", "teachers", "admins"), counts[:4]))
+    assert result["courses"] == dict(zip(("total", "draft", "published", "archived"), counts[4:]))
+    assert result["daysActiveWindow"] == 7
+    assert set(result) == {"daysActiveWindow", "users", "courses", "community", "activity", "grades"}
+    for table in ("USERS", "COURSES"):
+        reads = [(" ".join(sql.replace("`", "").upper().split()), vals[0]) for sql, vals in changes.values()]
+        targeted = [(sql, n) for sql, n in reads if sql.startswith("SELECT COUNT") and f" FROM {table} " in sql]
+        assert sum(n for _, n in targeted) == 1 and "CASE WHEN" in targeted[0][0], (table, targeted)
+    print("PASS native admin overview: unchanged role/status totals, two counts instead of eight")
+
+
 def sent_bytes(db):
     key, value = db.sql(b"SHOW GLOBAL STATUS LIKE 'Bytes_sent';").split("\t")
     assert key == "Bytes_sent"
@@ -285,6 +316,8 @@ def main():
                    help="exercise the candidate's recipient SELECT without creating notifications")
     p.add_argument("--verify-notification-list-filters", action="store_true",
                    help="verify filtered notification pages on a synthetic recipient with no goals")
+    p.add_argument("--verify-admin-overview", action="store_true",
+                   help="check dashboard user and course counts against their original predicates")
     args = p.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-radar-") as tmp:
@@ -328,6 +361,8 @@ def main():
                     verify_notification_recipient_ids(db, jar)
                 if args.verify_notification_list_filters:
                     verify_notification_list_filters(port, db)
+                if args.verify_admin_overview:
+                    verify_admin_overview(port, db)
         finally:
             db.close()
     print("PASS mixed radar baseline with exact role/cache/CSV parity")
