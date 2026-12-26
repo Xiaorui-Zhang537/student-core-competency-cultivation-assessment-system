@@ -451,8 +451,10 @@ onMounted(async () => {
   if (postId) {
     await communityStore.fetchPostById(postId);
     if (commentsClosed) return;
-    await readComments(1, commentOrderBy.value, postId);
-    await refreshMainAttachments();
+    await Promise.all([
+      readComments(1, commentOrderBy.value, postId),
+      refreshMainAttachments(),
+    ]);
   }
 });
 
