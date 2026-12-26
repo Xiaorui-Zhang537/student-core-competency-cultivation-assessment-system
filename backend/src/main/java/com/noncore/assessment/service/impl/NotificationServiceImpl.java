@@ -187,7 +187,12 @@ public class NotificationServiceImpl implements NotificationService {
 
         int offset = (page - 1) * size;
         List<Notification> notifications = notificationMapper.selectByRecipientWithPagination(userId, type, isRead, priority, offset, size);
-        int total = notificationMapper.countByRecipient(userId, type, isRead, priority);
+        // A short first page exhausts this single-table query. Preserve the old
+        // count path for full/later pages and out-of-range pagination arithmetic.
+        int rows = notifications.size();
+        boolean completeFirstPage = page == 1 && size > 0 && rows < size
+                && (long) rows + size - 1 <= Integer.MAX_VALUE;
+        int total = completeFirstPage ? rows : notificationMapper.countByRecipient(userId, type, isRead, priority);
 
         return PageResult.of(notifications, page, size, (long) total, (total + size - 1) / size);
     }

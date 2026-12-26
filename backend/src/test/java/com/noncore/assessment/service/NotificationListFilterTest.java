@@ -7,6 +7,12 @@ import com.noncore.assessment.service.impl.NotificationServiceImpl;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
 import org.apache.ibatis.io.Resources;
+import org.apache.ibatis.executor.statement.StatementHandler;
+import org.apache.ibatis.plugin.Interceptor;
+import org.apache.ibatis.plugin.Intercepts;
+import org.apache.ibatis.plugin.Invocation;
+import org.apache.ibatis.plugin.Signature;
+import org.apache.ibatis.session.LocalCacheScope;
 import org.apache.ibatis.mapping.Environment;
 import org.apache.ibatis.session.Configuration;
 import org.apache.ibatis.session.SqlSessionFactoryBuilder;
@@ -14,6 +20,7 @@ import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -21,6 +28,15 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NotificationListFilterTest {
+    @Intercepts(@Signature(type = StatementHandler.class, method = "prepare", args = {Connection.class, Integer.class}))
+    public static class Statements implements Interceptor {
+        int prepared;
+        public Object intercept(Invocation invocation) throws Throwable {
+            prepared++;
+            return invocation.proceed();
+        }
+    }
+
     @Test
     void listAndTotalApplySameFiltersBeforePagingAndKeepExistingDefaults() throws Exception {
         var db = new UnpooledDataSource("org.h2.Driver", "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL", "sa", "");
@@ -39,6 +55,9 @@ class NotificationListFilterTest {
                     (7,7,'system',NULL,NULL,'2026-01-07',0)
                     """);
             var cfg = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
+            cfg.setLocalCacheScope(LocalCacheScope.STATEMENT);
+            var statements = new Statements();
+            cfg.addInterceptor(statements);
             String file = "mapper/NotificationMapper.xml";
             try (var in = Resources.getResourceAsStream(file)) {
                 new XMLMapperBuilder(in, cfg, file, cfg.getSqlFragments()).parse();
@@ -55,24 +74,33 @@ class NotificationListFilterTest {
                 var controller = new NotificationController(service, reminders, null) {
                     @Override protected Long getCurrentUserId() { return 7L; }
                 };
-                record Case(String type, Boolean read, String priority, int page, int size, long total, List<Long> ids) {}
+                record Case(String type, Boolean read, String priority, int page, int size, long total, List<Long> ids, int reads) {}
                 var cases = List.of(
-                        new Case(null,null,null,1,10,5,List.of(7L,4L,3L,2L,1L)),
-                        new Case("course",null,null,1,10,3,List.of(4L,2L,1L)),
-                        new Case(null,true,null,1,10,1,List.of(2L)),
-                        new Case(null,false,null,1,10,4,List.of(7L,4L,3L,1L)),
-                        new Case(null,null,"high",1,10,3,List.of(4L,2L,1L)),
-                        new Case("system",false,"normal",1,10,2,List.of(7L,3L)),
-                        new Case("course",false,"high",1,1,2,List.of(4L)),
-                        new Case("course",false,"high",2,1,2,List.of(1L)),
-                        new Case("course",false,"high",3,1,2,List.of()),
-                        new Case("course",true,"low",1,10,0,List.of()),
-                        new Case("",null,"",1,10,5,List.of(7L,4L,3L,2L,1L)));
+                        new Case(null,null,null,1,10,5,List.of(7L,4L,3L,2L,1L),1),
+                        new Case("course",null,null,1,10,3,List.of(4L,2L,1L),1),
+                        new Case(null,true,null,1,10,1,List.of(2L),1),
+                        new Case(null,false,null,1,10,4,List.of(7L,4L,3L,1L),1),
+                        new Case(null,null,"high",1,10,3,List.of(4L,2L,1L),1),
+                        new Case("system",false,"normal",1,10,2,List.of(7L,3L),1),
+                        new Case("course",false,"high",1,1,2,List.of(4L),2),
+                        new Case("course",false,"high",2,1,2,List.of(1L),2),
+                        new Case("course",false,"high",3,1,2,List.of(),2),
+                        new Case("course",true,"low",1,10,0,List.of(),1),
+                        new Case(null,null,null,1,5,5,List.of(7L,4L,3L,2L,1L),2),
+                        new Case(null,null,null,2,3,5,List.of(2L,1L),2),
+                        new Case(null,null,null,1,Integer.MAX_VALUE,5,List.of(7L,4L,3L,2L,1L),2),
+                        new Case(null,null,null,536870913,8,5,List.of(7L,4L,3L,2L,1L),2),
+                        new Case("",null,"",1,10,5,List.of(7L,4L,3L,2L,1L),1));
                 for (var c : cases) {
+                    statements.prepared = 0;
                     var result = controller.getMyNotifications(c.type(), c.read(), c.priority(), c.page(), c.size()).getBody().getData();
                     assertEquals(c.total(), result.getTotal(), c.toString());
                     assertEquals(c.ids(), result.getItems().stream().map(Notification::getId).toList());
-                    assertEquals((c.total()+c.size()-1)/c.size(), result.getTotalPages().longValue());
+                    int pages = ((int) c.total() + c.size() - 1) / c.size();
+                    assertEquals(pages, result.getTotalPages());
+                    assertEquals(c.page() < pages, result.isHasNext());
+                    assertEquals(c.page() > 1, result.isHasPrevious());
+                    assertEquals(c.reads(), statements.prepared, c.toString());
                     assertEquals(c.page(), result.getPage());
                     assertEquals(c.size(), result.getSize());
                     if (c.ids().contains(7L)) {
@@ -80,7 +108,11 @@ class NotificationListFilterTest {
                         assertEquals(false, legacy.getIsRead()); assertEquals("normal", legacy.getPriority());
                     }
                 }
-                assertEquals(java.util.Collections.nCopies(cases.size(), 7L), synced);
+                // Preserve the existing invalid-size behavior; do not normalize it here.
+                statements.prepared = 0;
+                assertThrows(ArithmeticException.class, () -> controller.getMyNotifications(null, null, null, 1, 0));
+                assertEquals(2, statements.prepared);
+                assertEquals(java.util.Collections.nCopies(cases.size() + 1, 7L), synced);
             }
         }
     }
