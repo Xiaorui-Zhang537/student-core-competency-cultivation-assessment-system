@@ -69,9 +69,10 @@ async function scenario(browser,role,test) {
       await more.click()
       await (await read('time',2)).fulfill({status:503,json:{code:503,message:'fixture read failed'}})
       if(!after)await check([...expected('time',1,20),...expected('time',1,20)])
-      else {await wait(()=>more.isEnabled(),'retry still disabled');await check(expected('time',1,20))}
+      const recovery = after ? main.getByRole('button',{name:'Retry',exact:true}) : more
+      if(after){await recovery.waitFor();assert(await recovery.isEnabled());await check(expected('time',1,20))}
       await pageLabel(after?1:2).waitFor()
-      await more.click()
+      await recovery.click()
       const n=after?2:3;await ok(await read('time',n),data('time',n))
       await check(after?expected('time',1,40):[...expected('time',1,20),...expected('time',1,20),'time row 41'])
       assert.deepEqual(calls,['time:1','time:2','time:'+n])
@@ -111,7 +112,8 @@ async function scenario(browser,role,test) {
     }else if(test==='sort-failure'){
       await main.getByRole('button',{name:'By Hot',exact:true}).click()
       await (await read('hot',1)).fulfill({status:503,json:{code:503,message:'fixture order read failed'}})
-      await wait(()=>more.isEnabled(),'sort request not settled')
+      if(after)await main.getByRole('button',{name:'Retry',exact:true}).waitFor()
+      else await wait(()=>more.isEnabled(),'sort request not settled')
       await check(expected('time',1,20))
       const selected = main.getByRole('button',{name:after?'By Time':'By Hot',exact:true})
       await wait(async()=>String(await selected.getAttribute('class')).includes('selected-accent'),'sort selection')
