@@ -30,13 +30,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=e17865c85aaaa709700f756a5f825c0265be83b0
+          submission=4996da8e8c68bf54edefc9b24569239d91c61fa9
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=4087a9f3ad7457db9203bc104f01b4724f10d10a
+          expected_tree=025db4dca98b07255e08769cad26f3e175527e02
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -46,7 +46,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 8bacc1a33d6ceff8d26499cb837ef9351f576fce
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 52a9f87a09ab9cb52c88321f3d9b78b35c5092f2
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -296,6 +296,7 @@ jobs:
           run_browser_fixture ../community-list-read-order.cjs after --smoke
           run_browser_fixture ../post-attachment-preview-lifetime.cjs after --smoke
           run_browser_fixture ../post-initial-read-isolation.cjs after
+          run_browser_fixture ../post-attachment-list-recovery.cjs after
           run_browser_fixture ../post-comment-pages.cjs after --smoke
           run_browser_fixture ../top-comment-read-recovery.cjs after
           run_browser_fixture ../reply-read-recovery.cjs after
