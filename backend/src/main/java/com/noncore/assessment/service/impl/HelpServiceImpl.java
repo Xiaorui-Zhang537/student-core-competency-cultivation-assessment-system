@@ -239,13 +239,16 @@ public class HelpServiceImpl implements HelpService {
                 offset,
                 safeSize
         );
-        long total = helpMapper.countTicketsForAdmin(
-                blankToNull(status),
-                blankToNull(channel),
-                blankToNull(priority),
-                blankToNull(normalizeRole(sourceRole)),
-                blankToNull(keyword)
-        );
+        // Only a short first page contains the entire filtered result.
+        long total = safePage == 1 && items != null && items.size() < safeSize
+                ? items.size()
+                : helpMapper.countTicketsForAdmin(
+                        blankToNull(status),
+                        blankToNull(channel),
+                        blankToNull(priority),
+                        blankToNull(normalizeRole(sourceRole)),
+                        blankToNull(keyword)
+                );
         int totalPages = safeSize == 0 ? 0 : (int) Math.ceil(total / (double) safeSize);
         return PageResult.of(items, safePage, safeSize, total, totalPages);
     }
