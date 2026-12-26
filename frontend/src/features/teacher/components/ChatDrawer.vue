@@ -434,6 +434,20 @@ onBeforeUnmount(() => {
   avatarRequests = null
 })
 
+// 多个列表项和消息气泡共用同一份索引。保留首次匹配的行（即使头像为空），
+// 与原先 find 的优先级一致；保留响应式行引用，使原地修改头像也能更新。
+function indexFirstPeer<T>(rows: T[], idOf: (row: T) => unknown) {
+  const first = new Map<string, T>()
+  for (const row of rows) {
+    const id = String(idOf(row))
+    if (!first.has(id)) first.set(id, row)
+  }
+  return first
+}
+const contactsByPeer = computed(() => indexFirstPeer(chat.contacts || [], row => row.id))
+const recentByPeer = computed(() => indexFirstPeer(chat.recentConversations || [], row => row.peerId))
+const getContactAvatar = (pid: string | number) => contactsByPeer.value.get(String(pid))?.avatar || ''
+
 const getPeerAvatar = (pid: string | number | undefined | null): string => {
   if (!pid) return ''
   // 0) 当前会话由入口传入的即时头像（用于抽屉首帧）
@@ -442,20 +456,7 @@ const getPeerAvatar = (pid: string | number | undefined | null): string => {
   }
   const cached = peerAvatarMap.value[String(pid)]
   if (cached) return cached
-  // 1) 联系人
-  const fromContacts = (() => {
-    const found = (chat.contacts as any[] || []).find((c: any) => String(c.id) === String(pid))
-    return found?.avatar || ''
-  })()
-  if (fromContacts) return fromContacts
-  // 2) 最近会话
-  const fromRecent = (() => {
-    const found = (chat.recentConversations as any[] || []).find((c: any) => String(c.peerId) === String(pid))
-    return found?.avatar || ''
-  })()
-  if (fromRecent) return fromRecent
-  // 3) 占位
-  return ''
+  return getContactAvatar(pid) || recentByPeer.value.get(String(pid))?.avatar || ''
 }
 
 const ensurePeerAvatar = async (pid: string | number) => {
@@ -1003,11 +1004,6 @@ watch(activeTab, async () => {
     if (scrollContainer.value) scrollContainer.value.scrollTop = 0
   } catch {}
 })
-
-const getContactAvatar = (pid: string | number) => {
-  const found = (chat.contacts as any[] || []).find((c: any) => String(c.id) === String(pid))
-  return found?.avatar || ''
-}
 
 const getLastContent = (pid: string | number) => {
   const conv = (chat.recentConversations as any[] || []).find((c: any) => String(c.peerId) === String(pid))
