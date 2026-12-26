@@ -1,5 +1,6 @@
 name: Full candidate MySQL acceptance (isolated)
 # Pin the post-handoff Help article search-order candidate.
+# Re-run the identical candidate with the FK-valid admin ticket fixture (2026-12-26).
 
 on:
   push:
