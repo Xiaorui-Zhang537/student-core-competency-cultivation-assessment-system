@@ -334,6 +334,8 @@ def main():
                    help="verify read-only AI usage summary counts on the disposable classroom")
     p.add_argument("--verify-admin-ticket-page", action="store_true",
                    help="verify admin help ticket pagination parity and native read counts")
+    p.add_argument("--verify-admin-moderation-pages", action="store_true",
+                   help="verify admin post/comment page parity and native read counts")
     args = p.parse_args()
     check.require(__debug__, "Run with assertions enabled.")
     with tempfile.TemporaryDirectory(prefix="stucore-mixed-radar-") as tmp:
@@ -385,6 +387,9 @@ def main():
                 if args.verify_admin_ticket_page:
                     import admin_ticket_page
                     admin_ticket_page.verify(port, db)
+                if args.verify_admin_moderation_pages:
+                    import admin_moderation_pages
+                    admin_moderation_pages.verify(port, db)
         finally:
             db.close()
     print("PASS mixed radar baseline with exact role/cache/CSV parity")
