@@ -37,11 +37,11 @@ public interface AdminDashboardMapper {
 
     List<Map<String, Object>> abilityRadarOverview(@Param("days") int days);
 
-    Long countAiConversationsSince(@Param("since") LocalDateTime since);
+    record ConversationCounts(long createdConversations, long activeUsers) {}
+
+    ConversationCounts countConversationUsageSince(@Param("since") LocalDateTime since);
 
     Long countAiMessagesSince(@Param("since") LocalDateTime since);
-
-    Long countAiActiveUsersSince(@Param("since") LocalDateTime since);
 
     List<Map<String, Object>> aiUsageByUser(@Param("since") LocalDateTime since, @Param("limit") int limit);
 }

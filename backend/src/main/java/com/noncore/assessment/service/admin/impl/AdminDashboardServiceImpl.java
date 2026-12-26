@@ -81,18 +81,17 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         int limit = limitInput <= 0 ? 20 : Math.min(limitInput, 100);
         LocalDateTime since = LocalDateTime.now().minusDays(days);
 
-        long conversations = safe(adminDashboardMapper.countAiConversationsSince(since));
+        var conversations = adminDashboardMapper.countConversationUsageSince(since);
         long messages = safe(adminDashboardMapper.countAiMessagesSince(since));
-        long activeUsers = safe(adminDashboardMapper.countAiActiveUsersSince(since));
         List<Map<String, Object>> users = adminDashboardMapper.aiUsageByUser(since, limit);
 
         Map<String, Object> data = new HashMap<>();
         data.put("days", days);
         data.put("limit", limit);
         data.put("summary", Map.of(
-                "conversationCount", conversations,
+                "conversationCount", conversations.createdConversations(),
                 "messageCount", messages,
-                "activeUsers", activeUsers
+                "activeUsers", conversations.activeUsers()
         ));
         data.put("users", users);
         return data;
