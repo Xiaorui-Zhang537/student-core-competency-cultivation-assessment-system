@@ -66,9 +66,10 @@ exports.verify=async function({setup,before,mode,unexpected,pageErrors}){
   // Failed active pagination leaves the existing rows and same page retryable.
   const b=await start()
   await clicks(b,1,1);await settle(b,1,2,[],0,true)
-  assert.deepEqual(await b.evaluate(()=>fx.errors),['synthetic reply read failure'])
-  assert.equal(await count(b,1,101),1);assert.equal(await more(b,1).isEnabled(),true)
-  await clicks(b,1,1);assert.equal(await matching(b,1,2),2)
+  assert.deepEqual(await b.evaluate(()=>fx.errors),before?['synthetic reply read failure']:[])
+  assert.equal(await count(b,1,101),1)
+  const retry=before?more(b,1):anchor(b,1).getByRole('button',{name:'common.retry',exact:true})
+  assert.ok(await retry.isEnabled());await retry.click();await ticks(b);assert.equal(await matching(b,1,2),2)
   await settle(b,1,2,[111],11);assert.equal(await count(b,1,111),1)
   assert.equal(await more(b,1).count(),0)
   await b.close()
