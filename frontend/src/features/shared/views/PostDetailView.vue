@@ -686,12 +686,18 @@ const refreshMainAttachments = async () => {
   failedAttachmentPostId.value = null;
   releasePreviews();
   attachments.value = nextFiles;
-  for (const f of attachments.value) {
-    if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) break;
-    if (!isImageAttachment(f)) continue;
-    previews.set(f, { url: '', retried: false });
-    await loadPreview(f);
-  }
+  // Share the cursor, not the DOM order: one slow image must not block the whole grid.
+  const files = attachments.value;
+  let next = 0;
+  const loadNext = async () => {
+    while (isCurrent() && next < files.length) {
+      const f = files[next++];
+      if (!isImageAttachment(f)) continue;
+      previews.set(f, { url: '', retried: false });
+      await loadPreview(f);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, files.length) }, loadNext));
 };
 
 const retryAttachmentList = () => {
