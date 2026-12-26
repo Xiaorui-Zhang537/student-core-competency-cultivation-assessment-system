@@ -77,34 +77,41 @@
               <div class="text-sm font-medium">{{ t('admin.console.aiUsageTitle') || 'AI 使用排行（访问数）' }}</div>
               <div class="text-xs text-subtle">{{ t('admin.console.aiUsageSubtitle', { days: loadedDays }) || `近 ${loadedDays} 天按消息数 Top 用户` }}</div>
             </div>
-            <div class="mt-1 space-y-3">
-              <div v-for="(item, idx) in aiUsageTopList" :key="item.userId" class="text-xs">
-                <div class="flex items-center justify-between gap-3 mb-1">
-                  <span class="truncate pr-3">#{{ idx + 1 }} {{ aiUsageDisplayName(item) }} ({{ item.role }})</span>
-                  <span class="font-semibold">{{ aiUsageDisplayCount(item) }}</span>
-                </div>
-                <div class="h-2 rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    class="h-full rounded-full transition-all"
-                    :style="{ width: `${aiUsageBarPercent(item)}%`, backgroundColor: 'var(--color-primary)', opacity: '0.85' }"
-                  />
-                </div>
-              </div>
+            <div v-if="aiUsageLoading" role="status" class="text-sm text-subtle">{{ t('common.loading') }}</div>
+            <div v-else-if="!aiUsage" role="alert" class="flex items-center gap-2 text-sm">
+              <span>{{ t('admin.console.aiUsageUnavailable') }}</span>
+              <Button size="sm" variant="outline" @click="retryAiUsage">{{ t('common.retry') }}</Button>
             </div>
-            <div class="mt-3 grid grid-cols-3 gap-2 text-xs">
-              <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
-                <div class="text-subtle">{{ t('admin.console.aiSummaryConversations') || '会话总数' }}</div>
-                <div class="font-semibold">{{ aiUsageSummary.conversationCount }}</div>
+            <template v-else>
+              <div class="mt-1 space-y-3">
+                <div v-for="(item, idx) in aiUsageTopList" :key="item.userId" class="text-xs">
+                  <div class="flex items-center justify-between gap-3 mb-1">
+                    <span class="truncate pr-3">#{{ idx + 1 }} {{ aiUsageDisplayName(item) }} ({{ item.role }})</span>
+                    <span class="font-semibold">{{ aiUsageDisplayCount(item) }}</span>
+                  </div>
+                  <div class="h-2 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      class="h-full rounded-full transition-all"
+                      :style="{ width: `${aiUsageBarPercent(item)}%`, backgroundColor: 'var(--color-primary)', opacity: '0.85' }"
+                    />
+                  </div>
+                </div>
               </div>
-              <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
-                <div class="text-subtle">{{ t('admin.console.aiSummaryMessages') || '消息总数' }}</div>
-                <div class="font-semibold">{{ aiUsageSummary.messageCount }}</div>
+              <div class="mt-3 grid grid-cols-3 gap-2 text-xs">
+                <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
+                  <div class="text-subtle">{{ t('admin.console.aiSummaryConversations') || '会话总数' }}</div>
+                  <div class="font-semibold">{{ aiUsageSummary.conversationCount }}</div>
+                </div>
+                <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
+                  <div class="text-subtle">{{ t('admin.console.aiSummaryMessages') || '消息总数' }}</div>
+                  <div class="font-semibold">{{ aiUsageSummary.messageCount }}</div>
+                </div>
+                <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
+                  <div class="text-subtle">{{ t('admin.console.aiSummaryActiveUsers') || '活跃用户' }}</div>
+                  <div class="font-semibold">{{ aiUsageSummary.activeUsers }}</div>
+                </div>
               </div>
-              <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
-                <div class="text-subtle">{{ t('admin.console.aiSummaryActiveUsers') || '活跃用户' }}</div>
-                <div class="font-semibold">{{ aiUsageSummary.activeUsers }}</div>
-              </div>
-            </div>
+            </template>
           </Card>
         </div>
 
@@ -191,6 +198,8 @@ const overview = ref<AdminDashboardOverview | null>(null)
 const series = ref<any>(null)
 const abilityRadar = ref<AdminAbilityRadarOverviewResponse | null>(null)
 const aiUsage = ref<AdminAiUsageOverviewResponse | null>(null)
+
+const aiUsageLoading = ref(false)
 
 const abilityReportsTotal = ref<number | null>(null)
 const reportCountFailed = ref(false)
@@ -356,6 +365,29 @@ const aiUsageSummary = computed(() => ({
   activeUsers: Number(aiUsage.value?.summary?.activeUsers || 0),
 }))
 
+async function loadAiUsage(version: number, windowDays: number) {
+  aiUsageLoading.value = true
+  aiUsage.value = null
+  try {
+    const result = await adminApi.getAiUsageOverview(windowDays, 20)
+    if (version !== reloadVersion) return
+    if (Array.isArray(result?.users) && result.users.every(row => row && typeof row === 'object') &&
+        result.summary && typeof result.summary === 'object' && !Array.isArray(result.summary)) {
+      aiUsage.value = result
+    }
+  } catch {
+    // 排行暂不可用；其他图表仍可显示。
+  } finally {
+    if (version === reloadVersion) aiUsageLoading.value = false
+  }
+}
+
+function retryAiUsage() {
+  if (!aiUsageLoading.value && !aiUsage.value && !loading.value && !error.value) {
+    void loadAiUsage(reloadVersion, loadedDays.value)
+  }
+}
+
 async function loadReportCount(version: number) {
   reportCountFailed.value = false
   try {
@@ -406,18 +438,17 @@ async function reload() {
   error.value = null
   try {
     const d = Number(days.value) || 180
-    const [ov, ser, radar, ai] = await Promise.all([
+    void loadAiUsage(version, d)
+    const [ov, ser, radar] = await Promise.all([
       adminApi.getDashboardOverview(d),
       adminApi.getAnalyticsSeriesOverview(d),
       adminApi.getAbilityRadarOverview(0),
-      adminApi.getAiUsageOverview(d, 20),
     ])
     if (version !== reloadVersion) return
     loadedDays.value = d
     overview.value = ov
     series.value = ser
     abilityRadar.value = radar
-    aiUsage.value = ai
 
     void loadReportCount(version)
 

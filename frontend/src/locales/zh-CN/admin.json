@@ -88,6 +88,7 @@
         "academic": "学业成绩"
       },
       "radarEmptyHint": "当前时间窗口暂无有效能力评估数据，已展示基础维度占位。",
+      "aiUsageUnavailable": "暂时无法获取 AI 使用统计。",
       "aiUsageTitle": "AI 使用排行（访问数）",
       "aiUsageSubtitle": "近 {days} 天按消息数 Top 用户",
       "aiVisitsSeries": "访问数",

@@ -88,6 +88,7 @@
         "academic": "Academic grade"
       },
       "radarEmptyHint": "No effective ability assessments in the current window; showing baseline dimensions.",
+      "aiUsageUnavailable": "AI usage statistics are unavailable.",
       "aiUsageTitle": "AI usage ranking (visits)",
       "aiUsageSubtitle": "Top users by message count in last {days} days",
       "aiVisitsSeries": "Visits",
