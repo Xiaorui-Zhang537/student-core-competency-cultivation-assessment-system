@@ -82,7 +82,7 @@ export interface HotTopic {
  * 活跃用户
  */
 export interface ActiveUser {
-  userId: number;
+  userId: number | string;
   username: string;
   nickname?: string;
   avatarUrl?: string;

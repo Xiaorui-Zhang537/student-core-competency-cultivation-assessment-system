@@ -197,6 +197,11 @@
       "hotTopics": "热门话题",
       "activeUsers": "活跃用户",
       "sidebar": {
+        "loading": "加载中…",
+        "topicsUnavailable": "热门话题暂时无法加载。",
+        "retryTopics": "重新加载热门话题",
+        "usersUnavailable": "活跃用户暂时无法加载。",
+        "retryUsers": "重新加载活跃用户",
         "postsCount": "{count} 帖子",
         "userPosts": "{count} 帖子"
       },

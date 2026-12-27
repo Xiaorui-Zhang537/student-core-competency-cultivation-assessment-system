@@ -200,6 +200,11 @@
       "hotTopics": "Hot Topics",
       "activeUsers": "Active Users",
       "sidebar": {
+        "loading": "Loading…",
+        "topicsUnavailable": "Hot topics could not be loaded.",
+        "retryTopics": "Retry hot topics",
+        "usersUnavailable": "Active users could not be loaded.",
+        "retryUsers": "Retry active users",
         "postsCount": "{count} posts",
         "userPosts": "{count} posts"
       },

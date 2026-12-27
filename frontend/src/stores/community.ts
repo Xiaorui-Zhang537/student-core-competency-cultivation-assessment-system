@@ -23,8 +23,6 @@ export const useCommunityStore = defineStore('community', () => {
   const currentPost = ref<Post | null>(null);
   const comments = ref<PostComment[]>([]);
   const totalComments = ref(0);
-  const hotTopics = ref<HotTopic[]>([]);
-  const activeUsers = ref<ActiveUser[]>([]);
 
   const loading = computed(() => uiStore.loading);
 
@@ -283,31 +281,38 @@ export const useCommunityStore = defineStore('community', () => {
     };
   };
 
-  const fetchHotTopics = async () => {
-    const response = await handleApiCall(() => communityApi.getHotTopics(), uiStore, '获取热门话题失败');
-    if(response) {
-      const arr = (response as any[]) || [];
-      hotTopics.value = arr.map((t: any) => ({
-        topic: t.topic ?? t.name ?? t.tag ?? '',
-        postCount: t.postCount ?? t.count ?? 0,
-      }));
+  // 侧栏按服务器给出的顺序展示；只有经过校验的空数组才代表没有记录。
+  function sidebarRows(raw: unknown): Record<string, unknown>[] {
+    if (!Array.isArray(raw) || !raw.every(r => r !== null && typeof r === 'object' && !Array.isArray(r))) {
+      throw new Error('Invalid community sidebar response');
     }
-  };
-  
-  const fetchActiveUsers = async () => {
-    const response = await handleApiCall(() => communityApi.getActiveUsers(), uiStore, '获取活跃用户失败');
-    if(response) {
-      const arr = (response as any[]) || [];
-      activeUsers.value = arr.map((u: any) => ({
-        userId: u.userId ?? u.id,
-        username: u.username ?? u.name,
-        nickname: u.nickname ?? u.name ?? u.username,
-        avatarUrl: u.avatarUrl ?? u.avatar,
-        postCount: u.postCount ?? u.post_count ?? 0,
-      }));
-    }
-  };
+    return raw;
+  }
+  function sidebarCount(raw: unknown): number {
+    const n = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw;
+    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw new Error('Invalid sidebar count');
+    return n;
+  }
+  const fetchHotTopics = async (): Promise<HotTopic[]> =>
+    sidebarRows(await communityApi.getHotTopics()).map(t => {
+      const topic = t.topic ?? t.name ?? t.tag;
+      if (typeof topic !== 'string' || !topic.trim()) throw new Error('Invalid topic');
+      return { topic, postCount: sidebarCount(t.postCount ?? t.count) };
+    });
 
+  const fetchActiveUsers = async (): Promise<ActiveUser[]> =>
+    sidebarRows(await communityApi.getActiveUsers()).map(u => {
+      const userId = u.userId ?? u.id;
+      const username = u.username ?? u.name ?? u.nickname;
+      const nickname = u.nickname ?? u.name ?? u.username;
+      const avatar = u.avatarUrl ?? u.avatar;
+      if (!((typeof userId === 'number' && Number.isSafeInteger(userId) && userId > 0) ||
+            (typeof userId === 'string' && /^[1-9]\d*$/.test(userId))) ||
+          typeof username !== 'string' || typeof nickname !== 'string' ||
+          (avatar != null && typeof avatar !== 'string')) throw new Error('Invalid active user');
+      return { userId, username, nickname, avatarUrl: typeof avatar === 'string' ? avatar : undefined,
+        postCount: sidebarCount(u.postCount ?? u.post_count) };
+    });
 
   return {
     posts,
@@ -315,8 +320,6 @@ export const useCommunityStore = defineStore('community', () => {
     currentPost,
     comments,
     totalComments,
-    hotTopics,
-    activeUsers,
     loading,
     fetchPosts,
     postsLoading,
