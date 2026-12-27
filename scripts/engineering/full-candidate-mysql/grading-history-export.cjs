@@ -252,7 +252,8 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
       }
       return ok(/unread.*count/i.test(k)?0:[])
     })
-    await page.goto(origin+(student?'/student/assignments/701/submit':grading?'/teacher/assignments/701/submissions/901/grade':'/admin/courses/51?tab=reports'))
+    const route=student?'/student/assignments/701/submit':grading?'/teacher/assignments/701/submissions/901/grade':'/admin/courses/51?tab=reports'
+    await page.goto(origin+route)
     const open=student || grading?page.getByRole('button',{name:'查看详情',exact:true}):
       page.getByRole('row').filter({hasText:label}).getByRole('button',{name:'在线查看',exact:true})
     await open.waitFor()
@@ -266,7 +267,7 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
       const r=b.getBoundingClientRect(), at=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
       return {ok:b.contains(at), dock:!!at?.closest('.dock, .dock-items'), x:r.x+r.width/2,y:r.y+r.height/2}
     })
-    if (student && lines>1) {
+    if ((student || grading) && lines>1) {
       assert.equal(await actions.count(),4)
       const hits=await Promise.all((await actions.all()).map(hit))
       if (expectCovered) {
@@ -275,10 +276,10 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
           assert.match(e.message,/intercepts pointer events/);return false
         })
         assert.equal(click,false,'PNG pointer unexpectedly reached the old footer')
-        console.log('PASS reproduced student dock overlap',JSON.stringify(hits))
+        console.log('PASS reproduced '+role.toLowerCase()+' dock overlap',JSON.stringify(hits))
         return
       }
-      assert.ok(hits.every(h=>h.ok),'student report footer covered')
+      assert.ok(hits.every(h=>h.ok),'report footer covered')
       const dialog=page.getByRole('dialog',{name:await shell.locator('.modal-header h3').innerText(),exact:true})
       assert.ok(await dialog.evaluate(d=>d.matches(':modal') && d.contains(document.activeElement)))
       await open.evaluate(b=>b.focus())
@@ -302,7 +303,7 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
         await shell.waitFor({state:'detached'})
         assert.ok(await open.evaluate(b=>b===document.activeElement))
         assert.deepEqual(detailReads,[101]);assert.deepEqual(writes,[]);assert.deepEqual(errors,[])
-        console.log('PASS compact student report controls')
+        console.log('PASS compact '+role.toLowerCase()+' report controls')
         return
       }
     }
@@ -342,16 +343,16 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
       const txt=await fs.readFile(await d.path(),'utf8')
       assert.match(txt,/总体评分: 3.25\/5/); assert.ok(txt.includes(report),'missing feedback in TXT')
     }
-    if (student && lines>1) await page.keyboard.press('Escape')
+    if ((student || grading) && lines>1) await page.keyboard.press('Escape')
     else await shell.getByRole('button',{name:'关闭',exact:true}).click()
     await shell.waitFor({state:'detached'})
     assert.equal(await page.locator('[data-export-root]').count(),initialRoots+copies)
-    if (student && lines>1) {
+    if ((student || grading) && lines>1) {
       assert.ok(await open.evaluate(b=>b===document.activeElement),'close did not restore focus')
       assert.ok((await hit(open)).ok,'opener is covered after close')
       const home=page.locator('.dock-items button').first()
       assert.ok((await hit(home)).ok,'closed report still covers dock')
-      await home.click();await page.waitForURL(u=>u.pathname!=='/student/assignments/701/submit')
+      await home.click();await page.waitForURL(u=>u.pathname!==route)
     }
     assert.deepEqual(detailReads,[101]);assert.deepEqual(writes,[]);assert.deepEqual(errors,[])
     console.log('PASS actual '+role.toLowerCase()+' report export',JSON.stringify({lines,before,mutated,copies,png,pdf}))
@@ -362,7 +363,8 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox'],headless:true})
   try {
     if (process.argv.includes('--teacher-grading-only')) {
-      await courseReport(browser,process.argv.includes('--before-teacher-grading'),'TEACHER')
+      await courseReport(browser,process.argv.includes('--before-teacher-grading'),'TEACHER',process.argv.includes('--long')?55:1,
+        {compact:process.argv.includes('--compact-controls'),expectCovered:process.argv.includes('--expect-covered')})
       return
     }
     if (process.argv.includes('--admin-only')) {
