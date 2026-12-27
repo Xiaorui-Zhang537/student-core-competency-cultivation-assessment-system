@@ -1,10 +1,13 @@
-// Read-only student assignments: node student-assignment-filter-page.cjs DIST before|after [--smoke] [--badge-baseline|--reuse-badges]
+// Read-only student assignments: node student-assignment-filter-page.cjs DIST before|after [--smoke] [--badge-baseline|--reuse-badges [--visible-badges]]
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const dist = path.resolve(process.argv[2]), before = process.argv[3] === 'before'
 assert(['before','after'].includes(process.argv[3]))
 const badgeMode = process.argv.includes('--reuse-badges') ? 'reuse' : process.argv.includes('--badge-baseline') ? 'baseline' : ''
+// The newer scheduler filters hidden future assignments before querying their badges.
+const visibleBadges = process.argv.includes('--visible-badges')
+assert(!visibleBadges || badgeMode==='reuse', '--visible-badges requires --reuse-badges')
 const origin = 'http://127.0.0.1:39887'
 const data = Array.from({length:25},(_,i)=>({id:i+1,courseId:i<12?101:102,
   title:(i===0?'Needle':'Lecture')+' '+String(i+1).padStart(2,'0'),status:i<11?'published':'closed',courseTitle:i<12?'Class A':'Class B'}))
@@ -83,7 +86,7 @@ async function main(){
           await action(1,'查看'); await action(2,'提交'); await action(3,'查看评分'); await action(4,'提交')
           assert.equal(await root.getByText('Lecture 10',{exact:true}).count(),0)
           const readsById=Array.from({length:10},(_,i)=>badges.filter(id=>id===i+1).length)
-          assert.deepEqual(readsById,badgeMode==='reuse'?[1,1,2,2,1,1,1,1,1,1]:[2,2,2,2,2,2,2,2,2,1])
+          assert.deepEqual(readsById,badgeMode==='reuse'?[1,1,2,2,1,1,1,1,1,visibleBadges?0:1]:[2,2,2,2,2,2,2,2,2,1])
           const start=badges.length
           await search(); await wait('Needle 01',1,1); await action(1,'查看评分')
           assert.deepEqual(badges.slice(start),badgeMode==='reuse'?[1]:[1,1])

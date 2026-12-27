@@ -45,25 +45,30 @@ async function inspectPng(page, bytes, landscape) {
     const ctx = c.getContext('2d')
     ctx.drawImage(image,0,0)
     const pixels = ctx.getImageData(0,0,c.width,c.height).data
-    let ink = 0, paper = 0, green = 0
+    let ink = 0, paper = 0, green = 0, bottomInk = 0
     for (let i=0; i<pixels.length; i+=4) {
       const r=pixels[i], g=pixels[i+1], b=pixels[i+2]
       if (pixels[i+3] <= 230) continue
-      if (Math.max(r,g,b) < 155) ink++
+      if (Math.max(r,g,b) < 155) {
+        ink++
+        if (i > pixels.length*0.8) bottomInk++
+      }
       if (Math.min(r,g,b) > 220) paper++
       if (g > r+50 && g > b+8) green++
     }
     image.close()
-    return [c.width,c.height,ink,paper,green]
+    return [c.width,c.height,ink,paper,green,bottomInk]
   },bytes.toString('base64'))
   assert.ok(result[0]>100 && result[1]>100 && result[2]>100,'blank or invalid report')
   assert.ok(result[3]>1000 && result[4]>500,'missing report background or overall-score bar')
   assert.equal(result[0] > result[1], landscape)
+  if (!landscape) assert.ok(result[5]>200,'bottom of long report is blank')
   return result
 }
 
-async function scenario(browser, dark) {
-  const page = await browser.newPage({viewport:{width:1440,height:1050},serviceWorkers:'block'})
+async function scenario(browser, {dark, lines=1, compact=false, controlsOnly=false}) {
+  const report = Array.from({length:lines}, (_,i)=>feedback+' '+(i+1)).join('\n')
+  const page = await browser.newPage({viewport:compact?{width:375,height:640}:{width:1440,height:1050},serviceWorkers:'block'})
   page.setDefaultTimeout(20000)
   try {
     const errors=[], writes=[]
@@ -84,15 +89,68 @@ async function scenario(browser, dark) {
       if (p==='/api/users/profile') return ok({id:12,role:'TEACHER',username:'Fixture'})
       const row={id:32,fileName:'report-fixture',finalScore:3.25}
       if (p==='/api/ai/grade/history') return ok({total:1,items:[row]})
-      if (p==='/api/ai/grade/history/32') return ok({...row,rawJson:JSON.stringify({overall:{final_score:3.25,holistic_feedback:dark?Array(24).fill(feedback).join('\n'):feedback}})})
+      if (p==='/api/ai/grade/history/32') return ok({...row,rawJson:JSON.stringify({overall:{final_score:3.25,holistic_feedback:report}})})
       if (/\/api\/(?:chat\/conversations\/my|notifications\/my|chat\/messages)$/.test(p))return ok({items:[],total:0})
       return ok(/unread.*count/.test(p)?0:[])
     })
     await page.goto(origin+'/teacher/ai-grading/history')
-    await page.locator('tbody tr').first().getByRole('button').first().click()
+    const opener=page.locator('tbody tr').first().getByRole('button').first()
+    await opener.click()
     const root=page.locator('[data-export-root="1"]')
     await root.getByText(new RegExp(feedback)).waitFor()
     assert.equal(await page.locator('html').getAttribute('data-theme'),dark?'dracula':'retro')
+    const dialog=page.getByRole('dialog',{name:'report-fixture'})
+    assert.ok(await dialog.evaluate(d=>d.contains(document.activeElement)),'focus did not enter report')
+    await opener.evaluate(b=>b.focus())
+    assert.ok(await dialog.evaluate(d=>d.contains(document.activeElement)),'background received focus')
+    const actions=dialog.locator('.modal-footer-glass button')
+    const hit=button=>button.evaluate(b=>{
+      const r=b.getBoundingClientRect()
+      return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+    })
+    assert.equal(await actions.count(),4)
+    for (const action of await actions.all()) assert.ok(await hit(action),'footer button covered or offscreen')
+
+    const scroller=root.locator('..')
+    if (lines>1) {
+      const bottom=await scroller.evaluate(n=>n.scrollHeight-n.clientHeight)
+      assert.ok(bottom>100,'long report should require scrolling')
+      await scroller.hover()
+      await page.mouse.wheel(0,bottom+100)
+      await page.waitForFunction(n=>n.scrollTop>=n.scrollHeight-n.clientHeight-2,await scroller.elementHandle())
+      assert.ok(await hit(actions.nth(1)),'PNG covered after scrolling')
+    }
+    // Starting at the header, Tab must reach the actions in DOM order, not the page behind them.
+    await dialog.locator('.modal-header button').focus()
+    for (const action of await actions.all()) {
+      // Chromium may include the body scroll area itself in the sequential tab order.
+      for (let i=0;i<2;i++) {
+        await page.keyboard.press('Tab')
+        if (await action.evaluate(n=>n===document.activeElement)) break
+      }
+      assert.ok(await action.evaluate(n=>n===document.activeElement),'footer skipped by keyboard')
+    }
+
+    const finish=async()=>{
+      if (compact) await actions.last().click()
+      else await page.keyboard.press('Escape')
+      await dialog.waitFor({state:'detached'})
+      assert.ok(await opener.evaluate(n=>n===document.activeElement),'opener lost focus on close')
+      assert.ok(await hit(opener),'closed report is still intercepting pointer input')
+      if (!compact) {
+        const home=page.locator('.dock-items button').first()
+        assert.ok(await hit(home),'dock is still covered after report closes')
+        await home.click()
+        await page.waitForURL(u=>u.pathname!=='/teacher/ai-grading/history')
+      }
+      assert.deepEqual(writes,[])
+      assert.deepEqual(errors,[])
+    }
+    if (controlsOnly) {
+      await finish()
+      console.log('PASS report controls',JSON.stringify({dark,lines,compact}))
+      return
+    }
     // A different owner may have an active render. Never remove that iframe.
     await page.evaluate(()=>{
       const frame=document.createElement('iframe');frame.className='html2canvas-container';
@@ -120,18 +178,32 @@ async function scenario(browser, dark) {
       const error=page.waitForEvent('console',{predicate:c=>c.type()==='error' && c.text().includes(probeError),timeout:10000})
       await click('pdf'); await error; await clean()
     }
-    const png=await inspectPng(page,await get('png'),!dark); await clean()
-    const pdf=inspectPdf(await get('pdf'),!dark); await clean()
-    const [d]=await Promise.all([page.waitForEvent('download'),page.locator('button').filter({hasText:/导出文本|导出 TXT|导出为文本/i}).last().click()])
+    const landscape = lines===1
+    const png=await inspectPng(page,await get('png'),landscape);
+    // The PNG must include the full report, not just the visible part of the scroller.
+    const reportHeight=await root.evaluate(n=>n.getBoundingClientRect().height)
+    assert.ok(Math.abs(png[1]-reportHeight*2)<=2,'PNG clipped to viewport'); await clean()
+    const pdf=inspectPdf(await get('pdf'),landscape); await clean()
+    assert.ok(Math.abs((pdf[1]/pdf[0])/(png[1]/png[0])-1)<0.02,'PDF truncated compared with full PNG')
+    const [d]=await Promise.all([page.waitForEvent('download'),actions.first().press('Enter')])
     assert.equal(d.suggestedFilename(),'report-fixture.txt')
-    assert.match(await fs.readFile(await d.path(),'utf8'),/总体评分: 3.25\/5/)
-    assert.deepEqual(writes,[])
-    assert.deepEqual(errors,[])
+    const text=await fs.readFile(await d.path(),'utf8')
+    assert.match(text,/总体评分: 3.25\/5/)
+    assert.ok(text.includes(report),'TXT missing report lines')
+    await finish()
     console.log('PASS actual teacher history '+(dark?'tall':'wide')+' export',JSON.stringify({png,pdf,expectedInjectedFailure:!dark}))
   } finally { await page.close() }
 }
 
 ;(async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox'],headless:true})
-  try { await scenario(browser,false); await scenario(browser,true) } finally { await browser.close() }
+  try {
+    await scenario(browser,{dark:false})
+    await scenario(browser,{dark:true,lines:55})
+    // Extended matrix is intentionally opt-in to keep the existing hosted gate bounded.
+    if (process.argv.includes('--extended')) {
+      await scenario(browser,{dark:true,controlsOnly:true})
+      await scenario(browser,{dark:false,lines:55,compact:true,controlsOnly:true})
+    }
+  } finally { await browser.close() }
 })().catch(e=>{console.error(e);process.exitCode=1})
