@@ -1,4 +1,4 @@
-// Synthetic, GET-only teacher route. Inspect the actual downloaded report, not just the suffix.
+// Synthetic, GET-only report routes. Inspect the actual downloaded report, not just the suffix.
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 const path = require('node:path')
@@ -195,9 +195,12 @@ async function scenario(browser, {dark, lines=1, compact=false, controlsOnly=fal
   } finally { await page.close() }
 }
 
-// Exercise the admin report viewer: rendering must not add CSS to the open
+// Exercise the admin course and graded student report viewers: rendering must not add CSS to the open
 // score bar, and a failed PDF render must not leave a second report in body.
-async function adminReport(browser,before) {
+async function courseReport(browser,before,role,lines=1) {
+  const student=role==='STUDENT', label=student?'Student report':'Admin report'
+  assert.ok(student || role==='ADMIN')
+  const report=lines===1?feedback:Array.from({length:lines},(_,i)=>feedback+' '+(i+1)).join('\n')
   const page=await browser.newPage({viewport:{width:1440,height:1050},serviceWorkers:'block',reducedMotion:'reduce'})
   try {
     const writes=[],errors=[],detailReads=[]
@@ -213,21 +216,36 @@ async function adminReport(browser,before) {
       if (r.request().method()!=='GET') {writes.push(k);return r.abort()}
       if (!k.startsWith('/api/')) return r.fulfill({path:path.join(dist,path.extname(k)?k:'index.html')}).catch(()=>r.abort())
       const ok=data=>r.fulfill({json:{code:200,data}})
-      if (k==='/api/users/profile') return ok({id:12,role:'ADMIN',username:'Fixture'})
+      if (k==='/api/users/profile') return ok({id:12,role,username:'Fixture'})
+      if (student) {
+        if (k==='/api/assignments/701') return ok({id:701,courseId:51,title:label,status:'published'})
+        if (k==='/api/assignments/701/submission') return ok({id:901,assignmentId:701,status:'GRADED',content:'Synthetic submission'})
+        if (k==='/api/grades/student/12/assignment/701') return ok({id:1,score:80,status:'graded'})
+        if (k==='/api/ability/student/report/latest-by-context') {
+          assert.deepEqual(Object.fromEntries(u.searchParams),{submissionId:'901',assignmentId:'701',courseId:'51'})
+          detailReads.push(101)
+          return ok({id:101,title:label,createdAt:'2022-01-01',overallScore:3.25,
+            rawJson:JSON.stringify({overall:{final_score:3.25,holistic_feedback:report}})})
+        }
+        if (k==='/api/ability/student/report/latest') throw new Error('unexpected unscoped report fallback')
+        return ok(/unread.*count/i.test(k)?0:[])
+      }
       if (k==='/api/admin/courses/51') return ok({course:{id:51,title:'Course'},activeEnrollments:0})
       if (k==='/api/assignments') return ok({items:[{id:1,title:'Fixture Assignment'}]})
       const row={id:101,title:'Admin report',studentId:15,assignmentId:1,createdAt:'2022-01-01'}
       if (k==='/api/admin/ability-reports') return ok({items:u.searchParams.get('size')==='1'?[]:[row],total:1,totalPages:1})
       if (k==='/api/admin/ability-reports/101') {
         detailReads.push(101)
-        return ok({...row,assignmentTitle:'Fixture Assignment',rawJson:JSON.stringify({overall:{final_score:3.25,holistic_feedback:feedback}})})
+        return ok({...row,assignmentTitle:'Fixture Assignment',rawJson:JSON.stringify({overall:{final_score:3.25,holistic_feedback:report}})})
       }
       return ok(/unread.*count/i.test(k)?0:[])
     })
-    await page.goto(origin+'/admin/courses/51?tab=reports')
-    await page.getByRole('row').filter({hasText:'Admin report'}).waitFor()
+    await page.goto(origin+(student?'/student/assignments/701/submit':'/admin/courses/51?tab=reports'))
+    const open=student?page.getByRole('button',{name:'查看详情',exact:true}):
+      page.getByRole('row').filter({hasText:label}).getByRole('button',{name:'在线查看',exact:true})
+    await open.waitFor()
     const initialRoots=await page.locator('[data-export-root]').count()
-    await page.getByRole('row').filter({hasText:'Admin report'}).getByRole('button',{name:'在线查看',exact:true}).click()
+    await open.click()
     const shell=page.locator('.modal-shell').filter({has:page.locator('[data-export-root]')})
     const root=shell.locator('[data-export-root]')
     await root.getByText(feedback,{exact:false}).waitFor()
@@ -237,10 +255,10 @@ async function adminReport(browser,before) {
     const btn=ext=>shell.getByRole('button',{name:new RegExp(ext,'i')})
     const get=async ext=>{
       const [d]=await Promise.all([page.waitForEvent('download',{timeout:20000}),btn(ext).click()])
-      assert.equal(d.suggestedFilename(),'Admin_report.'+ext)
+      assert.equal(d.suggestedFilename(),label.replace(' ','_')+'.'+ext)
       return fs.readFile(await d.path())
     }
-    const png=await inspectPng(page,await get('png'),true)
+    const png=await inspectPng(page,await get('png'),lines===1)
     const mutated=(await snap())!==original
     assert.equal(mutated,before,'PNG modified the displayed report')
     assert.equal((await bar.getAttribute('style'))!==initialBar,before,'live score-bar style changed')
@@ -255,15 +273,22 @@ async function adminReport(browser,before) {
     assert.equal(copies,before?1:0,'failed PDF retained a report copy')
     assert.equal(await page.locator('iframe.html2canvas-container').count(),0)
     assert.equal(await snap(),afterPng,'failed PDF mutated the open report')
-    const pdf=inspectPdf(await get('pdf'),true)
+    const pdf=inspectPdf(await get('pdf'),lines===1)
     assert.equal(await snap(),afterPng,'PDF retry mutated the open report')
     assert.ok(Math.abs((pdf[1]/pdf[0])/(png[1]/png[0])-1)<0.02,'PDF geometry differs from PNG')
     assert.equal(await page.locator('body > div > [data-export-root]').count(),copies)
+    if (student) {
+      assert.ok(Math.abs(png[1]-2*await root.evaluate(n=>n.getBoundingClientRect().height))<=2,'PNG clipped to viewport')
+      const [d]=await Promise.all([page.waitForEvent('download'),shell.getByRole('button',{name:'导出文本',exact:true}).click()])
+      assert.equal(d.suggestedFilename(),'Student_report.txt')
+      const txt=await fs.readFile(await d.path(),'utf8')
+      assert.match(txt,/总体评分: 3.25\/5/); assert.ok(txt.includes(report),'missing feedback in TXT')
+    }
     await shell.getByRole('button',{name:'关闭',exact:true}).click()
     await shell.waitFor({state:'detached'})
     assert.equal(await page.locator('[data-export-root]').count(),initialRoots+copies)
     assert.deepEqual(detailReads,[101]);assert.deepEqual(writes,[]);assert.deepEqual(errors,[])
-    console.log('PASS actual admin report export',JSON.stringify({before,mutated,copies,png,pdf}))
+    console.log('PASS actual '+role.toLowerCase()+' report export',JSON.stringify({before,mutated,copies,png,pdf}))
   } finally {await page.close()}
 }
 
@@ -271,7 +296,11 @@ async function adminReport(browser,before) {
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox'],headless:true})
   try {
     if (process.argv.includes('--admin-only')) {
-      await adminReport(browser,process.argv.includes('--before-admin'))
+      await courseReport(browser,process.argv.includes('--before-admin'),'ADMIN')
+      return
+    }
+    if (process.argv.includes('--student-only')) {
+      await courseReport(browser,process.argv.includes('--before-student'),'STUDENT',process.argv.includes('--long')?55:1)
       return
     }
     await scenario(browser,{dark:false})
