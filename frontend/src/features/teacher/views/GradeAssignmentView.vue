@@ -2146,35 +2146,33 @@ function exportAiDetailAsText() {
 }
 async function exportAiDetailAsPng() {
   if (!aiDetailRef.value) return
-  applyExportGradientsInline(aiDetailRef.value)
   const fileBase = (assignment.title || 'grading').toString().replace(/\s+/g, '_')
   await exportNodeAsPng(aiDetailRef.value, fileBase)
 }
 async function exportAiDetailAsPdf() {
   if (!aiDetailRef.value) return
+  const fileBase = (assignment.title || 'grading').toString().replace(/\s+/g, '_')
   const node = aiDetailRef.value
   const cloned = node.cloneNode(true) as HTMLElement
   const wrapper = document.createElement('div')
   wrapper.style.position = 'fixed'
   wrapper.style.left = '-99999px'
   wrapper.style.top = '0'
-  wrapper.style.width = `${node.clientWidth}px`
+  wrapper.style.width = `${node.getBoundingClientRect().width}px`
   wrapper.style.background = '#ffffff'
   cloned.style.maxHeight = 'none'
   cloned.style.overflow = 'visible'
-  applyExportGradientsInline(cloned)
+  cloned.querySelectorAll<HTMLElement>('[v-glass], .glass-ultraThin, .glass-thin, .glass-regular, .glass-thick, .glass-ultraThick').forEach(({style}) => {
+    style.backdropFilter = 'none'
+    style.setProperty('-webkit-backdrop-filter', 'none')
+  })
   wrapper.appendChild(cloned)
   document.body.appendChild(wrapper)
-  // 关键：强制移除 glass 容器的 backdrop-filter，避免 html2canvas 解析 oklab/oklch
   try {
-    cloned.querySelectorAll('[v-glass], .glass-ultraThin, .glass-thin, .glass-regular, .glass-thick, .glass-ultraThick').forEach((n) => {
-      const s = (n as HTMLElement).style
-      s.backdropFilter = 'none'
-      s.setProperty('-webkit-backdrop-filter', 'none')
-    })
-  } catch {}
-  await exportNodeAsPdf(cloned, (assignment.title || 'grading').toString().replace(/\s+/g, '_'))
-  document.body.removeChild(wrapper)
+    await exportNodeAsPdf(cloned, fileBase)
+  } finally {
+    wrapper.remove()
+  }
 }
 const authHeaders = (): Record<string, string> => {
   try {
