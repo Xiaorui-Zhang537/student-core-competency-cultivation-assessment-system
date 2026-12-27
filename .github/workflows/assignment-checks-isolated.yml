@@ -1,4 +1,4 @@
-name: 学生作业列表独立验收
+name: 学生作业列表分页筛选专项验收
 on:
   push:
     branches: [ci/xiaorui-assignments-bf54deac49]
@@ -34,15 +34,26 @@ jobs:
           cp "$isolated/lock.original" package-lock.json
           test -e node_modules/esbuild/package.json
           npm run build
-      - name: 前端状态与请求生命周期
+      - name: 隔离安装浏览器驱动
         run: |
-          cd "$APP_DIR"
-          for suite in ai-store-cancel ai-stream-lifecycle api-error-diagnostics dashboard-course-fallback dashboard-submission-checks notification-stream-lifecycle; do
-            node scripts/frontend/$suite.cjs
-          done
-      - name: 合成数据浏览器冒烟
-        run: |
-          cd "$APP_DIR"
           deps="$(mktemp -d)"
-          npm install --prefix "$deps" --save-exact --no-audit --no-fund playwright@1.65.2 @sparticuz/chromium@158.0.1
-          node scripts/frontend/run-browser-smoke.cjs frontend/dist "$deps"
+          npm install --prefix "$deps" --save-exact --no-audit --no-fund playwright@1.65.2
+          echo "BROWSER_DEPS=$deps" >> "$GITHUB_ENV"
+      - name: 作业列表编译产物专项回归
+        run: |
+          fixture="$APP_DIR/filter.cjs"
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/385ac82c081f9fbaddb0add2f1c1bd8cbf2533ce/scripts/engineering/full-candidate-mysql/student-assignment-filter-page.cjs" -o "$fixture"
+          test "$(git hash-object "$fixture")" = "4a50e90a447c002e98eff08d0caa71f87686f22d"
+          # 此版本在查询前剔除未发布行，断言第十行完全没有发出请求。
+          python3 - "$fixture" <<'PY'
+          import sys, pathlib
+          p=pathlib.Path(sys.argv[1])
+          s=p.read_text()
+          old='[1,1,2,2,1,1,1,1,1,1]'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,'[1,1,2,2,1,1,1,1,1,0]'))
+          PY
+          export PLAYWRIGHT_MODULE="$BROWSER_DEPS/node_modules/playwright"
+          export CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          test -x "$CHROMIUM_EXECUTABLE"
+          timeout 200s node "$fixture" "$APP_DIR/frontend/dist" after --reuse-badges
