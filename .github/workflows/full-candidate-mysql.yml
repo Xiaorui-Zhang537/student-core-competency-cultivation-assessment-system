@@ -30,13 +30,13 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=66f36f2ab18df17b4887efec369182293643adb5
+          submission=b1b3796969c4d5925f6c4128806f42c78a86037a
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_tree=af9a5da2218a637cc6f4f6e4a5aad590947df200
+          expected_tree=3a86712173e5d633c911468358a250fdf8bbd40a
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -46,7 +46,7 @@ jobs:
           git -C "$root/git" merge-base --is-ancestor "$handoff_main" "$submission"
           test "$tree" = "$(git -C "$root/git" rev-parse "$submission^{tree}")"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 47b344a980f812c1c368356d32c9de886f6546ac
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 928ced417c60e6059ecc1a9b7d2ef686514321dc
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -134,6 +134,7 @@ jobs:
           # Switch only the download host in the throwaway lock copy; preserve pins and SRI.
           node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
           npm ci --no-audit --no-fund
+          python3 "$root/verify/scripts/engineering/full-candidate-mysql/app_typecheck.py" "$PWD"
           VITE_API_BASE_URL=/api npm run build
           (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend.sha256"
           wc -l "$root/frontend.sha256"
