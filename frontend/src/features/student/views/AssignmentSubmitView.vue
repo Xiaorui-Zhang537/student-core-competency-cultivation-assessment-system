@@ -204,7 +204,7 @@ import GlassTextarea from '@/components/ui/inputs/GlassTextarea.vue'
 import Button from '@/components/ui/Button.vue'
 import { abilityApi } from '@/api/ability.api'
 import GlassModal from '@/components/ui/GlassModal.vue'
-import { exportNodeAsPng, exportNodeAsPdf, applyExportGradientsInline } from '@/shared/utils/exporters'
+import { exportNodeAsPng, exportNodeAsPdf } from '@/shared/utils/exporters'
 import AbilityReportDetailContent from '@/shared/views/AbilityReportDetailContent.vue'
 import { parseAbilityReport } from '@/shared/utils/abilityReportData'
 import { buildAbilityReportText } from '@/shared/utils/abilityReportExport'
@@ -722,13 +722,13 @@ function exportAiDetailAsText() {
 
 async function exportAiDetailAsPng() {
   if (!aiDetailRef.value) return
-  applyExportGradientsInline(aiDetailRef.value)
   const fileBase = (String((assignment.value as any)?.title || 'grading')).replace(/\s+/g, '_')
   await exportNodeAsPng(aiDetailRef.value, fileBase)
 }
 
 async function exportAiDetailAsPdf() {
   if (!aiDetailRef.value) return
+  const fileBase = (String((assignment.value as any)?.title || 'grading')).replace(/\s+/g, '_')
   const node = aiDetailRef.value
   const cloned = node.cloneNode(true) as HTMLElement
   const wrapper = document.createElement('div')
@@ -739,12 +739,13 @@ async function exportAiDetailAsPdf() {
   wrapper.style.background = '#ffffff'
   cloned.style.maxHeight = 'none'
   cloned.style.overflow = 'visible'
-  applyExportGradientsInline(cloned)
   wrapper.appendChild(cloned)
   document.body.appendChild(wrapper)
-  const fileBase = (String((assignment.value as any)?.title || 'grading')).replace(/\s+/g, '_')
-  await exportNodeAsPdf(cloned, fileBase)
-  document.body.removeChild(wrapper)
+  try {
+    await exportNodeAsPdf(cloned, fileBase)
+  } finally {
+    wrapper.remove()
+  }
 }
 </script>
 
