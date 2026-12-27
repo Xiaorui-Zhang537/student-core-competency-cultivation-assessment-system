@@ -25,6 +25,6 @@
   "vueCompilerOptions": {
     "target": 3.3,
     "extensions": [".vue"],
-    "globalTypesPath": "./node_modules/.vue-global-types"
+    "globalTypesPath": "./node_modules/.vue-global-types.d.ts"
   }
 } 
