@@ -5,7 +5,6 @@ import type {
   PostComment,
   Tag,
   PostCreationRequest,
-  CommunityStats,
   HotTopic,
   ActiveUser,
 } from '@/types/community';
@@ -77,7 +76,7 @@ export const communityApi = {
   /**
    * 获取社区统计信息
    */
-  getCommunityStats: (): Promise<CommunityStats> => {
+  getCommunityStats: (): Promise<Record<string, unknown> | null> => {
     return api.get('/community/stats');
   },
 

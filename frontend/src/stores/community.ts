@@ -23,7 +23,6 @@ export const useCommunityStore = defineStore('community', () => {
   const currentPost = ref<Post | null>(null);
   const comments = ref<PostComment[]>([]);
   const totalComments = ref(0);
-  const stats = ref<CommunityStats | null>(null);
   const hotTopics = ref<HotTopic[]>([]);
   const activeUsers = ref<ActiveUser[]>([]);
 
@@ -264,17 +263,24 @@ export const useCommunityStore = defineStore('community', () => {
     return true;
   }
 
-  const fetchCommunityStats = async () => {
-      const response = await handleApiCall(() => communityApi.getCommunityStats(), uiStore, '获取社区统计数据失败');
-      if(response) {
-        const r: any = response;
-        stats.value = {
-          totalPosts: r.totalPosts ?? r.total_posts ?? 0,
-          totalUsers: r.totalUsers ?? r.active_members ?? r.activeUsers ?? 0,
-          totalComments: r.totalComments ?? r.total_comments ?? 0,
-          activeUsersToday: r.activeUsersToday ?? r.today_active_users ?? r.active_users_today ?? r.today_posts ?? 0,
-        } as CommunityStats;
+  // 统计属于当前页面；不通过全局 loading 或通知改变帖子列表的状态。
+  const fetchCommunityStats = async (): Promise<CommunityStats> => {
+    const raw = await communityApi.getCommunityStats();
+    const count = (...keys: string[]): number | null => {
+      for (const key of keys) {
+        const value = raw?.[key];
+        const n = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+        if (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0) return n;
       }
+      return null;
+    };
+    return {
+      totalPosts: count('totalPosts', 'total_posts'),
+      totalUsers: count('totalUsers', 'active_members', 'activeUsers'),
+      totalComments: count('totalComments', 'total_comments'),
+      // today_posts 是帖子数，不是发帖及评论的独立用户数。
+      activeUsersToday: count('activeUsersToday', 'today_active_users', 'active_users_today'),
+    };
   };
 
   const fetchHotTopics = async () => {
@@ -309,7 +315,6 @@ export const useCommunityStore = defineStore('community', () => {
     currentPost,
     comments,
     totalComments,
-    stats,
     hotTopics,
     activeUsers,
     loading,

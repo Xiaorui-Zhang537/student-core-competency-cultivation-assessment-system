@@ -64,10 +64,10 @@ export interface PostCreationRequest {
  * 社区统计数据
  */
 export interface CommunityStats {
-  totalPosts: number;
-  totalUsers: number;
-  totalComments: number;
-  activeUsersToday: number;
+  totalPosts: number | null;
+  totalUsers: number | null;
+  totalComments: number | null;
+  activeUsersToday: number | null;
 }
 
 /**

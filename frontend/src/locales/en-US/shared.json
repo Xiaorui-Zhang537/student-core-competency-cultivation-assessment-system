@@ -184,7 +184,9 @@
         "posts": "Posts",
         "users": "Members",
         "comments": "Comments",
-        "activeToday": "Active Today"
+        "activeToday": "Active Today",
+        "unavailable": "Some community statistics are unavailable.",
+        "retry": "Retry statistics"
       },
       "categories": {
         "title": "Categories",

@@ -181,7 +181,9 @@
         "posts": "讨论帖子",
         "users": "社区成员",
         "comments": "总评论数",
-        "activeToday": "今日活跃"
+        "activeToday": "今日活跃",
+        "unavailable": "部分社区统计数据暂不可用。",
+        "retry": "重新加载统计"
       },
       "categories": {
         "title": "讨论分类",
