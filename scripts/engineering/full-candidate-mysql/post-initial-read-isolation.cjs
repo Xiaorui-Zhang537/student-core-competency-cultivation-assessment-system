@@ -24,9 +24,12 @@ async function run(browser, role, scenario) {
     while (!await fn()) { assert(Date.now() < end, message); await new Promise(r => setTimeout(r, 20)) }
   }
   const frames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  // A detached comment read must not finish another route's in-flight mutation.
+  const overlappingLike = scenario === 'leave-comments-during-like'
+  let interceptedLikes = 0
   const held = {
     'slow-comments': ['comments'], inverse: ['list'], retry: ['comments'],
-    'leave-comments': ['comments'], 'leave-list': ['list'], 'leave-preview': ['preview'], 'leave-both': ['comments', 'list'],
+    'leave-comments': ['comments'], 'leave-comments-during-like': ['comments'], 'leave-list': ['list'], 'leave-preview': ['preview'], 'leave-both': ['comments', 'list'],
   }[scenario]
   const reply = async (kind, response = results[kind]) => {
     await wait(() => blocked.has(kind), 'Request not held: ' + kind)
@@ -72,6 +75,9 @@ async function run(browser, role, scenario) {
     await page.route('**/*', async r => {
       const u = new URL(r.request().url()), k = u.pathname, m = r.request().method()
       if (u.protocol === 'blob:' && m === 'GET') return r.continue()
+      if (overlappingLike && u.origin === origin && m === 'POST' && k === '/api/community/posts/71/like') {
+        assert.equal(++interceptedLikes, 1); blocked.set('like', r); return
+      }
       if (u.origin !== origin || m !== 'GET') { unexpected.push([m, k]); return r.abort() }
       if (!k.startsWith('/api/')) {
         const f = path.resolve(dist, path.extname(k) ? '.' + k : 'index.html')
@@ -118,9 +124,25 @@ async function run(browser, role, scenario) {
     }
     if (scenario.startsWith('leave-')) {
       const before = await lifetimes()
+      if (overlappingLike) {
+        await main.locator('textarea').first().fill('Synthetic unsent draft')
+        assert(await main.getByRole('button', { name: 'Post Comment', exact: true }).first().isDisabled())
+      }
       await leave()
       if (scenario === 'leave-both' && after) await reply('list')
-      await reply(kind)
+      if (overlappingLike) {
+        await main.getByRole('button', { name: '0', exact: true }).first().press('Space')
+        const busy = main.getByText('Loading...', { exact: true })
+        await busy.waitFor()
+        await wait(() => blocked.has('like'), 'Missing synthetic like')
+        const message = 'Obsolete detail comment failure'
+        await reply(kind, { status: 503, json: { message } })
+        assert(await busy.isVisible())
+        assert.equal(await page.getByText(message, { exact: true }).count(), 0)
+        await reply('like', json({ liked: true }))
+        await main.getByRole('button', { name: '1', exact: true }).waitFor()
+        assert.equal(interceptedLikes, 1)
+      } else await reply(kind)
       const final = await lifetimes()
       assert.deepEqual(final.created, before.created); assert.deepEqual(final.revoked, before.created)
       assert.equal(await name.count(), 0); assert.equal(await row.count(), 0)
@@ -135,7 +157,7 @@ async function run(browser, role, scenario) {
       await leave()
       const { created, revoked } = await lifetimes(); assert.equal(created.length, 1); assert.deepEqual(revoked, created)
     }
-    const leftBeforeComments = ['leave-comments', 'leave-both'].includes(scenario)
+    const leftBeforeComments = ['leave-comments', 'leave-both', 'leave-comments-during-like'].includes(scenario)
     const list = +(!leftBeforeComments || after), preview = +(list && !['leave-list', 'leave-both'].includes(scenario))
     assert.deepEqual(calls, { detail: 1, comments: scenario === 'retry' ? 2 : 1, list, preview, replies: +!leftBeforeComments, download: +(scenario === 'slow-comments') })
     assert.deepEqual(errors, []); assert.deepEqual(unexpected, []); assert.equal(blocked.size, 0)
@@ -148,5 +170,6 @@ async function run(browser, role, scenario) {
   try {
     for (const role of Object.keys(areas)) await run(b, role, 'slow-comments')
     for (const s of ['inverse', 'retry', 'leave-comments', 'leave-list', 'leave-preview', 'leave-both']) await run(b, 'TEACHER', s)
+    if (after) for (const role of ['STUDENT', 'ADMIN']) await run(b, role, 'leave-comments-during-like')
   } finally { await b.close() }
 })().catch(e => { console.error(e); process.exitCode = 1 })
