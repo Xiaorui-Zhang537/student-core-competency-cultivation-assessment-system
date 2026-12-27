@@ -1,4 +1,5 @@
 import { api } from './config'
+import type { PaginatedResponse } from '@/types/api'
 
 /**
  * 通知数据类型定义

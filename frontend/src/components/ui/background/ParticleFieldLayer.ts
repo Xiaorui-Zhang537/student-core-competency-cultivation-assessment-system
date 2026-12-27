@@ -57,7 +57,7 @@ export function create(containerEl: HTMLElement, opts: ParticleFieldOptions): La
   let c2dCanvas: HTMLCanvasElement | null = null
   let c2dCtx: CanvasRenderingContext2D | null = null
   let c2dRaf = 0
-  let c2dParticles: Array<{ x: number; y: number; vx: number; vy: number; color: string }> = []
+  let c2dParticles: Array<{ x: number; y: number; vx: number; vy: number; q: 1 | -1; color: string }> = []
 
   function chooseCount() {
     // Always render some particles to avoid blank background

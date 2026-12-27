@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { notificationAPI, type Notification, type NotificationStats } from '@/api/notification.api'
-import type { PaginatedResponse } from '@/types/api'
 
 export const useNotificationsStore = defineStore('notifications', () => {
   // 状态
@@ -97,7 +96,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
     error.value = null
 
     try {
-      const data = await notificationAPI.getMyNotifications(query) as unknown as PaginatedResponse<Notification>
+      const data = await notificationAPI.getMyNotifications(query)
       if (generation !== listGeneration || mutation?.sameSession() === false) return
       // 写后刷新期间有后续变动时，不能用旧快照覆盖；每次操作最多自动重读一次。
       if (mutation && snapshotEpoch() !== epoch) {

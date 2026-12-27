@@ -3,12 +3,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type CSSProperties } from 'vue'
 
 interface Props { blur?: number; opacity?: number }
 const props = withDefaults(defineProps<Props>(), { blur: 10, opacity: 0.86 })
 
-const styleObject = computed(() => ({
+const styleObject = computed<CSSProperties>(() => ({
   position: 'absolute',
   inset: '0',
   pointerEvents: 'none',
