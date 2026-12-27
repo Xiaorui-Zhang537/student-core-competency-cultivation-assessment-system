@@ -195,11 +195,12 @@ async function scenario(browser, {dark, lines=1, compact=false, controlsOnly=fal
   } finally { await page.close() }
 }
 
-// Exercise the admin course and graded student report viewers: rendering must not add CSS to the open
+// Exercise the admin course, graded student and teacher grading report viewers: rendering must not add CSS to the open
 // score bar, and a failed PDF render must not leave a second report in body.
 async function courseReport(browser,before,role,lines=1,{compact=false,expectCovered=false}={}) {
-  const student=role==='STUDENT', label=student?'Student report':'Admin report'
-  assert.ok(student || role==='ADMIN')
+  const student=role==='STUDENT', grading=role==='TEACHER'
+  const label=student?'Student report':grading?'Teacher report':'Admin report'
+  assert.ok(student || grading || role==='ADMIN')
   const report=lines===1?feedback:Array.from({length:lines},(_,i)=>feedback+' '+(i+1)).join('\n')
   const page=await browser.newPage({viewport:compact?{width:375,height:640}:{width:1440,height:1050},serviceWorkers:'block',reducedMotion:'reduce'})
   try {
@@ -217,6 +218,17 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
       if (!k.startsWith('/api/')) return r.fulfill({path:path.join(dist,path.extname(k)?k:'index.html')}).catch(()=>r.abort())
       const ok=data=>r.fulfill({json:{code:200,data}})
       if (k==='/api/users/profile') return ok({id:12,role,username:'Fixture'})
+      if (grading) {
+        if (k==='/api/submissions/901') return ok({id:901,assignmentId:701,studentId:15,studentName:'Fixture student',status:'submitted',content:'Synthetic submission',mbti:'INTJ',avatar:'/fixture-avatar.png'})
+        if (k==='/api/assignments/701') return ok({id:701,courseId:51,title:label,maxScore:100,status:'published'})
+        if (k==='/api/submissions/901/grade') return ok(null)
+        if (k==='/api/ability/teacher/report/latest') {
+          assert.deepEqual(Object.fromEntries(u.searchParams),{studentId:'15',courseId:'51',assignmentId:'701',submissionId:'901'})
+          detailReads.push(101)
+          return ok({id:101,rawJson:JSON.stringify({overall:{final_score:3.25,holistic_feedback:report}})})
+        }
+        return ok(/unread.*count/i.test(k)?0:[])
+      }
       if (student) {
         if (k==='/api/assignments/701') return ok({id:701,courseId:51,title:label,status:'published'})
         if (k==='/api/assignments/701/submission') return ok({id:901,assignmentId:701,status:'GRADED',content:'Synthetic submission'})
@@ -240,8 +252,8 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
       }
       return ok(/unread.*count/i.test(k)?0:[])
     })
-    await page.goto(origin+(student?'/student/assignments/701/submit':'/admin/courses/51?tab=reports'))
-    const open=student?page.getByRole('button',{name:'查看详情',exact:true}):
+    await page.goto(origin+(student?'/student/assignments/701/submit':grading?'/teacher/assignments/701/submissions/901/grade':'/admin/courses/51?tab=reports'))
+    const open=student || grading?page.getByRole('button',{name:'查看详情',exact:true}):
       page.getByRole('row').filter({hasText:label}).getByRole('button',{name:'在线查看',exact:true})
     await open.waitFor()
     const initialRoots=await page.locator('[data-export-root]').count()
@@ -320,12 +332,13 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
     assert.equal(await snap(),afterPng,'failed PDF mutated the open report')
     const pdf=inspectPdf(await get('pdf'),lines===1)
     assert.equal(await snap(),afterPng,'PDF retry mutated the open report')
-    assert.ok(Math.abs((pdf[1]/pdf[0])/(png[1]/png[0])-1)<0.02,'PDF geometry differs from PNG')
+    // Legacy grading PDF rounded the DOM width down, enough to wrap a line.
+    if (!(grading && before)) assert.ok(Math.abs((pdf[1]/pdf[0])/(png[1]/png[0])-1)<0.02,'PDF geometry differs from PNG')
     assert.equal(await page.locator('body > div > [data-export-root]').count(),copies)
-    if (student) {
+    if (student || grading) {
       assert.ok(Math.abs(png[1]-2*await root.evaluate(n=>n.getBoundingClientRect().height))<=2,'PNG clipped to viewport')
       const [d]=await Promise.all([page.waitForEvent('download'),shell.getByRole('button',{name:'导出文本',exact:true}).press('Enter')])
-      assert.equal(d.suggestedFilename(),'Student_report.txt')
+      assert.equal(d.suggestedFilename(),label.replace(' ','_')+'.txt')
       const txt=await fs.readFile(await d.path(),'utf8')
       assert.match(txt,/总体评分: 3.25\/5/); assert.ok(txt.includes(report),'missing feedback in TXT')
     }
@@ -348,6 +361,10 @@ async function courseReport(browser,before,role,lines=1,{compact=false,expectCov
 ;(async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox'],headless:true})
   try {
+    if (process.argv.includes('--teacher-grading-only')) {
+      await courseReport(browser,process.argv.includes('--before-teacher-grading'),'TEACHER')
+      return
+    }
     if (process.argv.includes('--admin-only')) {
       await courseReport(browser,process.argv.includes('--before-admin'),'ADMIN')
       return
