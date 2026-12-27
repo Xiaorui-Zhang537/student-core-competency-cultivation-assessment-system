@@ -198,11 +198,17 @@ export const useCommunityStore = defineStore('community', () => {
   }
 
   const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }, isCurrent = () => true) => {
-    const response = await handleApiCall(
-      () => communityApi.getCommentsByPostId(postId, params),
-      uiStore,
-      '获取评论失败'
-    );
+    // 评论属于当前详情页，返回列表后未完成的请求不能占用列表的加载状态。
+    let response: Awaited<ReturnType<typeof communityApi.getCommentsByPostId>>;
+    try {
+      response = await communityApi.getCommentsByPostId(postId, params);
+    } catch (e: any) {
+      if (isCurrent()) uiStore.showNotification({
+        type: 'error', title: i18n.global.t('app.notifications.error.title'),
+        message: e?.response?.data?.message || e?.message || '获取评论失败',
+      });
+      return null;
+    }
     if (response && isCurrent()) {
       const data = response as unknown as PaginatedResponse<any>;
       const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true';
