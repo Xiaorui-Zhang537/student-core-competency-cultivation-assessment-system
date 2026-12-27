@@ -565,56 +565,58 @@
       />
 
       <!-- AI 报告详情弹窗（与历史页一致的样式与渲染） -->
-      <glass-modal v-if="aiDetailOpen" :title="assignment.title || (t('teacher.aiGrading.viewDetail') as string) || 'AI 能力报告'" size="xl" :hideScrollbar="true" heightVariant="max" @close="aiDetailOpen=false">
-        <div v-if="aiDetailParsed" ref="aiDetailRef" data-export-root="1" class="space-y-4">
-          <card padding="sm" tint="secondary">
-            <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.overall') }}</h4>
-            <div>
-              <div class="text-sm mb-2 flex items-center gap-3" v-if="getOverall(aiDetailParsed)?.final_score != null">
-                <span>{{ t('teacher.aiGrading.render.final_score') }}: {{ overallScore(aiDetailParsed) }}</span>
-                  <div class="h-2 w-64 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
-                    <div class="h-full" data-gradient="overall" :style="{ width: ((Number(overallScore(aiDetailParsed))*20) || 0) + '%' }"></div>
-                  </div>
-              </div>
-              <div class="space-y-2 mb-2" v-if="dimensionBars(aiDetailParsed)">
-                <div class="text-sm font-medium">{{ t('teacher.aiGrading.render.dimension_averages') }}</div>
-                <div v-for="row in dimensionBars(aiDetailParsed)" :key="row.key" class="flex items-center gap-3">
-                  <div class="w-40 text-xs text-gray-700 dark:text-gray-300">{{ row.label }}: {{ row.value }}</div>
-                 <div class="h-2 flex-1 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
-                   <div class="h-full" :data-gradient="dimGradient(row.key)" :style="{ width: ((row.value*20) || 0) + '%' }"></div>
-                 </div>
+      <dialog v-if="aiDetailOpen" ref="reportDialog" class="grading-report" :aria-label="reportTitle" @cancel.prevent="closeAiDetail">
+        <glass-modal :title="reportTitle" size="xl" :hideScrollbar="true" heightVariant="max" @close="closeAiDetail">
+          <div v-if="aiDetailParsed" ref="aiDetailRef" data-export-root="1" class="space-y-4">
+            <card padding="sm" tint="secondary">
+              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.overall') }}</h4>
+              <div>
+                <div class="text-sm mb-2 flex items-center gap-3" v-if="getOverall(aiDetailParsed)?.final_score != null">
+                  <span>{{ t('teacher.aiGrading.render.final_score') }}: {{ overallScore(aiDetailParsed) }}</span>
+                    <div class="h-2 w-64 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
+                      <div class="h-full" data-gradient="overall" :style="{ width: ((Number(overallScore(aiDetailParsed))*20) || 0) + '%' }"></div>
+                    </div>
                 </div>
+                <div class="space-y-2 mb-2" v-if="dimensionBars(aiDetailParsed)">
+                  <div class="text-sm font-medium">{{ t('teacher.aiGrading.render.dimension_averages') }}</div>
+                  <div v-for="row in dimensionBars(aiDetailParsed)" :key="row.key" class="flex items-center gap-3">
+                    <div class="w-40 text-xs text-gray-700 dark:text-gray-300">{{ row.label }}: {{ row.value }}</div>
+                   <div class="h-2 flex-1 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
+                     <div class="h-full" :data-gradient="dimGradient(row.key)" :style="{ width: ((row.value*20) || 0) + '%' }"></div>
+                   </div>
+                  </div>
+                </div>
+                <div class="text-sm whitespace-pre-wrap">{{ t('teacher.aiGrading.render.holistic_feedback') }}: {{ overallFeedback(aiDetailParsed) || (t('common.empty') || '无内容') }}</div>
               </div>
-              <div class="text-sm whitespace-pre-wrap">{{ t('teacher.aiGrading.render.holistic_feedback') }}: {{ overallFeedback(aiDetailParsed) || (t('common.empty') || '无内容') }}</div>
+            </card>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <card padding="sm" tint="warning" v-if="aiDetailParsed?.moral_reasoning">
+              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.moral_reasoning') }}</h4>
+               <div v-html="renderCriterion(aiDetailParsed.moral_reasoning, 'dimension_moral')"></div>
+              </card>
+              <card padding="sm" tint="accent" v-if="aiDetailParsed?.attitude_development">
+              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.attitude_development') }}</h4>
+               <div v-html="renderCriterion(aiDetailParsed.attitude_development, 'dimension_attitude')"></div>
+              </card>
+              <card padding="sm" tint="info" v-if="aiDetailParsed?.ability_growth">
+              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.ability_growth') }}</h4>
+               <div v-html="renderCriterion(aiDetailParsed.ability_growth, 'dimension_ability')"></div>
+              </card>
+              <card padding="sm" tint="success" v-if="aiDetailParsed?.strategy_optimization">
+              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.strategy_optimization') }}</h4>
+               <div v-html="renderCriterion(aiDetailParsed.strategy_optimization, 'dimension_strategy')"></div>
+              </card>
             </div>
-          </card>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <card padding="sm" tint="warning" v-if="aiDetailParsed?.moral_reasoning">
-            <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.moral_reasoning') }}</h4>
-             <div v-html="renderCriterion(aiDetailParsed.moral_reasoning, 'dimension_moral')"></div>
-            </card>
-            <card padding="sm" tint="accent" v-if="aiDetailParsed?.attitude_development">
-            <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.attitude_development') }}</h4>
-             <div v-html="renderCriterion(aiDetailParsed.attitude_development, 'dimension_attitude')"></div>
-            </card>
-            <card padding="sm" tint="info" v-if="aiDetailParsed?.ability_growth">
-            <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.ability_growth') }}</h4>
-             <div v-html="renderCriterion(aiDetailParsed.ability_growth, 'dimension_ability')"></div>
-            </card>
-            <card padding="sm" tint="success" v-if="aiDetailParsed?.strategy_optimization">
-            <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.strategy_optimization') }}</h4>
-             <div v-html="renderCriterion(aiDetailParsed.strategy_optimization, 'dimension_strategy')"></div>
-            </card>
           </div>
-        </div>
-        <pre v-else class="bg-black/70 text-green-100 p-3 rounded overflow-auto text-xs max-h-[60vh]">{{ pretty(aiRawJson) }}</pre>
-        <template #footer>
-          <Button size="sm" variant="primary" @click="exportAiDetailAsText" :disabled="!aiDetailParsed">{{ t('teacher.aiGrading.exportText') || '导出文本' }}</Button>
-          <Button size="sm" variant="success" @click="exportAiDetailAsPng" :disabled="!aiDetailParsed">{{ t('teacher.aiGrading.exportPng') || '导出 PNG' }}</Button>
-          <Button size="sm" variant="purple" @click="exportAiDetailAsPdf" :disabled="!aiDetailParsed">{{ t('teacher.aiGrading.exportPdf') || '导出 PDF' }}</Button>
-          <Button size="sm" variant="secondary" @click="aiDetailOpen=false">{{ t('teacher.aiGrading.picker.close') || '关闭' }}</Button>
-        </template>
-      </glass-modal>
+          <pre v-else class="bg-black/70 text-green-100 p-3 rounded overflow-auto text-xs max-h-[60vh]">{{ pretty(aiRawJson) }}</pre>
+          <template #footer>
+            <Button size="sm" variant="primary" @click="exportAiDetailAsText" :disabled="!aiDetailParsed">{{ t('teacher.aiGrading.exportText') || '导出文本' }}</Button>
+            <Button size="sm" variant="success" @click="exportAiDetailAsPng" :disabled="!aiDetailParsed">{{ t('teacher.aiGrading.exportPng') || '导出 PNG' }}</Button>
+            <Button size="sm" variant="purple" @click="exportAiDetailAsPdf" :disabled="!aiDetailParsed">{{ t('teacher.aiGrading.exportPdf') || '导出 PDF' }}</Button>
+            <Button size="sm" variant="secondary" @click="closeAiDetail">{{ t('teacher.aiGrading.picker.close') || '关闭' }}</Button>
+          </template>
+        </glass-modal>
+      </dialog>
 
           <!-- 学生信息 -->
           <card padding="lg" tint="success">
@@ -961,6 +963,15 @@ const aiHistoryDetailPretty = computed(() => { try { return JSON.stringify(aiHis
 
 // 评分页本地复用：AI 报告详情弹窗（与历史页一致）
 const aiDetailOpen = ref(false)
+const reportTitle = computed(() => assignment.title || (t('teacher.aiGrading.viewDetail') as string) || 'AI 能力报告')
+const reportDialog = ref<HTMLDialogElement | null>(null)
+watch(reportDialog, dialog => {
+  if (dialog && !dialog.open) dialog.showModal()
+}, { flush: 'post' })
+function closeAiDetail() {
+  reportDialog.value?.close()
+  aiDetailOpen.value = false
+}
 const aiDetailRef = ref<HTMLElement | null>(null)
 const aiRawJson = ref<any>(null)
 const aiDetailParsed = ref<any | null>(null)
@@ -2804,4 +2815,17 @@ onMounted(async () => {
   // 可选：如需保留历史入口可继续加载
   // await loadAiHistory()
 })
-</script> 
+</script>
+
+<style scoped>
+/* Keep only this report above the dock; GlassModal supplies its visual backdrop. */
+.grading-report {
+  position: fixed; inset: 0; margin: 0; width: 100%; height: 100%;
+  max-width: none; max-height: none; padding: 0; border: 0; color: inherit; background: transparent;
+}
+.grading-report::backdrop { background: transparent; }
+.grading-report :deep(.modal-header),
+.grading-report :deep(.modal-footer-glass) { flex-shrink: 0; }
+.grading-report :deep(.modal-footer-glass) { flex-wrap: wrap; }
+.grading-report :deep(button:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
+</style>
