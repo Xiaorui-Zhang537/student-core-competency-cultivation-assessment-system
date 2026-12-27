@@ -1,5 +1,5 @@
-type Html2CanvasFn = (element: HTMLElement, options?: any) => Promise<HTMLCanvasElement>
-type JsPdfCtor = new (options?: any) => any
+type Html2CanvasFn = typeof import('html2canvas').default
+type JsPdfCtor = typeof import('jspdf').default
 
 let html2canvasLoader: Html2CanvasFn | null = null
 let jsPdfCtor: JsPdfCtor | null = null
@@ -13,8 +13,8 @@ async function ensureExportLibs() {
       import('jspdf')
     ])
       .then(([html2canvasMod, jsPdfMod]) => {
-        html2canvasLoader = (html2canvasMod.default || html2canvasMod) as Html2CanvasFn
-        jsPdfCtor = (jsPdfMod.default || jsPdfMod) as unknown as JsPdfCtor
+        html2canvasLoader = html2canvasMod.default || html2canvasMod
+        jsPdfCtor = jsPdfMod.default || jsPdfMod
       })
       .catch((err) => {
         exportLibsPromise = null

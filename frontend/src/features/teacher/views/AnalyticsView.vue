@@ -268,7 +268,7 @@ import Card from '@/components/ui/Card.vue'
 import StartCard from '@/components/ui/StartCard.vue'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
-import type * as echarts from 'echarts'
+import type { ECharts } from '@/charts/echartsCore'
 import { resolveEChartsTheme, glassTooltipCss, resolveThemePalette } from '@/charts/echartsTheme'
 import { getOrInitChart, bindHideTipOnGlobalOut, bindTooltipVisibility, bindThemeChangeEvents } from '@/charts/echartsHelpers'
 import RadarChart from '@/components/charts/RadarChart.vue'
@@ -494,7 +494,7 @@ const loadStudentRanking = async (includeStudentPool = false) => {
 // 图表引用（仅保留成绩分布图）
 const scoreDistributionRef = ref<HTMLElement>()
 
-let scoreDistributionChart: echarts.ECharts | null = null
+let scoreDistributionChart: ECharts | null = null
 let darkObserver: { disconnect: () => void } | null = null
 let reRenderScheduled = false
 
@@ -639,7 +639,7 @@ const onCourseChange = async () => {
 }
 
 // 手动切课从班级开始，不将上一门课的学生带入新课程。
-const onCourseSelection = (value: string | number | boolean) => {
+const onCourseSelection = (value: string | number | boolean | null) => {
   const courseId = String(value || '')
   if (!courseId || courseId === selectedCourseId.value) return
   selectedStudentId.value = null
