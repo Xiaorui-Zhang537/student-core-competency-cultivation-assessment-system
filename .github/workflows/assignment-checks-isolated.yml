@@ -1,0 +1,41 @@
+name: 学生作业列表独立验收
+on:
+  push:
+    branches: [ci/xiaorui-assignments-bf54deac49]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bf54deac49707315475378054ac2387fd9ca0e32
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 核对候选及提交状态回归
+        run: |
+          test "$(git rev-parse HEAD)" = "bf54deac49707315475378054ac2387fd9ca0e32"
+          node --test frontend/tests/*.mjs
+      - name: 校验依赖并构建
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: /api
+        run: |
+          node -e 'const fs=require("node:fs"),p="package-lock.json",l=JSON.parse(fs.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("missing integrity");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}} fs.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          git restore package-lock.json
+          npm run build
+      - name: 前端状态与请求生命周期
+        run: |
+          for suite in ai-store-cancel ai-stream-lifecycle api-error-diagnostics dashboard-course-fallback dashboard-submission-checks notification-stream-lifecycle; do
+            node scripts/frontend/$suite.cjs
+          done
+      - name: 合成数据浏览器冒烟
+        run: |
+          deps="$(mktemp -d)"
+          npm install --prefix "$deps" --save-exact --no-audit --no-fund playwright@1.65.2 @sparticuz/chromium@158.0.1
+          node scripts/frontend/run-browser-smoke.cjs frontend/dist "$deps"
