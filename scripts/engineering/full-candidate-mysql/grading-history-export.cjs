@@ -197,11 +197,11 @@ async function scenario(browser, {dark, lines=1, compact=false, controlsOnly=fal
 
 // Exercise the admin course and graded student report viewers: rendering must not add CSS to the open
 // score bar, and a failed PDF render must not leave a second report in body.
-async function courseReport(browser,before,role,lines=1) {
+async function courseReport(browser,before,role,lines=1,{compact=false,expectCovered=false}={}) {
   const student=role==='STUDENT', label=student?'Student report':'Admin report'
   assert.ok(student || role==='ADMIN')
   const report=lines===1?feedback:Array.from({length:lines},(_,i)=>feedback+' '+(i+1)).join('\n')
-  const page=await browser.newPage({viewport:{width:1440,height:1050},serviceWorkers:'block',reducedMotion:'reduce'})
+  const page=await browser.newPage({viewport:compact?{width:375,height:640}:{width:1440,height:1050},serviceWorkers:'block',reducedMotion:'reduce'})
   try {
     const writes=[],errors=[],detailReads=[]
     await page.addInitScript(()=>{
@@ -249,6 +249,51 @@ async function courseReport(browser,before,role,lines=1) {
     const shell=page.locator('.modal-shell').filter({has:page.locator('[data-export-root]')})
     const root=shell.locator('[data-export-root]')
     await root.getByText(feedback,{exact:false}).waitFor()
+    const actions=shell.locator('.modal-footer-glass button')
+    const hit=button=>button.evaluate(b=>{
+      const r=b.getBoundingClientRect(), at=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)
+      return {ok:b.contains(at), dock:!!at?.closest('.dock, .dock-items'), x:r.x+r.width/2,y:r.y+r.height/2}
+    })
+    if (student && lines>1) {
+      assert.equal(await actions.count(),4)
+      const hits=await Promise.all((await actions.all()).map(hit))
+      if (expectCovered) {
+        assert.ok(hits.every(h=>!h.ok && h.dock),'expected old navigation overlap')
+        const click=await actions.nth(1).click({timeout:1500}).then(()=>true,e=>{
+          assert.match(e.message,/intercepts pointer events/);return false
+        })
+        assert.equal(click,false,'PNG pointer unexpectedly reached the old footer')
+        console.log('PASS reproduced student dock overlap',JSON.stringify(hits))
+        return
+      }
+      assert.ok(hits.every(h=>h.ok),'student report footer covered')
+      const dialog=page.getByRole('dialog',{name:await shell.locator('.modal-header h3').innerText(),exact:true})
+      assert.ok(await dialog.evaluate(d=>d.matches(':modal') && d.contains(document.activeElement)))
+      await open.evaluate(b=>b.focus())
+      assert.ok(await dialog.evaluate(d=>d.contains(document.activeElement)),'background received focus')
+      const body=root.locator('..')
+      const bottom=await body.evaluate(n=>n.scrollHeight-n.clientHeight)
+      assert.ok(bottom>100,'long report not scrollable')
+      await body.hover();await page.mouse.wheel(0,bottom+100)
+      await page.waitForFunction(n=>n.scrollTop>=n.scrollHeight-n.clientHeight-2,await body.elementHandle())
+      await shell.locator('.modal-header button').focus()
+      for (const button of await actions.all()) {
+        for (let i=0;i<2;i++) {
+          await page.keyboard.press('Tab')
+          if (await button.evaluate(b=>b===document.activeElement)) break
+        }
+        assert.ok(await button.evaluate(b=>b===document.activeElement),'footer not keyboard-accessible')
+        assert.ok((await hit(button)).ok,'footer no longer reachable after scroll')
+      }
+      if (compact) {
+        await actions.last().click()
+        await shell.waitFor({state:'detached'})
+        assert.ok(await open.evaluate(b=>b===document.activeElement))
+        assert.deepEqual(detailReads,[101]);assert.deepEqual(writes,[]);assert.deepEqual(errors,[])
+        console.log('PASS compact student report controls')
+        return
+      }
+    }
     const snap=()=>root.evaluate(n=>n.outerHTML), original=await snap()
     const bar=root.locator('[data-gradient="overall"]')
     const initialBar=await bar.getAttribute('style')
@@ -279,16 +324,24 @@ async function courseReport(browser,before,role,lines=1) {
     assert.equal(await page.locator('body > div > [data-export-root]').count(),copies)
     if (student) {
       assert.ok(Math.abs(png[1]-2*await root.evaluate(n=>n.getBoundingClientRect().height))<=2,'PNG clipped to viewport')
-      const [d]=await Promise.all([page.waitForEvent('download'),shell.getByRole('button',{name:'导出文本',exact:true}).click()])
+      const [d]=await Promise.all([page.waitForEvent('download'),shell.getByRole('button',{name:'导出文本',exact:true}).press('Enter')])
       assert.equal(d.suggestedFilename(),'Student_report.txt')
       const txt=await fs.readFile(await d.path(),'utf8')
       assert.match(txt,/总体评分: 3.25\/5/); assert.ok(txt.includes(report),'missing feedback in TXT')
     }
-    await shell.getByRole('button',{name:'关闭',exact:true}).click()
+    if (student && lines>1) await page.keyboard.press('Escape')
+    else await shell.getByRole('button',{name:'关闭',exact:true}).click()
     await shell.waitFor({state:'detached'})
     assert.equal(await page.locator('[data-export-root]').count(),initialRoots+copies)
+    if (student && lines>1) {
+      assert.ok(await open.evaluate(b=>b===document.activeElement),'close did not restore focus')
+      assert.ok((await hit(open)).ok,'opener is covered after close')
+      const home=page.locator('.dock-items button').first()
+      assert.ok((await hit(home)).ok,'closed report still covers dock')
+      await home.click();await page.waitForURL(u=>u.pathname!=='/student/assignments/701/submit')
+    }
     assert.deepEqual(detailReads,[101]);assert.deepEqual(writes,[]);assert.deepEqual(errors,[])
-    console.log('PASS actual '+role.toLowerCase()+' report export',JSON.stringify({before,mutated,copies,png,pdf}))
+    console.log('PASS actual '+role.toLowerCase()+' report export',JSON.stringify({lines,before,mutated,copies,png,pdf}))
   } finally {await page.close()}
 }
 
@@ -300,7 +353,8 @@ async function courseReport(browser,before,role,lines=1) {
       return
     }
     if (process.argv.includes('--student-only')) {
-      await courseReport(browser,process.argv.includes('--before-student'),'STUDENT',process.argv.includes('--long')?55:1)
+      await courseReport(browser,process.argv.includes('--before-student'),'STUDENT',process.argv.includes('--long')?55:1,
+        {compact:process.argv.includes('--compact-controls'),expectCovered:process.argv.includes('--expect-covered')})
       return
     }
     await scenario(browser,{dark:false})
