@@ -142,7 +142,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick } from 'vue'
-import { exportNodeAsPng, exportNodeAsPdf, applyExportGradientsInline } from '@/shared/utils/exporters'
+import { exportNodeAsPng, exportNodeAsPdf } from '@/shared/utils/exporters'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import Button from '@/components/ui/Button.vue'
@@ -323,7 +323,6 @@ function exportDetailAsText() {
 
 async function exportDetailAsPng() {
   if (!detailRef.value) return
-  applyExportGradientsInline(detailRef.value)
   const fileBase = (detail.value?.fileName || 'grading').toString().replace(/\s+/g, '_')
   await exportNodeAsPng(detailRef.value, fileBase)
 }
@@ -347,11 +346,11 @@ async function exportDetailAsPdf() {
   wrapper.appendChild(cloned)
   document.body.appendChild(wrapper)
 
-  // 2) 用 html2canvas 渲染整块内容（高分辨率）
-  applyExportGradientsInline(cloned)
-  const pdfBase = (detail.value?.fileName || 'grading').toString().replace(/\s+/g, '_')
-  await exportNodeAsPdf(cloned, pdfBase)
-  document.body.removeChild(wrapper)
+  try {
+    await exportNodeAsPdf(cloned, fileBase)
+  } finally {
+    wrapper.remove()
+  }
 }
 
 // 解析/归一化/渲染函数（与批改页一致的精简版）
