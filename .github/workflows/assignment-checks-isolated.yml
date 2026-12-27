@@ -21,21 +21,28 @@ jobs:
           test "$(git rev-parse HEAD)" = "bf54deac49707315475378054ac2387fd9ca0e32"
           node --test frontend/tests/*.mjs
       - name: 校验依赖并构建
-        working-directory: frontend
         env:
           VITE_API_BASE_URL: /api
         run: |
+          isolated="$(mktemp -d)"
+          git archive HEAD frontend scripts/frontend | tar -x -C "$isolated"
+          echo "APP_DIR=$isolated" >> "$GITHUB_ENV"
+          cd "$isolated/frontend"
+          cp package-lock.json "$isolated/lock.original"
           node -e 'const fs=require("node:fs"),p="package-lock.json",l=JSON.parse(fs.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("missing integrity");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}} fs.writeFileSync(p,JSON.stringify(l))'
           npm ci --no-audit --no-fund
-          git restore package-lock.json
+          cp "$isolated/lock.original" package-lock.json
+          test -e node_modules/esbuild/package.json
           npm run build
       - name: 前端状态与请求生命周期
         run: |
+          cd "$APP_DIR"
           for suite in ai-store-cancel ai-stream-lifecycle api-error-diagnostics dashboard-course-fallback dashboard-submission-checks notification-stream-lifecycle; do
             node scripts/frontend/$suite.cjs
           done
       - name: 合成数据浏览器冒烟
         run: |
+          cd "$APP_DIR"
           deps="$(mktemp -d)"
           npm install --prefix "$deps" --save-exact --no-audit --no-fund playwright@1.65.2 @sparticuz/chromium@158.0.1
           node scripts/frontend/run-browser-smoke.cjs frontend/dist "$deps"
