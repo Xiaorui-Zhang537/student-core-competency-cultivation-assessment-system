@@ -233,8 +233,50 @@ function normalizedStatus(s: string) {
 
 // 筛选、分页及重试各自发起新一轮加载，旧响应不能覆盖当前列表和分页。
 let listVersion = 0
+
+// 同一页面实例的所有加载共用额度。换页时丢弃排队项，已发出的请求仍占用额度直至完成。
+const maxStatusReads = 6
+const activeReads = new Set<string>()
+const queuedReads = new Map<string, (ok: boolean) => void>()
+
+function discardQueuedReads() {
+  for (const resolve of queuedReads.values()) resolve(false)
+  queuedReads.clear()
+}
+
+function startQueuedReads() {
+  for (const [id, resolve] of queuedReads) {
+    if (activeReads.size >= maxStatusReads) break
+    // 新列表可能再次包含旧作业。等旧请求完成再重读，避免同一作业的响应乱序。
+    if (activeReads.has(id)) continue
+    queuedReads.delete(id)
+    activeReads.add(id)
+    void readStatus(id).then(resolve)
+  }
+}
+
+async function readStatus(id: string): Promise<boolean> {
+  try {
+    return await submissionStore.fetchSubmissionForAssignment(id)
+  } catch {
+    return false
+  } finally {
+    activeReads.delete(id)
+    startQueuedReads()
+  }
+}
+
+// 每轮传入去重后的 ID，返回需要补查的部分。成功的空结果同样算完成。
+async function checkStatuses(ids: string[]) {
+  const pending = ids.map(id => new Promise<boolean>(resolve => queuedReads.set(id, resolve)))
+  startQueuedReads()
+  const results = await Promise.all(pending)
+  return ids.filter((_, index) => !results[index])
+}
+
 async function loadList() {
   const version = ++listVersion
+  discardQueuedReads()
   loading.value = true
   errorMessage.value = ''
   try {
@@ -254,19 +296,10 @@ async function loadList() {
     if (version !== listVersion) return
     const items = res?.items || res?.data?.items || res || []
     const rawList = Array.isArray(items) ? items : (items.items || [])
-    // 成功（含尚无提交）的查询在本轮复用；下一次列表加载仍重新读取。
-    const checked = new Set<string>()
-    try {
-      const idsAll: string[] = (rawList || []).map((a: any) => String(a.id)).filter(Boolean)
-      await Promise.allSettled(idsAll.map(async (id: string) => {
-        if (await submissionStore.fetchSubmissionForAssignment(id)) checked.add(id)
-      }))
-    } catch {}
-    if (version !== listVersion) return
     // 仅展示可见作业：
     // - 定时未到：隐藏；
     // - 草稿：包含（后端已通过 includeHistory 返回历史作业，这里不再隐藏草稿）
-    let visible = (rawList || []).filter((a: any) => {
+    const visible: any[] = (rawList || []).filter((a: any) => {
       const st = String(a?.status || '').toLowerCase()
       if (!st) return true
       if (st === 'crafted' || st === 'draft') return true
@@ -277,13 +310,11 @@ async function loadList() {
       }
       return true
     })
-    // 取消前端提交状态过滤，改由后端 onlyPending 控制；已保留最小可见性过滤（草稿若“我”提交过则显示；未到发布时间隐藏）
+    const ids = [...new Set(visible.map(row => String(row?.id ?? '').trim()).filter(Boolean))]
+    const failed = await checkStatuses(ids)
+    if (version !== listVersion) return
     list.value = visible
-    // 可见作业首次读取失败时仍补查一次。
-    try {
-      const ids: string[] = (visible || []).map((a: any) => String(a.id)).filter((id: string) => !checked.has(id))
-      await Promise.allSettled(ids.map((id: string) => submissionStore.fetchSubmissionForAssignment(id)))
-    } catch {}
+    if (failed.length) await checkStatuses(failed)
     if (version !== listVersion) return
     total.value = Number(res?.total ?? visible.length)
     const tp = Number(res?.totalPages)
@@ -329,6 +360,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   listVersion++
+  discardQueuedReads()
   clearTimeout(searchDebounceTimer)
 })
 
