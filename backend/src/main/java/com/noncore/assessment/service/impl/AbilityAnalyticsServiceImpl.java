@@ -39,6 +39,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
     private static final ObjectReader RADAR_JSON_READER = new ObjectMapper().readerFor(Object.class);
     private static final Pattern RADAR_NON_ASCII_LETTERS = Pattern.compile("[^A-Z]");
 
+    private static final String ACADEMIC_GRADE = "ACADEMIC_GRADE";
     private static final List<String> DIMENSIONS = List.of(
             "道德认知", "学习态度", "学习能力", "学习方法", "学习成绩"
     );
@@ -53,7 +54,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     private final AbilityAnalyticsMapper analyticsMapper;
     private final CourseMapper courseMapper;
-    private final CacheService cacheService;
     private final AbilityService abilityService;
     private final EnrollmentMapper enrollmentMapper;
     private final AbilityReportMapper abilityReportMapper;
@@ -61,14 +61,13 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     public AbilityAnalyticsServiceImpl(AbilityAnalyticsMapper analyticsMapper,
                                        CourseMapper courseMapper,
-                                       CacheService cacheService,
+                                       CacheService unusedCacheService,
                                        EnrollmentMapper enrollmentMapper,
                                        AbilityService abilityService,
                                        AbilityReportMapper abilityReportMapper,
                                        UserMapper userMapper) {
         this.analyticsMapper = analyticsMapper;
         this.courseMapper = courseMapper;
-        this.cacheService = cacheService;
         this.enrollmentMapper = enrollmentMapper;
         this.abilityService = abilityService;
         this.abilityReportMapper = abilityReportMapper;
@@ -102,18 +101,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
         // 允许日期为空：为空则不做时间过滤
         validateOptionalDates(query.getStartDate(), query.getEndDate());
-        String cacheKey = buildCacheKey("radar", teacherId, query);
-        Optional<AbilityRadarResponse> cached = cacheService.get(cacheKey, AbilityRadarResponse.class);
-        if (cached.isPresent()) {
-            AbilityRadarResponse resp = cached.get();
-            boolean classOk = resp.getClassAvgScores() != null && !isNonGradeAllZero(resp.getClassAvgScores());
-            boolean studentRequired = query.getStudentId() != null;
-            boolean studentOk = !studentRequired || (resp.getStudentScores() != null && !isNonGradeAllZero(resp.getStudentScores()));
-            if (classOk && studentOk) {
-                return resp;
-            }
-        }
-
         LocalDateTime start = query.getStartDate() == null ? null : query.getStartDate().atStartOfDay();
         LocalDateTime end = query.getEndDate() == null ? null : query.getEndDate().atTime(LocalTime.MAX);
 
@@ -157,12 +144,13 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         double studentComposite = weightedComposite(studentScores, weights);
         double classComposite = weightedComposite(classScores, weights);
 
-        // 上一对等周期
-        AbilityRadarResponse.PreviousPeriod prev = (query.getStartDate() == null || query.getEndDate() == null) ? null : buildPreviousPeriod(query);
+        // 同一份报告只读一次权重，当前与上一周期共用。
+        AbilityRadarResponse.PreviousPeriod prev = (query.getStartDate() == null || query.getEndDate() == null) ? null : buildPreviousPeriod(query, weights);
 
         // 弱项：<60 或 delta<-10
         List<String> weak = new ArrayList<>();
         for (int i = 0; i < DIMENSIONS.size(); i++) {
+            if ("学习成绩".equals(DIMENSIONS.get(i))) continue;
             double s = studentScores.get(i);
             double d = deltas.get(i);
             if (s < 60 || d < -10) {
@@ -170,7 +158,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
             }
         }
 
-        AbilityRadarResponse resp = AbilityRadarResponse.builder()
+        return AbilityRadarResponse.builder()
                 .dimensions(DIMENSIONS)
                 .studentScores(studentScores)
                 .classAvgScores(classScores)
@@ -182,9 +170,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
                 .prevPeriod(prev)
                 .weakDimensions(weak)
                 .build();
-
-        cacheService.set(cacheKey, resp, 600);
-        return resp;
     }
 
     // ==== Student-facing variants ====
@@ -196,17 +181,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
         LocalDateTime start = query.getStartDate() == null ? null : query.getStartDate().atStartOfDay();
         LocalDateTime end = query.getEndDate() == null ? null : query.getEndDate().atTime(LocalTime.MAX);
-
-        String studentCacheKey = buildCacheKey("student_radar", studentId, query);
-        Optional<AbilityRadarResponse> studentCached = cacheService.get(studentCacheKey, AbilityRadarResponse.class);
-        if (studentCached.isPresent()) {
-            AbilityRadarResponse resp = studentCached.get();
-            boolean classOk = resp.getClassAvgScores() != null && !isNonGradeAllZero(resp.getClassAvgScores());
-            boolean studentOk = resp.getStudentScores() != null && !isNonGradeAllZero(resp.getStudentScores());
-            if (classOk && studentOk) {
-                return resp;
-            }
-        }
 
         Map<String, Double> classAvg = aggregateDimensions(null, query.getCourseId(), query.getClassId(), start, end);
         enrichClassScores(classAvg, query.getCourseId());
@@ -237,10 +211,11 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         double studentComposite = round(weightedComposite(studentScores, weights));
         double classComposite = round(weightedComposite(classScores, weights));
 
-        AbilityRadarResponse.PreviousPeriod prev = (query.getStartDate() == null || query.getEndDate() == null) ? null : buildPreviousPeriod(query);
+        AbilityRadarResponse.PreviousPeriod prev = (query.getStartDate() == null || query.getEndDate() == null) ? null : buildPreviousPeriod(query, weights);
 
         List<String> weak = new ArrayList<>();
         for (int i = 0; i < DIMENSIONS.size(); i++) {
+            if ("学习成绩".equals(DIMENSIONS.get(i))) continue;
             double s = studentScores.get(i);
             double d = deltas.get(i);
             if (s < 60 || d < -10) {
@@ -248,7 +223,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
             }
         }
 
-        AbilityRadarResponse resp = AbilityRadarResponse.builder()
+        return AbilityRadarResponse.builder()
                 .dimensions(DIMENSIONS)
                 .studentScores(studentScores)
                 .classAvgScores(classScores)
@@ -260,9 +235,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
                 .prevPeriod(prev)
                 .weakDimensions(weak)
                 .build();
-
-        cacheService.set(studentCacheKey, resp, 600);
-        return resp;
     }
 
     @Override
@@ -281,16 +253,25 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     @Override
     public AbilityWeightsResponse getWeights(Long courseId, Long teacherId) {
-        Course course = courseMapper.selectCourseById(courseId);
-        boolean isAdmin = isAdminUser(teacherId);
-        if (course == null || (!isAdmin && !Objects.equals(course.getTeacherId(), teacherId))) {
+        requireWeightIds(courseId, teacherId);
+        var rows = analyticsMapper.selectVisibleCourseWeights(courseId, teacherId);
+        if (rows == null || rows.isEmpty()) {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
-        Map<String, Double> weights = loadWeightsOrDefault(courseId);
+        return weightResponse(courseId, normalizedWeights(rows));
+    }
+
+    private static void requireWeightIds(Long courseId, Long actorId) {
+        if (actorId == null || actorId <= 0 || courseId == null || courseId <= 0) {
+            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        }
+    }
+
+    private static AbilityWeightsResponse weightResponse(Long courseId, Map<String, Double> weights) {
         return AbilityWeightsResponse.builder()
                 .courseId(courseId)
                 .weights(weights)
-                .updatedAt(java.time.LocalDateTime.now())
+                .updatedAt(LocalDateTime.now())
                 .build();
     }
 
@@ -771,40 +752,34 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
     @Override
     @Transactional
     public AbilityWeightsResponse updateWeights(UpdateAbilityWeightsRequest request, Long teacherId) {
-        Course course = courseMapper.selectCourseById(request.getCourseId());
-        boolean isAdmin = isAdminUser(teacherId);
-        if (course == null || (!isAdmin && !Objects.equals(course.getTeacherId(), teacherId))) {
-            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
-        }
-
+        if (request == null) throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+        Long courseId = request.getCourseId();
+        requireWeightIds(courseId, teacherId);
         Map<String, Double> incoming = request.getWeights();
         if (incoming == null || incoming.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
 
-        for (Map.Entry<String, Double> e : incoming.entrySet()) {
-            String code = e.getKey();
-            Double w = e.getValue();
-            if (!CODE_TO_NAME.containsKey(code)) {
+        // 在获取锁前校验整批。独立副本固定写入顺序，不依赖客户端 JSON 的键顺序。
+        Map<String, Double> changes = new TreeMap<>();
+        for (var entry : incoming.entrySet()) {
+            String code = entry.getKey();
+            Double weight = entry.getValue();
+            if (code == null || !CODE_TO_NAME.containsKey(code) || !validWeight(weight)) {
                 throw new BusinessException(ErrorCode.INVALID_PARAMETER);
             }
-            if (w == null || w < 0 || w > 10) {
-                throw new BusinessException(ErrorCode.INVALID_PARAMETER);
-            }
-            analyticsMapper.upsertCourseWeight(request.getCourseId(), code, w);
+            if (!ACADEMIC_GRADE.equals(code)) changes.put(code, weight);
         }
-        // 清缓存（简单按前缀）
-        // 可以扩展为批量keys匹配，这里省略实现，依赖短TTL
-
-        Map<String, Double> weights = loadWeightsOrDefault(request.getCourseId());
-        return AbilityWeightsResponse.builder()
-                .courseId(request.getCourseId())
-                .weights(weights)
-                .updatedAt(java.time.LocalDateTime.now())
-                .build();
+        // 兼容旧客户端只发成绩权重的请求，不执行空批次，也不占用写锁。
+        if (changes.isEmpty()) return getWeights(courseId, teacherId);
+        if (!courseId.equals(analyticsMapper.lockWeightCourse(courseId, teacherId))) {
+            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        }
+        analyticsMapper.upsertCourseWeights(courseId, changes);
+        return weightResponse(courseId, loadWeightsOrDefault(courseId));
     }
 
-    private AbilityRadarResponse.PreviousPeriod buildPreviousPeriod(AbilityRadarQuery query) {
+    private AbilityRadarResponse.PreviousPeriod buildPreviousPeriod(AbilityRadarQuery query, Map<String, Double> weights) {
         LocalDate startDate = query.getStartDate();
         LocalDate endDate = query.getEndDate();
         long days = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
@@ -831,7 +806,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
             }
         }
 
-        Map<String, Double> weights = loadWeightsOrDefault(query.getCourseId());
         return AbilityRadarResponse.PreviousPeriod.builder()
                 .studentScores(studentScoresPrev)
                 .classAvgScores(classScoresPrev)
@@ -866,6 +840,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         double wsum = 0.0;
         for (int i = 0; i < DIMENSIONS.size(); i++) {
             String code = nameToCode(DIMENSIONS.get(i));
+            if (ACADEMIC_GRADE.equals(code)) continue;
             double w = weights.getOrDefault(code, 1.0);
             double s = scores.get(i) == null ? 0.0 : scores.get(i);
             sum += s * w;
@@ -875,24 +850,25 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
     }
 
     private Map<String, Double> loadWeightsOrDefault(Long courseId) {
-        List<Map<String, Object>> list = analyticsMapper.selectCourseWeights(courseId);
-        Map<String, Double> map = new HashMap<>();
-        // 默认等权
-        for (String code : CODE_TO_NAME.keySet()) {
-            map.put(code, 1.0);
-        }
-        for (Map<String, Object> r : list) {
-            String code = String.valueOf(r.get("dimensionCode"));
-            Double w = toDouble(r.get("weight"));
-            if (w != null) map.put(code, w);
-        }
-        return map;
+        return normalizedWeights(analyticsMapper.selectCourseWeights(courseId));
     }
 
-    private String buildCacheKey(String prefix, Long teacherId, AbilityRadarQuery q) {
-        return String.format("%s:%d:%d:%s:%s:%s:%s", prefix, teacherId, q.getCourseId(),
-                String.valueOf(q.getClassId()), String.valueOf(q.getStudentId()),
-                q.getStartDate(), q.getEndDate());
+    private static boolean validWeight(Double weight) {
+        return weight != null && Double.isFinite(weight) && weight >= 0 && weight <= 10;
+    }
+
+    private Map<String, Double> normalizedWeights(List<Map<String, Object>> rows) {
+        Map<String, Double> weights = new HashMap<>();
+        for (String code : CODE_TO_NAME.keySet()) {
+            weights.put(code, ACADEMIC_GRADE.equals(code) ? 0.0 : 1.0);
+        }
+        for (var row : rows) {
+            String code = Objects.toString(row.get("dimensionCode"), null);
+            if (code == null || ACADEMIC_GRADE.equals(code) || !CODE_TO_NAME.containsKey(code)) continue;
+            Double weight = toDouble(row.get("weight"));
+            if (validWeight(weight)) weights.put(code, weight);
+        }
+        return weights;
     }
 
     private void validateDates(LocalDate start, LocalDate end) {
@@ -920,16 +896,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     private double round(double v) {
         return Math.round(v * 10.0) / 10.0;
-    }
-
-    private boolean isNonGradeAllZero(List<Double> scores) {
-        if (scores == null || scores.size() != DIMENSIONS.size()) return true;
-        for (int i = 0; i < DIMENSIONS.size(); i++) {
-            if ("学习成绩".equals(DIMENSIONS.get(i))) continue;
-            double s = scores.get(i) == null ? 0.0 : scores.get(i);
-            if (s > 0.0) return false;
-        }
-        return true;
     }
 
     // 从最新 AI 报告读取四维（返回百分制0..100）。仅在学生四维均为0时作为显示兜底使用

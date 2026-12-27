@@ -78,10 +78,33 @@
         WHERE course_id = #{courseId}
     </select>
 
-    <!-- upsert 权重（MySQL 语法） -->
-    <insert id="upsertCourseWeight">
+    <sql id="weightEditorScope">
+        WHERE c.id = #{courseId} AND c.deleted = false AND #{actorId} &gt; 0
+          AND u.deleted = false AND u.status = 'active'
+          AND (u.role = 'admin' OR (u.role = 'teacher' AND c.teacher_id = u.id))
+    </sql>
+
+    <!-- 已授权但未配置时仍返回课程 ID，避免与无权限混淆。 -->
+    <select id="selectVisibleCourseWeights" resultType="map" useCache="false" flushCache="true">
+        SELECT c.id AS courseId, w.dimension_code AS dimensionCode, w.weight AS weight
+        FROM courses c JOIN users u ON u.id = #{actorId}
+        LEFT JOIN course_ability_weights w ON w.course_id = c.id
+        <include refid="weightEditorScope"/>
+    </select>
+
+    <!-- 同课更新串行。账号共享锁阻止角色变更，同时允许同一教师更新其他课程。 -->
+    <select id="lockWeightCourse" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT c.id FROM courses c JOIN users u ON u.id = #{actorId}
+        <include refid="weightEditorScope"/>
+        FOR UPDATE OF c FOR SHARE OF u
+    </select>
+
+    <insert id="upsertCourseWeights">
         INSERT INTO course_ability_weights (course_id, dimension_code, weight, updated_at)
-        VALUES (#{courseId}, #{dimensionCode}, #{weight}, NOW())
+        VALUES
+        <foreach collection="weights" index="code" item="weight" separator=",">
+            (#{courseId}, #{code}, #{weight}, NOW())
+        </foreach>
         ON DUPLICATE KEY UPDATE weight = VALUES(weight), updated_at = NOW()
     </insert>
 

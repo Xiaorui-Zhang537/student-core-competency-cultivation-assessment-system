@@ -47,12 +47,13 @@ public interface AbilityAnalyticsMapper {
      */
     List<Map<String, Object>> selectCourseWeights(@Param("courseId") Long courseId);
 
-    /**
-     * 插入或更新课程维度权重
-     */
-    int upsertCourseWeight(@Param("courseId") Long courseId,
-                           @Param("dimensionCode") String dimensionCode,
-                           @Param("weight") Double weight);
+    List<Map<String, Object>> selectVisibleCourseWeights(@Param("courseId") Long courseId,
+                                                          @Param("actorId") Long actorId);
+
+    Long lockWeightCourse(@Param("courseId") Long courseId, @Param("actorId") Long actorId);
+
+    int upsertCourseWeights(@Param("courseId") Long courseId,
+                            @Param("weights") Map<String, Double> weights);
 
     // 带作业集合过滤的扩展查询
     List<Map<String, Object>> selectStudentDimensionAvgWithAssignments(
