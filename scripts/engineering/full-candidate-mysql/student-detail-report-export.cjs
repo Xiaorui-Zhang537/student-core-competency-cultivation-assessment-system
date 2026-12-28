@@ -6,7 +6,10 @@ const { inflateSync } = require('node:zlib')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const dist = path.resolve(process.argv[2]), mode = process.argv[3] || 'after', after = mode === 'after'
 const options = process.argv.slice(4), compact = options.includes('--compressed')
-const selectedTests = options.filter(arg => arg !== '--compressed')
+// Optional offline layout-parity fixture; no extra hosted browser pass.
+const longSection = options.includes('--long-section')
+const selectedTests = options.filter(arg => !['--compressed', '--long-section'].includes(arg))
+assert.ok(!longSection || compact, 'long-section checks apply to the current compressed report')
 const cases = [['TEACHER','switch'], ['ADMIN','switch-back'], ['TEACHER','retry'], ['TEACHER','leave-render']]
 assert.ok(selectedTests.every(name => cases.some(([, test]) => name === test)), 'unknown report case')
 const origin = 'http://127.0.0.1:39802'
@@ -93,7 +96,7 @@ async function run(browser, role, test) {
         }
         const items = Array.from({ length: full ? 19 : 1 }, (_, i) => ({
           id: i + 1, courseId: Number(course), courseTitle: 'Course ' + course, score: i + 50,
-          teacherName: 'Demo teacher', gradedAt: '2026-02-02', isPublished: true,
+          teacherName: full && longSection && i < 18 ? 'Demo teacher '.repeat(12).trim() : 'Demo teacher', gradedAt: '2026-02-02', isPublished: true,
           assignmentTitle: (full ? 'Export-' : 'Screen-') + course + '-' + (i + 1),
         }))
         return ok({ items, total: items.length, totalPages: 1 })
@@ -134,10 +137,15 @@ async function run(browser, role, test) {
       assert.deepEqual(snapshot.rows, Array.from({ length: 19 }, (_, i) => 'Export-' + course + '-' + (i + 1)))
       if (compact) {
         // Check this 19-row synthetic report, not an absolute limit on real reports.
-        assert.equal(pages, 2)
-        assert.deepEqual(drawsPerPage, [3, 2], 'draw all five distinct sections once, without repeating or clipping a grade section')
+        if (longSection) {
+          assert.ok(pages > 2 && drawsPerPage.reduce((a, b) => a + b, 0) > painted.size,
+            'an oversized grade section must be drawn on multiple pages')
+        } else {
+          assert.equal(pages, 2)
+          assert.deepEqual(drawsPerPage, [3, 2], 'draw all five distinct sections once, without repeating or clipping a grade section')
+        }
         const boxes = [...pdf.matchAll(/\/MediaBox\s*\[([^\]]+)\]/g)].map(m => m[1].trim().split(/\s+/).map(Number))
-        assert.deepEqual(boxes, [[0, 0, 595.28, 841.89], [0, 0, 595.28, 841.89]])
+        assert.deepEqual(boxes, Array.from({ length: pages }, () => [0, 0, 595.28, 841.89]))
         const sizes = [...pdf.matchAll(/\/Subtype \/Image\b/g)].map(m => {
           const dict = pdf.slice(m.index, pdf.indexOf('stream', m.index))
           assert.match(dict, /\/Filter\s+\/FlateDecode\b/)

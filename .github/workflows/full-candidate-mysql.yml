@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=e79efd31666430998f29b24ca2dd83ce7c6d4375
-          active_main=be1110c529f457a32ac59ecb41560c8ff9771ff3
+          submission=d66dc11822a8118d2a2670bbde15f49bfb562280
+          active_main=79891bb1e3f8087832eff542e0d4d61752f1e98a
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=5f93ab8b9d1ac6d151140d8d54417cf2947006a3
-          expected_tree=6713d4f5c14de378a5573afbae07bb335d54f03e
+          expected_product_tree=e1155008acd4a0bac5e746e2e81c56d805fca8b7
+          expected_tree=4528425c92b3b0700da4070a9c803f4b7f906763
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -63,10 +63,15 @@ jobs:
             backend/src/test/java/com/noncore/assessment/service/RadarReportMysqlIT.java \
             backend/src/test/java/com/noncore/assessment/service/RadarGradeMysqlIT.java \
             backend/src/test/java/com/noncore/assessment/service/RadarAssessmentMysqlIT.java \
-            backend/src/test/java/com/noncore/assessment/service/impl/RadarReportDimensionTest.java
+            backend/src/test/java/com/noncore/assessment/service/impl/RadarReportDimensionTest.java \
+            backend/src/main/java/com/noncore/assessment/controller/GradeController.java \
+            backend/src/main/java/com/noncore/assessment/mapper/GradePublicationMapper.java \
+            backend/src/main/java/com/noncore/assessment/service/GradeService.java \
+            backend/src/main/java/com/noncore/assessment/service/impl/GradeServiceImpl.java \
+            backend/src/test/java/com/noncore/assessment/service/GradeIsolationMysqlIT.java
           echo "Verified independent product tree: $product_tree; frozen main: $active_main"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = e2a9d0686a060d55c9d812bf7e13575d03b2c677
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 4fadaa315d25f5f9485460f2aa755a128a93a177
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -78,7 +83,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 0bb1533abf79bd2d9b4fa80c1561815b2d4f6507
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 0453c8ace7c10d57e7e050b6c2f357bf394a39d9
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
@@ -400,6 +405,9 @@ jobs:
             --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
             --image "$image_id" --pom "$root/app/backend/pom.xml" --test RadarAssessmentMysqlIT \
+            --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
+          python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
+            --image "$image_id" --pom "$root/app/backend/pom.xml" --test GradeIsolationMysqlIT \
             --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
 
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/check.py" \

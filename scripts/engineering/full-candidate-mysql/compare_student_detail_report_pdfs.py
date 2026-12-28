@@ -3,7 +3,11 @@
 Run student-detail-report-export.cjs DIST after switch on each bundle with
 REPORT_SAMPLE_PDF set to a different file (same Chromium, fonts and timezone).
 Then: python3 compare_student_detail_report_pdfs.py baseline.pdf candidate.pdf
-Requires Poppler CLI and Tesseract English; not a dependency of the hosted gate.
+The legacy compression comparison requires Poppler CLI and Tesseract English.
+For refactors, save samples from two compressed bundles with the same fixture
+and render timestamp, optionally adding --long-section to both browser runs.
+Use --same-render or --same-render-long to check layout without requiring a
+size reduction. These offline comparisons do not add hosted browser runs.
 """
 import filecmp
 import re
@@ -50,6 +54,32 @@ def compare(before, after):
     print(f"PASS {sizes[0]} -> {sizes[1]} bytes; 2 A4 page renders and 5 native RGB images identical; OCR 1..19")
 
 
+def compare_layout(before, after, long_section):
+    """Compare both the A4 presentation and native-resolution PDF images."""
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        pages, images = [], []
+        for label, pdf in [('before', before), ('after', after)]:
+            info = cli('pdfinfo', pdf)
+            count = int(re.search(r'^Pages:\s+(\d+)\s*$', info, re.M)[1])
+            if (long_section and count <= 2) or (not long_section and count != 2):
+                raise ValueError(f"Unexpected page count: {count}")
+            cli('pdftoppm', '-r', '150', pdf, work / f'{label}-page')
+            cli('pdfimages', pdf, work / f'{label}-image')
+            pages.append(sorted(work.glob(f'{label}-page-*.ppm')))
+            images.append(sorted(work.glob(f'{label}-image-*.ppm')))
+            if len(pages[-1]) != count or len(images[-1]) < 5:
+                raise ValueError(f"Missing rendered pages or section images: {pdf}")
+        compare_pairs(*pages, len(pages[0]), '150-DPI page renders')
+        compare_pairs(*images, len(images[0]), 'native RGB images')
+        print(f"PASS {len(pages[0])} full pages and {len(images[0])} native images pixel-identical")
+
+
 if __name__ == '__main__':
-    before, after = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
-    compare(before, after)
+    args = sys.argv[1:]
+    if args[:1] in (['--same-render'], ['--same-render-long']):
+        before, after = (Path(arg).resolve(strict=True) for arg in args[1:])
+        compare_layout(before, after, args[0] == '--same-render-long')
+    else:
+        before, after = (Path(arg).resolve(strict=True) for arg in args)
+        compare(before, after)
