@@ -89,7 +89,9 @@ async function run(browser,name){
  }
  const settled=async i=>p.waitForFunction(ks=>ks.every(k=>window.__delivered.includes(k)),pair(i),{polling:50,timeout:25000})
  const check=async(ri,ii,checkLegend=true)=>{
-  const bc=ri===null?null:{file:'student_radar_101.csv',text:'dimension,student,class\n"radar-'+radar(ri)+'",'+(40+ri)+','+(41+ri)}
+  const wide=ri!==null&&fixed&&states[ri].compare,sc=40+ri
+  const header=wide?'dimension,"A - Student","A - Class","B - Student","B - Class"':'dimension,student,class'
+  const bc=ri===null?null:{file:'student_radar_101.csv',text:header+'\n'+[`"radar-${radar(ri)}"`,sc,sc+1,...(wide?[sc+2,sc+3]:[])].join(',')}
   assert.deepEqual(await readCSV(),bc,'CSV')
   if(ii===null)assert.equal(await p.locator('input[name="student-insights"]').count(),0,'insights must be empty')
   else await label('insight-I'+ii).waitFor()

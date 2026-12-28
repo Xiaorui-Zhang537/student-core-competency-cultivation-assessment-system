@@ -52,7 +52,12 @@ async function run(browser,name){
  const select=p.locator('button.ui-pill--select').first(),csvBtn=p.getByRole('button',{name:'Export CSV',exact:true}).first()
  const rc=compare?'C':'R',tag=(t,id,seq)=>t+id+'v'+seq
  const readCSV=async()=>{await p.evaluate(()=>{window.__csv=null});await csvBtn.evaluate(b=>b.click());return p.evaluate(async()=>window.__csv?{file:window.__csv.file,text:await window.__csv.content}:null)}
- const csv=(t,id,seq,fileId=id)=>({file:'student_radar_'+fileId+'.csv',text:'dimension,student,class\n"radar-'+tag(t,id,seq)+'",'+(id-60+seq)+','+(id-59+seq)})
+ const csv=(t,id,seq,fileId=id)=>{
+  const sc=id-60+seq,wide=fixed&&t==='C'
+  const header=wide?'dimension,"A - Student","A - Class","B - Student","B - Class"':'dimension,student,class'
+  const row=[`"radar-${tag(t,id,seq)}"`,sc,sc+1,...(wide?[sc+2,sc+3]:[])]
+  return {file:'student_radar_'+fileId+'.csv',text:header+'\n'+row.join(',')}
+ }
  const choose=async id=>{await select.click();await p.locator('.ui-popover-menu').getByRole('button',{name:'Course '+id,exact:true}).click()}
  const settled=async(...keys)=>{await p.waitForFunction(ks=>ks.every(k=>window.__delivered.includes(k)),keys,{polling:50,timeout:20000})}
  const label=(s)=>p.locator('.collapse-title').getByText(s,{exact:true}).first()
