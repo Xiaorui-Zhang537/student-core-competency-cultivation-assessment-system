@@ -49,6 +49,8 @@ class RadarHistoryContractTest(unittest.TestCase):
                     {"a":row(1), "c":("SELECT id FROM student_abilities WHERE student_id=?", (1,0,0,0))}):
             with self.assertRaises(AssertionError):
                 verify_published_report_digest(bad)
-        for pair in ((0,0), (72,72), (50,49)):
-            with self.assertRaises(AssertionError):
-                verify_selects("teacher", *pair, PUBLISHED_REPORT_SERVICE)
+        for role in ("teacher", "admin"):
+            verify_selects(role, 38, 38, PUBLISHED_REPORT_SERVICE)
+            for pair in ((37,37), (39,39), (38,37), (0,0), (72,72), (50,49)):
+                with self.subTest(role=role, pair=pair), self.assertRaises(AssertionError):
+                    verify_selects(role, *pair, PUBLISHED_REPORT_SERVICE)

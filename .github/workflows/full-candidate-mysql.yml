@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=f4c0b59d74a851c611e47aef17f1466486de2bb9
+          submission=9e16b9f54119e2f3a282162cd0fe757f0718ce0b
           active_main=621b54c0d32596b38eb42d01981e6142245c3674
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=1e3d874b10fa6a9564d2cc24ab03e15334b6327f
-          expected_tree=e2bf2a0b3bd53b82edb692d9fac2f33837358d48
+          expected_product_tree=78dbf72616cbf0e984503ce6fc8683cc4ce1fd3d
+          expected_tree=9bae4def03aaccaa8cc2bdfee72ad83c343f79b4
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -65,7 +65,7 @@ jobs:
             backend/src/test/java/com/noncore/assessment/service/impl/RadarReportDimensionTest.java
           echo "Verified independent product tree: $product_tree; frozen main: $active_main"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 2d069adce1135e4bcb5cc8cc0b665225b468736c
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 5fe534e88275ba8b4def9aae20c71f09ad99c01f
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -282,6 +282,7 @@ jobs:
           run_browser_fixture ../student-course-catalog-read.cjs after
           run_browser_fixture ../student-membership-mutations.cjs after
           run_browser_fixture ../student-catalog-membership-status.cjs after
+          run_browser_fixture ../student-my-courses-pages.cjs after
           # Classify only the eligible courses on the synthetic current page.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../student-my-courses-difficulty.cjs \

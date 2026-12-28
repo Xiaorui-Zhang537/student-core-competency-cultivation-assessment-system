@@ -80,8 +80,8 @@ def verify_selects(role, cold, warm, service):
         assert 0 < warm < cold, (role, cold, warm)
     elif service == PUBLISHED_REPORT_SERVICE:
         # One class report read replaces per-student histories and snapshots.
-        # Exact observed totals are logged, policy-specific digest verified below.
-        assert 0 < cold == warm < 72, (role, cold, warm)
+        # Native CI 52271686186 measured this fixture for both roles.
+        assert (cold, warm) == (38, 38), (role, cold, warm)
     elif service == MERGED_GRADE_SERVICE:
         # The roster read is one transaction: the historical grade query for
         # the class is session-cached, so combining class + student saves one
