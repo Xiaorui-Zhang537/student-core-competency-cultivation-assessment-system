@@ -479,6 +479,36 @@ INSERT INTO lesson_progress(student_id,lesson_id,notes,status,updated_at) VALUES
     print("PASS native lesson notes direct and ZIP-member byte parity: full, filtered and no matches; six scoped audits")
 
 
+def verify_student_course_catalog(port, mysql):
+    """Read the real first catalog page as the fixture student, without enrolling."""
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    token = journey.login("fixturestudent", 2001, "student")
+    # The public course-list query orders by creation time. Put both new test rows
+    # on its first page relative to the other fixtures; no fixed dates or mutations of existing data.
+    mysql.sql(b"""SET @last_catalog_time = (SELECT COALESCE(MAX(created_at), CURRENT_TIMESTAMP) FROM courses);
+INSERT INTO courses(id,title,teacher_id,status,rating,review_count,created_at) VALUES
+(85991,'Catalog rating fixture',9,'published',4.6,37,DATE_ADD(@last_catalog_time, INTERVAL 2 SECOND)),
+(85992,'Catalog unrated fixture',9,'published',NULL,NULL,DATE_ADD(@last_catalog_time, INTERVAL 1 SECOND));""")
+    page = journey.api("/courses?page=1&size=20", token)
+    require(isinstance(page, dict) and page.get("page") == 1 and page.get("size") == 20
+            and isinstance(page.get("items"), list) and 2 <= len(page["items"]) <= 20,
+            "Expected the normal first catalog page and items array.")
+    rated, unrated = page["items"][:2]
+    require(str(rated.get("id")) == "85991" and rated.get("title") == "Catalog rating fixture"
+            and rated.get("rating") == 4.6 and type(rated.get("reviewCount")) is int
+            and rated["reviewCount"] == 37, "Rated course differs from the catalog fixture.")
+    require(str(unrated.get("id")) == "85992" and unrated.get("title") == "Catalog unrated fixture",
+            "Missing the unrated catalog course.")
+    # Null DB values may be skipped by MyBatis (entity defaults) or omitted by
+    # non-null JSON serialization. The UI maps either absence/null or numeric zero to zero.
+    for key in ("rating", "reviewCount"):
+        value = unrated.get(key)
+        require(value is None or (type(value) in (int, float) and value == 0),
+                "Unexpected unrated catalog metadata.")
+    print("PASS native student course catalog: page 1 size 20, rating 4.6 / 37 and unrated fallback")
+
+
 def verify_voice_session_metadata(port, mysql):
     """Patch normal session metadata, then reload the signed-in fixture user's list."""
     import json
@@ -1114,6 +1144,7 @@ def execute(args):
                     verify_voice_index_export(app_port, radar_mysql)
                     verify_voice_session_metadata(app_port, radar_mysql)
                     verify_course_lesson_notes_exports(app_port, radar_mysql)
+                    verify_student_course_catalog(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
