@@ -1380,8 +1380,10 @@ onMounted(async () => {
   const loc = (locRaw === 'zh' ? 'zh-CN' : (locRaw === 'en' ? 'en-US' : (locRaw as 'zh-CN' | 'en-US')))
   await loadLocaleMessages(loc, ['student'])
   if (!viewActive) return
-  // 仅加载学生自己报名课程，同时预载能力目标所需字典和目标列表
-  await Promise.all([fetchEnrolledCourses(), loadGoalDimensions(), loadGoals()])
+  // 选课决定分析范围；目标列表和维度字典独立加载，不阻塞课程概览。
+  const enrollmentReady = fetchEnrolledCourses()
+  const goalsReady = Promise.all([loadGoalDimensions(), loadGoals()])
+  await enrollmentReady
   if (!viewActive) return
   if (!selectedCourseId.value) {
     selectedCourseId.value = enrolledCourses.value[0] ? String(enrolledCourses.value[0].id) : null
@@ -1393,7 +1395,7 @@ onMounted(async () => {
   // 先不急于渲染，等待一次 tick 确保容器挂载
   await nextTick()
   if (!viewActive) return
-  await Promise.all([assignmentsReady, loadSummary(), loadRadar(), loadInsights()])
+  await Promise.all([goalsReady, assignmentsReady, loadSummary(), loadRadar(), loadInsights()])
   // 数据入位后再次稳态渲染（避免首次 loading 切换造成实例被销毁）
   await nextTick()
   if (!viewActive) return
