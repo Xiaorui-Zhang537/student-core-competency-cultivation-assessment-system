@@ -20,6 +20,7 @@
       "catalogLoading": "正在加载口语模型…",
       "catalogEmpty": "当前没有可用的口语模型。你仍可查看历史记录。",
       "catalogError": "暂时无法加载口语模型，请重试。",
+      "updateSessionError": "未能更新这条会话，请重试。",
       "mySessions": "我的会话",
       "newSession": "新建会话",
       "noSessions": "暂无语音会话，请先新建一个",

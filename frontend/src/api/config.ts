@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { type AxiosRequestConfig } from 'axios';
 import { i18n } from '@/i18n'
 import type { ApiResponse, ApiError } from '@/types/api';
 
@@ -132,6 +132,9 @@ export const api = {
 
   put: <T>(url: string, data?: any, config?: any): Promise<T> =>
     apiClient.put(url, data, config),
+
+  patch: <T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> =>
+    apiClient.patch(url, data, config),
 
   delete: <T>(url: string, config?: any): Promise<T> =>
     apiClient.delete(url, config),
