@@ -9,6 +9,7 @@
       </template>
     </page-header>
 
+    <p v-if="showPager" class="mb-3 text-sm text-muted">{{ t('student.courses.pageScope') }}</p>
     <!-- Stats (StatCard, 复用工作台四卡样式) -->
     <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
       <start-card :label="t('student.courses.active') as string" :value="courseStats.active" tone="blue" :icon="AcademicCapIcon" />
@@ -67,6 +68,10 @@
     
     <membership-refresh-notice v-if="!showCourseStore && membershipSync !== 'ready'"
       :reading="membershipSync === 'reading'" @retry="refreshMembership" />
+    <div v-if="stalePage" role="alert" class="flex flex-wrap items-center gap-3 mb-3">
+      <span>{{ t('student.courses.stalePage', { page: pager?.page }) }}</span>
+      <Button variant="secondary" @click="retryMyCourses">{{ t('common.retry') }}</Button>
+    </div>
     <!-- Loading or Empty State -->
     <div v-if="!pageLoaded" class="text-center py-12">
       <p>{{ t('student.courses.loading') }}</p>
@@ -77,6 +82,7 @@
       :retry-label="t('common.retry')"
       @retry="retryMyCourses"
     />
+    <p v-else-if="showPager && filteredCourses.length === 0" role="status" class="text-center py-12">{{ t('student.courses.noPageMatches') }}</p>
     <card v-else-if="filteredCourses.length === 0 && (coursesSafe.length > 0 || membershipSync === 'ready')" class="text-center py-12" tint="info">
       <h3 class="text-lg font-medium">{{ t('student.courses.emptyTitle') }}</h3>
       <p class="text-gray-500 mt-2">{{ t('student.courses.emptyDesc') }}</p>
@@ -126,6 +132,16 @@
           </div>
         </div>
       </card>
+    </div>
+
+    <nav v-if="showPager && pager" :aria-label="t('student.courses.title')" class="flex flex-wrap items-center justify-center gap-3 mt-6">
+      <Button variant="secondary" :disabled="membershipLocked || stalePage || pager.page <= 1" @click="turnPage(pager.page - 1)">{{ t('student.courses.previousPage') }}</Button>
+      <span role="status">{{ turningPage ? t('student.courses.loading') : t('student.courses.pageNumber', { page: pager.page, pages: pager.pages }) }}</span>
+      <Button variant="secondary" :disabled="membershipLocked || stalePage || pager.page >= pager.pages" @click="turnPage(pager.page + 1)">{{ t('student.courses.nextPage') }}</Button>
+    </nav>
+    <div v-if="failedPage !== null" role="alert" class="flex flex-wrap items-center justify-center gap-3 mt-3">
+      <span>{{ t('student.courses.pageFailed', { page: failedPage }) }}</span>
+      <Button variant="secondary" :disabled="membershipLocked" @click="turnPage(failedPage)">{{ t('common.retry') }}</Button>
     </div>
 
     <!-- Course Store Modal (GlassModal) -->
@@ -315,7 +331,13 @@ async function readCatalog() {
 
 const enrollingId = ref<string | null>(null);
 const membershipSync = ref<'ready' | 'reading' | 'failed'>('ready')
-const membershipLocked = computed(() => enrollingId.value !== null || membershipSync.value !== 'ready')
+const turningPage = ref(false)
+const failedPage = ref<number | null>(null)
+const pager = computed(() => studentStore.myCoursesPage)
+const showPager = computed(() => pageLoaded.value && (pager.value?.pages ?? 0) > 1)
+// A failed first read on a return visit may leave a previous page in Pinia.
+const stalePage = computed(() => showPager.value && studentStore.myCoursesReadFailed && membershipSync.value === 'ready')
+const membershipLocked = computed(() => turningPage.value || enrollingId.value !== null || membershipSync.value !== 'ready')
 const enrollKeyModalVisible = ref(false)
 const enrollKeyCourseId = ref<string | null>(null)
 const enrollKeyInput = ref('')
@@ -374,6 +396,8 @@ const courseStats = computed(() => {
 
 const categories = computed(() => {
   const cats = new Set(coursesSafe.value.map((c: StudentCourse) => c.category).filter(Boolean));
+  // Keep the active choice visible even when the next page has no courses in it.
+  if (selectedCategory.value) cats.add(selectedCategory.value)
   return Array.from(cats).sort();
 });
 
@@ -431,6 +455,7 @@ function startEnroll(course: Course) {
 
 async function refreshMembership() {
   if (!pageActive || membershipSync.value === 'reading') return
+  failedPage.value = null
   membershipSync.value = 'reading'
   // Preserve the original unfiltered post-write read. A retry here never sends a write.
   let confirmed = false
@@ -632,6 +657,18 @@ function toTagArray(raw: any): string[] {
   if (Array.isArray(raw)) return raw.filter(Boolean).map((x: any) => String(x))
   if (typeof raw === 'string') return raw.split(',').map(s => s.trim()).filter(Boolean)
   return []
+}
+
+async function turnPage(page: number) {
+  if (!pageActive || membershipLocked.value || stalePage.value || !pager.value || page < 1 || page > pager.value.pages) return
+  turningPage.value = true
+  failedPage.value = null
+  try {
+    const ok = await studentStore.fetchMyCourses({ page, size: 12 }, () => pageActive, true)
+    if (pageActive && !ok) failedPage.value = page
+  } finally {
+    if (pageActive) turningPage.value = false
+  }
 }
 
 const readMyCoursesPage = () => studentStore.fetchMyCourses({ page: 1, size: 12, q: '' })
