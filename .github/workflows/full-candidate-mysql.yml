@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=f893d77c283a7ae985245be5d5fe0466ed413d83
+          submission=6cce51a0b19afdb18a70b1de6ec91f3793fef8aa
           active_main=8bf9678651bd53f98615b939799e268782ac6891
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=7d1a89c4e1eb778bdde8c0705b1e5ac5ad1a368d
-          expected_tree=e7c26466b4341e1b3cb2fb4b60bfa6c3469db67a
+          expected_product_tree=924712eb3be97b80ded49263f6bcc97009b0f732
+          expected_tree=632425e68a4ce82d15f9d768f272d67e49f43ac4
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -60,7 +60,7 @@ jobs:
             backend/src/test/java/com/noncore/assessment/service/CourseWeightsTest.java
           echo "Verified independent product tree: $product_tree; frozen main: $active_main"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = ab19d3e9a30e061e6baa0ea222d0d857ed1c6180
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 8f96285852b8da7ce13b6eeb791a299c768c8b2e
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -210,6 +210,7 @@ jobs:
           run_browser_fixture ../grading-history-export.cjs --student-only --long
           run_browser_fixture ../grading-history-export.cjs --teacher-grading-only
           run_browser_fixture ../grading-history-export.cjs --teacher-grading-only --long
+          run_browser_fixture ../student-detail-report-export.cjs after
           run_browser_fixture ../teacher-submission-zip.cjs --smoke
           # Distinguish incomplete roster from a genuinely empty submission list; read roster alone on retry.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
