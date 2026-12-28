@@ -479,6 +479,32 @@ INSERT INTO lesson_progress(student_id,lesson_id,notes,status,updated_at) VALUES
     print("PASS native lesson notes direct and ZIP-member byte parity: full, filtered and no matches; six scoped audits")
 
 
+def verify_voice_session_metadata(port, mysql):
+    """Patch normal session metadata, then reload the signed-in fixture user's list."""
+    import json
+    import journey
+    journey.BASE = f"http://127.0.0.1:{port}/api"
+    mysql.sql(b"""INSERT INTO ai_voice_sessions(id,user_id,title,mode,locale,pinned,deleted)
+VALUES (85811,2001,'Metadata fixture A','text','en-US',0,0),(85812,9,'Metadata fixture B','text','en-US',0,0)""")
+    for username, uid, role, sid in (("fixturestudent", 2001, "student", 85811), ("fixtureteacher", 9, "teacher", 85812)):
+        token = journey.login(username, uid, role)
+        for body, title, pinned in (({"title": "Updated synthetic title"}, "Updated synthetic title", False),
+                                    ({"pinned": True}, "Updated synthetic title", True),
+                                    ({"pinned": False}, "Updated synthetic title", False)):
+            status, raw = journey.call(f"/ai/voice/sessions/{sid}", token, body, method="PATCH")
+            require(status == 200, "Voice metadata PATCH returned unexpected HTTP status.")
+            result = json.loads(raw)
+            require(result.get("code") == 200, "Voice metadata PATCH was refused.")
+            own = journey.api("/ai/voice/sessions?page=1&size=50", token)
+            rows = [row for row in own if str(row["id"]) == str(sid)]
+            require(len(rows) == 1, "Could not read back the updated voice session.")
+            for row in (result["data"], rows[0]):
+                require(str(row["id"]) == str(sid) and str(row["userId"]) == str(uid)
+                        and row["title"] == title and row["pinned"] is pinned,
+                        "Voice metadata PATCH and list readback disagree on owner, title or pin.")
+    print("PASS native voice session metadata: student and teacher PATCH title and pin true/false, signed-in list readback")
+
+
 def verify_voice_index_export(port, mysql):
     """Read synthetic voice-session index metadata; no audio or provider requests."""
     import csv
@@ -1086,6 +1112,7 @@ def execute(args):
                     verify_course_students_export(app_port, radar_mysql)
                     verify_conversation_index_export(app_port, radar_mysql)
                     verify_voice_index_export(app_port, radar_mysql)
+                    verify_voice_session_metadata(app_port, radar_mysql)
                     verify_course_lesson_notes_exports(app_port, radar_mysql)
             finally:
                 radar_mysql.close()
