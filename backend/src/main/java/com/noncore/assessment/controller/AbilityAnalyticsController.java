@@ -11,6 +11,7 @@ import com.noncore.assessment.dto.response.CourseStudentPerformanceItem;
 import com.noncore.assessment.dto.response.CourseStudentPerformanceResponse;
 import com.noncore.assessment.service.AbilityAnalyticsService;
 import com.noncore.assessment.service.AnalyticsQueryService;
+import com.noncore.assessment.service.RadarSummary;
 import com.noncore.assessment.service.UserService;
 import com.noncore.assessment.util.ApiResponse;
 import com.noncore.assessment.util.CsvUtils;
@@ -25,9 +26,8 @@ import org.springframework.web.bind.annotation.*;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/teachers/ability")
@@ -75,16 +75,17 @@ public class AbilityAnalyticsController extends BaseController {
     @Operation(summary = "导出雷达数据（CSV）")
     public ResponseEntity<byte[]> exportRadarCsv(AbilityRadarQuery query, @RequestParam(defaultValue = "single") String scope) {
         Long teacherId = getCurrentUserId();
-        StringBuilder sb = new StringBuilder();
-        sb.append("studentId,studentName,studentNo,radarArea,radarClassification");
+        CsvBuffer csv = new CsvBuffer();
+        csv.append("studentId,studentName,studentNo,radarArea,radarClassification");
         for (String code : DIMENSION_CODES) {
-            sb.append(',').append(code).append("_score");
-            sb.append(',').append(code).append("_rating");
-            sb.append(',').append(code).append("_classAvg");
+            csv.append(',').append(code).append("_score");
+            csv.append(',').append(code).append("_rating");
+            csv.append(',').append(code).append("_classAvg");
         }
-        sb.append('\n');
+        csv.endRow();
 
         List<CourseStudentPerformanceItem> targets = resolveExportStudents(scope, teacherId, query.getCourseId(), query.getStudentId());
+        ScoreColumns columns = new ScoreColumns();
         for (CourseStudentPerformanceItem target : targets) {
             if (target == null || target.getStudentId() == null) continue;
             AbilityRadarQuery one = new AbilityRadarQuery();
@@ -95,36 +96,18 @@ public class AbilityAnalyticsController extends BaseController {
             one.setEndDate(query.getEndDate());
 
             AbilityRadarResponse resp = abilityAnalyticsService.getRadar(one, teacherId);
-            Map<String, Double> studentScores = toScoreMap(resp.getDimensions(), resp.getStudentScores());
-            Map<String, Double> classScores = toScoreMap(resp.getDimensions(), resp.getClassAvgScores());
-            List<Double> scoreVector = new ArrayList<>();
-            for (String code : DIMENSION_CODES) {
-                scoreVector.add(studentScores.getOrDefault(code, 0.0));
-            }
-
-            sb.append(CsvUtils.nullToEmpty(target.getStudentId()))
-                    .append(',').append(CsvUtils.escape(target.getStudentName()))
-                    .append(',').append(CsvUtils.escape(target.getStudentNo()))
-                    .append(',').append(CsvUtils.nullToEmpty(calculateRadarAreaPercent(scoreVector)))
-                    .append(',').append(CsvUtils.escape(classifyRadar(scoreVector)));
-
-            for (String code : DIMENSION_CODES) {
-                Double score = studentScores.get(code);
-                Double classAvg = classScores.get(code);
-                sb.append(',').append(CsvUtils.nullToEmpty(score));
-                sb.append(',').append(CsvUtils.escape(dimensionRating(score)));
-                sb.append(',').append(CsvUtils.nullToEmpty(classAvg));
-            }
-            sb.append('\n');
+            columns.load(resp.getDimensions(), resp.getStudentScores(), resp.getClassAvgScores());
+            csv.appendStudent(target);
+            columns.appendSummary(csv);
+            for (int i = 0; i < DIMENSION_CODES.size(); i++) columns.appendDimension(csv, i);
+            csv.endRow();
         }
-        byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = csv.toByteArray();
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8"));
-        headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=ability_radar_" + query.getCourseId() + "_" + scope + ".csv");
+        headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=ability_radar_" + query.getCourseId() + "_" + fileScope(scope) + ".csv");
         return ResponseEntity.ok().headers(headers).body(bytes);
     }
-
-    private static String n(Double v) { return v == null ? "" : String.valueOf(v); }
 
     @PostMapping("/radar/compare")
     @Operation(summary = "对比两段区间/作业集合的五维能力（同一学生）")
@@ -138,65 +121,50 @@ public class AbilityAnalyticsController extends BaseController {
     @Operation(summary = "导出对比雷达数据（CSV）")
     public ResponseEntity<byte[]> exportCompareCsv(@Valid @RequestBody AbilityCompareQuery body, @RequestParam(defaultValue = "single") String scope) {
         Long teacherId = getCurrentUserId();
-        StringBuilder sb = new StringBuilder();
-        sb.append("studentId,studentName,studentNo,radarAreaA,radarClassificationA,radarAreaB,radarClassificationB,compositeDeltaAB");
+        CsvBuffer csv = new CsvBuffer();
+        csv.append("studentId,studentName,studentNo,radarAreaA,radarClassificationA,radarAreaB,radarClassificationB,compositeDeltaAB");
         for (String code : DIMENSION_CODES) {
-            sb.append(',').append(code).append("_A_score");
-            sb.append(',').append(code).append("_A_rating");
-            sb.append(',').append(code).append("_A_classAvg");
-            sb.append(',').append(code).append("_B_score");
-            sb.append(',').append(code).append("_B_rating");
-            sb.append(',').append(code).append("_B_classAvg");
-            sb.append(',').append(code).append("_deltaAB");
+            csv.append(',').append(code).append("_A_score");
+            csv.append(',').append(code).append("_A_rating");
+            csv.append(',').append(code).append("_A_classAvg");
+            csv.append(',').append(code).append("_B_score");
+            csv.append(',').append(code).append("_B_rating");
+            csv.append(',').append(code).append("_B_classAvg");
+            csv.append(',').append(code).append("_deltaAB");
         }
-        sb.append('\n');
+        csv.endRow();
 
         List<CourseStudentPerformanceItem> targets = resolveExportStudents(scope, teacherId, body.getCourseId(), body.getStudentId());
+        ScoreColumns columnsA = new ScoreColumns();
+        ScoreColumns columnsB = new ScoreColumns();
         for (CourseStudentPerformanceItem target : targets) {
             if (target == null || target.getStudentId() == null) continue;
             AbilityCompareQuery one = copyCompareBody(body);
             one.setStudentId(target.getStudentId());
             AbilityCompareResponse resp = abilityAnalyticsService.getRadarCompare(one, teacherId);
 
-            Map<String, Double> scoresA = toScoreMap(resp.getDimensions(), resp.getSeriesA() == null ? null : resp.getSeriesA().getStudentScores());
-            Map<String, Double> scoresB = toScoreMap(resp.getDimensions(), resp.getSeriesB() == null ? null : resp.getSeriesB().getStudentScores());
-            Map<String, Double> classA = toScoreMap(resp.getDimensions(), resp.getSeriesA() == null ? null : resp.getSeriesA().getClassAvgScores());
-            Map<String, Double> classB = toScoreMap(resp.getDimensions(), resp.getSeriesB() == null ? null : resp.getSeriesB().getClassAvgScores());
-
-            List<Double> vectorA = new ArrayList<>();
-            List<Double> vectorB = new ArrayList<>();
-            for (String code : DIMENSION_CODES) {
-                vectorA.add(scoresA.getOrDefault(code, 0.0));
-                vectorB.add(scoresB.getOrDefault(code, 0.0));
+            var a = resp.getSeriesA();
+            var b = resp.getSeriesB();
+            columnsA.load(resp.getDimensions(), a == null ? null : a.getStudentScores(), a == null ? null : a.getClassAvgScores());
+            columnsB.load(resp.getDimensions(), b == null ? null : b.getStudentScores(), b == null ? null : b.getClassAvgScores());
+            csv.appendStudent(target);
+            columnsA.appendSummary(csv);
+            columnsB.appendSummary(csv);
+            csv.appendNumberField(resp.getCompositeDeltaAB());
+            for (int i = 0; i < DIMENSION_CODES.size(); i++) {
+                columnsA.appendDimension(csv, i);
+                columnsB.appendDimension(csv, i);
+                Double left = columnsA.values[i];
+                Double right = columnsB.values[i];
+                csv.append(',');
+                if (left != null && right != null) csv.append(roundScore(left - right));
             }
-
-            sb.append(CsvUtils.nullToEmpty(target.getStudentId()))
-                    .append(',').append(CsvUtils.escape(target.getStudentName()))
-                    .append(',').append(CsvUtils.escape(target.getStudentNo()))
-                    .append(',').append(CsvUtils.nullToEmpty(calculateRadarAreaPercent(vectorA)))
-                    .append(',').append(CsvUtils.escape(classifyRadar(vectorA)))
-                    .append(',').append(CsvUtils.nullToEmpty(calculateRadarAreaPercent(vectorB)))
-                    .append(',').append(CsvUtils.escape(classifyRadar(vectorB)))
-                    .append(',').append(CsvUtils.nullToEmpty(resp.getCompositeDeltaAB()));
-
-            for (String code : DIMENSION_CODES) {
-                Double aScore = scoresA.get(code);
-                Double bScore = scoresB.get(code);
-                Double dScore = (aScore == null || bScore == null) ? null : round(aScore - bScore);
-                sb.append(',').append(CsvUtils.nullToEmpty(aScore));
-                sb.append(',').append(CsvUtils.escape(dimensionRating(aScore)));
-                sb.append(',').append(CsvUtils.nullToEmpty(classA.get(code)));
-                sb.append(',').append(CsvUtils.nullToEmpty(bScore));
-                sb.append(',').append(CsvUtils.escape(dimensionRating(bScore)));
-                sb.append(',').append(CsvUtils.nullToEmpty(classB.get(code)));
-                sb.append(',').append(CsvUtils.nullToEmpty(dScore));
-            }
-            sb.append('\n');
+            csv.endRow();
         }
-        byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = csv.toByteArray();
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType("text/csv;charset=UTF-8"));
-        headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=ability_radar_compare_" + body.getCourseId() + "_" + scope + ".csv");
+        headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=ability_radar_compare_" + body.getCourseId() + "_" + fileScope(scope) + ".csv");
         return ResponseEntity.ok().headers(headers).body(bytes);
     }
 
@@ -206,11 +174,6 @@ public class AbilityAnalyticsController extends BaseController {
         Long teacherId = getCurrentUserId();
         AbilityDimensionInsightsResponse resp = abilityAnalyticsService.getDimensionInsights(body, teacherId);
         return ResponseEntity.ok(ApiResponse.success(resp));
-    }
-
-    private static Double safeGet(java.util.List<Double> list, int i) {
-        if (list == null || i < 0 || i >= list.size()) return null;
-        return list.get(i);
     }
 
     private List<CourseStudentPerformanceItem> resolveExportStudents(String scope, Long teacherId, Long courseId, Long studentId) {
@@ -240,15 +203,49 @@ public class AbilityAnalyticsController extends BaseController {
         return dst;
     }
 
-    private static Map<String, Double> toScoreMap(List<String> dims, List<Double> scores) {
-        Map<String, Double> map = new LinkedHashMap<>();
-        if (dims == null) return map;
-        for (int i = 0; i < dims.size(); i++) {
-            String code = dimToCode(dims.get(i));
-            Double value = (scores != null && i < scores.size()) ? scores.get(i) : null;
-            map.put(code, value);
+    // 每个请求独立复用两组固定长度的列。每行清空，允许各学生的维度顺序不同。
+    private static final class ScoreColumns {
+        private final Double[] values = new Double[DIMENSION_CODES.size()];
+        private final Double[] classAverages = new Double[DIMENSION_CODES.size()];
+
+        void load(List<String> dimensions, List<Double> scores, List<Double> averages) {
+            Arrays.fill(values, null);
+            Arrays.fill(classAverages, null);
+            if (dimensions == null) return;
+            for (int i = 0; i < dimensions.size(); i++) {
+                String code = dimToCode(dimensions.get(i));
+                int column = code == null ? -1 : DIMENSION_CODES.indexOf(code);
+                if (column < 0) continue;
+                values[column] = valueAt(scores, i);
+                classAverages[column] = valueAt(averages, i);
+            }
         }
-        return map;
+
+        private static Double valueAt(List<Double> scores, int index) {
+            Double value = scores == null || index < 0 || index >= scores.size() ? null : scores.get(index);
+            return value != null && Double.isFinite(value) ? value : null;
+        }
+
+        void appendSummary(CsvBuffer csv) {
+            // 面积依赖四条能力轴，交叉分类还需要成绩。缺项不输出误导性的低分或 D。
+            if (values[0] == null || values[1] == null || values[2] == null || values[3] == null) {
+                csv.append(",,");
+                return;
+            }
+            var summary = RadarSummary.of(values[0], values[1], values[2], values[3], values[4]);
+            csv.append(',').append(summary.area()).append(',').append(values[4] == null ? "" : summary.classification());
+        }
+
+        void appendDimension(CsvBuffer csv, int column) {
+            Double score = values[column];
+            csv.appendNumberField(score);
+            csv.append(',').append(dimensionRating(score));
+            csv.appendNumberField(classAverages[column]);
+        }
+    }
+
+    private static String fileScope(String scope) {
+        return "all".equalsIgnoreCase(scope) ? "all" : "single";
     }
 
     private static String dimToCode(String nameZh) {
@@ -269,44 +266,75 @@ public class AbilityAnalyticsController extends BaseController {
         return "D";
     }
 
-    private static double calculateRadarAreaPercent(List<Double> scores) {
-        if (scores == null || scores.size() < 3) return 0.0;
-        int n = scores.size();
-        double angle = (2 * Math.PI) / n;
-        double sum = 0.0;
-        for (int i = 0; i < n; i++) {
-            double r1 = safeScore(scores.get(i)) / 100.0;
-            double r2 = safeScore(scores.get((i + 1) % n)) / 100.0;
-            sum += r1 * r2 * Math.sin(angle);
+    private static double roundScore(double v) { return Math.round(v * 10.0) / 10.0; }
+
+    // 按整行分段编码。鉴权和全部行构建成功后才返回响应，不向客户端写入半份 CSV。
+    private static final class CsvBuffer {
+        private static final int CHUNK_CHARS = 16 * 1024;
+        private final List<byte[]> chunks = new ArrayList<>();
+        private final StringBuilder pending = new StringBuilder(512);
+        private int encodedSize;
+
+        CsvBuffer append(String value) {
+            pending.append(value);
+            return this;
         }
-        double area = 0.5 * sum;
-        double maxArea = 0.5 * n * Math.sin(angle);
-        if (maxArea <= 0) return 0.0;
-        double percent = (area / maxArea) * 100.0;
-        if (percent < 0) percent = 0;
-        if (percent > 100) percent = 100;
-        return round(percent);
-    }
 
-    private static String classifyRadar(List<Double> scores) {
-        if (scores == null || scores.isEmpty()) return "D";
-        int n = scores.size();
-        double gradeScore = safeScore(scores.get(n - 1));
-        double nonGradeSum = 0.0;
-        for (int i = 0; i < n - 1; i++) nonGradeSum += safeScore(scores.get(i));
-        double nonGradeAvg = (n - 1) <= 0 ? 0.0 : nonGradeSum / (n - 1);
-        boolean abilityHigh = nonGradeAvg >= 75.0;
-        boolean gradeHigh = gradeScore >= 75.0;
-        if (abilityHigh && gradeHigh) return "A";
-        if (abilityHigh) return "B";
-        if (gradeHigh) return "C";
-        return "D";
-    }
+        CsvBuffer append(char value) {
+            pending.append(value);
+            return this;
+        }
 
-    private static double safeScore(Double value) {
-        return value == null ? 0.0 : value;
-    }
+        CsvBuffer append(double value) {
+            pending.append(value);
+            return this;
+        }
 
-    private static Double round(Double v) { return v == null ? null : Math.round(v * 10.0) / 10.0; }
+        void appendNumberField(Double value) {
+            pending.append(',');
+            if (value != null && Double.isFinite(value)) pending.append(value.doubleValue());
+        }
+
+        void appendStudent(CourseStudentPerformanceItem target) {
+            pending.append(target.getStudentId().longValue())
+                    .append(',').append(identityField(target.getStudentName()))
+                    .append(',').append(identityField(target.getStudentNo()));
+        }
+
+        // 表格软件可能把以运算符开头的姓名或学号解释为公式。只处理文本列。
+        private static String identityField(String value) {
+            if (value == null) return "";
+            int i = 0;
+            while (i < value.length() && (Character.isWhitespace(value.charAt(i))
+                    || Character.isSpaceChar(value.charAt(i)) || value.charAt(i) == 0xFEFF)) i++;
+            if (i < value.length() && "=+-@＝＋－＠".indexOf(value.charAt(i)) >= 0) {
+                return CsvUtils.escape("'" + value);
+            }
+            return CsvUtils.escape(value);
+        }
+
+        void endRow() {
+            pending.append('\n');
+            if (pending.length() >= CHUNK_CHARS) {
+                byte[] chunk = pending.toString().getBytes(StandardCharsets.UTF_8);
+                encodedSize = Math.addExact(encodedSize, chunk.length);
+                chunks.add(chunk);
+                pending.setLength(0);
+            }
+        }
+
+        byte[] toByteArray() {
+            byte[] tail = pending.toString().getBytes(StandardCharsets.UTF_8);
+            if (chunks.isEmpty()) return tail;
+            if (chunks.size() == 1 && tail.length == 0) return chunks.get(0);
+            byte[] result = new byte[Math.addExact(encodedSize, tail.length)];
+            int offset = 0;
+            for (byte[] chunk : chunks) {
+                System.arraycopy(chunk, 0, result, offset, chunk.length);
+                offset += chunk.length;
+            }
+            System.arraycopy(tail, 0, result, offset, tail.length);
+            return result;
+        }
+    }
 }
-
