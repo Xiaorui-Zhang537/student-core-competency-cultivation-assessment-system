@@ -63,6 +63,12 @@
       "enroll": "Enroll",
       "unenroll": "Unenroll",
       "enrollClosed": "Enrollment Closed",
+      "membershipSyncFailed": "Enrollment updated, but your course list could not be refreshed. Retry to refresh the list.",
+      "membershipSyncing": "Refreshing your course list…",
+      "enrollFailed": "Enrollment failed.",
+      "unenrollFailed": "Could not unenroll.",
+      "enrolledNotice": "Enrolled successfully.",
+      "unenrolledNotice": "You have unenrolled.",
       "confirmUnenroll": "Are you sure you want to unenroll?",
       "detail": {
         "lessonListLoadFailed": "The lesson list could not be loaded.",

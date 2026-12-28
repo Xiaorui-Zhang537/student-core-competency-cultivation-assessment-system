@@ -21,6 +21,7 @@ export interface Course {
   averageRating?: number;
   rating?: number | null;
   reviewCount?: number | null;
+  requireEnrollKey?: boolean | null;
   isPublished?: boolean; // Added based on CourseController logic
 }
 

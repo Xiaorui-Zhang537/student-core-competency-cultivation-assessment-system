@@ -117,34 +117,38 @@ export const useStudentStore = defineStore('student', () => {
     }
   };
 
-  const fetchMyCourses = async (params?: { page?: number; size?: number; q?: string }) => {
+  const fetchMyCourses = async (params?: { page?: number; size?: number; q?: string }, isActive?: () => boolean) => {
     const loadVersion = ++myCoursesLoadVersion;
     // 仅在 q 为非空字符串时传递，避免后端将空串当作过滤条件
     const p: { page?: number; size?: number; q?: string } = { page: params?.page, size: params?.size }
     if (params?.q && params.q.trim().length > 0) p.q = params.q.trim()
 
-    const response = await handleApiCall(
-      () => studentApi.getMyCourses(p),
-      uiStore,
-      '获取我的课程失败'
-    );
-    if (loadVersion !== myCoursesLoadVersion) return;
-    myCoursesReadFailed.value = response === null;
-    if (response) {
-      const items = (response as any)?.items ?? (Array.isArray(response) ? response : []);
-      myCourses.value = (items || []).map((c: any) => ({
-        id: String(c.id),
-        title: c.title || '',
-        description: c.description || '',
-        teacherName: c.teacherName || '',
-        category: c.category || '',
-        difficulty: c.difficulty ?? null,
-        // 优先教师端上传封面（coverImage 为文件ID），否则退到外链/后台提供的 URL
-        coverImageUrl: c.coverImage || c.coverImageUrl || '',
-        progress: Number(c.progress ?? 0),
-        enrolledAt: c.enrolledAt || ''
-      })) as any;
+    const read = () => studentApi.getMyCourses(p);
+    // Membership refresh has its own inline recovery. Don't emit a global error
+    // or replace a different view's snapshot when its response arrives late.
+    const response = isActive
+      ? await read().catch(() => null)
+      : await handleApiCall(read, uiStore, '获取我的课程失败');
+    if (loadVersion !== myCoursesLoadVersion || (isActive && !isActive())) return false;
+    const items = Array.isArray(response) ? response : response?.items;
+    if (!Array.isArray(items) || !items.every(c => c && c.id != null)) {
+      myCoursesReadFailed.value = true;
+      return false;
     }
+    myCoursesReadFailed.value = false;
+    myCourses.value = items.map((c: any) => ({
+      id: String(c.id),
+      title: c.title || '',
+      description: c.description || '',
+      teacherName: c.teacherName || '',
+      category: c.category || '',
+      difficulty: c.difficulty ?? null,
+      // 优先教师端上传封面（coverImage 为文件ID），否则退到外链/后台提供的 URL
+      coverImageUrl: c.coverImage || c.coverImageUrl || '',
+      progress: Number(c.progress ?? 0),
+      enrolledAt: c.enrolledAt || ''
+    })) as any;
+    return true;
   };
 
   return {

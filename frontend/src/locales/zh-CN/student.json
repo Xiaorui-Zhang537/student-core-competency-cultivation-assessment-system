@@ -64,6 +64,12 @@
       "enroll": "加入课程",
       "unenroll": "退课",
       "enrollClosed": "报名已截止",
+      "membershipSyncFailed": "选课状态已更新，但课程列表未能刷新。请重试刷新列表。",
+      "membershipSyncing": "正在刷新我的课程…",
+      "enrollFailed": "课程报名失败",
+      "unenrollFailed": "退课失败",
+      "enrolledNotice": "报名成功！",
+      "unenrolledNotice": "已退课",
       "confirmUnenroll": "确定要退课吗？",
       "detail": {
         "lessonListLoadFailed": "课时目录暂时无法加载。",
