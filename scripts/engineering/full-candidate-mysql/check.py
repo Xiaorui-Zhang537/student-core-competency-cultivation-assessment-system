@@ -1053,6 +1053,9 @@ def execute(args):
                         if args.browser_teacher_baseline_dist else None)
     if teacher_baseline is not None:
         require(teacher_baseline != browser[0], "Use different teacher baseline and candidate directories.")
+    require(not args.verify_student_progress_batch or
+            (args.verify_course_report and args.rollback_jar and browser and args.mysql_image),
+            "Paired progress sync needs a fresh browser classroom, disposable MySQL and a verified scalar baseline JAR.")
     candidate = args.jar.resolve(strict=True)
     if args.mysql_image is None:
         require(not args.verify_restore, "Restore needs the explicit disposable local MySQL option.")
@@ -1145,6 +1148,16 @@ def execute(args):
                     verify_voice_session_metadata(app_port, radar_mysql)
                     verify_course_lesson_notes_exports(app_port, radar_mysql)
                     verify_student_course_catalog(app_port, radar_mysql)
+                    if args.verify_student_progress_batch:
+                        import student_progress_batch
+                        student_progress_batch.seed(radar_mysql)
+                        student_progress_batch.observe(app_port, radar_mysql, grouped=True)
+                if args.verify_student_progress_batch:
+                    # Separate application processes, same isolated fixture, same normal list entry point.
+                    scalar_launch = [f"-Djava.io.tmpdir={radar_temp}", "-jar", str(older), *radar_cfg]
+                    with application(java, scalar_launch, radar_env, radar_root) as scalar_port:
+                        student_progress_batch.observe(scalar_port, radar_mysql, grouped=False)
+                    print("PASS paired progress sync: 201 -> 3 completion reads; 201 writes and scopes unchanged")
             finally:
                 radar_mysql.close()
         print("PASS complete candidate on disposable MySQL; no deployment or production gate approval")
@@ -1159,6 +1172,8 @@ def main():
     parser.add_argument("--browser-course-progress", action="store_true")
     parser.add_argument("--verify-lesson-materials", action="store_true",
                         help="Upload teacher materials, read as enrolled student, and verify after restore")
+    parser.add_argument("--verify-student-progress-batch", action="store_true",
+                        help="Compare scoped student progress sync against the pinned scalar baseline")
     parser.add_argument("--verify-course-report", action="store_true",
                         help="Compare normal teacher CSV, list and DB after original/revised publishes")
     parser.add_argument("--verify-teacher-selection", action="store_true",
