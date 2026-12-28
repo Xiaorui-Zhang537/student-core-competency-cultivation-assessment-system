@@ -568,45 +568,7 @@
       <dialog v-if="aiDetailOpen" ref="reportDialog" class="grading-report" :aria-label="reportTitle" @cancel.prevent="closeAiDetail">
         <glass-modal :title="reportTitle" size="xl" :hideScrollbar="true" heightVariant="max" @close="closeAiDetail">
           <div v-if="aiDetailParsed" ref="aiDetailRef" data-export-root="1" class="space-y-4">
-            <card padding="sm" tint="secondary">
-              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.overall') }}</h4>
-              <div>
-                <div class="text-sm mb-2 flex items-center gap-3" v-if="getOverall(aiDetailParsed)?.final_score != null">
-                  <span>{{ t('teacher.aiGrading.render.final_score') }}: {{ overallScore(aiDetailParsed) }}</span>
-                    <div class="h-2 w-64 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
-                      <div class="h-full" data-gradient="overall" :style="{ width: ((Number(overallScore(aiDetailParsed))*20) || 0) + '%' }"></div>
-                    </div>
-                </div>
-                <div class="space-y-2 mb-2" v-if="dimensionBars(aiDetailParsed)">
-                  <div class="text-sm font-medium">{{ t('teacher.aiGrading.render.dimension_averages') }}</div>
-                  <div v-for="row in dimensionBars(aiDetailParsed)" :key="row.key" class="flex items-center gap-3">
-                    <div class="w-40 text-xs text-gray-700 dark:text-gray-300">{{ row.label }}: {{ row.value }}</div>
-                   <div class="h-2 flex-1 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
-                     <div class="h-full" :data-gradient="dimGradient(row.key)" :style="{ width: ((row.value*20) || 0) + '%' }"></div>
-                   </div>
-                  </div>
-                </div>
-                <div class="text-sm whitespace-pre-wrap">{{ t('teacher.aiGrading.render.holistic_feedback') }}: {{ overallFeedback(aiDetailParsed) || (t('common.empty') || '无内容') }}</div>
-              </div>
-            </card>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <card padding="sm" tint="warning" v-if="aiDetailParsed?.moral_reasoning">
-              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.moral_reasoning') }}</h4>
-               <div v-html="renderCriterion(aiDetailParsed.moral_reasoning, 'dimension_moral')"></div>
-              </card>
-              <card padding="sm" tint="accent" v-if="aiDetailParsed?.attitude_development">
-              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.attitude_development') }}</h4>
-               <div v-html="renderCriterion(aiDetailParsed.attitude_development, 'dimension_attitude')"></div>
-              </card>
-              <card padding="sm" tint="info" v-if="aiDetailParsed?.ability_growth">
-              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.ability_growth') }}</h4>
-               <div v-html="renderCriterion(aiDetailParsed.ability_growth, 'dimension_ability')"></div>
-              </card>
-              <card padding="sm" tint="success" v-if="aiDetailParsed?.strategy_optimization">
-              <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.strategy_optimization') }}</h4>
-               <div v-html="renderCriterion(aiDetailParsed.strategy_optimization, 'dimension_strategy')"></div>
-              </card>
-            </div>
+            <GradingReportContent :report="aiDetailParsed" :overall="getOverall(aiDetailParsed)" />
           </div>
           <pre v-else class="bg-black/70 text-green-100 p-3 rounded overflow-auto text-xs max-h-[60vh]">{{ pretty(aiRawJson) }}</pre>
           <template #footer>
@@ -730,13 +692,22 @@
         </template>
       </glass-modal>
 
+      <!-- 只在 ZIP 自带可渲染报告时创建，不打开弹窗或使用页面上的其它报告。 -->
+      <Teleport to="body">
+        <div v-if="zipReport" inert aria-hidden="true" style="position: fixed; left: -10000px; top: 0; width: 900px; background: white">
+          <div ref="zipReportRoot" data-export-root="1" class="space-y-4">
+            <GradingReportContent :report="zipReport" :overall="getOverall(zipReport)" />
+          </div>
+        </div>
+      </Teleport>
+
       <!-- 改为调用全局抽屉：删除本地 Teleport -->
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUIStore } from '@/stores/ui'
 import Card from '@/components/ui/Card.vue'
@@ -774,8 +745,8 @@ import { attachmentId, displayedAttachmentId, findDisplayedAttachment } from '@/
 import ReturnForResubmitModal from '@/features/teacher/components/grading/ReturnForResubmitModal.vue'
 import { returnedSubmissionStatus } from '@/features/teacher/components/grading/returnedSubmissionStatus'
 import { useRafTweenNumber } from '@/shared/composables/useRafTweenNumber'
-import { exportNodeAsPng, exportNodeAsPdf, exportNodeAsPdfBlob, applyExportGradientsInline } from '@/shared/utils/exporters'
-import type JSZip from 'jszip'
+import { exportNodeAsPng, exportNodeAsPdf, exportNodeAsPdfBlob } from '@/shared/utils/exporters'
+import GradingReportContent from '@/features/teacher/components/grading/GradingReportContent.vue'
 import { getMbtiVariant } from '@/shared/utils/badgeColor'
 import { userApi } from '@/api/user.api'
 import { baseURL } from '@/api/config'
@@ -973,6 +944,8 @@ function closeAiDetail() {
   aiDetailOpen.value = false
 }
 const aiDetailRef = ref<HTMLElement | null>(null)
+const zipReport = shallowRef<any>(null)
+const zipReportRoot = ref<HTMLElement | null>(null)
 const aiRawJson = ref<any>(null)
 const aiDetailParsed = ref<any | null>(null)
 const aiDetailCacheKey = ref<string>('')
@@ -1029,69 +1002,6 @@ function extractGradingError(v: any): string {
 
 // （移除重复定义，统一使用 aiDetailParsed）
 function getOverall(obj: any): any { if (!obj || typeof obj !== 'object') return null; if ((obj as any).overall) return (obj as any).overall; if ((obj as any).final_score || (obj as any).holistic_feedback || (obj as any).dimension_averages) return obj; return null }
-function overallScore(obj: any): number { const ov = getOverall(obj); const n = Number(ov?.final_score); return Number.isFinite(n) ? n : 0 }
-function overallFeedback(obj: any): string { const ov = getOverall(obj); return String(ov?.holistic_feedback || '') }
-function dimensionBars(obj: any): Array<{ key: string; label: string; value: number }> | null {
-  try {
-    const ov = getOverall(obj)
-    const dm = ov?.dimension_averages
-    if (!dm) return null
-    return [
-      { key: 'moral_reasoning', label: t('teacher.aiGrading.render.moral_reasoning') as string, value: Number(dm.moral_reasoning ?? 0) },
-      { key: 'attitude', label: t('teacher.aiGrading.render.attitude_development') as string, value: Number(dm.attitude ?? 0) },
-      { key: 'ability', label: t('teacher.aiGrading.render.ability_growth') as string, value: Number(dm.ability ?? 0) },
-      { key: 'strategy', label: t('teacher.aiGrading.render.strategy_optimization') as string, value: Number(dm.strategy ?? 0) }
-    ]
-  } catch { return null }
-}
-function renderCriterion(block: any, barKind?: 'dimension' | 'dimension_moral' | 'dimension_attitude' | 'dimension_ability' | 'dimension_strategy') {
-  try {
-    const sections: string[] = []
-    for (const [k, v] of Object.entries(block || {})) {
-      const sec = v as any
-      const score = sec?.score
-      const ev = Array.isArray(sec?.evidence) ? sec.evidence : []
-      const sug = Array.isArray(sec?.suggestions) ? sec.suggestions : []
-      const which = barKind || 'dimension'
-      const labelInline = (txt: string) =>
-        `<span class="inline-flex items-center gap-2 font-semibold mr-1">
-          <span class="inline-block w-2 h-2 rounded-full" data-gradient="${which}"></span>
-          <span>${escapeHtml(txt)}:</span>
-        </span>`
-      const labelBlock = (txt: string) =>
-        `<div class="mt-2 mb-1 inline-flex items-center gap-2 text-xs font-semibold">
-          <span class="inline-block w-2 h-2 rounded-full" data-gradient="${which}"></span>
-          <span>${escapeHtml(txt)}</span>
-        </div>`
-      const bar = typeof score === 'number' ? `<div class=\"h-2 w-40 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner\"><div class=\"h-full\" data-gradient=\"${which}\" style=\"width:${score*20}%\"></div></div>` : ''
-      const firstReasoning = (ev.find((e: any) => e && String(e.reasoning || '').trim()) || {}).reasoning || ''
-      const firstConclusion = (ev.find((e: any) => e && String(e.conclusion || '').trim()) || {}).conclusion || ''
-      const groupReasoning = String(firstReasoning || (sec?.reasoning || ((sec && !Array.isArray(sec?.evidence) && (sec as any).evidence?.reasoning) || '')) || '')
-      const groupConclusion = String(firstConclusion || (sec?.conclusion || ((sec && !Array.isArray(sec?.evidence) && (sec as any).evidence?.conclusion) || '')) || '')
-      const evid = ev
-        .filter((e: any) => (e && (e.quote || e.explanation)))
-        .map((e: any) => `<li class=\"mb-1\">\n            <div class=\"text-xs text-gray-600 dark:text-gray-300\">${e.quote ? '\"'+escapeHtml(e.quote)+'\"' : ''}</div>\n            ${e.explanation?`<div class=\\\"text-[11px] text-gray-500\\\">${escapeHtml(e.explanation)}</div>`:''}\n          </li>`) 
-        .join('')
-      const reasoningBlock = groupReasoning ? `<div class="text-xs mt-1">${labelInline('Reasoning')} ${escapeHtml(groupReasoning)}</div>` : ''
-      const conclusionBlock = groupConclusion ? `<div class="text-xs italic text-gray-600 dark:text-gray-300 mt-1"><span class="not-italic">${labelInline('Conclusion')}</span> ${escapeHtml(groupConclusion)}</div>` : ''
-      const sugg = sug.map((s: any) => `<li class=\"mb-1 text-xs\">${escapeHtml(String(s))}</li>`).join('')
-      sections.push(`<div class="space-y-2"><div class="text-sm font-medium">${escapeHtml(String(k))} ${score!=null?`(${score}/5)`:''}</div>${bar}<div>${labelBlock('Evidence')}<ul>${evid}</ul>${reasoningBlock}${conclusionBlock}</div><div>${labelBlock('Suggestions')}<ul>${sugg}</ul></div></div>`)
-    }
-    return sections.join('')
-  } catch { return `<pre class=\"text-xs\">${escapeHtml(JSON.stringify(block, null, 2))}</pre>` }
-}
-// 维度条显示用主题映射（仅显示，不影响导出模板固定皮肤）
-function dimGradient(key: string): 'dimension' | 'overall' | 'dimension_moral' | 'dimension_attitude' | 'dimension_ability' | 'dimension_strategy' {
-  const k = String(key || '').toLowerCase()
-  if (k.includes('moral') || k.includes('stage') || k.includes('argument') || k.includes('foundation')) return 'dimension_moral'
-  if (k.includes('attitude') || k.includes('emotion') || k.includes('resilience') || k.includes('flow')) return 'dimension_attitude'
-  if (k.includes('ability') || k.includes('bloom') || k.includes('metacognition') || k.includes('transfer')) return 'dimension_ability'
-  if (k.includes('strategy') || k.includes('diversity') || k.includes('depth') || k.includes('regulation')) return 'dimension_strategy'
-  return 'dimension'
-}
-function escapeHtml(s: string) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;') }
-
-
 // 评分历史
 const gradingHistory = ref<any[]>([])
 const assignmentCourseId = computed(() => String(assignment.courseId || ''))
@@ -2098,10 +2008,6 @@ async function viewAiDetail() {
   aiDetailOpen.value = true
   // 懒解析：仅在弹窗打开后解析并缓存，避免页面常驻 JSON.parse/normalize 成本
   try { refreshAiDetailParsed() } catch {}
-  setTimeout(() => {
-    const el = document.querySelector('[data-export-root="1"]') as HTMLElement | null
-    if (el) aiDetailRef.value = el
-  }, 0)
 }
 
 // 导出（与历史页一致的实现）
@@ -2424,64 +2330,54 @@ const exportSubmission = async () => {
     })
     return
   }
+  if (isExporting.value) return
+  const id = String(submission.id)
+  const path = route.fullPath
+  const current = () => gradingViewActive && String(submission.id) === id && route.fullPath === path
   try {
     isExporting.value = true
-    // 1) 先取后端生成的基础 ZIP（包含：提交文本/附件/批改文本/AI JSON）
-    const baseZipBlob: Blob = await submissionApi.exportSubmission(String(submission.id))
-
-    // 2) 解压：先转 ArrayBuffer（更稳），若失败则尝试把返回体当文本读出来展示
-    let zip: JSZip
-    try {
-      const [{ default: Zip }, buf] = await Promise.all([import('jszip'), baseZipBlob.arrayBuffer()])
-      zip = await Zip.loadAsync(buf)
-    } catch (e: any) {
+    const original = await submissionApi.exportSubmission(id)
+    if (!current()) return
+    const [{ default: Zip }, buf] = await Promise.all([import('jszip'), original.arrayBuffer()])
+    const zip = await Zip.loadAsync(buf)
+    if (!current()) return
+    let finalBlob = original
+    const entry = zip.file('ai_report.json')
+    if (entry && !zip.file('ai_report.pdf')) {
       try {
-        const txt = await baseZipBlob.text()
-        throw new Error(txt || (e?.message || 'export zip parse failed'))
-      } catch {
-        throw e
-      }
-    }
-
-    // 2) 复用前端的 AI 报告导出 DOM → PDF Blob，然后追加进 ZIP
-    // 仅当页面已有 AI 报告可渲染时才附加
-    try {
-      if (aiDetailParsed.value) {
-        // 复用 exportAiDetailAsPdf 的“克隆节点导出”策略，避免污染页面样式
-        // 注意：aiDetailRef 在弹窗内渲染；即使弹窗未打开，只要 computed 有数据，也可以临时渲染一份
-        const source = aiDetailRef.value
-        if (source) {
-          const cloned = source.cloneNode(true) as HTMLElement
-          applyExportGradientsInline(cloned)
-          const wrapper = document.createElement('div')
-          wrapper.style.position = 'fixed'
-          wrapper.style.left = '-10000px'
-          wrapper.style.top = '0'
-          wrapper.style.width = `${source.getBoundingClientRect().width || 900}px`
-          wrapper.style.background = '#fff'
-          wrapper.appendChild(cloned)
-          document.body.appendChild(wrapper)
-          const pdfBlob = await exportNodeAsPdfBlob(cloned)
-          document.body.removeChild(wrapper)
-          zip.file('ai_report.pdf', pdfBlob)
+        const normalized = normalizeAssessment(parseJsonLoose(await entry.async('string')))
+        if (!current()) return
+        if (normalized && (getOverall(normalized) || normalized.moral_reasoning || normalized.attitude_development ||
+              normalized.ability_growth || normalized.strategy_optimization)) {
+          zipReport.value = normalized
+          await nextTick()
+          if (!current()) return
+          if (zipReportRoot.value) {
+            const pdf = await exportNodeAsPdfBlob(zipReportRoot.value)
+            if (!current()) return
+            // 服务端用 DEFLATE；保留原成员的压缩数据，PDF 已自行压缩。
+            zip.file('ai_report.pdf', pdf, { compression: 'STORE' })
+            finalBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' })
+          }
         }
+      } catch {
+        // PDF 是可选附件；渲染失败仍下载后端原包，不丢失附件或重新编码。
+      } finally {
+        zipReport.value = null
       }
-    } catch {
-      // AI PDF 非关键，失败不阻断主导出
     }
-
-    // 3) 下载最终 ZIP
-    const finalBlob = await zip.generateAsync({ type: 'blob' })
+    if (!current()) return
     const url = URL.createObjectURL(finalBlob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `submission_${submission.id}.zip`
+    a.download = `submission_${id}.zip`
     document.body.appendChild(a)
     // 某些浏览器对异步下载较严格：优先 click，失败则 open 新窗口
     try { a.click() } catch { try { window.open(url, '_blank') } catch {} }
     a.remove()
     URL.revokeObjectURL(url)
   } catch (e) {
+    if (!current()) return
     const msg = (e as any)?.message ? String((e as any).message) : ''
     uiStore.showNotification({
       type: 'error',
