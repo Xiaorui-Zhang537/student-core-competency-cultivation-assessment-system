@@ -1037,6 +1037,8 @@ def execute(args):
             "Course card verification needs the isolated browser restore options.")
     require(not args.verify_lesson_materials or (args.verify_restore and args.mysql_image),
             "Lesson materials verification needs the owned MySQL restore options.")
+    require(not args.verify_student_course_memberships or args.mysql_image,
+            "Student course membership verification requires the disposable MySQL option.")
     require(not args.verify_course_report or browser,
             "Course report needs the native before/after browser restore fixture.")
     require(not args.verify_teacher_selection or (browser and args.verify_course_report),
@@ -1101,6 +1103,9 @@ def execute(args):
                 dashboard_radar.verify_empty(app_port)
                 verify_student_latest_access(app_port, mysql)
                 verify_student_profile_rank(app_port, 0)
+                if args.verify_student_course_memberships:
+                    import student_course_memberships
+                    student_course_memberships.verify(app_port, mysql)
                 verify_teacher_contacts(app_port, course_report.NAME if args.verify_course_report else "fixturestudent")
                 seen = classroom(app_port)
                 persisted(mysql, seen)
@@ -1183,6 +1188,8 @@ def main():
                         help="Compare scoped student progress sync against the pinned scalar baseline")
     parser.add_argument("--verify-course-report", action="store_true",
                         help="Compare normal teacher CSV, list and DB after original/revised publishes")
+    parser.add_argument("--verify-student-course-memberships", action="store_true",
+                        help="Trace the teacher profile, activity, alerts and courses reads on the fresh synthetic classroom")
     parser.add_argument("--verify-teacher-selection", action="store_true",
                         help="Check course/student selection and delayed assignment options in the restored browser fixture")
     parser.add_argument("--browser-dist", type=Path)

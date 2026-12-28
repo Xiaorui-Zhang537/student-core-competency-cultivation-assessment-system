@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=f2b68e3ef7fb4abe15e215fd3b3de685eed88737
+          submission=da32d51ee128df3028ba28d273ad6397c9906bfe
           active_main=be1110c529f457a32ac59ecb41560c8ff9771ff3
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=3091d11351084e5b9b8cf46ab6e5f23a52c52f5e
-          expected_tree=ee277b30ad0a3756f7058dc65bef1ce29bc0419f
+          expected_product_tree=c51cf3732f44956b92b00a051e0db35b86852a03
+          expected_tree=49e2c4b833961494946a4d6bfd038e10d9f17f55
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -78,7 +78,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 2f375e3534e8ed5bbb565cd8bc59382026c5420b
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 0bb1533abf79bd2d9b4fa80c1561815b2d4f6507
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
@@ -401,7 +401,7 @@ jobs:
             --expected-sha256 "$(cat "$root/jar.sha256")" --mysql-image "$image_id" --java "$JAVA_HOME_17_X64/bin/java" --verify-restore \
             --rollback-jar "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
             --rollback-sha256 "$(cat "$root/old.sha256")" \
-            --verify-student-course-page-order --verify-student-progress-batch --verify-course-report --verify-teacher-selection --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
+            --verify-student-course-page-order --verify-student-progress-batch --verify-student-course-memberships --verify-course-report --verify-teacher-selection --verify-lesson-materials --browser-course-progress --browser-dist "$root/app/frontend/dist" --browser-chrome "$(cat "$root/chrome.path")" \
             --browser-admin-baseline-dist "$root/front-before/frontend/dist" --browser-teacher-baseline-dist "$root/teacher-before/frontend/dist" \
             --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"
           kit="$root/verify/scripts/engineering/full-candidate-mysql"

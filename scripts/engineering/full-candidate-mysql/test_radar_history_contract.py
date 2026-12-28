@@ -1,7 +1,7 @@
 import unittest
 
 from report_radar_history import (
-    FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, PUBLISHED_REPORT_SERVICE, SOURCE_SCOPED_SERVICE,
+    FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, PUBLISHED_REPORT_SERVICE, SOURCE_SCOPED_SERVICE, SOURCE_SCOPED_DIGEST,
     verify_merged_grade_digest, verify_published_report_digest, verify_selects, verify_source_scoped_digest,
 )
 
@@ -56,10 +56,10 @@ class RadarHistoryContractTest(unittest.TestCase):
                 with self.subTest(role=role, pair=pair), self.assertRaises(AssertionError):
                     verify_selects(role, *pair, PUBLISHED_REPORT_SERVICE)
 
-    def test_source_scoped_service_requires_equal_and_reduced_until_ci_pin(self):
+    def test_source_scoped_service_pins_measured_cold_and_warm(self):
         for role in ("teacher", "admin"):
-            verify_selects(role, 37, 37, SOURCE_SCOPED_SERVICE)  # allowed upper edge, not a measurement
-            for pair in ((38, 38), (39, 39), (37, 36), (0, 0), (-1, -1)):
+            verify_selects(role, 27, 27, SOURCE_SCOPED_SERVICE)
+            for pair in ((26, 26), (28, 28), (27, 26), (26, 27), (38, 38), (0, 0)):
                 with self.subTest(role=role, pair=pair), self.assertRaises(AssertionError):
                     verify_selects(role, *pair, SOURCE_SCOPED_SERVICE)
 
@@ -71,13 +71,13 @@ class RadarHistoryContractTest(unittest.TestCase):
                 "WHEN ? THEN aa.related_id WHEN ? THEN g.assignment_id WHEN ? THEN s.assignment_id END")
         def row(sql, n=1):
             return sql, (n, 0, 0, 0)
-        self.assertEqual(verify_source_scoped_digest({"good": row(stmt), "unrelated": row("SELECT id FROM courses")}), "good")
-        for bad in ({}, {"a":row(stmt, 2)}, {"a":row(stmt), "b":row(stmt)},
-                    {"a":row(stmt.replace("assessmentId", "oldId"))},
-                    {"a":row(stmt.replace("CASE `aa` . `assessment_type`", "CASE +?"))},
-                    {"a":row(stmt.replace("JOIN submissions", "JOIN legacy"))},
-                    {"a":row(stmt + " WHERE aa . student_id=?")},
-                    {"a":row(stmt.replace("s.submitted_at", "s.created_at"))},
-                    {"a":row(stmt), "extra":row("SELECT score FROM ability_assessments WHERE student_id=?")}):
+        self.assertEqual(verify_source_scoped_digest({SOURCE_SCOPED_DIGEST: row(stmt), "unrelated": row("SELECT id FROM courses")}), SOURCE_SCOPED_DIGEST)
+        for bad in ({"different digest": row(stmt)}, {}, {SOURCE_SCOPED_DIGEST:row(stmt, 2)}, {SOURCE_SCOPED_DIGEST:row(stmt), "b":row(stmt)},
+                    {SOURCE_SCOPED_DIGEST:row(stmt.replace("assessmentId", "oldId"))},
+                    {SOURCE_SCOPED_DIGEST:row(stmt.replace("CASE `aa` . `assessment_type`", "CASE +?"))},
+                    {SOURCE_SCOPED_DIGEST:row(stmt.replace("JOIN submissions", "JOIN legacy"))},
+                    {SOURCE_SCOPED_DIGEST:row(stmt + " WHERE aa . student_id=?")},
+                    {SOURCE_SCOPED_DIGEST:row(stmt.replace("s.submitted_at", "s.created_at"))},
+                    {SOURCE_SCOPED_DIGEST:row(stmt), "extra":row("SELECT score FROM ability_assessments WHERE student_id=?")}):
             with self.subTest(bad=bad), self.assertRaises(AssertionError):
                 verify_source_scoped_digest(bad)

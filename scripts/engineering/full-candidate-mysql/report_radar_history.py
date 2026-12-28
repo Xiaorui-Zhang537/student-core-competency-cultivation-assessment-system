@@ -75,6 +75,7 @@ FRESH_WEIGHTS_SERVICE = "84e4d924a173e495aee45b1bce1725c2410ebbd2"
 MERGED_GRADE_SERVICE = "aebf662c1ce64dfec4551b2533264e1dcc0eb7e8"
 PUBLISHED_REPORT_SERVICE = "88e69ddaafe58ee779bff1b0320affced8ffd05a"
 SOURCE_SCOPED_SERVICE = "099e7ffb10b86620325ba833a71dd8edd886eb52"
+SOURCE_SCOPED_DIGEST = "cef3fab9aeeb37e41d02b7d11b5051352812b326cda5a25b3a1a3b977ca36e9f"
 PUBLISHED_SERVICES = (PUBLISHED_REPORT_SERVICE, SOURCE_SCOPED_SERVICE)
 
 
@@ -82,9 +83,8 @@ def verify_selects(role, cold, warm, service):
     if service is None:
         assert 0 < warm < cold, (role, cold, warm)
     elif service == SOURCE_SCOPED_SERVICE:
-        # The individual assessment fetch is gone. Require improvement over
-        # measured predecessor 38/38; pin an exact new value only after CI.
-        assert 0 < cold == warm < 38, (role, cold, warm)
+        # CI 52312080657 measured 27 on each role, both cold and warm.
+        assert (cold, warm) == (27, 27), (role, cold, warm)
     elif service == PUBLISHED_REPORT_SERVICE:
         # One class report read replaces per-student histories and snapshots.
         # Native CI 52271686186 measured this fixture for both roles.
@@ -140,6 +140,7 @@ def verify_source_scoped_digest(changes):
                 " join assignments ", "case aa.assessment_type", "g.assignment_id", "s.assignment_id")
     assert all(part in sql for part in required), rows
     assert not re.search(r"\baa\.student_id\s*=\s*\?", sql), rows
+    assert digest == SOURCE_SCOPED_DIGEST, (digest, SOURCE_SCOPED_DIGEST)
     return digest
 
 
