@@ -52,6 +52,8 @@
       "statusOngoing": "进行中",
       "progressLabel": "学习进度",
       "storeTitle": "课程商店",
+      "checkMembership": "查询选课状态",
+      "retryMembershipCheck": "重试查询选课状态",
       "catalogLoading": "正在加载课程目录…",
       "catalogLoadFailed": "暂时无法加载课程目录",
       "catalogEmpty": "课程目录中暂无课程。",

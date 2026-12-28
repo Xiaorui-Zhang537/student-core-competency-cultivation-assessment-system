@@ -28,6 +28,7 @@ export const useStudentStore = defineStore('student', () => {
   const hasDashboardSnapshot = ref(false);
   const dashboardReadFailed = ref(false);
   const myCourses = ref<StudentCourse[]>([]);
+  const myCoursesComplete = ref(false);
   const myCoursesReadFailed = ref(false);
   const loading = computed(() => uiStore.loading);
   let dashboardLoadVersion = 0;
@@ -132,9 +133,13 @@ export const useStudentStore = defineStore('student', () => {
     if (loadVersion !== myCoursesLoadVersion || (isActive && !isActive())) return false;
     const items = Array.isArray(response) ? response : response?.items;
     if (!Array.isArray(items) || !items.every(c => c && c.id != null)) {
+      // Retain the last accepted page for display while a post-write refresh is locked.
       myCoursesReadFailed.value = true;
       return false;
     }
+    // Absence is evidence only for an unfiltered, complete first page.
+    myCoursesComplete.value = !Array.isArray(response) && !!response && !p.q &&
+      (p.page ?? 1) === 1 && response.page === 1 && response.total === items.length;
     myCoursesReadFailed.value = false;
     myCourses.value = items.map((c: any) => ({
       id: String(c.id),
@@ -157,6 +162,7 @@ export const useStudentStore = defineStore('student', () => {
     dashboardReadFailed,
     myCourses,
     myCoursesReadFailed,
+    myCoursesComplete,
     loading,
     fetchDashboardData,
     fetchMyCourses,

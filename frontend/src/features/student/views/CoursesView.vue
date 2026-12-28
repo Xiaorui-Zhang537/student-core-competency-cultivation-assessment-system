@@ -180,7 +180,7 @@
               <div class="flex items-center gap-2">
                 <badge v-if="isEnrollClosed(course)" size="sm" variant="warning">{{ t('student.courses.enrollClosed') || '报名已截止' }}</badge>
                 <Button
-                  v-if="enrolledCourseIds.has(String(course.id))"
+                  v-if="isConfirmedMember(String(course.id))"
                   size="sm"
                   variant="danger"
                   :loading="enrollingId === `un-${String(course.id)}`"
@@ -188,6 +188,16 @@
                   @click.stop="handleUnenroll(String(course.id))"
                 >
                   {{ t('student.courses.unenroll') || '退课' }}
+                </Button>
+                <Button
+                  v-else-if="needsMembershipCheck(String(course.id))"
+                  size="sm"
+                  variant="secondary"
+                  :loading="checkingIds.has(String(course.id))"
+                  :disabled="membershipLocked || checkingIds.has(String(course.id))"
+                  @click.stop="checkMembership(String(course.id))"
+                >
+                  {{ t(checkFailed.has(String(course.id)) ? 'student.courses.retryMembershipCheck' : 'student.courses.checkMembership') }}
                 </Button>
                 <Button
                   v-else
@@ -451,6 +461,7 @@ async function mutateMembership(id: string, action: 'enroll' | 'unenroll', key?:
     if (key !== undefined && enrollKeyCourseId.value === id) closeEnrollKeyModal()
     uiStore.showNotification({ type: 'success', title: t('app.notifications.success.title'),
       message: t(action === 'enroll' ? 'student.courses.enrolledNotice' : 'student.courses.unenrolledNotice') })
+    clearChecks()
     await refreshMembership()
   } finally {
     if (pageActive) enrollingId.value = null
@@ -469,6 +480,39 @@ const confirmEnrollWithKey = () => {
 }
 
 const enrolledCourseIds = computed(() => new Set(coursesSafe.value.map(course => String(course.id))));
+
+// Keep explicit checks local to this page and invalidate them on a new list.
+const checkedMembership = reactive(new Map<string, boolean>())
+const checkingIds = reactive(new Map<string, symbol>())
+const checkFailed = reactive(new Set<string>())
+function clearChecks() {
+  checkedMembership.clear()
+  checkingIds.clear()
+  checkFailed.clear()
+}
+watch([myCourses, () => authStore.user?.id], clearChecks, { flush: 'sync' })
+const canDisplayPage = computed(() => pageLoaded.value &&
+  (!studentStore.myCoursesReadFailed || membershipSync.value !== 'ready'))
+function isConfirmedMember(id: string) {
+  return checkedMembership.get(id) ?? (canDisplayPage.value && enrolledCourseIds.value.has(id))
+}
+function needsMembershipCheck(id: string) {
+  return !checkedMembership.has(id) && (!canDisplayPage.value || !studentStore.myCoursesComplete)
+}
+async function checkMembership(id: string) {
+  if (!pageActive || membershipLocked.value || checkingIds.has(id)) return
+  const token = Symbol()
+  checkingIds.set(id, token)
+  checkFailed.delete(id)
+  try {
+    const enrolled = await courseApi.getMyEnrollmentStatus(id)
+    if (pageActive && checkingIds.get(id) === token) checkedMembership.set(id, enrolled)
+  } catch {
+    if (pageActive && checkingIds.get(id) === token) checkFailed.add(id)
+  } finally {
+    if (checkingIds.get(id) === token) checkingIds.delete(id)
+  }
+}
 
 function isEnrollClosed(course: any): boolean {
   try {

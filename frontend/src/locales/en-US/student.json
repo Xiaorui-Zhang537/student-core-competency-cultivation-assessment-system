@@ -51,6 +51,8 @@
       "statusOngoing": "Ongoing",
       "progressLabel": "Progress",
       "storeTitle": "Course Store",
+      "checkMembership": "Check enrollment",
+      "retryMembershipCheck": "Retry enrollment check",
       "catalogLoading": "Loading the course catalog…",
       "catalogLoadFailed": "Could not load the course catalog",
       "catalogEmpty": "There are no courses in the catalog.",

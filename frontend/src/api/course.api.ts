@@ -37,6 +37,13 @@ export const courseApi = {
     return api.delete(`/courses/${id}`);
   },
 
+  // Self-scoped read. Missing data or a refusal must not be treated as "not enrolled".
+  getMyEnrollmentStatus: async (courseId: string): Promise<boolean> => {
+    const status = await api.get<unknown>(`/courses/${encodeURIComponent(courseId)}/enrollment-status`);
+    if (typeof status !== 'boolean') throw new Error('No enrollment status');
+    return status;
+  },
+
   // Enrollment management
   enrollInCourse: (courseId: number | string, enrollKey?: string): Promise<void> => {
     const payload = enrollKey ? { enrollKey } : undefined
