@@ -5,6 +5,10 @@ const path = require('node:path')
 const { inflateSync } = require('node:zlib')
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const dist = path.resolve(process.argv[2]), mode = process.argv[3] || 'after', after = mode === 'after'
+const options = process.argv.slice(4), compact = options.includes('--compressed')
+const selectedTests = options.filter(arg => arg !== '--compressed')
+const cases = [['TEACHER','switch'], ['ADMIN','switch-back'], ['TEACHER','retry'], ['TEACHER','leave-render']]
+assert.ok(selectedTests.every(name => cases.some(([, test]) => name === test)), 'unknown report case')
 const origin = 'http://127.0.0.1:39802'
 assert.ok(['before', 'after'].includes(mode))
 function deferred() { let open; const wait = new Promise(resolve => { open = resolve }); return { open, wait } }
@@ -12,6 +16,8 @@ async function run(browser, role, test) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: true, reducedMotion: 'reduce' })
   const page = await ctx.newPage(), errors = [], writes = [], downloads = [], reads = []
   const pending = deferred(), release2 = deferred()
+  // Fix the visible report timestamp so independent baseline/candidate PDF renders are comparable.
+  if (process.env.REPORT_SAMPLE_PDF) await page.clock.setFixedTime(new Date('2026-02-03T12:00:00Z'))
   page.setDefaultTimeout(16000)
   page.on('pageerror', e => errors.push(e.message))
   page.on('download', d => downloads.push(d))
@@ -40,6 +46,7 @@ async function run(browser, role, test) {
           if (n instanceof HTMLIFrameElement && n.style.left === '-100000px') {
             const d = n.contentDocument
             window.reportContents.push({
+              canvasSizes: [],
               header: d?.querySelector('#export-header h1')?.textContent,
               rows: Array.from(d?.querySelectorAll('.export-section tbody tr td:first-child') || [], c => c.textContent.trim()),
             })
@@ -55,6 +62,9 @@ async function run(browser, role, test) {
         if (window.failNextPng && args[0] === 'image/png') {
           window.failNextPng = false
           throw new Error('Fixture: raster export unavailable')
+        }
+        if (args[0] === 'image/png') {
+          window.reportContents.at(-1)?.canvasSizes.push([this.width, this.height])
         }
         return original.apply(this, args)
       }
@@ -105,7 +115,7 @@ async function run(browser, role, test) {
       assert.ok(pages >= 2)
       const contents = [...pdf.matchAll(/\/Contents\s+(\d+)\s+0\s+R/g)]
       assert.equal(contents.length, pages)
-      const painted = new Set()
+      const painted = new Set(), drawsPerPage = []
       for (const [, ref] of contents) {
         const stream = pdf.match(new RegExp('(?:^|\\n)' + ref + ' 0 obj\\s*<<([^>]+)>>\\s*stream\\r?\\n'))
         assert.ok(stream)
@@ -114,6 +124,7 @@ async function run(browser, role, test) {
         const ops = (stream[1].includes('FlateDecode') ? inflateSync(data) : data).toString('latin1')
         const images = [...ops.matchAll(/\/(I\d+) Do\b/g)].map(m => m[1])
         assert.ok(images.length, 'each page must actually paint report content')
+        drawsPerPage.push(images.length)
         for (const id of images) painted.add(id)
       }
       assert.equal(painted.size, 5, 'header, insight, evidence, and two disjoint grade sections')
@@ -121,6 +132,25 @@ async function run(browser, role, test) {
       const [snapshot] = await page.evaluate(() => window.reportContents.slice(-1))
       assert.match(snapshot.header, /Demo learner/)
       assert.deepEqual(snapshot.rows, Array.from({ length: 19 }, (_, i) => 'Export-' + course + '-' + (i + 1)))
+      if (compact) {
+        // Check this 19-row synthetic report, not an absolute limit on real reports.
+        assert.equal(pages, 2)
+        assert.deepEqual(drawsPerPage, [3, 2], 'draw all five distinct sections once, without repeating or clipping a grade section')
+        const boxes = [...pdf.matchAll(/\/MediaBox\s*\[([^\]]+)\]/g)].map(m => m[1].trim().split(/\s+/).map(Number))
+        assert.deepEqual(boxes, [[0, 0, 595.28, 841.89], [0, 0, 595.28, 841.89]])
+        const sizes = [...pdf.matchAll(/\/Subtype \/Image\b/g)].map(m => {
+          const dict = pdf.slice(m.index, pdf.indexOf('stream', m.index))
+          assert.match(dict, /\/Filter\s+\/FlateDecode\b/)
+          assert.match(dict, /\/ColorSpace\s+\/DeviceRGB\b/)
+          assert.match(dict, /\/BitsPerComponent\s+8\b/)
+          return ['Width', 'Height'].map(key => Number(dict.match(new RegExp('/' + key + '\\s+(\\d+)'))[1]))
+        })
+        assert.equal(sizes.length, 5)
+        assert.deepEqual(sizes, snapshot.canvasSizes, 'embedded images must keep every captured pixel')
+        assert.ok(sizes.every(([w]) => w === 1360), 'preserve 2x print resolution')
+        const rawBytes = sizes.reduce((sum, [w, h]) => sum + w * h * 3, 0)
+        assert.ok(bytes.length < rawBytes / 2, 'download must be under half of its raw RGB size')
+      }
       return { pages, bytes: bytes.length }
     }
     let artifact, leaked, stale
@@ -179,7 +209,7 @@ async function run(browser, role, test) {
 ;(async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE, args: ['--no-sandbox'] })
   try {
-    for (const [role, name] of [['TEACHER','switch'], ['ADMIN','switch-back'], ['TEACHER','retry'], ['TEACHER','leave-render']])
-      if (process.argv.length < 5 || process.argv.slice(4).includes(name)) await run(browser, role, name)
+    for (const [role, name] of cases)
+      if (!selectedTests.length || selectedTests.includes(name)) await run(browser, role, name)
   } finally { await browser.close() }
 })().catch(e => { console.error(e); process.exitCode = 1 })
