@@ -18,7 +18,7 @@ import journey
 from profile_report_selects import difference, select_count, snapshot
 
 
-def seed(mysql):
+def seed(mysql, published_policy=False):
     course_report.add_pagination_roster(mysql)
     mysql.sql("""INSERT INTO courses(id,title,teacher_id,status)
         VALUES (8,'Independent course fixture',9,'published');
@@ -57,16 +57,31 @@ def seed(mysql):
         (2007,'monthly','Not an AI report',80,CURRENT_DATE,CURRENT_DATE,
          JSON_OBJECT('学习方法',99),NULL,7,1058,NULL,'2026-01-02 12:00:00');""".encode())
 
+    if published_policy:
+        # New main requires an explicit course and publication. Seed those
+        # facts for the two real course-7 samples; keep unbound and draft
+        # samples as distinct zero-score controls. Historical profile unchanged.
+        mysql.sql(b"""UPDATE ability_reports SET is_published=true
+            WHERE title IN ('Direct report A','Direct report B','Legacy via assignment',
+                            'Legacy via submission','Nonmatching course','Other course only','Not an AI report');
+            UPDATE ability_reports SET course_id=7, is_published=false
+            WHERE title='Partial snapshot and legacy supplement';""")
+
 
 # The workflow obtains this blob ID from the source it actually builds. Other
 # callers (including the historical profiler) keep the legacy cache contract.
 FRESH_WEIGHTS_SERVICE = "84e4d924a173e495aee45b1bce1725c2410ebbd2"
 MERGED_GRADE_SERVICE = "aebf662c1ce64dfec4551b2533264e1dcc0eb7e8"
+PUBLISHED_REPORT_SERVICE = "88e69ddaafe58ee779bff1b0320affced8ffd05a"
 
 
 def verify_selects(role, cold, warm, service):
     if service is None:
         assert 0 < warm < cold, (role, cold, warm)
+    elif service == PUBLISHED_REPORT_SERVICE:
+        # One class report read replaces per-student histories and snapshots.
+        # Exact observed totals are logged, policy-specific digest verified below.
+        assert 0 < cold == warm < 72, (role, cold, warm)
     elif service == MERGED_GRADE_SERVICE:
         # The roster read is one transaction: the historical grade query for
         # the class is session-cached, so combining class + student saves one
@@ -89,6 +104,16 @@ def verify_merged_grade_digest(changes):
     assert len(merged) == 1 and merged[0][1] == 11, grade_reads
     assert not any("avgratio" in sql.lower() for sql, _ in grade_reads), grade_reads
 
+
+def verify_published_report_digest(changes):
+    queries = [(sql.replace("`", "").lower(), vals[0]) for sql, vals in changes.values()]
+    reports = [(sql, n) for sql, n in queries if " from ability_reports " in sql]
+    assert len(reports) == 1, reports
+    sql, count = reports[0]
+    assert count == 1 and "is_published" in sql and "student_id" in sql and "dimension_scores" in sql, reports
+    assert not any(" from student_abilities " in stmt for stmt, _ in queries), queries
+
+
 def verify(port, db, service=None):
     journey.BASE = f"http://127.0.0.1:{port}/api"
     route = course_report.REPORT
@@ -102,15 +127,24 @@ def verify(port, db, service=None):
         2007: (0, 0, 0, 0, 0),     # monthly isn't an AI report
     }
 
+    if service == PUBLISHED_REPORT_SERVICE:
+        # Unbound reports, unpublished reports, and a global student snapshot
+        # are no longer a source of course radar scores.
+        for sid in (2002, 2003, 2004):
+            expected[sid] = (0, 0, 0, 0, 0)
+
     def measure(read):
-        before = snapshot(db) if service == MERGED_GRADE_SERVICE else None
+        before = snapshot(db) if service in (MERGED_GRADE_SERVICE, PUBLISHED_REPORT_SERVICE) else None
         prior_bytes = sent_bytes(db)
         prior = select_count(db)
         value = read()
         count = select_count(db) - prior
         delta_bytes = sent_bytes(db) - prior_bytes
         if before is not None:
-            verify_merged_grade_digest(difference(before, snapshot(db)))
+            changes = difference(before, snapshot(db))
+            verify_merged_grade_digest(changes)
+            if service == PUBLISHED_REPORT_SERVICE:
+                verify_published_report_digest(changes)
         return value, count, delta_bytes
 
     by_role = []
@@ -134,6 +168,8 @@ def verify(port, db, service=None):
         by_role.append((first, csv))
         metrics[role] = (cold, warm, delta_bytes)
         print(f"PASS {role}: native cold/warm SELECT {cold}/{warm}; API, CSV and seven history cases match")
+        if service == PUBLISHED_REPORT_SERVICE:
+            print(f"PASS {role}: one published course-report read, zero global snapshots; unbound and unpublished examples excluded")
     assert by_role[0] == by_role[1], "Teacher and administrator report outputs differ"
     return by_role[0], metrics
 
@@ -385,7 +421,7 @@ def main():
     p.add_argument("--sha", required=True)
     p.add_argument("--java", required=True)
     p.add_argument("--image", required=True)
-    p.add_argument("--fresh-weights-service", choices=(FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE),
+    p.add_argument("--fresh-weights-service", choices=(FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, PUBLISHED_REPORT_SERVICE),
                    help="verified service blob using request-fresh course weights instead of report caching")
     p.add_argument("--verify-ticket-creation", action="store_true",
                    help="also verify candidate help tickets in the final disposable database")
@@ -427,7 +463,7 @@ def main():
         try:
             jdbc = db.create()
             check.initialize(db, *schema)
-            seed(db)
+            seed(db, args.fresh_weights_service == PUBLISHED_REPORT_SERVICE)
             java_tmp, cfg = check.app_options(root)
             cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
             with check.application(args.java, [f"-Djava.io.tmpdir={java_tmp}", "-jar", str(jar), *cfg],

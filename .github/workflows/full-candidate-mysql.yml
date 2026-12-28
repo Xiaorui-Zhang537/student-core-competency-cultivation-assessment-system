@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=fab1de42b797f43540a451dc153709be6ab33cbb
-          active_main=61df1a0c2ec921f1247130f4a08c01acbc243c91
+          submission=f4c0b59d74a851c611e47aef17f1466486de2bb9
+          active_main=621b54c0d32596b38eb42d01981e6142245c3674
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=0641b4eb9451a614e479144e7949cb430b1d2763
-          expected_tree=b77f9fddd74bb8c978f279e8a7071be72c10e667
+          expected_product_tree=1e3d874b10fa6a9564d2cc24ab03e15334b6327f
+          expected_tree=e2bf2a0b3bd53b82edb692d9fac2f33837358d48
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -58,11 +58,14 @@ jobs:
             backend/src/main/resources/mapper/AbilityAnalyticsMapper.xml \
             backend/src/test/java/com/noncore/assessment/service/CourseWeightsMysqlIT.java \
             backend/src/test/java/com/noncore/assessment/service/CourseWeightsTest.java \
+            backend/src/main/java/com/noncore/assessment/mapper/AbilityReportMapper.java \
+            backend/src/main/resources/mapper/AbilityReportMapper.xml \
+            backend/src/test/java/com/noncore/assessment/service/RadarReportMysqlIT.java \
             backend/src/test/java/com/noncore/assessment/service/RadarGradeMysqlIT.java \
             backend/src/test/java/com/noncore/assessment/service/impl/RadarReportDimensionTest.java
           echo "Verified independent product tree: $product_tree; frozen main: $active_main"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 6d7f43d7767d010bcb64aaf9076475ee9632328c
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 2d069adce1135e4bcb5cc8cc0b665225b468736c
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -74,7 +77,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = d564171f4dae4dc24fad369b895381b2140a5bcf
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = c389da4e5a5b422d502daebe5eca0571ed93d6cf
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
@@ -278,6 +281,7 @@ jobs:
           run_browser_fixture ../student-course-store-membership.cjs after --smoke
           run_browser_fixture ../student-course-catalog-read.cjs after
           run_browser_fixture ../student-membership-mutations.cjs after
+          run_browser_fixture ../student-catalog-membership-status.cjs after
           # Classify only the eligible courses on the synthetic current page.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../student-my-courses-difficulty.cjs \
@@ -379,9 +383,12 @@ jobs:
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
             --image "$image_id" --pom "$root/app/backend/pom.xml" \
             --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
-          # Both suites create courses; never run them on the same schema.
+          # All three suites create courses; never run them on the same schema.
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
             --image "$image_id" --pom "$root/app/backend/pom.xml" --test RadarGradeMysqlIT \
+            --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
+          python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
+            --image "$image_id" --pom "$root/app/backend/pom.xml" --test RadarReportMysqlIT \
             --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
 
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/check.py" \

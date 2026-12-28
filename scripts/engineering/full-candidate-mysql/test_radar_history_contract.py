@@ -1,5 +1,7 @@
 import unittest
 
+from report_radar_history import PUBLISHED_REPORT_SERVICE, verify_published_report_digest
+
 from report_radar_history import FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, verify_selects, verify_merged_grade_digest
 
 
@@ -38,3 +40,15 @@ class RadarHistoryContractTest(unittest.TestCase):
                        {"g": row(merged, 6), "duplicate": row(merged, 5)}):
             with self.subTest(sample=sample), self.assertRaises(AssertionError):
                 verify_merged_grade_digest(sample)
+
+    def test_published_report_gate(self):
+        stmt = "SELECT r.id, r.student_id, r.dimension_scores FROM `ability_reports` r WHERE r.is_published=?"
+        row = lambda count: (stmt, (count, 0, 0, 0))
+        verify_published_report_digest({"a":row(1)})
+        for bad in ({}, {"a":row(11)}, {"a":row(1), "b":row(1)},
+                    {"a":row(1), "c":("SELECT id FROM student_abilities WHERE student_id=?", (1,0,0,0))}):
+            with self.assertRaises(AssertionError):
+                verify_published_report_digest(bad)
+        for pair in ((0,0), (72,72), (50,49)):
+            with self.assertRaises(AssertionError):
+                verify_selects("teacher", *pair, PUBLISHED_REPORT_SERVICE)
