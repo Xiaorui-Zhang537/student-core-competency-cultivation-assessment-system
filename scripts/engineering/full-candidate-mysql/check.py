@@ -1053,6 +1053,8 @@ def execute(args):
                         if args.browser_teacher_baseline_dist else None)
     if teacher_baseline is not None:
         require(teacher_baseline != browser[0], "Use different teacher baseline and candidate directories.")
+    require(not args.verify_student_course_page_order or (args.verify_course_report and browser and args.mysql_image),
+            "Student page order needs a fresh browser classroom and disposable MySQL.")
     require(not args.verify_student_progress_batch or
             (args.verify_course_report and args.rollback_jar and browser and args.mysql_image),
             "Paired progress sync needs a fresh browser classroom, disposable MySQL and a verified scalar baseline JAR.")
@@ -1148,6 +1150,9 @@ def execute(args):
                     verify_voice_session_metadata(app_port, radar_mysql)
                     verify_course_lesson_notes_exports(app_port, radar_mysql)
                     verify_student_course_catalog(app_port, radar_mysql)
+                    if args.verify_student_course_page_order:
+                        import student_course_page_order
+                        student_course_page_order.verify(app_port, radar_mysql)
                     if args.verify_student_progress_batch:
                         import student_progress_batch
                         student_progress_batch.seed(radar_mysql)
@@ -1172,6 +1177,8 @@ def main():
     parser.add_argument("--browser-course-progress", action="store_true")
     parser.add_argument("--verify-lesson-materials", action="store_true",
                         help="Upload teacher materials, read as enrolled student, and verify after restore")
+    parser.add_argument("--verify-student-course-page-order", action="store_true",
+                        help="Verify tied enrollment dates across normal student course pages")
     parser.add_argument("--verify-student-progress-batch", action="store_true",
                         help="Compare scoped student progress sync against the pinned scalar baseline")
     parser.add_argument("--verify-course-report", action="store_true",
