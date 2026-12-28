@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=05e7a1daea6d546336c6c6bda38fd6393dd05694
+          submission=e79efd31666430998f29b24ca2dd83ce7c6d4375
           active_main=be1110c529f457a32ac59ecb41560c8ff9771ff3
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=6b2527375f847a6e9e3d6c96b3193a97c2eed98d
-          expected_tree=eb2148b57abb89232c8eb7fde2c42375eed3e1eb
+          expected_product_tree=5f93ab8b9d1ac6d151140d8d54417cf2947006a3
+          expected_tree=6713d4f5c14de378a5573afbae07bb335d54f03e
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -66,7 +66,7 @@ jobs:
             backend/src/test/java/com/noncore/assessment/service/impl/RadarReportDimensionTest.java
           echo "Verified independent product tree: $product_tree; frozen main: $active_main"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 5b8df2e1a93a999610406566f695145589c6afba
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = e2a9d0686a060d55c9d812bf7e13575d03b2c677
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -308,6 +308,8 @@ jobs:
           run_browser_fixture ../student-detail-context-race.cjs after
           # Late mount responses must not restart retired student profile/course lookups.
           run_browser_fixture ../student-detail-mount-order.cjs after
+          # Download exact CSV bytes only from a confirmed page, then release its blob URL.
+          run_browser_fixture ../student-detail-grade-csv.cjs after
           # A slow previous course cannot replace newer grade rows or pagination.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../student-detail-grade-order.cjs \
