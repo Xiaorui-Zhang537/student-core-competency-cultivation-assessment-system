@@ -24,7 +24,7 @@
       {{ t('shared.behaviorEvidence.loading') }}
     </div>
 
-    <div v-else class="space-y-4">
+    <div v-else-if="summary || !error" class="space-y-4">
       <!-- 事实统计 -->
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
         <div class="panel-v2 panel-v2-neutral rounded-2xl p-4 glass-ultraThin glass-tint-primary border border-white/20 dark:border-white/10" v-glass="{ strength: 'ultraThin', interactive: false }">
@@ -266,7 +266,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
@@ -305,7 +305,10 @@ const error = ref<string | null>(null)
 const data = ref<BehaviorSummaryResponse | null>(null)
 const lastReloadKey = ref('')
 
-const summary = computed(() => data.value)
+// 只展示当前筛选的结果；保留最近一次成功读取，切回原筛选无需重复请求。
+const summary = computed(() => lastReloadKey.value === buildReloadKey() ? data.value : null)
+let readVersion = 0
+onBeforeUnmount(() => { readVersion++ })
 const isEnLocale = computed(() => String(locale?.value || 'zh-CN').toLowerCase().startsWith('en'))
 const goalSignals = computed<Record<string, any>>(() => {
   const raw = summary.value?.signals?.goalSignals
@@ -526,35 +529,42 @@ function buildReloadKey(): string {
 }
 
 async function reload(force = false) {
+  const version = ++readVersion
   // 参数未就绪时不请求，避免首帧出现“studentId 必填”
   if (props.studentId === undefined || props.studentId === null || String(props.studentId).trim() === '') {
     data.value = null
     error.value = null
     lastReloadKey.value = ''
+    loading.value = false
     emit('update:summary', null)
     return
   }
   const requestKey = buildReloadKey()
+  const isCurrent = () => version === readVersion && requestKey === buildReloadKey()
+  error.value = null
+  emit('update:summary', summary.value)
   if (!force && requestKey === lastReloadKey.value) {
+    loading.value = false
     return
   }
   loading.value = true
-  error.value = null
   try {
     // 说明：当前后端 /admin/behavior/summary 在部分环境会 500，
     // 这里统一走稳定的通用接口，确保管理员详情页可用性。
-    data.value = await behaviorEvidenceApi.getSummary({
+    const result = await behaviorEvidenceApi.getSummary({
       studentId: props.studentId,
       courseId: props.courseId,
       range: props.range || '7d'
     })
+    if (!isCurrent()) return
+    data.value = result
     lastReloadKey.value = requestKey
     emit('update:summary', data.value)
   } catch (e: any) {
+    if (!isCurrent()) return
     error.value = e?.message || String(e || '')
-    emit('update:summary', data.value)
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
 
