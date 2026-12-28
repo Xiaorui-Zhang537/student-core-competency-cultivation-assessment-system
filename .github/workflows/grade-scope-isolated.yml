@@ -1,0 +1,43 @@
+name: 成绩批量发布独立验收
+on:
+  push:
+    branches: [ci/xiaorui-grade-scope-79891bb1e3]
+permissions:
+  contents: read
+jobs:
+  grades:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 79891bb1e3f8087832eff542e0d4d61752f1e98a
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 固定版本回归与后端打包
+        run: |
+          test "$(git rev-parse HEAD)" = 79891bb1e3f8087832eff542e0d4d61752f1e98a
+          node --test frontend/tests/*.mjs
+          mvn -B -ntp -f backend/pom.xml clean verify
+      - name: MySQL 8 成绩批量发布与选课范围和 Spring 事务
+        run: |
+          export WEIGHT_TEST_PASSWORD="$(openssl rand -hex 20)"
+          echo "::add-mask::$WEIGHT_TEST_PASSWORD"
+          db=$(docker run -d --rm -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_USER=weight_fixture -e MYSQL_PASSWORD="$WEIGHT_TEST_PASSWORD" -e MYSQL_DATABASE=weight_test mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          export WEIGHT_TEST_PORT=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          mvn -B -ntp -f backend/pom.xml -Dtest=GradeIsolationMysqlIT test
+      - name: 作业提交服务冒烟
+        run: |
+          jar=$(find backend/target -maxdepth 1 -name '*.jar' | head -1)
+          bash scripts/backend/smoke-submission-service.sh "$jar"
