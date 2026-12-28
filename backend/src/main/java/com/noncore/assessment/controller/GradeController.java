@@ -225,7 +225,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "批量发布成绩", description = "批量发布多个成绩")
     public ResponseEntity<ApiResponse<Map<String, Object>>> batchPublishGrades(@RequestBody List<Long> gradeIds) {
-        Map<String, Object> result = gradeService.batchPublishGrades(gradeIds);
+        Map<String, Object> result = gradeService.batchPublishGrades(gradeIds, getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 

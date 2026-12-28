@@ -174,10 +174,11 @@ public interface GradeService {
     /**
      * 批量发布成绩
      *
-     * @param gradeIds 成绩ID列表
+     * @param gradeIds 成绩ID列表，重复ID仅处理一次
+     * @param teacherId 登录教师ID
      * @return 操作结果
      */
-    Map<String, Object> batchPublishGrades(List<Long> gradeIds);
+    Map<String, Object> batchPublishGrades(List<Long> gradeIds, Long teacherId);
 
     /**
      * 获取成绩排名

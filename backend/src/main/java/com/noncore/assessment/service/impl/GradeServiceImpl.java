@@ -1,18 +1,13 @@
 package com.noncore.assessment.service.impl;
 
 import com.noncore.assessment.entity.Assignment;
-import com.noncore.assessment.entity.AbilityAssessment;
 import com.noncore.assessment.entity.Grade;
-import com.noncore.assessment.entity.AbilityReport;
-import com.noncore.assessment.entity.AbilityDimension;
-import com.noncore.assessment.entity.StudentAbility;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.mapper.GradePublicationMapper;
 import com.noncore.assessment.service.GradeService;
-import com.noncore.assessment.service.AbilityService;
-import com.noncore.assessment.mapper.AbilityDimensionMapper;
 import com.noncore.assessment.util.PageResult;
 import com.noncore.assessment.dto.response.GradeListItem;
 import org.slf4j.Logger;
@@ -30,8 +25,6 @@ import static com.noncore.assessment.entity.Grade.getString;
 import com.noncore.assessment.dto.response.GradeStatsResponse;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.core.type.TypeReference;
 
 /**
  * 成绩管理服务实现类
@@ -51,37 +44,23 @@ public class GradeServiceImpl implements GradeService {
     private final com.noncore.assessment.mapper.UserMapper userMapper;
     private final com.noncore.assessment.service.SubmissionService submissionService;
     private final com.noncore.assessment.service.NotificationService notificationService;
-    private final AbilityService abilityService;
-    private final com.noncore.assessment.mapper.AbilityAssessmentMapper abilityAssessmentMapper;
-    private final com.noncore.assessment.mapper.StudentAbilityMapper studentAbilityMapper;
-    private final AbilityDimensionMapper abilityDimensionMapper;
-    private final ObjectMapper objectMapper;
+    private final GradePublicationMapper publicationMapper;
 
     public GradeServiceImpl(GradeMapper gradeMapper, AssignmentMapper assignmentMapper,
                             com.noncore.assessment.service.SubmissionService submissionService,
                             com.noncore.assessment.service.NotificationService notificationService,
                             com.noncore.assessment.mapper.UserMapper userMapper,
-                            AbilityService abilityService,
-                            com.noncore.assessment.mapper.AbilityAssessmentMapper abilityAssessmentMapper,
-                            com.noncore.assessment.mapper.StudentAbilityMapper studentAbilityMapper,
-                            AbilityDimensionMapper abilityDimensionMapper,
-                            ObjectMapper objectMapper) {
+                            GradePublicationMapper publicationMapper) {
         this.gradeMapper = gradeMapper;
         this.assignmentMapper = assignmentMapper;
         this.submissionService = submissionService;
         this.notificationService = notificationService;
         this.userMapper = userMapper;
-        this.abilityService = abilityService;
-        this.abilityAssessmentMapper = abilityAssessmentMapper;
-        this.studentAbilityMapper = studentAbilityMapper;
-        this.abilityDimensionMapper = abilityDimensionMapper;
-        this.objectMapper = objectMapper;
+        this.publicationMapper = publicationMapper;
     }
 
     @Override
     public Grade createGrade(Grade grade) {
-        logger.info("创建成绩记录，学生ID: {}, 作业ID: {}, 分数: {}",
-                    grade.getStudentId(), grade.getAssignmentId(), grade.getScore());
         // 基础校验与补全：作业存在、maxScore 兜底
         if (grade.getAssignmentId() == null || grade.getStudentId() == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "assignmentId 与 studentId 不能为空");
@@ -417,223 +396,70 @@ public class GradeServiceImpl implements GradeService {
             throw new BusinessException(ErrorCode.GRADE_NOT_FOUND);
         }
 
+        publishExisting(existing);
+        notifyGradePublished(existing);
+        return true;
+    }
+
+    // 已发布报告由雷达按可见范围读取。成绩操作不将报告内容写入独立能力评估。
+    private void publishExisting(Grade existing) {
         Grade grade = new Grade();
-        grade.setId(gradeId);
+        grade.setId(existing.getId());
         grade.setStatus("published");
-        grade.setUpdatedAt(LocalDateTime.now());
-        grade.setPublishedAt(LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        grade.setUpdatedAt(now);
+        grade.setPublishedAt(now);
 
-        int result = gradeMapper.updateGrade(grade);
-        if (result > 0) {
-            // 同步提交状态
-            if (existing.getSubmissionId() != null) {
-                try {
-                    submissionService.updateSubmissionStatus(existing.getSubmissionId(), "graded");
-                } catch (Exception e) {
-                    logger.warn("发布成绩成功但同步提交状态失败，submissionId={}", existing.getSubmissionId(), e);
-                }
-            }
-            // 成绩发布兜底：尝试基于最新AI报告将四个非成绩维度写入 ability_assessments
-            try {
-                ensureAbilityAssessmentsAfterPublish(existing);
-            } catch (Exception e) {
-                logger.warn("成绩已发布，但四维兜底写入失败（忽略不阻断发布），gradeId={}", existing.getId(), e);
-            }
-            try {
-                // 自动发送成绩发布通知（使用后端统一服务，type=grade_published）
-                notificationService.sendGradeNotification(existing.getId(), "grade_published", null);
-            } catch (Exception e) {
-                logger.warn("成绩已发布，但发送通知失败，gradeId={}", existing.getId(), e);
-            }
-            return true;
+        if (gradeMapper.updateGrade(grade) != 1) {
+            throw new BusinessException(ErrorCode.OPERATION_FAILED, "发布成绩失败");
         }
-        throw new BusinessException(ErrorCode.OPERATION_FAILED, "发布成绩失败");
+        if (existing.getSubmissionId() != null) {
+            submissionService.updateSubmissionStatus(existing.getSubmissionId(), "graded");
+        }
     }
 
-    /**
-     * 成绩发布后兜底：从最新AI报告解析四维（0-5）并写入 ability_assessments。
-     * 支持正常评分、打回重做后重新发布的场景。
-     */
-    private void ensureAbilityAssessmentsAfterPublish(Grade existing) {
-        // 基本上下文
-        Long studentId = existing.getStudentId();
-        Long assignmentId = existing.getAssignmentId();
-        if (studentId == null || assignmentId == null) return;
-        Assignment assignment = assignmentMapper.selectAssignmentById(assignmentId);
-        Long courseId = assignment == null ? null : assignment.getCourseId();
-
-        // 拉取该上下文下的最新AI报告
-        AbilityReport report = abilityService.getLatestAbilityReportByContext(
-                studentId,
-                courseId,
-                assignmentId,
-                existing.getSubmissionId()
-        );
-        if (report == null) return;
-
-        // 严格校验：必须属于同一学生，且必须命中当前提交或当前作业。
-        if (report.getStudentId() == null || !report.getStudentId().equals(studentId)) return;
-        boolean sameSubmission = existing.getSubmissionId() != null
-                && report.getSubmissionId() != null
-                && report.getSubmissionId().equals(existing.getSubmissionId());
-        boolean sameAssignment = report.getAssignmentId() != null && report.getAssignmentId().equals(assignmentId);
-        if (!sameSubmission && !sameAssignment) return;
-
-        // 优先从 trendsAnalysis 读取规范化JSON；其次尝试 dimensionScores
-        Map<String, Object> normalized = null;
+    private void notifyGradePublished(Grade existing) {
         try {
-            String raw = safeFirstNonBlank(report.getTrendsAnalysis());
-            if (raw != null && !raw.isBlank()) {
-                normalized = objectMapper.readValue(raw, new TypeReference<Map<String, Object>>(){});
-            }
-        } catch (Exception ignored) {}
-
-        Map<String, Object> overall = null;
-        Map<String, Object> dimAvg = null;
-        String holistic = null;
-        if (normalized != null) {
-            Object ov = normalized.get("overall");
-            if (ov instanceof Map<?,?> m) {
-                overall = (Map<String, Object>) m;
-                Object dm = overall.get("dimension_averages");
-                if (dm instanceof Map<?,?>) {
-                    dimAvg = (Map<String, Object>) dm;
-                }
-                Object h = overall.get("holistic_feedback");
-                if (h != null) holistic = String.valueOf(h);
-            }
-        }
-
-        // 若未读到规范化JSON中的维度均分，退化为从 dimensionScores 读取
-        if (dimAvg == null) {
-            try {
-                String ds = report.getDimensionScores();
-                if (ds != null && !ds.isBlank()) {
-                    dimAvg = objectMapper.readValue(ds, new TypeReference<Map<String, Object>>(){});
-                }
-            } catch (Exception ignored) {}
-        }
-        if (dimAvg == null || dimAvg.isEmpty()) return;
-
-        // 维度映射：code -> id
-        List<AbilityDimension> dims = abilityDimensionMapper.selectActiveDimensions();
-        Map<String, Long> codeToId = new HashMap<>();
-        for (AbilityDimension d : dims) {
-            if (d.getCode() != null && d.getId() != null) {
-                codeToId.put(d.getCode(), d.getId());
-            }
-        }
-
-        // 提取与规范化（0-5，保留1位，0~5截断）
-        Map<String, Double> pairs = new LinkedHashMap<>();
-        pairs.put("LEARNING_ABILITY", clamp05(toDouble(dimAvg.get("ability"))));
-        pairs.put("LEARNING_ATTITUDE", clamp05(toDouble(dimAvg.get("attitude"))));
-        pairs.put("LEARNING_METHOD", clamp05(toDouble(dimAvg.get("strategy"))));
-        pairs.put("MORAL_COGNITION", clamp05(toDouble(dimAvg.get("moral_reasoning"))));
-
-        // 写入四维（assessmentType=assignment，relatedId=assignmentId）
-        String evidence = holistic == null ? null : holistic;
-        for (Map.Entry<String, Double> e : pairs.entrySet()) {
-            Long did = codeToId.get(e.getKey());
-            if (did == null) continue;
-            java.math.BigDecimal score5 = java.math.BigDecimal.valueOf(e.getValue());
-            try {
-                upsertPublishedAbilityAssessment(studentId, did, assignmentId, score5, evidence);
-            } catch (Exception ex) {
-                logger.warn("写入四维评估失败 studentId={}, dimensionCode={}, assignmentId={}", studentId, e.getKey(), assignmentId, ex);
-            }
+            notificationService.sendGradeNotification(existing.getId(), "grade_published", null);
+        } catch (Exception e) {
+            logger.warn("成绩已发布，但发送通知失败，gradeId={}", existing.getId(), e);
         }
     }
 
-    private String safeFirstNonBlank(String v) { return (v == null || v.isBlank()) ? null : v; }
-    private double toDouble(Object v) { try { return v == null ? 0.0 : Double.parseDouble(String.valueOf(v)); } catch (Exception e) { return 0.0; } }
-    private double clamp05(double v) { double x = Math.round(v * 10.0) / 10.0; if (x < 0) x = 0; if (x > 5) x = 5; return x; }
-
-    private void upsertPublishedAbilityAssessment(Long studentId,
-                                                  Long dimensionId,
-                                                  Long assignmentId,
-                                                  BigDecimal score5,
-                                                  String evidence) {
-        AbilityAssessment existingAssessment = abilityAssessmentMapper.selectLatestByStudentDimensionAndRelated(
-                studentId,
-                dimensionId,
-                "assignment",
-                assignmentId
-        );
-
-        if (existingAssessment == null) {
-            abilityService.recordAbilityAssessment(studentId, dimensionId, score5, "assignment", assignmentId, evidence);
-            return;
-        }
-
-        existingAssessment.setScore(score5);
-        existingAssessment.setMaxScore(BigDecimal.valueOf(5));
-        existingAssessment.setStatus("completed");
-        existingAssessment.setEvidence(evidence);
-        existingAssessment.setAssessedAt(LocalDateTime.now());
-        existingAssessment.setUpdatedAt(LocalDateTime.now());
-        abilityAssessmentMapper.updateAssessment(existingAssessment);
-        refreshStudentAbilitySnapshot(studentId, dimensionId, score5);
-    }
-
-    private void refreshStudentAbilitySnapshot(Long studentId, Long dimensionId, BigDecimal score5) {
-        StudentAbility snapshot = studentAbilityMapper.selectByStudentAndDimension(studentId, dimensionId);
-        if (snapshot == null) {
-            snapshot = new StudentAbility(studentId, dimensionId);
-            snapshot.setCurrentScore(score5);
-            snapshot.setLastAssessmentAt(LocalDateTime.now());
-            snapshot.setAssessmentCount(1);
-            snapshot.updateLevel();
-            snapshot.updateTimestamp();
-            studentAbilityMapper.insertStudentAbility(snapshot);
-            return;
-        }
-
-        BigDecimal previous = snapshot.getCurrentScore();
-        snapshot.setCurrentScore(score5);
-        snapshot.setLastAssessmentAt(LocalDateTime.now());
-        if (previous != null) {
-            int compare = score5.compareTo(previous);
-            snapshot.setTrend(compare > 0 ? "rising" : compare < 0 ? "declining" : "stable");
-        } else if (snapshot.getTrend() == null || snapshot.getTrend().isBlank()) {
-            snapshot.setTrend("stable");
-        }
-        if (snapshot.getAssessmentCount() == null || snapshot.getAssessmentCount() <= 0) {
-            snapshot.setAssessmentCount(1);
-        }
-        snapshot.updateLevel();
-        snapshot.updateTimestamp();
-        studentAbilityMapper.updateStudentAbility(snapshot);
-    }
+    private static final int PUBLISH_READ_BATCH_SIZE = 500;
 
     @Override
-    public Map<String, Object> batchPublishGrades(List<Long> gradeIds) {
-        logger.info("批量发布成绩，成绩数量: {}", gradeIds.size());
-        
-        Map<String, Object> result = new HashMap<>();
-        int successCount = 0;
-        int failCount = 0;
-        List<String> errors = new ArrayList<>();
-        
-        for (Long gradeId : gradeIds) {
-            try {
-                if (publishGrade(gradeId)) {
-                    successCount++;
-                } else {
-                    failCount++;
-                    errors.add("发布成绩ID " + gradeId + " 失败");
-                }
-            } catch (Exception e) {
-                failCount++;
-                errors.add("发布成绩ID " + gradeId + " 失败: " + e.getMessage());
-                logger.error("批量发布成绩失败", e);
-            }
+    public Map<String, Object> batchPublishGrades(List<Long> gradeIds, Long teacherId) {
+        if (teacherId == null || teacherId <= 0) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        if (gradeIds == null || gradeIds.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
-        
-        result.put("successCount", successCount);
-        result.put("failCount", failCount);
-        result.put("errors", errors);
-        
+        // 在同一事务内按固定顺序锁定所有分块。整批校验通过之前不写成绩、不通知。
+        List<Long> ids = gradeIds.stream().distinct().sorted().toList();
+        List<Grade> owned = new ArrayList<>(ids.size());
+        for (int start = 0; start < ids.size(); start += PUBLISH_READ_BATCH_SIZE) {
+            var part = ids.subList(start, Math.min(start + PUBLISH_READ_BATCH_SIZE, ids.size()));
+            var rows = publicationMapper.lockOwnedForPublish(part, teacherId);
+            int next = 0;
+            Long last = null;
+            for (Grade row : rows) {
+                if (last != null && last.equals(row.getId())) continue; // 同一学生可能有重复选课记录
+                if (next >= part.size() || !part.get(next).equals(row.getId())) {
+                    throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+                }
+                owned.add(row);
+                last = row.getId();
+                next++;
+            }
+            if (next != part.size()) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
+        var drafts = owned.stream().filter(row -> "draft".equals(row.getStatus())).toList();
+        drafts.forEach(this::publishExisting);
+        drafts.forEach(this::notifyGradePublished);
+        Map<String, Object> result = new HashMap<>();
+        result.put("successCount", owned.size());
+        result.put("failCount", 0);
+        result.put("errors", List.of());
         return result;
     }
 
@@ -775,8 +601,6 @@ public class GradeServiceImpl implements GradeService {
 
     @Override
     public void regrade(Long gradeId, BigDecimal newScore, String reason) {
-        logger.info("重新评分，成绩ID: {}, 新分数: {}, 原因: {}", gradeId, newScore, reason);
-        
         Grade grade = gradeMapper.selectGradeById(gradeId);
         if (grade == null) {
             throw new BusinessException(ErrorCode.GRADE_NOT_FOUND);
@@ -792,14 +616,6 @@ public class GradeServiceImpl implements GradeService {
         
         int result = gradeMapper.updateGrade(grade);
         if(result > 0) {
-            // 若该成绩已发布，则在重新评分后也执行四维兜底，覆盖晚评分/重评分场景
-            try {
-                if ("published".equalsIgnoreCase(grade.getStatus())) {
-                    ensureAbilityAssessmentsAfterPublish(gradeMapper.selectGradeById(gradeId));
-                }
-            } catch (Exception e) {
-                logger.warn("重新评分成功，但四维兜底写入失败（忽略不阻断），gradeId={}", gradeId, e);
-            }
             return;
         }
         throw new BusinessException(ErrorCode.OPERATION_FAILED, "重新评分失败");
