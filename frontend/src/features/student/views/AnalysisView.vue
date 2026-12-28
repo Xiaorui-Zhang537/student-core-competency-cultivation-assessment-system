@@ -439,7 +439,6 @@ import Card from '@/components/ui/Card.vue'
 import GlassPopoverSelect from '@/components/ui/filters/GlassPopoverSelect.vue'
 import GlassMultiSelect from '@/components/ui/filters/GlassMultiSelect.vue'
 import BehaviorRangeSelect from '@/components/ui/filters/BehaviorRangeSelect.vue'
-import { useCourseStore } from '@/stores/course'
 import { abilityApi } from '@/api/ability.api'
 import { useRoute, useRouter } from 'vue-router'
 import { useAIStore } from '@/stores/ai'
@@ -489,7 +488,6 @@ const kpi = ref<{ avgScore: number; completionRate: number; studyHours: number; 
 const trends = ref<{ score: Point[]; completion: Point[]; hours: Point[] }>({ score: [], completion: [], hours: [] })
 
 // 课程选择（仅本人已报名） + 雷达与维度评语
-const courseStore = useCourseStore()
 const enrolledCourses = ref<EnrolledCourseItem[]>([])
 const selectedCourseId = ref<string | null>(null)
 const radarIndicators = ref<{ name: string; max: number }[]>([])
@@ -1388,11 +1386,6 @@ onMounted(async () => {
   if (!selectedCourseId.value) {
     selectedCourseId.value = enrolledCourses.value[0] ? String(enrolledCourses.value[0].id) : null
   }
-  // 仍可加载课程 store 的趋势配套数据
-  if (!courseStore.courses.length) {
-    try { await courseStore.fetchCourses({ page: 1, size: 100 }) } catch {}
-  }
-  if (!viewActive) return
   const version = courseSelectionVersion
   initialCourseVersion = version
   await fetchCourseAssignments()
