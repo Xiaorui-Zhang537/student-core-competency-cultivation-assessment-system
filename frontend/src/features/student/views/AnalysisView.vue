@@ -1226,16 +1226,13 @@ async function exportRadarPng() {
 
 function exportRadarCsv() {
   if (!radarIndicators.value.length || !radarSeries.value.length) return
-  const studentSeries = radarSeries.value.find(s => /学生|Student/i.test(s.name)) || radarSeries.value[0]
-  const classSeries = radarSeries.value.find(s => /班级|Class/i.test(s.name))
-  const header = ['dimension','student','class']
-  const lines: string[] = []
-  lines.push(header.join(','))
-  for (let i = 0; i < radarIndicators.value.length; i++) {
-    const dim = `"${radarIndicators.value[i].name.replace(/"/g,'""')}"`
-    const s = studentSeries?.values?.[i] ?? ''
-    const c = classSeries?.values?.[i] ?? ''
-    lines.push([dim, s, c].join(','))
+  const series = radarSeries.value
+  const quote = (value: string) => `"${value.replace(/"/g, '""')}"`
+  // 普通雷达保留原列名；对比雷达按图例顺序输出实际存在的 A/B 序列。
+  const columns = compareEnabled.value ? series.map(s => quote(s.name)) : ['student', 'class']
+  const lines = [['dimension', ...columns].join(',')]
+  for (const [i, indicator] of radarIndicators.value.entries()) {
+    lines.push([quote(indicator.name), ...series.map(s => s.values[i] ?? '')].join(','))
   }
   const csv = lines.join('\n')
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
