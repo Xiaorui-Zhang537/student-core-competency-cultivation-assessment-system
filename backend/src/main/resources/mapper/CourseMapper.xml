@@ -286,13 +286,22 @@
         LIMIT #{limit}
     </select>
 
-    <!-- 根据学生ID查询课程列表 -->
-    <select id="findCoursesByStudentId" resultMap="CourseResultMap">
-        SELECT c.*
+    <sql id="StudentCourseMembershipScope">
         FROM courses c
                  JOIN enrollments e ON c.id = e.course_id
         WHERE e.student_id = #{studentId} AND c.deleted = false
         ORDER BY e.enrolled_at DESC
+    </sql>
+
+    <!-- 根据学生ID查询课程列表 -->
+    <select id="findCoursesByStudentId" resultMap="CourseResultMap">
+        SELECT c.*
+        <include refid="StudentCourseMembershipScope"/>
+    </select>
+
+    <select id="selectStudentCourseMemberships" resultType="com.noncore.assessment.mapper.projection.StudentCourseMembership">
+        SELECT c.id, c.teacher_id AS teacherId
+        <include refid="StudentCourseMembershipScope"/>
     </select>
 
     <!-- 统计教师的活跃课程数量 -->

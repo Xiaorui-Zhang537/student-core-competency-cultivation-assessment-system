@@ -6,6 +6,7 @@ import com.noncore.assessment.dto.response.CourseStudentBasicResponse;
 import com.noncore.assessment.dto.response.CourseStudentBasicItem;
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.mapper.projection.CourseRosterHeader;
+import com.noncore.assessment.mapper.projection.StudentCourseMembership;
 import com.noncore.assessment.entity.Enrollment;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
@@ -74,6 +75,14 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         this.abilityAnalyticsService = abilityAnalyticsService;
     }
 
+    private List<StudentCourseMembership> requireStudentCourseIntersection(Long teacherId, Long studentId) {
+        List<StudentCourseMembership> memberships = courseMapper.selectStudentCourseMemberships(studentId);
+        if (memberships == null || memberships.stream().noneMatch(c -> Objects.equals(c.teacherId(), teacherId))) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
+        return memberships;
+    }
+
     @Override
     public TeacherStudentProfileResponse getStudentProfile(Long teacherId, Long studentId) {
         User user = userMapper.selectUserById(studentId);
@@ -81,13 +90,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         // 仅允许查看与当前教师存在课程交集的学生
-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> Objects.equals(c.getTeacherId(), teacherId));
-        if (!hasIntersection) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        int courseCount = requireStudentCourseIntersection(teacherId, studentId).size();
 
-        int courseCount = courses != null ? courses.size() : 0;
         BigDecimal avg = gradeMapper.calculateAverageScore(studentId);
 
         // 计算总体完成率（可通过 LessonProgressMapper 的整体进度方法）
@@ -283,11 +287,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
     @Override
     public TeacherStudentActivityResponse getStudentActivity(Long teacherId, Long studentId, Integer days, Integer limit) {
         // 权限校验：必须存在课程交集
-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> java.util.Objects.equals(c.getTeacherId(), teacherId));
-        if (!hasIntersection) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        requireStudentCourseIntersection(teacherId, studentId);
 
         int safeDays = days == null || days < 1 ? 7 : Math.min(days, 365);
         int safeLimit = limit == null || limit < 1 ? 5 : Math.min(limit, 20);
@@ -463,11 +463,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
     @Override
     public com.noncore.assessment.dto.response.TeacherStudentAlertsResponse getStudentAlerts(Long teacherId, Long studentId) {
         // 权限校验
-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> java.util.Objects.equals(c.getTeacherId(), teacherId));
-        if (!hasIntersection) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        requireStudentCourseIntersection(teacherId, studentId);
 
         java.util.List<TeacherStudentAlertsResponse.AlertItem> alerts = new java.util.ArrayList<>();
 

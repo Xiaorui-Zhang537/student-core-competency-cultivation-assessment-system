@@ -2,6 +2,7 @@ package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.controller.TeacherStudentController;
 import com.noncore.assessment.entity.*;
+import com.noncore.assessment.mapper.projection.StudentCourseMembership;
 import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
 import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
@@ -58,7 +59,7 @@ class TeacherProfilePeerAveragesTest {
                 peers.add(3L); peers.add(null);
                 var user = User.builder().id(1L).username("fixture").build();
                 var courses = stub(CourseMapper.class, m -> switch(m) {
-                    case "findCoursesByStudentId" -> List.of(Course.builder().teacherId(7L).build());
+                    case "selectStudentCourseMemberships" -> List.of(new StudentCourseMembership(1L,7L));
                     default -> throw new AssertionError(m);
                 });
                 var service = new TeacherStudentServiceImpl(stub(UserMapper.class,m -> user),

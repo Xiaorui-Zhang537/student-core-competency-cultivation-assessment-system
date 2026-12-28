@@ -1,7 +1,7 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.controller.StudentController;
-import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.mapper.projection.StudentCourseMembership;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.service.impl.LessonServiceImpl;
 import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
@@ -51,8 +51,11 @@ class StudyDurationMinutesTest {
 
     @Test
     void teacherActivityReportsWholeWeeklyMinutes() {
-        var course = Course.builder().teacherId(9L).build();
-        var courseMapper = stub(CourseMapper.class, (m, a) -> List.of(course));
+        var courseMapper = stub(CourseMapper.class, (method, args) -> {
+            assertEquals("selectStudentCourseMemberships", method);
+            assertEquals(7L, args[0]);
+            return List.of(new StudentCourseMembership(11L, 9L));
+        });
         var enrollments = stub(EnrollmentMapper.class, (m, a) -> null);
         var progress = stub(LessonProgressMapper.class, (m, a) -> switch (m) {
             case "calculateWeeklyStudyTime" -> {
