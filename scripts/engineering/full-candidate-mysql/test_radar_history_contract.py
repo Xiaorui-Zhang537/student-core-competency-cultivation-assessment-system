@@ -1,8 +1,9 @@
 import unittest
 
-from report_radar_history import PUBLISHED_REPORT_SERVICE, verify_published_report_digest
-
-from report_radar_history import FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, verify_selects, verify_merged_grade_digest
+from report_radar_history import (
+    FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, PUBLISHED_REPORT_SERVICE, SOURCE_SCOPED_SERVICE,
+    verify_merged_grade_digest, verify_published_report_digest, verify_selects, verify_source_scoped_digest,
+)
 
 
 class RadarHistoryContractTest(unittest.TestCase):
@@ -54,3 +55,29 @@ class RadarHistoryContractTest(unittest.TestCase):
             for pair in ((37,37), (39,39), (38,37), (0,0), (72,72), (50,49)):
                 with self.subTest(role=role, pair=pair), self.assertRaises(AssertionError):
                     verify_selects(role, *pair, PUBLISHED_REPORT_SERVICE)
+
+    def test_source_scoped_service_requires_equal_and_reduced_until_ci_pin(self):
+        for role in ("teacher", "admin"):
+            verify_selects(role, 37, 37, SOURCE_SCOPED_SERVICE)  # allowed upper edge, not a measurement
+            for pair in ((38, 38), (39, 39), (37, 36), (0, 0), (-1, -1)):
+                with self.subTest(role=role, pair=pair), self.assertRaises(AssertionError):
+                    verify_selects(role, *pair, SOURCE_SCOPED_SERVICE)
+
+    def test_source_scoped_digest_single_shared_shape(self):
+        stmt = ("SELECT aa.id AS assessmentId FROM `ability_assessments` aa "
+                "LEFT JOIN grades g ON aa.assessment_type = ? AND g.student_id=aa.student_id AND g.deleted=? AND g.status=? "
+                "LEFT JOIN submissions s ON aa.assessment_type = ? AND s.student_id=aa.student_id AND s.submitted_at IS NOT NULL "
+                "JOIN assignments a ON a.id = CASE `aa` . `assessment_type` "
+                "WHEN ? THEN aa.related_id WHEN ? THEN g.assignment_id WHEN ? THEN s.assignment_id END")
+        def row(sql, n=1):
+            return sql, (n, 0, 0, 0)
+        self.assertEqual(verify_source_scoped_digest({"good": row(stmt), "unrelated": row("SELECT id FROM courses")}), "good")
+        for bad in ({}, {"a":row(stmt, 2)}, {"a":row(stmt), "b":row(stmt)},
+                    {"a":row(stmt.replace("assessmentId", "oldId"))},
+                    {"a":row(stmt.replace("CASE `aa` . `assessment_type`", "CASE +?"))},
+                    {"a":row(stmt.replace("JOIN submissions", "JOIN legacy"))},
+                    {"a":row(stmt + " WHERE aa . student_id=?")},
+                    {"a":row(stmt.replace("s.submitted_at", "s.created_at"))},
+                    {"a":row(stmt), "extra":row("SELECT score FROM ability_assessments WHERE student_id=?")}):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                verify_source_scoped_digest(bad)

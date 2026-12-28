@@ -1,4 +1,4 @@
-"""Run the current main's explicit course-weight IT on a fresh owned MySQL only."""
+"""Run the current main's explicit selected IT on a fresh owned MySQL only."""
 import argparse
 import os
 from pathlib import Path
@@ -13,7 +13,7 @@ import check
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)
-    parser.add_argument("--test", choices=("CourseWeightsMysqlIT", "RadarGradeMysqlIT", "RadarReportMysqlIT"), default="CourseWeightsMysqlIT")
+    parser.add_argument("--test", choices=("CourseWeightsMysqlIT", "RadarGradeMysqlIT", "RadarReportMysqlIT", "RadarAssessmentMysqlIT"), default="CourseWeightsMysqlIT")
     parser.add_argument("--pom", required=True, type=Path)
     parser.add_argument("--maven-repo", required=True, type=Path)
     parser.add_argument("--java-home", required=True, type=Path)

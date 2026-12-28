@@ -3,6 +3,7 @@ import argparse
 import csv
 import io
 import json
+import re
 from urllib.parse import parse_qs
 from urllib.request import Request
 from pathlib import Path
@@ -73,11 +74,17 @@ def seed(mysql, published_policy=False):
 FRESH_WEIGHTS_SERVICE = "84e4d924a173e495aee45b1bce1725c2410ebbd2"
 MERGED_GRADE_SERVICE = "aebf662c1ce64dfec4551b2533264e1dcc0eb7e8"
 PUBLISHED_REPORT_SERVICE = "88e69ddaafe58ee779bff1b0320affced8ffd05a"
+SOURCE_SCOPED_SERVICE = "099e7ffb10b86620325ba833a71dd8edd886eb52"
+PUBLISHED_SERVICES = (PUBLISHED_REPORT_SERVICE, SOURCE_SCOPED_SERVICE)
 
 
 def verify_selects(role, cold, warm, service):
     if service is None:
         assert 0 < warm < cold, (role, cold, warm)
+    elif service == SOURCE_SCOPED_SERVICE:
+        # The individual assessment fetch is gone. Require improvement over
+        # measured predecessor 38/38; pin an exact new value only after CI.
+        assert 0 < cold == warm < 38, (role, cold, warm)
     elif service == PUBLISHED_REPORT_SERVICE:
         # One class report read replaces per-student histories and snapshots.
         # Native CI 52271686186 measured this fixture for both roles.
@@ -114,6 +121,28 @@ def verify_published_report_digest(changes):
     assert not any(" from student_abilities " in stmt for stmt, _ in queries), queries
 
 
+def verify_source_scoped_digest(changes):
+    # Work with identifiers, not literal binds: MySQL normalizes values to '?'.
+    # Match every ability_assessments read, not just the desired query, so a
+    # second shape or an extra invocation of the same shape fails the gate.
+    rows = []
+    for digest, (sql, vals) in changes.items():
+        sql = " " + " ".join(sql.lower().replace("`", "").split()) + " "
+        sql = re.sub(r"\s*\.\s*", ".", sql)
+        if re.search(r"\bability_assessments\b", sql):
+            rows.append((digest, sql, vals[0]))
+    assert len(rows) == 1 and rows[0][2] == 1, rows
+    digest, sql, _ = rows[0]
+    # These identifiers are in the leading projection/joins (digest text can be truncated).
+    # The separate native IT checks full course, enrollment, status and assignment predicates.
+    required = (" from ability_assessments ", "assessmentid", " join grades ", "g.student_id",
+                "g.deleted", "g.status", " join submissions ", "s.student_id", "s.submitted_at",
+                " join assignments ", "case aa.assessment_type", "g.assignment_id", "s.assignment_id")
+    assert all(part in sql for part in required), rows
+    assert not re.search(r"\baa\.student_id\s*=\s*\?", sql), rows
+    return digest
+
+
 def verify(port, db, service=None):
     journey.BASE = f"http://127.0.0.1:{port}/api"
     route = course_report.REPORT
@@ -127,14 +156,14 @@ def verify(port, db, service=None):
         2007: (0, 0, 0, 0, 0),     # monthly isn't an AI report
     }
 
-    if service == PUBLISHED_REPORT_SERVICE:
+    if service in PUBLISHED_SERVICES:
         # Unbound reports, unpublished reports, and a global student snapshot
         # are no longer a source of course radar scores.
         for sid in (2002, 2003, 2004):
             expected[sid] = (0, 0, 0, 0, 0)
 
-    def measure(read):
-        before = snapshot(db) if service in (MERGED_GRADE_SERVICE, PUBLISHED_REPORT_SERVICE) else None
+    def measure(read, role, phase):
+        before = snapshot(db) if service in (MERGED_GRADE_SERVICE, *PUBLISHED_SERVICES) else None
         prior_bytes = sent_bytes(db)
         prior = select_count(db)
         value = read()
@@ -143,8 +172,11 @@ def verify(port, db, service=None):
         if before is not None:
             changes = difference(before, snapshot(db))
             verify_merged_grade_digest(changes)
-            if service == PUBLISHED_REPORT_SERVICE:
+            if service in PUBLISHED_SERVICES:
                 verify_published_report_digest(changes)
+            if service == SOURCE_SCOPED_SERVICE:
+                digest = verify_source_scoped_digest(changes)
+                print(f"MEASURE {role} {phase}: native SELECTs={count}, shared assessment digest={digest} x1")
         return value, count, delta_bytes
 
     by_role = []
@@ -152,8 +184,8 @@ def verify(port, db, service=None):
     for login, uid, role in [("fixtureteacher", 9, "teacher"), ("fixtureadmin", 101, "admin")]:
         tok = journey.login(login, uid, role)
         page = lambda: journey.api(route + "?sortBy=radar&size=20", tok)
-        first, cold, delta_bytes = measure(page)
-        warm_result, warm, _ = measure(page)
+        first, cold, delta_bytes = measure(page, role, "cold")
+        warm_result, warm, _ = measure(page, role, "warm")
         csv = course_report.download(route + "/export?sortBy=radar", tok)
         assert first == warm_result and first["total"] == len(csv) == 11
         verify_selects(role, cold, warm, service)
@@ -168,7 +200,7 @@ def verify(port, db, service=None):
         by_role.append((first, csv))
         metrics[role] = (cold, warm, delta_bytes)
         print(f"PASS {role}: native cold/warm SELECT {cold}/{warm}; API, CSV and seven history cases match")
-        if service == PUBLISHED_REPORT_SERVICE:
+        if service in PUBLISHED_SERVICES:
             print(f"PASS {role}: one published course-report read, zero global snapshots; unbound and unpublished examples excluded")
     assert by_role[0] == by_role[1], "Teacher and administrator report outputs differ"
     return by_role[0], metrics
@@ -211,6 +243,36 @@ def verify_fresh_weights(db):
     assert db.sql(check_empty).strip() == "0"
     check_radar(defaults, 42.5)
     print("PASS fresh weights: teacher and student radar 42.5/90/42.5, grade 75 separate, course 8 unchanged")
+
+
+def verify_assessment_route(db):
+    # Last probe only: keep earlier roster/report/export fixtures and measurements unchanged.
+    # Packaged schema accepts ordinary assignment and self records, no ALTER and no legacy types.
+    db.sql(b"""INSERT INTO courses(id,title,teacher_id,status)
+        VALUES (972221,'Shared radar assessment fixture',9,'published');
+        INSERT INTO assignments(id,course_id,teacher_id,title,status,assignment_type)
+        VALUES (972231,972221,9,'Synthetic radar task A','published','normal'),
+               (972232,972221,9,'Synthetic radar task B','published','normal');
+        INSERT INTO enrollments(course_id,student_id,status)
+        VALUES (972221,2001,'active'),(972221,2002,'active');
+        SET @att=(SELECT id FROM ability_dimensions WHERE code='LEARNING_ATTITUDE');
+        INSERT INTO ability_assessments
+            (id,student_id,dimension_id,assessment_type,related_id,score,max_score,status,assessed_at)
+        VALUES (972245,2001,@att,'assignment',972231,90,100,'completed','2026-01-01 12:00:00'),
+               (972244,2001,@att,'assignment',972231,10,100,'completed','2026-01-01 12:00:00'),
+               (972246,2001,@att,'assignment',972232,50,100,'completed','2026-01-01 12:00:00'),
+               (972247,2002,@att,'assignment',972231,30,100,'completed','2026-01-01 12:00:00'),
+               (972248,2001,@att,'self',972231,99,100,'completed','2026-01-02 12:00:00'),
+               (972249,2001,@att,'assignment',972232,99,100,'draft','2026-01-02 12:00:00'),
+               (972250,2001,@att,'assignment',1058,99,100,'completed','2026-01-02 12:00:00');""")
+    student = journey.login("fixturestudent", 2001, "student")
+    teacher = journey.login("fixtureteacher", 9, "teacher")
+    for path, token in (("/ability/student/radar?courseId=972221", student),
+                        ("/teachers/ability/radar?courseId=972221&studentId=2001", teacher)):
+        result = journey.api(path, token)
+        assert result["studentScores"] == [0, 70, 0, 0, 0], (path, result)
+        assert result["classAvgScores"] == [0, 50, 0, 0, 0], (path, result)
+    print("PASS native student/teacher radar: same-second ID winner, personal average 70, equal-student class average 50")
 
 
 def verify_basic_roster_page(port, db):
@@ -421,7 +483,7 @@ def main():
     p.add_argument("--sha", required=True)
     p.add_argument("--java", required=True)
     p.add_argument("--image", required=True)
-    p.add_argument("--fresh-weights-service", choices=(FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, PUBLISHED_REPORT_SERVICE),
+    p.add_argument("--fresh-weights-service", choices=(FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, *PUBLISHED_SERVICES),
                    help="verified service blob using request-fresh course weights instead of report caching")
     p.add_argument("--verify-ticket-creation", action="store_true",
                    help="also verify candidate help tickets in the final disposable database")
@@ -463,7 +525,7 @@ def main():
         try:
             jdbc = db.create()
             check.initialize(db, *schema)
-            seed(db, args.fresh_weights_service == PUBLISHED_REPORT_SERVICE)
+            seed(db, args.fresh_weights_service in PUBLISHED_SERVICES)
             java_tmp, cfg = check.app_options(root)
             cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
             with check.application(args.java, [f"-Djava.io.tmpdir={java_tmp}", "-jar", str(jar), *cfg],
@@ -510,6 +572,8 @@ def main():
                 if args.verify_admin_user_page:
                     import admin_user_page
                     admin_user_page.verify(port, db)
+                if args.fresh_weights_service == SOURCE_SCOPED_SERVICE:
+                    verify_assessment_route(db)
         finally:
             db.close()
     policy = "fresh weights" if args.fresh_weights_service else "cache"
