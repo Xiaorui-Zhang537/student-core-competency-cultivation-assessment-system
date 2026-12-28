@@ -61,17 +61,33 @@ def seed(mysql):
 # The workflow obtains this blob ID from the source it actually builds. Other
 # callers (including the historical profiler) keep the legacy cache contract.
 FRESH_WEIGHTS_SERVICE = "84e4d924a173e495aee45b1bce1725c2410ebbd2"
+MERGED_GRADE_SERVICE = "aebf662c1ce64dfec4551b2533264e1dcc0eb7e8"
 
 
 def verify_selects(role, cold, warm, service):
     if service is None:
         assert 0 < warm < cold, (role, cold, warm)
+    elif service == MERGED_GRADE_SERVICE:
+        # The roster read is one transaction: the historical grade query for
+        # the class is session-cached, so combining class + student saves one
+        # SELECT, not eleven. Require the predicted exact count and digest.
+        assert (cold, warm) == (72, 72), (role, cold, warm)
     else:
         assert service == FRESH_WEIGHTS_SERVICE, service
         # Eleven fixed roster members. Both role paths previously measured 73
         # on a cold read; this service rereads weights on the repeat request.
         assert (cold, warm) == (73, 73), (role, cold, warm)
 
+
+def verify_merged_grade_digest(changes):
+    grade_reads = [(sql, vals[0]) for sql, vals in changes.values()
+                   if " grades " in sql.replace("`", "").lower()
+                   and " assignments " in sql.replace("`", "").lower()]
+    # Match both aliases, independent of the server quoting/case convention.
+    merged = [(sql, n) for sql, n in grade_reads
+              if "classratio" in sql.lower() and "studentratio" in sql.lower()]
+    assert len(merged) == 1 and merged[0][1] == 11, grade_reads
+    assert not any("avgratio" in sql.lower() for sql, _ in grade_reads), grade_reads
 
 def verify(port, db, service=None):
     journey.BASE = f"http://127.0.0.1:{port}/api"
@@ -87,19 +103,23 @@ def verify(port, db, service=None):
     }
 
     def measure(read):
+        before = snapshot(db) if service == MERGED_GRADE_SERVICE else None
+        prior_bytes = sent_bytes(db)
         prior = select_count(db)
         value = read()
-        return value, select_count(db) - prior
+        count = select_count(db) - prior
+        delta_bytes = sent_bytes(db) - prior_bytes
+        if before is not None:
+            verify_merged_grade_digest(difference(before, snapshot(db)))
+        return value, count, delta_bytes
 
     by_role = []
     metrics = {}
     for login, uid, role in [("fixtureteacher", 9, "teacher"), ("fixtureadmin", 101, "admin")]:
         tok = journey.login(login, uid, role)
         page = lambda: journey.api(route + "?sortBy=radar&size=20", tok)
-        prior_bytes = sent_bytes(db)
-        first, cold = measure(page)
-        delta_bytes = sent_bytes(db) - prior_bytes
-        warm_result, warm = measure(page)
+        first, cold, delta_bytes = measure(page)
+        warm_result, warm, _ = measure(page)
         csv = course_report.download(route + "/export?sortBy=radar", tok)
         assert first == warm_result and first["total"] == len(csv) == 11
         verify_selects(role, cold, warm, service)
@@ -365,7 +385,7 @@ def main():
     p.add_argument("--sha", required=True)
     p.add_argument("--java", required=True)
     p.add_argument("--image", required=True)
-    p.add_argument("--fresh-weights-service", choices=(FRESH_WEIGHTS_SERVICE,),
+    p.add_argument("--fresh-weights-service", choices=(FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE),
                    help="verified service blob using request-fresh course weights instead of report caching")
     p.add_argument("--verify-ticket-creation", action="store_true",
                    help="also verify candidate help tickets in the final disposable database")

@@ -13,6 +13,7 @@ import check
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)
+    parser.add_argument("--test", choices=("CourseWeightsMysqlIT", "RadarGradeMysqlIT"), default="CourseWeightsMysqlIT")
     parser.add_argument("--pom", required=True, type=Path)
     parser.add_argument("--maven-repo", required=True, type=Path)
     parser.add_argument("--java-home", required=True, type=Path)
@@ -43,9 +44,9 @@ def main():
             env.update({"JAVA_HOME": str(jdk), "PATH": str(jdk / "bin") + os.pathsep + os.defpath,
                         "WEIGHT_TEST_PORT": str(port), "WEIGHT_TEST_PASSWORD": password})
             subprocess.run([maven, "-o", "-B", "-ntp", f"-Dmaven.repo.local={repo}",
-                            "-f", str(pom), "-Dtest=CourseWeightsMysqlIT", "test"],
+                            "-f", str(pom), f"-Dtest={args.test}", "test"],
                            env=env, check=True, timeout=120)
-            print("PASS current-main CourseWeightsMysqlIT on fresh disposable MySQL")
+            print(f"PASS current-main {args.test} on fresh disposable MySQL")
         finally:
             db.close()
 
