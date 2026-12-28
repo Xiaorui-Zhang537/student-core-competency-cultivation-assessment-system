@@ -70,31 +70,51 @@
         WHERE r.id = #{id}
     </select>
 
+    <sql id="reportContextJoins">
+        LEFT JOIN submissions s ON s.id = r.submission_id AND s.student_id = r.student_id
+        LEFT JOIN assignments a ON a.id = COALESCE(r.assignment_id, s.assignment_id)
+        JOIN courses c ON c.id = COALESCE(r.course_id, a.course_id)
+    </sql>
+
+    <sql id="consistentReportContext">
+        (r.submission_id IS NULL OR (s.id IS NOT NULL AND s.assignment_id = a.id))
+        AND ((r.assignment_id IS NULL AND r.submission_id IS NULL)
+             OR (a.id IS NOT NULL AND a.deleted = false AND a.course_id = c.id))
+    </sql>
+
     <resultMap id="RadarReportPayloadMap" type="com.noncore.assessment.mapper.AbilityReportMapper$RadarReportPayload">
         <constructor>
             <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="student_id" javaType="java.lang.Long"/>
             <arg column="dimension_scores" javaType="java.lang.String"/>
             <arg column="trends_analysis" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
 
-    <!-- 雷达聚合只需要维度 JSON；id 保留空 JSON 报告行的映射。 -->
-    <select id="selectReportsForRadar" resultMap="RadarReportPayloadMap">
-        SELECT r.id, r.dimension_scores, r.trends_analysis
+    <!-- 只加载授权范围内的已发布报告。保留历史周期内正式发布的各次评价。 -->
+    <select id="selectPublishedRadarReports" resultMap="RadarReportPayloadMap">
+        SELECT r.id, r.student_id, r.dimension_scores, r.trends_analysis
         FROM ability_reports r
-        <where>
-            <if test="courseId != null">r.course_id = #{courseId}</if>
-            <if test="studentId != null">AND r.student_id = #{studentId}</if>
-            <if test="assignmentIds != null and assignmentIds.size > 0">
-                AND r.assignment_id IN
-                <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">
-                    #{id}
-                </foreach>
-            </if>
-            <if test="start != null and end != null">AND r.created_at BETWEEN #{start} AND #{end}</if>
-            AND r.report_type = 'ai'
-        </where>
-        ORDER BY r.created_at DESC
+        <include refid="reportContextJoins"/>
+        WHERE r.course_id = #{courseId} AND c.deleted = false
+          AND r.report_type = 'ai' AND r.is_published = true
+          AND (r.dimension_scores IS NOT NULL OR r.trends_analysis IS NOT NULL)
+          AND <include refid="consistentReportContext"/>
+          AND EXISTS (
+              SELECT 1 FROM enrollments e WHERE e.course_id = c.id AND e.student_id = r.student_id
+                AND (e.status = 'active' OR (#{classId} IS NULL AND e.status IN ('completed', 'failed')))
+          )
+        <if test="assignmentIds != null and assignmentIds.size > 0">
+            AND a.id IN
+            <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+        <if test="start != null and end != null">AND r.created_at BETWEEN #{start} AND #{end}</if>
+        <if test="rosterIds != null and rosterIds.size == 0">AND 1 = 0</if>
+        <if test="rosterIds != null and rosterIds.size > 0">
+            AND r.student_id IN
+            <foreach collection="rosterIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>
+        </if>
+        ORDER BY r.created_at DESC, r.id DESC
     </select>
 
     <!-- 更新能力报告 -->

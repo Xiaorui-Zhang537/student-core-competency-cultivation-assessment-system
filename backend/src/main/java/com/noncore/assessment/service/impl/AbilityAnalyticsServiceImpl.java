@@ -9,7 +9,6 @@ import com.noncore.assessment.dto.response.AbilityRadarResponse;
 import com.noncore.assessment.dto.response.AbilityWeightsResponse;
 import com.noncore.assessment.dto.response.AbilityCompareResponse;
 import com.noncore.assessment.dto.response.AbilityDimensionInsightsResponse;
-import com.noncore.assessment.entity.AbilityReport;
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
@@ -54,7 +53,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     private final AbilityAnalyticsMapper analyticsMapper;
     private final CourseMapper courseMapper;
-    private final AbilityService abilityService;
     private final EnrollmentMapper enrollmentMapper;
     private final AbilityReportMapper abilityReportMapper;
     private final UserMapper userMapper;
@@ -63,13 +61,12 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
                                        CourseMapper courseMapper,
                                        CacheService unusedCacheService,
                                        EnrollmentMapper enrollmentMapper,
-                                       AbilityService abilityService,
+                                       AbilityService unusedAbilityService,
                                        AbilityReportMapper abilityReportMapper,
                                        UserMapper userMapper) {
         this.analyticsMapper = analyticsMapper;
         this.courseMapper = courseMapper;
         this.enrollmentMapper = enrollmentMapper;
-        this.abilityService = abilityService;
         this.abilityReportMapper = abilityReportMapper;
         this.userMapper = userMapper;
     }
@@ -106,15 +103,13 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
         var ratios = readGradeRatios(query.getCourseId(), query.getClassId(), query.getStudentId(), start, end, null);
         Map<String, Double> classAvg = aggregateDimensions(null, query.getCourseId(), query.getClassId(), start, end);
-        enrichClassScores(classAvg, query.getCourseId());
 
         // 学生成绩（若传 studentId）
         Map<String, Double> student = query.getStudentId() == null
                 ? new HashMap<>()
                 : aggregateDimensions(query.getStudentId(), query.getCourseId(), query.getClassId(), start, end);
-        if (query.getStudentId() != null) {
-            enrichStudentScores(student, query.getStudentId(), query.getCourseId(), query.getClassId());
-        }
+        applyPublishedReports(query.getStudentId(), query.getCourseId(), query.getClassId(),
+                start, end, null, classAvg, student);
 
         // 成绩维度（课程/班级/学生）
         double classGrade = gradePercent(ratios, "classRatio");
@@ -185,10 +180,10 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
         var ratios = readGradeRatios(query.getCourseId(), query.getClassId(), studentId, start, end, null);
         Map<String, Double> classAvg = aggregateDimensions(null, query.getCourseId(), query.getClassId(), start, end);
-        enrichClassScores(classAvg, query.getCourseId());
 
         Map<String, Double> student = aggregateDimensions(studentId, query.getCourseId(), query.getClassId(), start, end);
-        enrichStudentScores(student, studentId, query.getCourseId(), query.getClassId());
+        applyPublishedReports(studentId, query.getCourseId(), query.getClassId(),
+                start, end, null, classAvg, student);
         double classGrade = gradePercent(ratios, "classRatio");
         double studentGrade = gradePercent(ratios, "studentRatio");
 
@@ -418,10 +413,8 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         var ratios = readGradeRatios(courseId, classId, studentId, start, end, assignmentIds);
         Map<String, Double> classAvg = aggregateDimensionsWithAssignments(null, courseId, classId, start, end, assignmentIds);
         Map<String, Double> student = aggregateDimensionsWithAssignments(studentId, courseId, classId, start, end, assignmentIds);
-        enrichClassScores(classAvg, courseId);
-        if (studentId != null) {
-            enrichStudentScores(student, studentId, courseId, classId);
-        }
+        applyPublishedReports(studentId, courseId, classId,
+                start, end, assignmentIds, classAvg, student);
         double classGrade = gradePercent(ratios, "classRatio");
         double studentGrade = gradePercent(ratios, "studentRatio");
 
@@ -445,10 +438,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         List<Map<String, Object>> rows = (studentId == null)
                 ? analyticsMapper.selectClassOrCourseDimensionAvgWithAssignments(courseId, classId, start, end, assignmentIds)
                 : analyticsMapper.selectStudentDimensionAvgWithAssignments(studentId, courseId, classId, start, end, assignmentIds);
-        Map<String, Double> base = reduceDimensionRows(rows, studentId == null);
-        Map<String, Double> reportAvg = aggregateDimensionsFromReports(studentId, courseId, classId, start, end, assignmentIds);
-        overrideDimensionScores(base, reportAvg);
-        return base;
+        return reduceDimensionRows(rows, studentId == null);
     }
 
     private Map<String, Object> readGradeRatios(Long courseId, Long classId, Long studentId,
@@ -461,10 +451,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
     private double gradePercent(Map<String, Object> ratios, String key) {
         Double ratio = ratios == null ? null : toDouble(ratios.get(key));
         return ratio == null ? 0.0 : round(ratio * 100.0);
-    }
-
-    private Map<String, Double> reduceDimensionRows(List<Map<String, Object>> rows) {
-        return reduceDimensionRows(rows, false);
     }
 
     private Map<String, Double> reduceDimensionRows(List<Map<String, Object>> rows, boolean equalWeightPerStudent) {
@@ -550,137 +536,41 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         return out;
     }
 
-    private void enrichClassScores(Map<String, Double> classScores, Long courseId) {
-        if (classScores == null || courseId == null) {
-            return;
+    // 每个区间只查一次已发布的报告。个人与全班共用解析结果，不以跨课程快照或最新草稿补分。
+    private void applyPublishedReports(Long studentId, Long courseId, Long classId,
+                                       LocalDateTime start, LocalDateTime end, List<Long> assignmentIds,
+                                       Map<String, Double> classAvg, Map<String, Double> student) {
+        var reports = abilityReportMapper.selectPublishedRadarReports(
+                classId, courseId, start, end, assignmentIds, null);
+        if (reports == null || reports.isEmpty()) return;
+        ReportMeans all = new ReportMeans();
+        ReportMeans personal = new ReportMeans();
+        for (var report : reports) {
+            var values = extractDimensionPercentages(report.trendsAnalysis());
+            if (values.isEmpty()) values = extractDimensionPercentages(report.dimensionScores());
+            all.add(values);
+            if (studentId != null && studentId.equals(report.studentId())) personal.add(values);
         }
-        if (!needsNonGradeSupplement(classScores)) {
-            return;
-        }
-        List<Map<String, Object>> rows = analyticsMapper.selectClassAbilitySnapshot(courseId);
-        Map<String, Double> snapshot = reduceDimensionRows(rows);
-        mergeDimensionScores(classScores, snapshot);
+        all.applyTo(classAvg);
+        if (studentId != null) personal.applyTo(student);
     }
 
-    private void enrichStudentScores(Map<String, Double> studentScores, Long studentId, Long courseId, Long classId) {
-        if (studentScores == null || studentId == null) {
-            return;
-        }
-        if (!needsNonGradeSupplement(studentScores)) {
-            return;
-        }
-        if (courseId != null) {
-            List<Map<String, Object>> rows = analyticsMapper.selectStudentAbilitySnapshot(studentId, courseId);
-            Map<String, Double> snapshot = reduceDimensionRows(rows);
-            mergeDimensionScores(studentScores, snapshot);
-        }
-        if (!needsNonGradeSupplement(studentScores)) {
-            return;
-        }
-        Map<String, Double> latestReport = loadFourDimsFromLatestReport(studentId, courseId, null, null);
-        if (latestReport == null || latestReport.isEmpty()) {
-            return;
-        }
-        Map<String, Double> converted = new HashMap<>();
-        for (Map.Entry<String, Double> entry : latestReport.entrySet()) {
-            String name = CODE_TO_NAME.get(entry.getKey());
-            if (name == null || "学习成绩".equals(name)) continue;
-            Double val = entry.getValue();
-            if (val == null || val <= 0.0) continue;
-            converted.put(name, val);
-        }
-        mergeDimensionScores(studentScores, converted);
-    }
+    // 延续逐份报告求平均的口径，仅存每个维度的和与计数，不保留逐条分值列表。
+    private final class ReportMeans {
+        private final Map<String, DoubleSummaryStatistics> means = new HashMap<>();
 
-    private void mergeDimensionScores(Map<String, Double> target, Map<String, Double> source) {
-        if (target == null || source == null || source.isEmpty()) {
-            return;
-        }
-        for (String name : DIMENSIONS) {
-            if ("学习成绩".equals(name)) continue;
-            Double incoming = source.get(name);
-            if (incoming == null || incoming <= 0.0) continue;
-            Double existing = target.get(name);
-            if (existing == null || existing <= 0.0) {
-                target.put(name, round(incoming));
-            }
-        }
-    }
-
-    private void overrideDimensionScores(Map<String, Double> target, Map<String, Double> source) {
-        if (target == null || source == null || source.isEmpty()) {
-            return;
-        }
-        for (Map.Entry<String, Double> entry : source.entrySet()) {
-            String name = entry.getKey();
-            if (name == null || "学习成绩".equals(name)) {
-                continue;
-            }
-            Double incoming = entry.getValue();
-            if (incoming == null || incoming <= 0.0) {
-                continue;
-            }
-            target.put(name, round(incoming));
-        }
-    }
-
-    private Map<String, Double> aggregateDimensionsFromReports(Long studentId, Long courseId, Long classId,
-                                                               LocalDateTime start, LocalDateTime end,
-                                                               List<Long> assignmentIds) {
-        if (courseId == null) {
-            return Collections.emptyMap();
-        }
-        List<AbilityReportMapper.RadarReportPayload> reports = abilityReportMapper.selectReportsForRadar(studentId, courseId, start, end, assignmentIds);
-        if (reports == null || reports.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        Map<String, List<Double>> bucket = new HashMap<>();
-        for (AbilityReportMapper.RadarReportPayload report : reports) {
-            Map<String, Double> extracted = extractDimensionPercentages(report.trendsAnalysis());
-            if (extracted.isEmpty()) {
-                extracted = extractDimensionPercentages(report.dimensionScores());
-            }
-            if (extracted.isEmpty()) {
-                continue;
-            }
-            for (Map.Entry<String, Double> entry : extracted.entrySet()) {
-                String code = entry.getKey();
-                Double percent = entry.getValue();
-                if (code == null || percent == null || percent <= 0.0) {
-                    continue;
+        void add(Map<String, Double> values) {
+            values.forEach((code, value) -> {
+                String name = CODE_TO_NAME.get(code);
+                if (name != null && !"学习成绩".equals(name) && value != null && Double.isFinite(value) && value > 0) {
+                    means.computeIfAbsent(name, ignored -> new DoubleSummaryStatistics()).accept(value);
                 }
-                bucket.computeIfAbsent(code, k -> new ArrayList<>()).add(percent);
-            }
+            });
         }
-        Map<String, Double> out = new HashMap<>();
-        for (Map.Entry<String, List<Double>> entry : bucket.entrySet()) {
-            List<Double> values = entry.getValue();
-            if (values == null || values.isEmpty()) {
-                continue;
-            }
-            double sum = 0.0;
-            int count = 0;
-            for (Double v : values) {
-                if (v == null || v <= 0.0) {
-                    continue;
-                }
-                sum += v;
-                count++;
-            }
-            if (count == 0) {
-                continue;
-            }
-            double avg = sum / count;
-            if (avg <= 0.0) {
-                continue;
-            }
-            String name = CODE_TO_NAME.get(entry.getKey());
-            if (name == null || "学习成绩".equals(name)) {
-                continue;
-            }
-            out.put(name, round(avg));
+
+        void applyTo(Map<String, Double> target) {
+            means.forEach((name, stats) -> target.put(name, round(stats.getAverage())));
         }
-        return out;
     }
 
     private boolean shouldReplace(ScoreEntry existing, LocalDateTime assessedAt) {
@@ -720,20 +610,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
             this.value = value;
             this.assessedAt = assessedAt;
         }
-    }
-
-    private boolean needsNonGradeSupplement(Map<String, Double> scores) {
-        if (scores == null || scores.isEmpty()) {
-            return true;
-        }
-        for (String name : DIMENSIONS) {
-            if ("学习成绩".equals(name)) continue;
-            Double val = scores.get(name);
-            if (val == null || val <= 0.0) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private void validateOptionalDates(java.time.LocalDate start, java.time.LocalDate end) {
@@ -795,6 +671,8 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         Map<String, Double> classAvgPrev = aggregateDimensions(null, query.getCourseId(), query.getClassId(), pStart, pEnd);
         Map<String, Double> studentPrev = studentId == null ? Collections.emptyMap()
                 : aggregateDimensions(studentId, query.getCourseId(), query.getClassId(), pStart, pEnd);
+        applyPublishedReports(studentId, query.getCourseId(), query.getClassId(),
+                pStart, pEnd, null, classAvgPrev, studentPrev);
         double classGradePrev = gradePercent(ratios, "classRatio");
         double studentGradePrev = gradePercent(ratios, "studentRatio");
 
@@ -823,10 +701,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         List<Map<String, Object>> rows = (studentId == null)
                 ? analyticsMapper.selectClassOrCourseDimensionAvg(courseId, classId, start, end)
                 : analyticsMapper.selectStudentDimensionAvg(studentId, courseId, classId, start, end);
-        Map<String, Double> base = reduceDimensionRows(rows, studentId == null);
-        Map<String, Double> reportAvg = aggregateDimensionsFromReports(studentId, courseId, classId, start, end, null);
-        overrideDimensionScores(base, reportAvg);
-        return base;
+        return reduceDimensionRows(rows, studentId == null);
     }
 
     private double weightedComposite(List<Double> scores, Map<String, Double> weights) {
@@ -890,43 +765,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     private double round(double v) {
         return Math.round(v * 10.0) / 10.0;
-    }
-
-    // 从最新 AI 报告读取四维（返回百分制0..100）。仅在学生四维均为0时作为显示兜底使用
-    private Map<String, Double> loadFourDimsFromLatestReport(Long studentId, Long courseId, Long assignmentId, Long submissionId) {
-        Map<String, Double> out = new HashMap<>();
-        try {
-            AbilityReport rep = abilityService.getLatestAbilityReportByContext(studentId, courseId, assignmentId, submissionId);
-            if (rep == null) {
-                return out;
-            }
-            boolean merged = mergeReportDimensionJson(out, rep.getTrendsAnalysis());
-            if (!merged) {
-                mergeReportDimensionJson(out, rep.getDimensionScores());
-            }
-        } catch (Exception ignored) {}
-        return out;
-    }
-
-    private boolean mergeReportDimensionJson(Map<String, Double> target, String rawJson) {
-        Map<String, Double> extracted = extractDimensionPercentages(rawJson);
-        if (extracted.isEmpty()) {
-            return false;
-        }
-        boolean updated = false;
-        for (Map.Entry<String, Double> entry : extracted.entrySet()) {
-            Double value = entry.getValue();
-            if (value == null || value <= 0) {
-                continue;
-            }
-            double rounded = round(value);
-            Double existing = target.get(entry.getKey());
-            if (existing == null || rounded > existing) {
-                target.put(entry.getKey(), rounded);
-                updated = true;
-            }
-        }
-        return updated;
     }
 
     private Map<String, Double> extractDimensionPercentages(String rawJson) {
