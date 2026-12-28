@@ -160,14 +160,18 @@ class CourseWeightsTest {
         var course = new Course();
         course.setTeacherId(9L);
         var reads = new java.util.concurrent.atomic.AtomicInteger();
+        var gradeReads = new java.util.concurrent.atomic.AtomicInteger();
         var percent = new java.util.concurrent.atomic.AtomicInteger();
         var analytics = stub(AbilityAnalyticsMapper.class, (name, args) -> switch (name) {
             case "selectCourseWeights" -> {
                 reads.incrementAndGet();
                 yield List.of(Map.of("dimensionCode", "ACADEMIC_GRADE", "weight", 10.));
             }
-            case "selectCourseGradeAvg" -> Map.of("avgRatio", percent.get() / 100.);
-            case "selectRadarGradeRatios" -> Map.of("studentRatio", percent.get() / 100., "classRatio", percent.get() / 100.);
+            case "selectRadarGradeRatios" -> {
+                assertEquals(15L, args[2]);
+                gradeReads.incrementAndGet();
+                yield Map.of("studentRatio", percent.get() / 100., "classRatio", percent.get() / 100.);
+            }
             case "selectClassOrCourseDimensionAvg", "selectStudentDimensionAvg", "selectClassOrCourseDimensionAvgWithAssignments" ->
                 List.of("学习态度", "道德认知", "学习方法", "学习能力").stream()
                     .map(d -> Map.of("dimensionName", d, "score", 80., "maxScore", 100., "studentId", 15L, "relatedId", 3L))
@@ -180,7 +184,11 @@ class CourseWeightsTest {
                 stub(AbilityReportMapper.class, (name, args) -> List.of()), null);
         for (int grade : new int[]{0, 100}) {
             percent.set(grade);
-            for (var radar : List.of(service.getRadar(query, 9L), service.getRadarForStudent(query, 15L))) {
+            query.setStudentId(15L);
+            var teacherView = service.getRadar(query, 9L);
+            query.setStudentId(99L); // 学生端必须忽略请求中的他人编号，上一周期同样如此。
+            for (var radar : List.of(teacherView, service.getRadarForStudent(query, 15L))) {
+                assertEquals((double) grade, radar.getPrevPeriod().getStudentScores().get(4));
                 assertEquals((double) grade, radar.getStudentScores().get(4));
                 assertEquals(80., radar.getStudentComposite());
                 assertEquals(80., radar.getClassComposite());
@@ -189,5 +197,23 @@ class CourseWeightsTest {
             }
         }
         assertEquals(4, reads.get());
+        assertEquals(8, gradeReads.get());
+    }
+
+    @Test void missingMembershipStopsRadarBeforeDimensionQueries() {
+        var query = new AbilityRadarQuery();
+        query.setCourseId(7L);
+        query.setStudentId(15L);
+        var course = new Course();
+        course.setTeacherId(9L);
+        var analytics = stub(AbilityAnalyticsMapper.class, (name, args) -> {
+            assertEquals("selectRadarGradeRatios", name);
+            return null;
+        });
+        var service = new AbilityAnalyticsServiceImpl(analytics,
+                stub(CourseMapper.class, (name, args) -> course), null,
+                stub(EnrollmentMapper.class, (name, args) -> true), null, null, null);
+        assertThrows(BusinessException.class, () -> service.getRadar(query, 9L));
+        assertThrows(BusinessException.class, () -> service.getRadarForStudent(query, 15L));
     }
 }

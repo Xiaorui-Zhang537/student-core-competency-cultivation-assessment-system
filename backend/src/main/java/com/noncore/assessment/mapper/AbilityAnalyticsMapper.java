@@ -82,6 +82,16 @@ public interface AbilityAnalyticsMapper {
             @Param("assignmentIds") List<Long> assignmentIds
     );
 
+    // 同一批已发布成绩同时计算全班和指定学生的均分。
+    Map<String, Object> selectRadarGradeRatios(
+            @Param("courseId") Long courseId,
+            @Param("classId") Long classId,
+            @Param("studentId") Long studentId,
+            @Param("start") LocalDateTime start,
+            @Param("end") LocalDateTime end,
+            @Param("assignmentIds") List<Long> assignmentIds
+    );
+
     /**
      * 学生能力快照（student_abilities），用于当 ability_assessments 暂无数据时兜底
      */

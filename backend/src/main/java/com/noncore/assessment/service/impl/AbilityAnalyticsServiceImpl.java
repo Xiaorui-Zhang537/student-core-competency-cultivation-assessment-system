@@ -104,7 +104,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         LocalDateTime start = query.getStartDate() == null ? null : query.getStartDate().atStartOfDay();
         LocalDateTime end = query.getEndDate() == null ? null : query.getEndDate().atTime(LocalTime.MAX);
 
-        // 班级或课程均值
+        var ratios = readGradeRatios(query.getCourseId(), query.getClassId(), query.getStudentId(), start, end, null);
         Map<String, Double> classAvg = aggregateDimensions(null, query.getCourseId(), query.getClassId(), start, end);
         enrichClassScores(classAvg, query.getCourseId());
 
@@ -117,8 +117,8 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         }
 
         // 成绩维度（课程/班级/学生）
-        double classGrade = normalizeGradeAvg(query.getCourseId(), query.getClassId(), null, start, end);
-        double studentGrade = query.getStudentId() == null ? 0.0 : normalizeGradeAvg(query.getCourseId(), query.getClassId(), query.getStudentId(), start, end);
+        double classGrade = gradePercent(ratios, "classRatio");
+        double studentGrade = gradePercent(ratios, "studentRatio");
 
         // 组装五维，顺序固定
         List<Double> classScores = new ArrayList<>();
@@ -145,7 +145,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         double classComposite = weightedComposite(classScores, weights);
 
         // 同一份报告只读一次权重，当前与上一周期共用。
-        AbilityRadarResponse.PreviousPeriod prev = (query.getStartDate() == null || query.getEndDate() == null) ? null : buildPreviousPeriod(query, weights);
+        AbilityRadarResponse.PreviousPeriod prev = (query.getStartDate() == null || query.getEndDate() == null) ? null : buildPreviousPeriod(query, query.getStudentId(), weights);
 
         // 弱项：<60 或 delta<-10
         List<String> weak = new ArrayList<>();
@@ -175,20 +175,22 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
     // ==== Student-facing variants ====
     @Override
     public AbilityRadarResponse getRadarForStudent(AbilityRadarQuery query, Long studentId) {
-        // 学生态不校验课程归属教师，但要求 studentId 不为空
-        Objects.requireNonNull(studentId, "studentId required");
+        if (studentId == null || studentId <= 0) {
+            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        }
         validateOptionalDates(query.getStartDate(), query.getEndDate());
 
         LocalDateTime start = query.getStartDate() == null ? null : query.getStartDate().atStartOfDay();
         LocalDateTime end = query.getEndDate() == null ? null : query.getEndDate().atTime(LocalTime.MAX);
 
+        var ratios = readGradeRatios(query.getCourseId(), query.getClassId(), studentId, start, end, null);
         Map<String, Double> classAvg = aggregateDimensions(null, query.getCourseId(), query.getClassId(), start, end);
         enrichClassScores(classAvg, query.getCourseId());
 
         Map<String, Double> student = aggregateDimensions(studentId, query.getCourseId(), query.getClassId(), start, end);
         enrichStudentScores(student, studentId, query.getCourseId(), query.getClassId());
-        double classGrade = normalizeGradeAvg(query.getCourseId(), query.getClassId(), null, start, end);
-        double studentGrade = normalizeGradeAvg(query.getCourseId(), query.getClassId(), studentId, start, end);
+        double classGrade = gradePercent(ratios, "classRatio");
+        double studentGrade = gradePercent(ratios, "studentRatio");
 
         List<Double> classScores = new ArrayList<>();
         List<Double> studentScores = new ArrayList<>();
@@ -211,7 +213,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         double studentComposite = round(weightedComposite(studentScores, weights));
         double classComposite = round(weightedComposite(classScores, weights));
 
-        AbilityRadarResponse.PreviousPeriod prev = (query.getStartDate() == null || query.getEndDate() == null) ? null : buildPreviousPeriod(query, weights);
+        AbilityRadarResponse.PreviousPeriod prev = (query.getStartDate() == null || query.getEndDate() == null) ? null : buildPreviousPeriod(query, studentId, weights);
 
         List<String> weak = new ArrayList<>();
         for (int i = 0; i < DIMENSIONS.size(); i++) {
@@ -413,14 +415,15 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         java.time.LocalDateTime start = (sd == null) ? null : sd.atStartOfDay();
         java.time.LocalDateTime end = (ed == null) ? null : ed.atTime(java.time.LocalTime.MAX);
 
+        var ratios = readGradeRatios(courseId, classId, studentId, start, end, assignmentIds);
         Map<String, Double> classAvg = aggregateDimensionsWithAssignments(null, courseId, classId, start, end, assignmentIds);
         Map<String, Double> student = aggregateDimensionsWithAssignments(studentId, courseId, classId, start, end, assignmentIds);
         enrichClassScores(classAvg, courseId);
         if (studentId != null) {
             enrichStudentScores(student, studentId, courseId, classId);
         }
-        double classGrade = normalizeGradeAvgWithAssignments(courseId, classId, null, start, end, assignmentIds);
-        double studentGrade = normalizeGradeAvgWithAssignments(courseId, classId, studentId, start, end, assignmentIds);
+        double classGrade = gradePercent(ratios, "classRatio");
+        double studentGrade = gradePercent(ratios, "studentRatio");
 
         List<Double> classScores = new ArrayList<>();
         List<Double> studentScores = new ArrayList<>();
@@ -448,16 +451,16 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         return base;
     }
 
-    private double normalizeGradeAvgWithAssignments(Long courseId, Long classId, Long studentId,
-                                                    java.time.LocalDateTime start, java.time.LocalDateTime end,
-                                                    java.util.List<Long> assignmentIds) {
-        Map<String, Object> row = analyticsMapper.selectCourseGradeAvgWithAssignments(courseId, classId, studentId, start, end, assignmentIds);
-        if (row == null) return 0.0;
-        Double ratio = toDouble(row.get("avgRatio"));
-        if (ratio == null) {
-            return 0.0;
-        }
-        return round(ratio * 100.0);
+    private Map<String, Object> readGradeRatios(Long courseId, Long classId, Long studentId,
+                                                 LocalDateTime start, LocalDateTime end, List<Long> assignmentIds) {
+        var ratios = analyticsMapper.selectRadarGradeRatios(courseId, classId, studentId, start, end, assignmentIds);
+        if (ratios == null) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        return ratios;
+    }
+
+    private double gradePercent(Map<String, Object> ratios, String key) {
+        Double ratio = ratios == null ? null : toDouble(ratios.get(key));
+        return ratio == null ? 0.0 : round(ratio * 100.0);
     }
 
     private Map<String, Double> reduceDimensionRows(List<Map<String, Object>> rows) {
@@ -779,7 +782,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         return weightResponse(courseId, loadWeightsOrDefault(courseId));
     }
 
-    private AbilityRadarResponse.PreviousPeriod buildPreviousPeriod(AbilityRadarQuery query, Map<String, Double> weights) {
+    private AbilityRadarResponse.PreviousPeriod buildPreviousPeriod(AbilityRadarQuery query, Long studentId, Map<String, Double> weights) {
         LocalDate startDate = query.getStartDate();
         LocalDate endDate = query.getEndDate();
         long days = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
@@ -788,11 +791,12 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         LocalDateTime pStart = prevStart.atStartOfDay();
         LocalDateTime pEnd = prevEnd.atTime(LocalTime.MAX);
 
+        var ratios = readGradeRatios(query.getCourseId(), query.getClassId(), studentId, pStart, pEnd, null);
         Map<String, Double> classAvgPrev = aggregateDimensions(null, query.getCourseId(), query.getClassId(), pStart, pEnd);
-        Map<String, Double> studentPrev = query.getStudentId() == null ? Collections.emptyMap()
-                : aggregateDimensions(query.getStudentId(), query.getCourseId(), query.getClassId(), pStart, pEnd);
-        double classGradePrev = normalizeGradeAvg(query.getCourseId(), query.getClassId(), null, pStart, pEnd);
-        double studentGradePrev = query.getStudentId() == null ? 0.0 : normalizeGradeAvg(query.getCourseId(), query.getClassId(), query.getStudentId(), pStart, pEnd);
+        Map<String, Double> studentPrev = studentId == null ? Collections.emptyMap()
+                : aggregateDimensions(studentId, query.getCourseId(), query.getClassId(), pStart, pEnd);
+        double classGradePrev = gradePercent(ratios, "classRatio");
+        double studentGradePrev = gradePercent(ratios, "studentRatio");
 
         List<Double> classScoresPrev = new ArrayList<>();
         List<Double> studentScoresPrev = new ArrayList<>();
@@ -823,16 +827,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         Map<String, Double> reportAvg = aggregateDimensionsFromReports(studentId, courseId, classId, start, end, null);
         overrideDimensionScores(base, reportAvg);
         return base;
-    }
-
-    private double normalizeGradeAvg(Long courseId, Long classId, Long studentId, LocalDateTime start, LocalDateTime end) {
-        Map<String, Object> row = analyticsMapper.selectCourseGradeAvg(courseId, classId, studentId, start, end);
-        if (row == null) return 0.0;
-        Double ratio = toDouble(row.get("avgRatio"));
-        if (ratio == null) {
-            return 0.0;
-        }
-        return round(ratio * 100.0);
     }
 
     private double weightedComposite(List<Double> scores, Map<String, Double> weights) {

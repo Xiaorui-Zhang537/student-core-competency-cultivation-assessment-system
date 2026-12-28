@@ -52,21 +52,50 @@
           </if>
     </select>
 
-    <!-- 成绩均分（课程/学生/班级口径），使用 grades + assignments -->
+    <sql id="radarAssignmentFilter">
+        <if test="assignmentIds != null and assignmentIds.size > 0">
+            AND a.id IN
+            <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+        </if>
+    </sql>
+
+    <sql id="radarGradeRows">
+        FROM grades g JOIN assignments a ON a.id = g.assignment_id
+        WHERE g.deleted = false AND g.status IN ('published', 'PUBLISHED')
+          AND a.deleted = false AND a.course_id = #{courseId}
+          AND EXISTS (
+              SELECT 1 FROM enrollments e WHERE e.student_id = g.student_id AND e.course_id = a.course_id
+                AND (e.status = 'active' OR (#{classId} IS NULL AND e.status IN ('completed', 'failed')))
+          )
+        <if test="start != null and end != null">AND g.created_at BETWEEN #{start} AND #{end}</if>
+    </sql>
+
+    <sql id="radarGradeAverage">
+        SELECT COALESCE(AVG(CASE WHEN g.max_score > 0 THEN g.score / g.max_score END), 0) AS avgRatio
+        <include refid="radarGradeRows"/>
+        <if test="studentId != null">AND g.student_id = #{studentId}</if>
+    </sql>
+
+    <select id="selectRadarGradeRatios" resultType="map">
+        SELECT COALESCE(AVG(CASE WHEN g.max_score > 0 THEN g.score / g.max_score END), 0) AS classRatio,
+               COALESCE(AVG(CASE WHEN g.student_id = #{studentId} AND g.max_score > 0
+                                 THEN g.score / g.max_score END), 0) AS studentRatio
+        <include refid="radarGradeRows"/>
+        <include refid="radarAssignmentFilter"/>
+        <!-- 空均分仍返回零；课程已删除或目标不在名单时不返回任何行。 -->
+        HAVING EXISTS (
+            SELECT 1 FROM courses c
+            WHERE c.id = #{courseId} AND c.deleted = false
+              AND (#{studentId} IS NULL OR EXISTS (
+                  SELECT 1 FROM enrollments target
+                  WHERE target.course_id = c.id AND target.student_id = #{studentId}
+                    AND target.status IN ('active', 'completed', 'failed')
+              ))
+        )
+    </select>
+
     <select id="selectCourseGradeAvg" resultType="map">
-        SELECT COALESCE(AVG(CASE WHEN g.max_score IS NOT NULL AND g.max_score > 0 THEN g.score / g.max_score ELSE NULL END), 0) AS avgRatio
-        FROM grades g
-                 JOIN assignments a ON g.assignment_id = a.id
-                 <if test="classId != null">
-                     JOIN enrollments e ON e.student_id = g.student_id AND e.course_id = a.course_id
-                 </if>
-        WHERE 1=1
-          <if test="courseId != null">AND a.course_id = #{courseId}</if>
-          <if test="studentId != null">AND g.student_id = #{studentId}</if>
-          <if test="classId != null">AND (e.status = 'active' OR e.status = 1)</if>
-          <if test="start != null and end != null">AND g.created_at BETWEEN #{start} AND #{end}</if>
-          AND (g.deleted = false OR g.deleted = 0)
-          AND (g.status = 'published' OR g.status = 'PUBLISHED' OR g.status = 1)
+        <include refid="radarGradeAverage"/>
     </select>
 
     <!-- 读取课程权重配置 -->
@@ -174,23 +203,8 @@
     </select>
 
     <select id="selectCourseGradeAvgWithAssignments" resultType="map">
-        SELECT COALESCE(AVG(CASE WHEN g.max_score IS NOT NULL AND g.max_score > 0 THEN g.score / g.max_score ELSE NULL END), 0) AS avgRatio
-        FROM grades g
-                 JOIN assignments a ON g.assignment_id = a.id
-                 <if test="classId != null">
-                     JOIN enrollments e ON e.student_id = g.student_id AND e.course_id = a.course_id
-                 </if>
-        WHERE 1=1
-          <if test="courseId != null">AND a.course_id = #{courseId}</if>
-          <if test="studentId != null">AND g.student_id = #{studentId}</if>
-          <if test="classId != null">AND (e.status = 'active' OR e.status = 1)</if>
-          <if test="start != null and end != null">AND g.created_at BETWEEN #{start} AND #{end}</if>
-          <if test="assignmentIds != null and assignmentIds.size > 0">
-              AND g.assignment_id IN
-              <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
-          </if>
-          AND (g.deleted = false OR g.deleted = 0)
-          AND (g.status = 'published' OR g.status = 'PUBLISHED' OR g.status = 1)
+        <include refid="radarGradeAverage"/>
+        <include refid="radarAssignmentFilter"/>
     </select>
 
     <!-- ====== 兜底：student_abilities 快照（当 ability_assessments 暂无数据时使用） ====== -->
