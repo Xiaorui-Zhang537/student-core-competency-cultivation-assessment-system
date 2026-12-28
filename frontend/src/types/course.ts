@@ -19,6 +19,8 @@ export interface Course {
   updatedAt: string;
   studentCount?: number;
   averageRating?: number;
+  rating?: number | null;
+  reviewCount?: number | null;
   isPublished?: boolean; // Added based on CourseController logic
 }
 

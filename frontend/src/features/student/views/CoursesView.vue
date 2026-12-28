@@ -129,9 +129,12 @@
     <!-- Course Store Modal (GlassModal) -->
     <glass-modal v-if="showCourseStore" :title="t('student.courses.storeTitle') as string" size="xl" heightVariant="max" @close="showCourseStore=false">
       <div class="overflow-y-auto" style="max-height:74vh;">
-        <div v-if="courseStore.loading" class="text-center"><p>{{ t('student.courses.loading') }}</p></div>
+        <p v-if="catalog.state === 'waiting' || catalog.state === 'loading'" role="status" class="text-center">{{ t('student.courses.catalogLoading') }}</p>
+        <error-state v-else-if="catalog.state === 'error'" :title="t('student.courses.catalogLoadFailed')"
+          :retry-label="t('common.retry')" @retry="readCatalog" />
+        <p v-else-if="catalog.rows.length === 0" role="status" class="text-center text-muted">{{ t('student.courses.catalogEmpty') }}</p>
         <div v-else class="grid grid-cols-1 xl:grid-cols-2 gap-6">
-          <card v-for="course in courseStore.courses" :key="course.id" class="course-store-card">
+          <card v-for="course in catalog.rows" :key="course.id" class="course-store-card">
             <h4 class="font-medium mb-2">{{ course.title }}</h4>
             <p class="text-sm text-gray-600 mb-3 whitespace-pre-line line-clamp-3">{{ course.description }}</p>
             <div class="flex flex-wrap items-center gap-2 mb-2 text-sm">
@@ -242,6 +245,9 @@ import { useStudentStore } from '@/stores/student';
 import { useCourseStore } from '@/stores/course';
 import { useAuthStore } from '@/stores/auth';
 import type { StudentCourse } from '@/types/student';
+import type { Course } from '@/types/course';
+import type { PaginatedResponse } from '@/types/api';
+import { courseApi } from '@/api/course.api';
 import { useI18n } from 'vue-i18n'
 import Button from '@/components/ui/Button.vue'
 import Card from '@/components/ui/Card.vue'
@@ -269,6 +275,28 @@ const coverOwner = authStore.user?.id;
 
 // State
 const showCourseStore = ref(false);
+type CatalogState = { state: 'waiting' } | { state: 'loading' } | { state: 'error' } | { state: 'ready'; rows: Course[] }
+const catalog = ref<CatalogState>({ state: 'waiting' })
+
+function catalogItems(response: PaginatedResponse<Course> | { data: PaginatedResponse<Course> | null } | null) {
+  if (!response || typeof response !== 'object') return null
+  return ('data' in response ? response.data : response)?.items
+}
+
+async function readCatalog() {
+  if (!pageActive || catalog.value.state === 'loading') return
+  catalog.value = { state: 'loading' }
+  try {
+    const rows = catalogItems(await courseApi.getCourses({ page: 1, size: 20 }))
+    if (!pageActive) return
+    catalog.value = Array.isArray(rows) && rows.every(row => row && row.id != null && typeof row.title === 'string')
+      ? { state: 'ready', rows }
+      : { state: 'error' }
+  } catch {
+    if (pageActive) catalog.value = { state: 'error' }
+  }
+}
+
 const enrollingId = ref<string | null>(null);
 const enrollKeyModalVisible = ref(false)
 const enrollKeyCourseId = ref<string | null>(null)
@@ -552,7 +580,7 @@ onMounted(async () => {
   if (!pageActive) return;
   pageLoaded.value = true;
   // 课程商店数据异步加载，不影响我的课程首屏
-  void courseStore.fetchCourses({ page: 1, size: 20 });
+  void readCatalog();
 });
 </script>
 
