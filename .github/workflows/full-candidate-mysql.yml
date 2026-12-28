@@ -15,9 +15,9 @@ jobs:
   classroom:
     if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
     runs-on: ubuntu-24.04
-    # Bound the whole serial suite; run 51848513837 reached final native probes at the 30-minute limit.
-    # Run 52186692252 reached the history suite at minute 39. Keep every probe and leave bounded headroom.
-    timeout-minutes: 45
+    # Run 52263082984 spent 42m21s in the Vue/browser step and hit 45m during the third native IT.
+    # Leave time for all isolated DB, restore, rollback and history checks on slower runners.
+    timeout-minutes: 65
     steps:
       - name: Reassemble exact draft candidate without an old overlay
         shell: bash
