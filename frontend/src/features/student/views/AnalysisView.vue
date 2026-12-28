@@ -1388,12 +1388,12 @@ onMounted(async () => {
   }
   const version = courseSelectionVersion
   initialCourseVersion = version
-  await fetchCourseAssignments()
-  if (!viewActive) return
+  // 作业与成绩只影响作业列表和教师反馈，不阻塞独立的概览和雷达。
+  const assignmentsReady = fetchCourseAssignments()
   // 先不急于渲染，等待一次 tick 确保容器挂载
   await nextTick()
   if (!viewActive) return
-  await Promise.all([loadSummary(), loadRadar(), loadInsights()])
+  await Promise.all([assignmentsReady, loadSummary(), loadRadar(), loadInsights()])
   // 数据入位后再次稳态渲染（避免首次 loading 切换造成实例被销毁）
   await nextTick()
   if (!viewActive) return
