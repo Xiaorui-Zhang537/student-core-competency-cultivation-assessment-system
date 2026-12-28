@@ -62,7 +62,7 @@ async function run(browser, empty=false) {
     if(p==='/api/courses/'+added+'/enroll'&&['POST','DELETE'].includes(method)){
       writes.push(method+' '+p)
       owned=method==='POST'?[...owned,added]:owned.filter(id=>String(id)!==added)
-      return ok({})
+      return rt.fulfill({json:{code:200,message:"Success"}})
     }
     if(method!=='GET'){errors.push(method+' '+p);return rt.abort()}
     return ok(/unread.*count/i.test(p)?0:[])
