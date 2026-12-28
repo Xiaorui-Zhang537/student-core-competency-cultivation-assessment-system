@@ -200,6 +200,40 @@ class CourseWeightsTest {
         assertEquals(8, gradeReads.get());
     }
 
+    @Test void currentAndPreviousReadOneAssessmentSetEachWithDeterministicTies() {
+        var query = new AbilityRadarQuery();
+        query.setCourseId(7L);
+        query.setStudentId(99L);
+        query.setStartDate(java.time.LocalDate.of(2026, 1, 2));
+        query.setEndDate(query.getStartDate());
+        var reads = new java.util.concurrent.atomic.AtomicInteger();
+        var analytics = stub(AbilityAnalyticsMapper.class, (name, args) -> switch (name) {
+            case "selectCourseWeights" -> List.of();
+            case "selectRadarGradeRatios" -> Map.of("studentRatio", .7, "classRatio", .75);
+            case "selectClassOrCourseDimensionAvgWithAssignments" -> {
+                var rows = new java.util.ArrayList<Map<String, Object>>();
+                // 学生 15 的同一作业有两次同秒评价，取主键较大的 80 分。
+                for (long[] row : new long[][]{{15, 1, 9, 80}, {15, 1, 8, 10}, {15, 2, 10, 100}, {16, 1, 11, 30}}) {
+                    rows.add(Map.of("studentId", row[0], "relatedId", row[1], "assessmentId", row[2],
+                            "score", row[3], "maxScore", 100., "dimensionName", "学习态度",
+                            "assessedAt", java.time.LocalDateTime.of(2026, 1, 1, 0, 0)));
+                }
+                if (reads.incrementAndGet() == 2) java.util.Collections.reverse(rows);
+                yield rows;
+            }
+            default -> throw new AssertionError(name);
+        });
+        var service = new AbilityAnalyticsServiceImpl(analytics, null, null,
+                stub(EnrollmentMapper.class, (name, args) -> true), null,
+                stub(AbilityReportMapper.class, (name, args) -> List.of()), null);
+        var radar = service.getRadarForStudent(query, 15L);
+        assertEquals(2, reads.get());
+        assertEquals(90., radar.getStudentScores().get(1));
+        assertEquals(60., radar.getClassAvgScores().get(1));
+        assertEquals(radar.getStudentScores(), radar.getPrevPeriod().getStudentScores());
+        assertEquals(radar.getClassAvgScores(), radar.getPrevPeriod().getClassAvgScores());
+    }
+
     @Test void missingMembershipStopsRadarBeforeDimensionQueries() {
         var query = new AbilityRadarQuery();
         query.setCourseId(7L);

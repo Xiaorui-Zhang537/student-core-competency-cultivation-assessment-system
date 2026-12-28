@@ -2,54 +2,39 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.noncore.assessment.mapper.AbilityAnalyticsMapper">
 
-    <!-- 学生在时间范围内的各维度平均分（ability_assessments） -->
-    <select id="selectStudentDimensionAvg" resultType="map">
-        SELECT ad.name AS dimensionName,
-               aa.score AS score,
-               aa.max_score AS maxScore,
-               aa.student_id AS studentId,
-               aa.related_id AS relatedId,
-               aa.assessed_at AS assessedAt
+    <!-- related_id 在不同表中可以同号，必须按照评估来源选择唯一的作业。 -->
+    <sql id="radarAssessmentRows">
+        SELECT ad.name AS dimensionName, aa.score AS score, aa.max_score AS maxScore,
+               aa.student_id AS studentId, a.id AS relatedId, aa.assessed_at AS assessedAt,
+               aa.id AS assessmentId
         FROM ability_assessments aa
-                 JOIN ability_dimensions ad ON aa.dimension_id = ad.id
-                 LEFT JOIN assignments a ON aa.related_id = a.id
-                 LEFT JOIN grades g ON aa.related_id = g.id
-                 LEFT JOIN assignments ax ON g.assignment_id = ax.id
-                 LEFT JOIN submissions s ON aa.related_id = s.id
-                 LEFT JOIN assignments asub ON s.assignment_id = asub.id
-        WHERE aa.student_id = #{studentId}
-          <if test="courseId != null">
-              AND COALESCE(a.course_id, ax.course_id, asub.course_id) = #{courseId}
-          </if>
-          <if test="start != null and end != null">
-              AND aa.assessed_at BETWEEN #{start} AND #{end}
-          </if>
+        JOIN ability_dimensions ad ON ad.id = aa.dimension_id
+        LEFT JOIN grades g ON aa.assessment_type = 'grade' AND aa.related_id = g.id
+            AND g.student_id = aa.student_id AND g.deleted = false AND g.status = 'published'
+        LEFT JOIN submissions s ON aa.assessment_type = 'submission' AND aa.related_id = s.id
+            AND s.student_id = aa.student_id AND s.submitted_at IS NOT NULL AND s.status IN ('submitted', 'late', 'graded', 'returned')
+        JOIN assignments a ON a.id = CASE aa.assessment_type
+            WHEN 'assignment' THEN aa.related_id
+            WHEN 'grade' THEN g.assignment_id
+            WHEN 'submission' THEN s.assignment_id
+        END
+        WHERE aa.deleted = false AND aa.status = 'completed'
+          AND ad.code != 'ACADEMIC_GRADE' AND ad.name != '学习成绩'
+          AND a.deleted = false AND a.course_id = #{courseId}
+          AND EXISTS (
+              SELECT 1 FROM enrollments e WHERE e.student_id = aa.student_id AND e.course_id = a.course_id
+                AND (e.status = 'active' OR (#{classId} IS NULL AND e.status IN ('completed', 'failed')))
+          )
+        <if test="start != null and end != null">AND aa.assessed_at BETWEEN #{start} AND #{end}</if>
+    </sql>
+
+    <select id="selectStudentDimensionAvg" resultType="map">
+        <include refid="radarAssessmentRows"/>
+        AND aa.student_id = #{studentId}
     </select>
 
-    <!-- 班级/课程层面的各维度平均分（按选课与评估汇总） -->
     <select id="selectClassOrCourseDimensionAvg" resultType="map">
-        SELECT ad.name AS dimensionName,
-               aa.score AS score,
-               aa.max_score AS maxScore,
-               aa.student_id AS studentId,
-               aa.related_id AS relatedId,
-               aa.assessed_at AS assessedAt
-        FROM ability_assessments aa
-                 JOIN ability_dimensions ad ON aa.dimension_id = ad.id
-                 LEFT JOIN assignments a ON aa.related_id = a.id
-                 LEFT JOIN grades g ON aa.related_id = g.id
-                 LEFT JOIN assignments ax ON g.assignment_id = ax.id
-                 LEFT JOIN submissions s ON aa.related_id = s.id
-                 LEFT JOIN assignments asub ON s.assignment_id = asub.id
-                 <if test="classId != null">
-                     JOIN enrollments e ON e.student_id = aa.student_id AND e.course_id = COALESCE(a.course_id, ax.course_id, asub.course_id)
-                 </if>
-        WHERE 1=1
-          <if test="courseId != null">AND COALESCE(a.course_id, ax.course_id, asub.course_id) = #{courseId}</if>
-          <if test="classId != null">AND e.status = 'active'</if>
-          <if test="start != null and end != null">
-              AND aa.assessed_at BETWEEN #{start} AND #{end}
-          </if>
+        <include refid="radarAssessmentRows"/>
     </select>
 
     <sql id="radarAssignmentFilter">
@@ -139,67 +124,14 @@
 
     <!-- ===== 扩展：带作业集合过滤 ===== -->
     <select id="selectStudentDimensionAvgWithAssignments" resultType="map">
-        SELECT ad.name AS dimensionName,
-               aa.score AS score,
-               aa.max_score AS maxScore,
-               aa.student_id AS studentId,
-               aa.related_id AS relatedId,
-               aa.assessed_at AS assessedAt
-        FROM ability_assessments aa
-                 JOIN ability_dimensions ad ON aa.dimension_id = ad.id
-                 LEFT JOIN assignments a ON aa.related_id = a.id
-                 LEFT JOIN grades g ON aa.related_id = g.id
-                 LEFT JOIN assignments ax ON g.assignment_id = ax.id
-                 LEFT JOIN submissions s ON aa.related_id = s.id
-                 LEFT JOIN assignments asub ON s.assignment_id = asub.id
-        WHERE aa.student_id = #{studentId}
-          <if test="courseId != null">
-              AND COALESCE(a.course_id, ax.course_id, asub.course_id) = #{courseId}
-          </if>
-          <if test="start != null and end != null">
-              AND aa.assessed_at BETWEEN #{start} AND #{end}
-          </if>
-          <if test="assignmentIds != null and assignmentIds.size > 0">
-              AND (aa.related_id IN
-              <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
-               OR g.assignment_id IN
-              <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
-               OR s.assignment_id IN
-              <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
-          </if>
+        <include refid="radarAssessmentRows"/>
+        AND aa.student_id = #{studentId}
+        <include refid="radarAssignmentFilter"/>
     </select>
 
     <select id="selectClassOrCourseDimensionAvgWithAssignments" resultType="map">
-        SELECT ad.name AS dimensionName,
-               aa.score AS score,
-               aa.max_score AS maxScore,
-               aa.student_id AS studentId,
-               aa.related_id AS relatedId,
-               aa.assessed_at AS assessedAt
-        FROM ability_assessments aa
-                 JOIN ability_dimensions ad ON aa.dimension_id = ad.id
-                 LEFT JOIN assignments a ON aa.related_id = a.id
-                 LEFT JOIN grades g ON aa.related_id = g.id
-                 LEFT JOIN assignments ax ON g.assignment_id = ax.id
-                 LEFT JOIN submissions s ON aa.related_id = s.id
-                 LEFT JOIN assignments asub ON s.assignment_id = asub.id
-                 <if test="classId != null">
-                     JOIN enrollments e ON e.student_id = aa.student_id AND e.course_id = COALESCE(a.course_id, ax.course_id, asub.course_id)
-                 </if>
-        WHERE 1=1
-          <if test="courseId != null">AND COALESCE(a.course_id, ax.course_id, asub.course_id) = #{courseId}</if>
-          <if test="classId != null">AND e.status = 'active'</if>
-          <if test="start != null and end != null">
-              AND aa.assessed_at BETWEEN #{start} AND #{end}
-          </if>
-          <if test="assignmentIds != null and assignmentIds.size > 0">
-              AND (aa.related_id IN
-              <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
-               OR g.assignment_id IN
-              <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
-               OR s.assignment_id IN
-              <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>)
-          </if>
+        <include refid="radarAssessmentRows"/>
+        <include refid="radarAssignmentFilter"/>
     </select>
 
     <select id="selectCourseGradeAvgWithAssignments" resultType="map">

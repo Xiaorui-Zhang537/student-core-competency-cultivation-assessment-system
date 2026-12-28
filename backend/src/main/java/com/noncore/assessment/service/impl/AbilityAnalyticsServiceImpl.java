@@ -102,16 +102,10 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         LocalDateTime end = query.getEndDate() == null ? null : query.getEndDate().atTime(LocalTime.MAX);
 
         var ratios = readGradeRatios(query.getCourseId(), query.getClassId(), query.getStudentId(), start, end, null);
-        Map<String, Double> classAvg = aggregateDimensions(null, query.getCourseId(), query.getClassId(), start, end);
-
-        // 学生成绩（若传 studentId）
-        Map<String, Double> student = query.getStudentId() == null
-                ? new HashMap<>()
-                : aggregateDimensions(query.getStudentId(), query.getCourseId(), query.getClassId(), start, end);
-        applyPublishedReports(query.getStudentId(), query.getCourseId(), query.getClassId(),
-                start, end, null, classAvg, student);
-
-        // 成绩维度（课程/班级/学生）
+        var dimensions = aggregateDimensions(query.getStudentId(), query.getCourseId(), query.getClassId(),
+                start, end, null);
+        var classAvg = dimensions.classAvg();
+        var student = dimensions.student();
         double classGrade = gradePercent(ratios, "classRatio");
         double studentGrade = gradePercent(ratios, "studentRatio");
 
@@ -179,11 +173,10 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         LocalDateTime end = query.getEndDate() == null ? null : query.getEndDate().atTime(LocalTime.MAX);
 
         var ratios = readGradeRatios(query.getCourseId(), query.getClassId(), studentId, start, end, null);
-        Map<String, Double> classAvg = aggregateDimensions(null, query.getCourseId(), query.getClassId(), start, end);
-
-        Map<String, Double> student = aggregateDimensions(studentId, query.getCourseId(), query.getClassId(), start, end);
-        applyPublishedReports(studentId, query.getCourseId(), query.getClassId(),
-                start, end, null, classAvg, student);
+        var dimensions = aggregateDimensions(studentId, query.getCourseId(), query.getClassId(),
+                start, end, null);
+        var classAvg = dimensions.classAvg();
+        var student = dimensions.student();
         double classGrade = gradePercent(ratios, "classRatio");
         double studentGrade = gradePercent(ratios, "studentRatio");
 
@@ -411,10 +404,10 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         java.time.LocalDateTime end = (ed == null) ? null : ed.atTime(java.time.LocalTime.MAX);
 
         var ratios = readGradeRatios(courseId, classId, studentId, start, end, assignmentIds);
-        Map<String, Double> classAvg = aggregateDimensionsWithAssignments(null, courseId, classId, start, end, assignmentIds);
-        Map<String, Double> student = aggregateDimensionsWithAssignments(studentId, courseId, classId, start, end, assignmentIds);
-        applyPublishedReports(studentId, courseId, classId,
-                start, end, assignmentIds, classAvg, student);
+        var dimensions = aggregateDimensions(studentId, courseId, classId,
+                start, end, assignmentIds);
+        var classAvg = dimensions.classAvg();
+        var student = dimensions.student();
         double classGrade = gradePercent(ratios, "classRatio");
         double studentGrade = gradePercent(ratios, "studentRatio");
 
@@ -432,15 +425,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         return new Aggregated(studentScores, classScores);
     }
 
-    private Map<String, Double> aggregateDimensionsWithAssignments(Long studentId, Long courseId, Long classId,
-                                                                   java.time.LocalDateTime start, java.time.LocalDateTime end,
-                                                                   java.util.List<Long> assignmentIds) {
-        List<Map<String, Object>> rows = (studentId == null)
-                ? analyticsMapper.selectClassOrCourseDimensionAvgWithAssignments(courseId, classId, start, end, assignmentIds)
-                : analyticsMapper.selectStudentDimensionAvgWithAssignments(studentId, courseId, classId, start, end, assignmentIds);
-        return reduceDimensionRows(rows, studentId == null);
-    }
-
     private Map<String, Object> readGradeRatios(Long courseId, Long classId, Long studentId,
                                                  LocalDateTime start, LocalDateTime end, List<Long> assignmentIds) {
         var ratios = analyticsMapper.selectRadarGradeRatios(courseId, classId, studentId, start, end, assignmentIds);
@@ -453,87 +437,44 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         return ratio == null ? 0.0 : round(ratio * 100.0);
     }
 
-    private Map<String, Double> reduceDimensionRows(List<Map<String, Object>> rows, boolean equalWeightPerStudent) {
-        Map<String, Map<Object, Map<Object, ScoreEntry>>> latestTree = new HashMap<>();
-        Map<String, List<Double>> fallbackBucket = new HashMap<>();
+    private record PeriodDimensions(Map<String, Double> classAvg, Map<String, Double> student) {}
 
-        if (rows != null) {
-            for (Map<String, Object> r : rows) {
-                if (r == null) continue;
-                Object nameObj = r.get("dimensionName");
-                if (nameObj == null) continue;
-                String name = String.valueOf(nameObj);
-                if (name.isBlank()) continue;
-
-                Double score = toDouble(r.get("score"));
-                Double max = toDouble(r.get("maxScore"));
-                if (score == null) continue;
-                double denom = (max == null || max <= 0) ? (score <= 5.0 ? 5.0 : 100.0) : max;
-                if (denom <= 0) continue;
-                double pct = (score / denom) * 100.0;
-
-                Object studentKey = r.get("studentId");
-                Object relatedKey = r.get("relatedId");
-                LocalDateTime assessedAt = toDateTime(r.get("assessedAt"));
-
-                if (studentKey != null && relatedKey != null) {
-                    Map<Object, Map<Object, ScoreEntry>> perStudent = latestTree.computeIfAbsent(name, k -> new HashMap<>());
-                    Map<Object, ScoreEntry> perAssignment = perStudent.computeIfAbsent(studentKey, k -> new HashMap<>());
-                    ScoreEntry existing = perAssignment.get(relatedKey);
-                    if (shouldReplace(existing, assessedAt)) {
-                        perAssignment.put(relatedKey, new ScoreEntry(pct, assessedAt));
-                    }
-                } else {
-                    fallbackBucket.computeIfAbsent(name, k -> new ArrayList<>()).add(pct);
-            }
+    // 同一批评估同时计算班级和个人。每个维度按学生、实际作业去重，班内每位学生等权。
+    private PeriodDimensions aggregateDimensions(Long studentId, Long courseId, Long classId,
+                                                  LocalDateTime start, LocalDateTime end, List<Long> assignmentIds) {
+        var rows = analyticsMapper.selectClassOrCourseDimensionAvgWithAssignments(
+                courseId, classId, start, end, assignmentIds);
+        Map<String, Map<Long, Map<Long, ScoreEntry>>> latest = new HashMap<>();
+        for (var row : rows) {
+            if (!(row.get("studentId") instanceof Number owner) || !(row.get("relatedId") instanceof Number task)
+                    || !(row.get("dimensionName") instanceof String name) || name.isBlank()) continue;
+            Double score = toDouble(row.get("score"));
+            if (score == null) continue;
+            Double max = toDouble(row.get("maxScore"));
+            double denom = (max == null || max <= 0) ? (score <= 5.0 ? 5.0 : 100.0) : max;
+            var entry = latest.computeIfAbsent(name, key -> new HashMap<>())
+                    .computeIfAbsent(owner.longValue(), key -> new HashMap<>())
+                    .computeIfAbsent(task.longValue(), key -> new ScoreEntry());
+            entry.consider(score / denom * 100.0, toDateTime(row.get("assessedAt")),
+                    row.get("assessmentId") instanceof Number id ? id : null);
         }
-        }
-
-        Map<String, Double> out = new HashMap<>();
-
-        for (Map.Entry<String, Map<Object, Map<Object, ScoreEntry>>> entry : latestTree.entrySet()) {
-            Map<Object, Map<Object, ScoreEntry>> perStudent = entry.getValue();
-            if (perStudent == null || perStudent.isEmpty()) continue;
-
-            List<Double> studentAverages = new ArrayList<>();
-            for (Map<Object, ScoreEntry> perAssignment : perStudent.values()) {
-                if (perAssignment == null || perAssignment.isEmpty()) continue;
-                double sum = 0.0;
-                int count = 0;
-                for (ScoreEntry se : perAssignment.values()) {
-                    if (se == null || se.value <= 0.0) continue;
-                    sum += se.value;
-                    count++;
+        Map<String, Double> classAvg = new HashMap<>();
+        Map<String, Double> student = new HashMap<>();
+        latest.forEach((name, byStudent) -> {
+            var group = new DoubleSummaryStatistics();
+            byStudent.forEach((owner, assignments) -> {
+                var personal = new DoubleSummaryStatistics();
+                for (var entry : assignments.values()) {
+                    if (entry.value > 0) personal.accept(entry.value);
                 }
-                if (count > 0) {
-                    studentAverages.add(sum / count);
-                }
-            }
-            if (studentAverages.isEmpty()) continue;
-
-            double finalAvg = studentAverages.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
-            if (finalAvg > 0.0) {
-                out.put(entry.getKey(), round(finalAvg));
-            }
-        }
-
-        for (Map.Entry<String, List<Double>> entry : fallbackBucket.entrySet()) {
-            if (out.containsKey(entry.getKey())) continue;
-            List<Double> list = entry.getValue();
-            if (list == null || list.isEmpty()) continue;
-            double sum = 0.0;
-            int count = 0;
-            for (Double v : list) {
-                if (v == null) continue;
-                sum += v;
-                count++;
-            }
-            if (count > 0) {
-                out.put(entry.getKey(), round(sum / count));
-            }
-        }
-
-        return out;
+                if (personal.getCount() == 0) return;
+                group.accept(personal.getAverage());
+                if (owner.equals(studentId)) student.put(name, round(personal.getAverage()));
+            });
+            if (group.getCount() > 0) classAvg.put(name, round(group.getAverage()));
+        });
+        applyPublishedReports(studentId, courseId, classId, start, end, assignmentIds, classAvg, student);
+        return new PeriodDimensions(classAvg, student);
     }
 
     // 每个区间只查一次已发布的报告。个人与全班共用解析结果，不以跨课程快照或最新草稿补分。
@@ -573,19 +514,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         }
     }
 
-    private boolean shouldReplace(ScoreEntry existing, LocalDateTime assessedAt) {
-        if (existing == null) {
-            return true;
-        }
-        if (assessedAt == null) {
-            return existing.assessedAt == null;
-        }
-        if (existing.assessedAt == null) {
-            return true;
-        }
-        return !assessedAt.isBefore(existing.assessedAt);
-    }
-
     private LocalDateTime toDateTime(Object value) {
         if (value == null) {
             return null;
@@ -602,13 +530,23 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         return null;
     }
 
+    // 仅在单次聚合中使用。同一学生、维度、作业的多次评估共用一个条目。
     private static final class ScoreEntry {
-        final double value;
-        final LocalDateTime assessedAt;
+        double value;
+        LocalDateTime assessedAt;
+        Number assessmentId;
 
-        ScoreEntry(double value, LocalDateTime assessedAt) {
-            this.value = value;
-            this.assessedAt = assessedAt;
+        void consider(double score, LocalDateTime time, Number id) {
+            if (!Objects.equals(time, assessedAt)) {
+                if (time == null || (assessedAt != null && time.isBefore(assessedAt))) return;
+            } else if (assessmentId != null && (id == null || id.longValue() <= assessmentId.longValue())) {
+                // 与 selectLatestByStudentDimensionAndRelated 一致，时间相同取较大的评估主键。
+                // 两条都缺少主键时保留旧行为，最后读到的记录优先。
+                return;
+            }
+            value = score;
+            assessedAt = time;
+            assessmentId = id;
         }
     }
 
@@ -668,11 +606,10 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
         LocalDateTime pEnd = prevEnd.atTime(LocalTime.MAX);
 
         var ratios = readGradeRatios(query.getCourseId(), query.getClassId(), studentId, pStart, pEnd, null);
-        Map<String, Double> classAvgPrev = aggregateDimensions(null, query.getCourseId(), query.getClassId(), pStart, pEnd);
-        Map<String, Double> studentPrev = studentId == null ? Collections.emptyMap()
-                : aggregateDimensions(studentId, query.getCourseId(), query.getClassId(), pStart, pEnd);
-        applyPublishedReports(studentId, query.getCourseId(), query.getClassId(),
-                pStart, pEnd, null, classAvgPrev, studentPrev);
+        var dimensions = aggregateDimensions(studentId, query.getCourseId(), query.getClassId(),
+                pStart, pEnd, null);
+        var classAvgPrev = dimensions.classAvg();
+        var studentPrev = dimensions.student();
         double classGradePrev = gradePercent(ratios, "classRatio");
         double studentGradePrev = gradePercent(ratios, "studentRatio");
 
@@ -694,14 +631,6 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
                 .studentComposite(round(weightedComposite(studentScoresPrev, weights)))
                 .classComposite(round(weightedComposite(classScoresPrev, weights)))
                 .build();
-    }
-
-    private Map<String, Double> aggregateDimensions(Long studentId, Long courseId, Long classId,
-                                                    LocalDateTime start, LocalDateTime end) {
-        List<Map<String, Object>> rows = (studentId == null)
-                ? analyticsMapper.selectClassOrCourseDimensionAvg(courseId, classId, start, end)
-                : analyticsMapper.selectStudentDimensionAvg(studentId, courseId, classId, start, end);
-        return reduceDimensionRows(rows, studentId == null);
     }
 
     private double weightedComposite(List<Double> scores, Map<String, Double> weights) {

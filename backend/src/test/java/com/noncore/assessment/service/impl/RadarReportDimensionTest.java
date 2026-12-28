@@ -74,7 +74,7 @@ class RadarReportDimensionTest {
             return course;
         });
         var analytics = stub(AbilityAnalyticsMapper.class, (p, m, a) -> switch (m.getName()) {
-            case "selectClassOrCourseDimensionAvg", "selectStudentDimensionAvg", "selectCourseWeights" -> List.of();
+            case "selectClassOrCourseDimensionAvgWithAssignments", "selectCourseWeights" -> List.of();
             case "selectRadarGradeRatios" -> Map.of("classRatio", 0.825, "studentRatio", 0.75);
             default -> throw new AssertionError(m.getName());
         });
