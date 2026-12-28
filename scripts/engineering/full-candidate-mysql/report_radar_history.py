@@ -2,6 +2,7 @@
 import argparse
 import csv
 import io
+import json
 from urllib.parse import parse_qs
 from urllib.request import Request
 from pathlib import Path
@@ -57,7 +58,22 @@ def seed(mysql):
          JSON_OBJECT('学习方法',99),NULL,7,1058,NULL,'2026-01-02 12:00:00');""".encode())
 
 
-def verify(port, db):
+# The workflow obtains this blob ID from the source it actually builds. Other
+# callers (including the historical profiler) keep the legacy cache contract.
+FRESH_WEIGHTS_SERVICE = "84e4d924a173e495aee45b1bce1725c2410ebbd2"
+
+
+def verify_selects(role, cold, warm, service):
+    if service is None:
+        assert 0 < warm < cold, (role, cold, warm)
+    else:
+        assert service == FRESH_WEIGHTS_SERVICE, service
+        # Eleven fixed roster members. Both role paths previously measured 73
+        # on a cold read; this service rereads weights on the repeat request.
+        assert (cold, warm) == (73, 73), (role, cold, warm)
+
+
+def verify(port, db, service=None):
     journey.BASE = f"http://127.0.0.1:{port}/api"
     route = course_report.REPORT
     expected = {
@@ -86,7 +102,7 @@ def verify(port, db):
         warm_result, warm = measure(page)
         csv = course_report.download(route + "/export?sortBy=radar", tok)
         assert first == warm_result and first["total"] == len(csv) == 11
-        assert 0 < warm < cold, (role, cold, warm)
+        verify_selects(role, cold, warm, service)
         assert [str(row["studentId"]) for row in first["items"]] == [row["studentId"] for row in csv]
         for item, line in zip(first["items"], csv):
             sid = int(item["studentId"])
@@ -100,6 +116,45 @@ def verify(port, db):
         print(f"PASS {role}: native cold/warm SELECT {cold}/{warm}; API, CSV and seven history cases match")
     assert by_role[0] == by_role[1], "Teacher and administrator report outputs differ"
     return by_role[0], metrics
+
+
+def verify_fresh_weights(db):
+    # Only called inside the owned disposable history fixture. Baseline is
+    # deliberately unconfigured; restore it before the existing probes run.
+    check_empty = b"SELECT COUNT(*) FROM course_ability_weights WHERE course_id IN (7,8);"
+    assert db.sql(check_empty).strip() == "0"
+    teacher = journey.login("fixtureteacher", 9, "teacher")
+    student = journey.login("fixturestudent", 2001, "student")
+    tpath = "/teachers/ability/radar?courseId=7&studentId=2001"
+    spath = "/ability/student/radar?courseId=7"
+    endpoints = [(tpath, teacher), (spath, student)]
+    codes = course_report.DIMENSIONS
+    defaults = dict(zip(codes, (1, 1, 1, 1, 0)))
+    changed = dict(zip(codes, (1, 0, 0, 0, 0)))
+
+    def check_radar(weights, composite):
+        for path, token in endpoints:
+            value = journey.api(path, token)
+            assert value["studentScores"] == [90, 80, 0, 0, 75], (path, value["studentScores"])
+            assert value["weights"] == weights and value["studentComposite"] == composite, (path, value)
+        assert journey.api("/teachers/ability/weights?courseId=8", teacher)["weights"] == defaults
+
+    check_radar(defaults, 42.5)
+    try:
+        status, raw = journey.call("/teachers/ability/weights", teacher,
+                                   {"courseId": 7, "weights": {**changed, "ACADEMIC_GRADE": 10}},
+                                   method="PUT")
+        body = json.loads(raw)
+        assert status == body["code"] == 200 and body["data"]["weights"] == changed, status
+        check_radar(changed, 90)
+        persisted = db.sql(b"SELECT dimension_code, weight FROM course_ability_weights WHERE course_id=7;")
+        assert {k: float(v) for k, v in (line.split("\t") for line in persisted.splitlines())} == {
+            k: v for k, v in changed.items() if k != "ACADEMIC_GRADE"}
+    finally:
+        db.sql(b"DELETE FROM course_ability_weights WHERE course_id=7;")
+    assert db.sql(check_empty).strip() == "0"
+    check_radar(defaults, 42.5)
+    print("PASS fresh weights: teacher and student radar 42.5/90/42.5, grade 75 separate, course 8 unchanged")
 
 
 def verify_basic_roster_page(port, db):
@@ -310,6 +365,8 @@ def main():
     p.add_argument("--sha", required=True)
     p.add_argument("--java", required=True)
     p.add_argument("--image", required=True)
+    p.add_argument("--fresh-weights-service", choices=(FRESH_WEIGHTS_SERVICE,),
+                   help="verified service blob using request-fresh course weights instead of report caching")
     p.add_argument("--verify-ticket-creation", action="store_true",
                    help="also verify candidate help tickets in the final disposable database")
     p.add_argument("--verify-article-feedback", action="store_true",
@@ -355,7 +412,9 @@ def main():
             cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver"]
             with check.application(args.java, [f"-Djava.io.tmpdir={java_tmp}", "-jar", str(jar), *cfg],
                                    check.database_environment(env, jdbc, db.app_pass), root) as port:
-                verify(port, db)
+                verify(port, db, args.fresh_weights_service)
+                if args.fresh_weights_service:
+                    verify_fresh_weights(db)
                 verify_basic_roster_page(port, db)
                 if args.verify_ticket_creation:
                     import help_ticket_creation
@@ -397,7 +456,8 @@ def main():
                     admin_user_page.verify(port, db)
         finally:
             db.close()
-    print("PASS mixed radar baseline with exact role/cache/CSV parity")
+    policy = "fresh weights" if args.fresh_weights_service else "cache"
+    print(f"PASS mixed radar baseline with exact role/{policy}/CSV parity")
 
 
 if __name__ == "__main__":

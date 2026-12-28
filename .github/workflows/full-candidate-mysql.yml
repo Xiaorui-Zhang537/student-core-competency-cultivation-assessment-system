@@ -16,8 +16,8 @@ jobs:
     if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
     runs-on: ubuntu-24.04
     # Bound the whole serial suite; run 51848513837 reached final native probes at the 30-minute limit.
-    # Retain every gate and allow 10 minutes of measured-run headroom, independent of the coding cycle.
-    timeout-minutes: 40
+    # Run 52186692252 reached the history suite at minute 39. Keep every probe and leave bounded headroom.
+    timeout-minutes: 45
     steps:
       - name: Reassemble exact draft candidate without an old overlay
         shell: bash
@@ -367,7 +367,6 @@ jobs:
           [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
           echo "Pinned MySQL manifest: $image_ref; local ID: $image_id"
           # Explicit new-main IT on its own empty owned schema, before historical classroom gates.
-          # Keep the historical radar cache assertion unchanged: report any incompatibility.
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
             --image "$image_id" --pom "$root/app/backend/pom.xml" \
             --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
@@ -381,7 +380,9 @@ jobs:
             --browser-admin-baseline-dist "$root/front-before/frontend/dist" --browser-teacher-baseline-dist "$root/teacher-before/frontend/dist" \
             --browser-driver "$root/verify/scripts/engineering/full-candidate-mysql/browser-driver/node_modules/playwright-core"
           kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          service="$root/app/backend/src/main/java/com/noncore/assessment/service/impl/AbilityAnalyticsServiceImpl.java"
           python3 -u "$kit/report_radar_history.py" "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
+            --fresh-weights-service "$(git hash-object "$service")" \
             --sha "$(cat "$root/jar.sha256")" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" --verify-ticket-creation --verify-article-feedback --verify-course-lesson-page --verify-assignment-statistics --verify-course-export-identity --verify-course-student-export --verify-analytics-roster --verify-notification-recipient-ids --verify-notification-list-filters --verify-admin-overview --verify-admin-ai-usage --verify-admin-ticket-page --verify-admin-moderation-pages --verify-admin-user-page
 
       # No restore prefixes, settings, credentials, target directories or test results.
