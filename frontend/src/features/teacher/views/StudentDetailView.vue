@@ -1161,15 +1161,22 @@ function formatPercent(v: any): string {
   return String(Math.round(num * 10) / 10)
 }
 
+let activityReadVersion = 0
 async function fetchActivity() {
-  if (!studentId.value) return
+  const version = ++activityReadVersion
+  const sid = studentId.value
+  const courseId = courseContextId.value
+  const admin = isAdminView.value
+  if (!sid || !detailViewActive) return
+  const isCurrent = () => detailViewActive && version === activityReadVersion &&
+    sid === studentId.value && courseId === courseContextId.value && admin === isAdminView.value
   try {
-    if (isAdminView.value) {
-      const courseId = courseContextId.value ? String(courseContextId.value) : undefined
-      const detail: any = await adminApi.getStudentDetail(String(studentId.value), {
+    if (admin) {
+      const detail: any = await adminApi.getStudentDetail(sid, {
         courseId,
         eventLimit: 8
       })
+      if (!isCurrent()) return
       const data: any = detail?.data?.data ?? detail?.data ?? detail
       const rows = Array.isArray(data?.recentEvents) ? data.recentEvents : []
       recentEvents.value = rows
@@ -1198,14 +1205,15 @@ async function fetchActivity() {
       return
     }
 
-    const act = await teacherStudentApi.getStudentActivity(studentId.value, 7, 8)
+    const act = await teacherStudentApi.getStudentActivity(sid, 7, 8)
+    if (!isCurrent()) return
     recentLessons.value = (act as any)?.recentLessons || []
     recentEvents.value = (act as any)?.recentEvents || []
     if (!recentEvents.value?.length && recentLessons.value?.length) {
       recentEvents.value = recentLessons.value.map((r:any)=>({ eventType:'lesson', title:r.lessonTitle, courseId:r.courseId, courseTitle:r.courseTitle, occurredAt:r.studiedAt }))
     }
   } catch {
-    if (isAdminView.value) {
+    if (admin && isCurrent()) {
       const fromGrades = (grades.value || [])
         .filter((g: any) => g?.gradedAt)
         .map((g: any) => ({
@@ -1226,27 +1234,25 @@ function currentRadarCourseId() {
 }
 
 let radarReadVersion = 0
-async function fetchAbilityRadar(deferredFallback = false) {
+async function fetchAbilityRadar() {
   const version = ++radarReadVersion
   const sid = studentId.value
+  const admin = isAdminView.value
+  const courseId = currentRadarCourseId()
+  if (!sid || !courseId || !detailViewActive) return
   try {
-    // 优先按课程上下文拉取；管理员模式必须带 courseId，避免后端 500。
-    const courseId = currentRadarCourseId()
-    if (!studentId.value) return
     let resp: any = null
-    if (isAdminView.value) {
-      if (!courseId) return
+    if (admin) {
       // 与“数据分析”页保持一致：不强行限定日期窗口，避免把班级/学生四维数据过滤掉
       resp = await adminApi.getAbilityRadar({
-        studentId: String(studentId.value),
+        studentId: sid,
         courseId,
       } as any)
     } else {
-      if (!courseId) return
-      resp = await teacherApi.getAbilityRadar({ courseId, studentId: String(studentId.value) })
+      resp = await teacherApi.getAbilityRadar({ courseId, studentId: sid })
     }
-    if (deferredFallback && (!detailViewActive || version !== radarReadVersion ||
-        sid !== studentId.value || courseId !== currentRadarCourseId())) return
+    if (!detailViewActive || version !== radarReadVersion || sid !== studentId.value ||
+        admin !== isAdminView.value || courseId !== currentRadarCourseId()) return
     const data: any = (resp as any)?.data?.data ?? (resp as any)?.data ?? resp
     const dims: string[] = data.dimensions || []
     const nextIndicators = dims.map((name:string) => ({ name, max: 100 }))
@@ -1415,7 +1421,7 @@ onMounted(async () => {
                 studentCourses.value = await teacherStudentApi.getStudentCourses(sid)
                 // 已在下拉框选课时，onCourseChange 已发起该课程的读取。
                 if (radarNeedsCourseList && detailViewActive && studentId.value === sid && !selectedCourseId.value) {
-                  void fetchAbilityRadar(true)
+                  void fetchAbilityRadar()
                 }
               }
             } catch {}
