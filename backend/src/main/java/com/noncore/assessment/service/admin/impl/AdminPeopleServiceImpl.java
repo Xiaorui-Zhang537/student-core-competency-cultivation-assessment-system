@@ -65,16 +65,14 @@ public class AdminPeopleServiceImpl implements AdminPeopleService {
         if (u == null || u.isDeleted()) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         if (!"teacher".equalsIgnoreCase(u.getRole())) throw new BusinessException(ErrorCode.INVALID_PARAMETER, "该用户不是教师");
 
-        Long courses = adminPeopleMapper.countCoursesByTeacher(teacherId);
-        Long assignments = adminPeopleMapper.countAssignmentsByTeacher(teacherId);
-        Long activeEnrollments = adminPeopleMapper.countActiveEnrollmentsForTeacher(teacherId);
+        var counts = adminPeopleMapper.getTeacherCounts(teacherId);
 
         u.setPassword(null);
         return AdminTeacherDetailResponse.builder()
                 .teacher(u)
-                .courses(courses == null ? 0L : courses)
-                .assignments(assignments == null ? 0L : assignments)
-                .activeEnrollments(activeEnrollments == null ? 0L : activeEnrollments)
+                .courses(counts.courses())
+                .assignments(counts.assignments())
+                .activeEnrollments(counts.activeEnrollments())
                 .build();
     }
 }
