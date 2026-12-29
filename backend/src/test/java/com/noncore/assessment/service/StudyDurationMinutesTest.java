@@ -65,7 +65,7 @@ class StudyDurationMinutesTest {
         var service = new TeacherStudentServiceImpl(null, enrollments, null, courseMapper, progress,
                 null, stub(SubmissionMapper.class, (m, a) -> List.of()),
                 stub(AiConversationService.class, (m, a) -> null),
-                stub(CommunityService.class, (m, a) -> null), null);
+                stub(CommunityService.class, (m, a) -> null), null, null);
         var data = service.getStudentActivity(9L, 7L, 30, 5);
         assertEquals(59L, data.getWeeklyStudyMinutes());
         assertTrue(data.getRecentEvents().isEmpty());

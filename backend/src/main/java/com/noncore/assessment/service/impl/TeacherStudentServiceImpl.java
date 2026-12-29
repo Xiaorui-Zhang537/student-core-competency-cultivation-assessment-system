@@ -13,6 +13,7 @@ import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.EnrollmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.mapper.TeacherProfileRankMapper;
 import com.noncore.assessment.mapper.projection.CourseStudentAverage;
 import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.SubmissionMapper;
@@ -43,6 +44,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
 
     private final UserMapper userMapper;
     private final GradeMapper gradeMapper;
+    private final TeacherProfileRankMapper profileRankMapper;
     private final CourseMapper courseMapper;
     private final EnrollmentMapper enrollmentMapper;
     private final LessonProgressMapper lessonProgressMapper;
@@ -61,9 +63,11 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                                      SubmissionMapper submissionMapper,
                                      com.noncore.assessment.service.AiConversationService aiConversationService,
                                      com.noncore.assessment.service.CommunityService communityService,
-                                     AbilityAnalyticsService abilityAnalyticsService) {
+                                     AbilityAnalyticsService abilityAnalyticsService,
+                                     TeacherProfileRankMapper profileRankMapper) {
         this.userMapper = userMapper;
         this.gradeMapper = gradeMapper;
+        this.profileRankMapper = profileRankMapper;
         this.courseMapper = courseMapper;
         this.enrollmentMapper = enrollmentMapper;
         this.lessonProgressMapper = lessonProgressMapper;
@@ -100,16 +104,10 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         Integer rank = null;
         Double percentile = null;
         if (avg != null) {
-            java.util.Set<Long> peerStudentIds = collectActiveStudentIdsByTeacher(teacherId);
-            peerStudentIds.add(studentId);
-
+            // 单独读取排名快照；档案显示的目标均分仍以上面的首次读取为准。
             int higherCount = 0;
             int totalRanked = 0;
-            for (Long peerStudentId : peerStudentIds) {
-                if (peerStudentId == null) {
-                    continue;
-                }
-                BigDecimal peerAverage = gradeMapper.calculateAverageScore(peerStudentId);
+            for (BigDecimal peerAverage : profileRankMapper.selectAverages(teacherId, studentId)) {
                 if (peerAverage != null) {
                     totalRanked++;
                     if (peerAverage.compareTo(avg) > 0) {
@@ -659,24 +657,6 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         } catch (Exception ignore) {}
 
         return list;
-    }
-
-    private java.util.Set<Long> collectActiveStudentIdsByTeacher(Long teacherId) {
-        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
-        List<Long> teacherCourseIds = courseMapper.selectCourseIdsByTeacherId(teacherId);
-        if (teacherCourseIds == null || teacherCourseIds.isEmpty()) {
-            return ids;
-        }
-        for (Long courseId : teacherCourseIds) {
-            if (courseId == null) {
-                continue;
-            }
-            List<Long> studentIds = enrollmentMapper.findActiveStudentIdsByCourse(courseId);
-            if (studentIds != null) {
-                ids.addAll(studentIds);
-            }
-        }
-        return ids;
     }
 
     private static double round2(double value) {
