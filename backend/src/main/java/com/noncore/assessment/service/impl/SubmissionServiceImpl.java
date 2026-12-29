@@ -18,6 +18,7 @@ import com.noncore.assessment.dto.request.SubmissionRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -179,38 +180,58 @@ public class SubmissionServiceImpl implements SubmissionService {
 
     private void persistSubmission(Submission submission, boolean isNewSubmission,
                                    boolean draftPromotion, boolean attachmentUpdated) {
-        boolean firstFormalSubmission = isNewSubmission;
+        if (isNewSubmission) {
+            // 计数更新同时锁住作业。并发首次交卷发生冲突时，整个事务连同计数回滚。
+            countFirstSubmission(submission.getAssignmentId());
+            Submission created;
+            try {
+                submissionMapper.insertSubmission(submission);
+                return;
+            } catch (DuplicateKeyException conflict) {
+                // 仅在唯一键冲突后做当前读，避免对尚不存在的提交加间隙锁。
+                created = submissionMapper.lockByAssignmentAndStudent(submission.getAssignmentId(), submission.getStudentId());
+                if (created == null) throw conflict;
+                // 自动保存先落库时沿用草稿 ID，不能覆盖其他请求已经交出的正式版本。
+                if (!isUnsubmittedDraft(created)) {
+                    throw new BusinessException(ErrorCode.ASSIGNMENT_ALREADY_SUBMITTED);
+                }
+            }
+            submission.setId(created.getId());
+            submission.setCreatedAt(created.getCreatedAt());
+            updateLockedSubmission(submission, created, attachmentUpdated);
+            return;
+        }
         if (draftPromotion) {
             // 先锁作业、再锁提交记录。使用当前读，避免重叠请求重复把同一份草稿算作首次提交。
             if (assignmentMapper.lockAssignmentById(submission.getAssignmentId()) == null) {
                 throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
             }
         }
-        if (!isNewSubmission) {
-            // 重交复用同一行，必须在获取行锁后从最新版本递增，不能复用请求开始时的计数。
-            Submission current = submissionMapper.selectSubmissionStateForUpdate(submission.getId());
-            if (current == null) {
-                throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
-            }
-            firstFormalSubmission = draftPromotion && isUnsubmittedDraft(current);
-            int attempts = current.getSubmissionCount() == null ? 0 : current.getSubmissionCount();
-            submission.setSubmissionCount(Math.incrementExact(attempts));
-            submission.setSubmittedAt(LocalDateTime.now());
-            submission.setUpdatedAt(submission.getSubmittedAt());
-            if (!attachmentUpdated) {
-                submission.setFileName(current.getFileName());
-                submission.setFilePath(current.getFilePath());
-            }
+        // 重交复用同一行，必须在获取行锁后从最新版本递增。
+        Submission current = submissionMapper.selectSubmissionStateForUpdate(submission.getId());
+        if (current == null) throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
+        if (draftPromotion && isUnsubmittedDraft(current)) {
+            countFirstSubmission(submission.getAssignmentId());
         }
-        if (firstFormalSubmission) {
-            // 首次正式提交计一次，即使此前有草稿；事务失败时记录和计数一并回滚。
-            assignmentMapper.updateSubmissionCount(submission.getAssignmentId(), 1);
+        updateLockedSubmission(submission, current, attachmentUpdated);
+    }
+
+    private void countFirstSubmission(Long assignmentId) {
+        if (assignmentMapper.updateSubmissionCount(assignmentId, 1) != 1) {
+            throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
         }
-        if (isNewSubmission) {
-            submissionMapper.insertSubmission(submission);
-        } else {
-            submissionMapper.updateSubmission(submission);
+    }
+
+    private void updateLockedSubmission(Submission submission, Submission current, boolean attachmentUpdated) {
+        int attempts = current.getSubmissionCount() == null ? 0 : current.getSubmissionCount();
+        submission.setSubmissionCount(Math.incrementExact(attempts));
+        submission.setSubmittedAt(LocalDateTime.now());
+        submission.setUpdatedAt(submission.getSubmittedAt());
+        if (!attachmentUpdated) {
+            submission.setFileName(current.getFileName());
+            submission.setFilePath(current.getFilePath());
         }
+        submissionMapper.updateSubmission(submission);
     }
 
     @Override
@@ -250,7 +271,10 @@ public class SubmissionServiceImpl implements SubmissionService {
         }
 
         if (existingSubmission == null) {
-            // 创建新草稿
+            // 与首次交卷统一锁顺序，迟到的自动保存不能覆盖已提交的内容或另一份草稿。
+            if (assignmentMapper.lockAssignmentById(assignmentId) == null) {
+                throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
+            }
             submission = new Submission();
             submission.setAssignmentId(assignmentId);
             submission.setStudentId(studentId);
@@ -259,7 +283,12 @@ public class SubmissionServiceImpl implements SubmissionService {
             submission.setSubmissionCount(0);
             submission.setCreatedAt(LocalDateTime.now());
             submission.setUpdatedAt(LocalDateTime.now());
-            submissionMapper.insertSubmission(submission);
+            try {
+                submissionMapper.insertSubmission(submission);
+            } catch (DuplicateKeyException conflict) {
+                if (submissionMapper.lockByAssignmentAndStudent(assignmentId, studentId) == null) throw conflict;
+                throw new BusinessException(ErrorCode.OPERATION_FAILED, "提交已更新，请刷新后再保存草稿");
+            }
         } else {
             // 更新现有草稿
             submission = existingSubmission;

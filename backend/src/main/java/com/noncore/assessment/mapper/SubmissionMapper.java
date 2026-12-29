@@ -4,6 +4,7 @@ import com.noncore.assessment.entity.Submission;
 import com.noncore.assessment.mapper.projection.AssignmentSubmissionCounts;
 import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.ResultMap;
 import org.apache.ibatis.annotations.Select;
@@ -40,6 +41,17 @@ public interface SubmissionMapper {
             """)
     @ResultMap("SubmissionResultMap")
     Submission selectSubmissionStateForUpdate(@Param("id") Long id);
+
+    // 唯一键冲突后读取并发写入的记录，不复用事务快照。
+    @Select("""
+            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path, created_at
+            FROM submissions
+            WHERE assignment_id = #{assignmentId} AND student_id = #{studentId}
+            FOR UPDATE
+            """)
+    @ResultMap("SubmissionResultMap")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    Submission lockByAssignmentAndStudent(@Param("assignmentId") Long assignmentId, @Param("studentId") Long studentId);
 
     /**
      * 更新提交记录
