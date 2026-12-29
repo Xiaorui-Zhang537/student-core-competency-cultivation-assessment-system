@@ -1,0 +1,256 @@
+diff --git a/frontend/src/shared/utils/exporters.ts b/frontend/src/shared/utils/exporters.ts
+index 4c667d63..070c62f8 100644
+--- a/frontend/src/shared/utils/exporters.ts
++++ b/frontend/src/shared/utils/exporters.ts
+@@ -76,159 +76,110 @@ export const EXPORT_THEME_CSS = `
+   [data-export-root="1"] .h-full[data-gradient="dimension"] { background: linear-gradient(90deg, #60a5fa, #3b82f6) !important; background-color:#60a5fa !important; }
+ `
+ 
+-export async function exportNodeAsPng(node: HTMLElement, fileBase: string) {
+-  await ensureExportLibs()
+-  const canvas = await (html2canvasLoader as Html2CanvasFn)(node, {
+-    backgroundColor: '#ffffff',
+-    scale: 2,
+-    useCORS: true,
+-    logging: false,
+-    onclone: (doc: Document) => {
+-      try {
+-        const style = doc.createElement('style')
+-        style.setAttribute('data-export-fallback', 'oklch')
+-        style.innerHTML = EXPORT_FALLBACK_STYLE + EXPORT_THEME_CSS
+-        doc.head.appendChild(style)
+-        const root = doc.querySelector('[data-export-root="1"]') as HTMLElement | null
+-        if (root) root.setAttribute('data-export-skin', 'history-v1')
+-        // 移除内联样式中的 oklch/oklab/color-mix，修正 SVG 颜色属性
+-        const fixColor = (s: string) => s
+-          .replace(/color-mix\([^)]*\)/gi, '#111827')
+-          .replace(/oklch\([^)]*\)/gi, '#111827')
+-          .replace(/oklab\([^)]*\)/gi, '#111827')
+-        ;(doc.querySelectorAll('*') as NodeListOf<HTMLElement>).forEach(el => {
+-          const st = el.getAttribute('style')
+-          if (st && (/oklch|oklab|color-mix/i.test(st))) el.setAttribute('style', fixColor(st))
+-        })
+-        ;(['fill','stroke','stop-color'] as const).forEach(attr => {
+-          (doc.querySelectorAll(`svg *[${attr}]`) as NodeListOf<HTMLElement>).forEach(el => {
+-            const v = el.getAttribute(attr) || ''
+-            if (/oklch|oklab|color-mix|var\(/i.test(v)) el.setAttribute(attr, '#111827')
+-          })
+-        })
+-        // 统一为未标注的进度条填充维度色（overall 已由 data-gradient 覆盖）
+-        const fills = doc.querySelectorAll('[data-export-root="1"] .h-2 > div, [data-export-root="1"] .export-bar > div, [data-export-root="1"] .h-2 div.h-full') as NodeListOf<HTMLElement>
+-        fills.forEach(f => {
+-          const st = f.getAttribute('style') || ''
+-          const hasWidth = /width\s*:\s*\d/.test(st)
+-          if (!hasWidth) return
+-          const mark = (f.getAttribute('data-gradient') || '').toLowerCase()
+-          if (mark === 'overall') {
+-            f.style.backgroundColor = '#10b981'
+-            return
+-          }
+-          f.style.backgroundColor = '#60a5fa'
+-        })
+-      } catch {}
++// html2canvas 1.x does not parse modern computed colors. Resolve just those
++// colors to sRGB inside the private render document, never the live report.
++function prepareExportClone(doc: Document, root: HTMLElement) {
++  const sheet = doc.createElement('style')
++  sheet.textContent = EXPORT_FALLBACK_STYLE + EXPORT_THEME_CSS
++  doc.head.appendChild(sheet)
++  root.setAttribute('data-export-skin', 'history-v1')
++  applyExportGradientsInline(root)
++
++  const properties = [
++    'background-color', 'color', 'border-top-color', 'border-right-color',
++    'border-bottom-color', 'border-left-color', 'text-decoration-color',
++    '-webkit-text-stroke-color', 'box-shadow', 'text-shadow', 'fill', 'stroke', 'stop-color'
++  ]
++  const probe = doc.createElement('canvas')
++  probe.width = probe.height = 1
++  const ctx = probe.getContext('2d', { willReadFrequently: true })
++  if (!ctx) throw new Error('Canvas 2D is required for report export')
++  const cache = new Map<string, string>()
++  // Computed styles resolve variables and color-mix to concrete colors;
++  // a shadow can contain more than one color and retains its offsets/blur.
++  const modernColor = /\b(?:oklab|oklch|lab|lch|color|hwb)\([^()]*\)/gi
++  const toRgb = (color: string) => {
++    const saved = cache.get(color)
++    if (saved) return saved
++    ctx.clearRect(0, 0, 1, 1)
++    // Invalid assignments silently retain the previous fillStyle. Test both
++    // sentinels to distinguish a real match from an unsupported color.
++    ctx.fillStyle = '#010203'
++    ctx.fillStyle = color
++    if (ctx.fillStyle === '#010203') {
++      ctx.fillStyle = '#040506'
++      ctx.fillStyle = color
++      if (ctx.fillStyle === '#040506') throw new Error('Unsupported export color')
+     }
++    ctx.fillRect(0, 0, 1, 1)
++    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
++    const rgb = `rgba(${r},${g},${b},${a / 255})`
++    cache.set(color, rgb)
++    return rgb
++  }
++  // The library also reads the document and body backgrounds before the root.
++  const nodes = [doc.documentElement, doc.body, root, ...root.querySelectorAll<HTMLElement | SVGElement>('*')]
++  for (const el of nodes) {
++    if (!el.style) continue
++    const style = doc.defaultView!.getComputedStyle(el)
++    for (const property of properties) {
++      const value = style.getPropertyValue(property)
++      const compatible = value.replace(modernColor, toRgb)
++      if (compatible !== value) el.style.setProperty(property, compatible, 'important')
++    }
++  }
++  // Keep the original progress-fill fallback for unlabelled legacy reports.
++  root.querySelectorAll<HTMLElement>('.h-2 > div, .export-bar > div, .h-2 div.h-full').forEach(fill => {
++    if (/^\d/.test(fill.style.width)) fill.style.backgroundColor = fill.dataset.gradient === 'overall' ? '#10b981' : '#60a5fa'
+   })
+-  const url = canvas.toDataURL('image/png')
++}
++
++async function renderExport(node: HTMLElement) {
++  await ensureExportLibs()
++  const clone: { frame?: Element | null } = {}
++  try {
++    return await html2canvasLoader!(node, {
++      backgroundColor: '#ffffff', scale: 2, useCORS: true, logging: false,
++      onclone(doc: Document, clonedRoot: HTMLElement) {
++        clone.frame = doc.defaultView?.frameElement
++        prepareExportClone(doc, clonedRoot)
++      }
++    })
++  } finally {
++    // html2canvas normally detaches this iframe on success, but not after
++    // parsing/rendering throws. Only remove the frame from this invocation.
++    clone.frame?.remove()
++  }
++}
++
++export async function exportNodeAsPng(node: HTMLElement, fileBase: string) {
++  const canvas = await renderExport(node)
+   const a = document.createElement('a')
+-  a.href = url
++  a.href = canvas.toDataURL('image/png')
+   a.download = `${fileBase}.png`
+   a.click()
+ }
+ 
+-export async function exportNodeAsPdf(node: HTMLElement, fileBase: string) {
+-  await ensureExportLibs()
+-  const canvas = await (html2canvasLoader as Html2CanvasFn)(node, {
+-    backgroundColor: '#ffffff',
+-    scale: 2,
+-    useCORS: true,
+-    logging: false,
+-    onclone: (doc: Document) => {
+-      try {
+-        const style = doc.createElement('style')
+-        style.setAttribute('data-export-fallback', 'oklch')
+-        style.innerHTML = EXPORT_FALLBACK_STYLE + EXPORT_THEME_CSS
+-        doc.head.appendChild(style)
+-        const root = doc.querySelector('[data-export-root="1"]') as HTMLElement | null
+-        if (root) root.setAttribute('data-export-skin', 'history-v1')
+-        // 移除内联样式中的 oklch/oklab/color-mix，修正 SVG 颜色属性
+-        const fixColor = (s: string) => s
+-          .replace(/color-mix\([^)]*\)/gi, '#111827')
+-          .replace(/oklch\([^)]*\)/gi, '#111827')
+-          .replace(/oklab\([^)]*\)/gi, '#111827')
+-        ;(doc.querySelectorAll('*') as NodeListOf<HTMLElement>).forEach(el => {
+-          const st = el.getAttribute('style')
+-          if (st && (/oklch|oklab|color-mix/i.test(st))) el.setAttribute('style', fixColor(st))
+-        })
+-        ;(['fill','stroke','stop-color'] as const).forEach(attr => {
+-          (doc.querySelectorAll(`svg *[${attr}]`) as NodeListOf<HTMLElement>).forEach(el => {
+-            const v = el.getAttribute(attr) || ''
+-            if (/oklch|oklab|color-mix|var\(/i.test(v)) el.setAttribute(attr, '#111827')
+-          })
+-        })
+-        const fills = doc.querySelectorAll('[data-export-root="1"] .h-2 > div, [data-export-root="1"] .export-bar > div, [data-export-root="1"] .h-2 div.h-full') as NodeListOf<HTMLElement>
+-        fills.forEach(f => {
+-          const st = f.getAttribute('style') || ''
+-          const hasWidth = /width\s*:\s*\d/.test(st)
+-          if (!hasWidth) return
+-          const mark = (f.getAttribute('data-gradient') || '').toLowerCase()
+-          if (mark === 'overall') {
+-            f.style.backgroundColor = '#10b981'
+-            return
+-          }
+-          f.style.backgroundColor = '#60a5fa'
+-        })
+-      } catch {}
+-    }
++async function createExportPdf(node: HTMLElement) {
++  const canvas = await renderExport(node)
++  const JsPdf = jsPdfCtor!
++  const pdf = new JsPdf({
++    orientation: canvas.width > canvas.height ? 'landscape' : 'portrait',
++    unit: 'px', format: [canvas.width, canvas.height], compress: true
+   })
+-  const JsPdf = jsPdfCtor as JsPdfCtor
+-  const pdf = new JsPdf({ orientation: 'p', unit: 'px', format: [canvas.width, canvas.height], compress: true })
+-  pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, canvas.width, canvas.height, undefined, 'FAST')
++  const page = pdf.internal.pageSize
++  const fit = Math.min(page.getWidth() / canvas.width, page.getHeight() / canvas.height)
++  pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, canvas.width * fit, canvas.height * fit, undefined, 'FAST')
++  return pdf
++}
++
++export async function exportNodeAsPdf(node: HTMLElement, fileBase: string) {
++  const pdf = await createExportPdf(node)
+   pdf.save(`${fileBase}.pdf`)
+ }
+ 
+-// 与 exportNodeAsPdf 逻辑一致，但返回 Blob（用于打包到ZIP等场景）
+ export async function exportNodeAsPdfBlob(node: HTMLElement): Promise<Blob> {
+-  await ensureExportLibs()
+-  const canvas = await (html2canvasLoader as Html2CanvasFn)(node, {
+-    backgroundColor: '#ffffff',
+-    scale: 2,
+-    useCORS: true,
+-    logging: false,
+-    onclone: (doc: Document) => {
+-      try {
+-        const style = doc.createElement('style')
+-        style.setAttribute('data-export-fallback', 'oklch')
+-        style.innerHTML = EXPORT_FALLBACK_STYLE + EXPORT_THEME_CSS
+-        doc.head.appendChild(style)
+-        const root = doc.querySelector('[data-export-root="1"]') as HTMLElement | null
+-        if (root) root.setAttribute('data-export-skin', 'history-v1')
+-        const fixColor = (s: string) => s
+-          .replace(/color-mix\([^)]*\)/gi, '#111827')
+-          .replace(/oklch\([^)]*\)/gi, '#111827')
+-          .replace(/oklab\([^)]*\)/gi, '#111827')
+-        ;(doc.querySelectorAll('*') as NodeListOf<HTMLElement>).forEach(el => {
+-          const st = el.getAttribute('style')
+-          if (st && (/oklch|oklab|color-mix/i.test(st))) el.setAttribute('style', fixColor(st))
+-        })
+-        ;(['fill','stroke','stop-color'] as const).forEach(attr => {
+-          (doc.querySelectorAll(`svg *[${attr}]`) as NodeListOf<HTMLElement>).forEach(el => {
+-            const v = el.getAttribute(attr) || ''
+-            if (/oklch|oklab|color-mix|var\(/i.test(v)) el.setAttribute(attr, '#111827')
+-          })
+-        })
+-        const fills = doc.querySelectorAll('[data-export-root="1"] .h-2 > div, [data-export-root="1"] .export-bar > div, [data-export-root="1"] .h-2 div.h-full') as NodeListOf<HTMLElement>
+-        fills.forEach(f => {
+-          const st = f.getAttribute('style') || ''
+-          const hasWidth = /width\s*:\s*\d/.test(st)
+-          if (!hasWidth) return
+-          const mark = (f.getAttribute('data-gradient') || '').toLowerCase()
+-          if (mark === 'overall') {
+-            f.style.backgroundColor = '#10b981'
+-            return
+-          }
+-          f.style.backgroundColor = '#60a5fa'
+-        })
+-      } catch {}
+-    }
+-  })
+-  const JsPdf = jsPdfCtor as JsPdfCtor
+-  const pdf = new JsPdf({ orientation: 'p', unit: 'px', format: [canvas.width, canvas.height], compress: true })
+-  pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, canvas.width, canvas.height, undefined, 'FAST')
+-  return pdf.output('blob')
++  return (await createExportPdf(node)).output('blob')
+ }
+ 
+ export function applyExportGradientsInline(el: HTMLElement) {
