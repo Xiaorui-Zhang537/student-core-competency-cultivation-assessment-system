@@ -1825,7 +1825,8 @@ onMounted(() => {
     const candidate = sectionFromQuery || sectionFromHash
     const allowed = new Set(['faq','articles','guide','support','feedback','articleDetail'])
     if (candidate && allowed.has(candidate)) {
-      activeSection.value = candidate
+      // The section URL has no article slug; a reload starts with an empty detail store.
+      activeSection.value = candidate === 'articleDetail' && !helpStore.article ? 'articles' : candidate
     }
   } catch {}
   focusTicketFromRoute().catch(() => {})
