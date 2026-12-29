@@ -31,13 +31,13 @@ jobs:
           git -C "$root/git" init -q
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
-          previous_main=62f9632bc36059fb2ca1052c59e3fdac93830791
-          active_main=d9b2449b4922fe12b0bf203662ae8b4d06bd170a
+          previous_main=d9b2449b4922fe12b0bf203662ae8b4d06bd170a
+          active_main=ffce5af22f1422e205ca1027818a445e82e51c8a
           baseline=$active_main
-          expected_baseline_tree=e28988c4c1c27361b044eb030b68edbc876fdb25
-          previous_product=9b69c6085d71547ec6a6b359843b8274f06ab508
-          candidate=74b88cab11f64ea4059065497b7c67f0acf45ecf
-          expected_candidate_tree=168a9e97bbae8326e870cc12665bee82c2ad2ede
+          expected_baseline_tree=35dd4361ab279ece3ddb5f95d304ceb154e11686
+          previous_product=e62713370a3a74802fdba59b108f7eb051e68e2b
+          candidate=cee5fa026468b37083a0f86037e7f4172e80dbe2
+          expected_candidate_tree=c4dc646bf2a6f4e8962a311f6e8a1b227d05d928
           git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$previous_main" "$active_main" "$previous_product" "$candidate"
           test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
           test "$(git -C "$root/git" rev-parse "$candidate^{tree}")" = "$expected_candidate_tree"
@@ -53,10 +53,10 @@ jobs:
           import pathlib, sys
           paths = lambda path: set(pathlib.Path(path).read_bytes().split(b'\0')) - {b''}
           protected, changed, allchanges, mainchanges, oldopt = map(paths, sys.argv[1:])
-          assert len(protected) == 175 and not protected & allchanges
-          assert changed == mainchanges and len(changed) == 3
-          assert allchanges == oldopt and len(oldopt) == 40
-          print("PASS exact 175 user paths; three new main paths unchanged; prior 40 optimization paths preserved")
+          assert len(protected) == 176 and not protected & allchanges
+          assert changed == mainchanges and len(changed) == 2
+          assert allchanges == oldopt and len(oldopt) == 51
+          print("PASS exact 176 user paths; two new main paths unchanged; prior 51 optimization paths preserved")
           PY
           git -C "$root/git" archive "$baseline" backend scripts/backend | tar -x -C "$root/old"
           git -C "$root/git" archive "$candidate" backend scripts/backend | tar -x -C "$root/app"
