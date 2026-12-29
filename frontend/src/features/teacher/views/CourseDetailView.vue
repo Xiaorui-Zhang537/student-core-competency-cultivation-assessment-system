@@ -685,19 +685,40 @@ onMounted(async () => {
   if (unmounted) return;
   await refreshVideos();
   if (unmounted) return;
-  await loadLessons('mount');
+  // 手动刷新已成功则复用；尚在读取时先加载绑定，若该请求失败再补一次首屏读取。
+  if (lessonReadState === 'loading') initialLessonFallback = true;
+  else if (lessonReadState === 'idle') await reloadLessons();
   if (unmounted) return;
   await reloadAssignments();
   if (unmounted) return;
   await reloadChapters();
 });
 
-const reloadLessons = () => loadLessons('reload');
-const loadLessons = async (source: 'mount' | 'reload') => {
+let lessonReadVersion = 0;
+let lessonReadState: 'idle' | 'loading' | 'ready' = 'idle';
+let initialLessonFallback = false;
+const reloadLessons = async (): Promise<void> => {
   const courseId = getCourseId();
-  if (!courseId) return;
-  const res: any = await lessonApi.getLessonsByCourse(courseId);
-  if (source === 'mount' && unmounted) return;
+  if (!courseId || unmounted) return;
+  const version = ++lessonReadVersion;
+  lessonReadState = 'loading';
+  const isCurrent = () => !unmounted && getCourseId() === courseId && version === lessonReadVersion;
+  let res: any;
+  try {
+    res = await lessonApi.getLessonsByCourse(courseId);
+  } catch (error) {
+    if (!isCurrent()) return;
+    lessonReadState = 'idle';
+    if (initialLessonFallback) {
+      initialLessonFallback = false;
+      return reloadLessons();
+    }
+    throw error;
+  }
+  // 只用最新列表创建可编辑行并读取资料，避免旧刷新覆盖当前课节。
+  if (!isCurrent()) return;
+  lessonReadState = 'ready';
+  initialLessonFallback = false;
   const arr = (res?.data || res || []) as any[];
   lessons.value = arr.map((x: any) => ({
     ...x,
