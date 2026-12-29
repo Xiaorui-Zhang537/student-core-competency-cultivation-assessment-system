@@ -923,21 +923,34 @@ function renderGradesSectionsHtml(allGrades: any[]) {
   return chunks.join('\n')
 }
 
+// 切换后即使回到相同的筛选条件，也不能让先前点击触发下载。
+let reportVersion = 0
+watch([resolvedStudentId, selectedCourseId, courseContextId, behaviorRange, isAdminView], () => {
+  reportVersion++
+  exportingReport.value = false
+}, { flush: 'sync' })
+
 async function exportReportPdf() {
   if (exportingReport.value) return
   const sid = studentId.value || resolvedStudentId.value
   if (!sid) return
 
+  const courseId = selectedCourseId.value || undefined
+  const version = ++reportVersion
+  const isCurrent = () => detailViewActive && version === reportVersion
+  let iframe: HTMLIFrameElement | undefined
   exportingReport.value = true
   try {
     await ensureReportExportLibs()
-    const courseId = selectedCourseId.value || undefined
+    if (!isCurrent()) return
     // 拉取全部成绩（不受分页影响）
     const allResp: any = await gradeApi.getGradesByStudent(String(sid), { page: 1, size: 10000, courseId })
+    if (!isCurrent()) return
+    const reportStudentName = displayStudentName.value
     const allGrades: any[] = (allResp as any)?.items || (allResp as any)?.content || []
 
     // 用 iframe 构造“纯白、无主题CSS”的导出 DOM，彻底避开 oklab/oklch/color-mix
-    const iframe = document.createElement('iframe')
+    iframe = document.createElement('iframe')
     iframe.style.position = 'fixed'
     iframe.style.left = '-100000px'
     iframe.style.top = '0'
@@ -1018,7 +1031,7 @@ async function exportReportPdf() {
         </head>
         <body>
           <div class="header export-section" id="export-header">
-            <h1>${escapeHtml(safeFilename(displayStudentName.value || `Student ${sid}`))} · ${escapeHtml(t('teacher.studentDetail.actions.exportReport') as any || '导出报告')}</h1>
+            <h1>${escapeHtml(safeFilename(reportStudentName || `Student ${sid}`))} · ${escapeHtml(t('teacher.studentDetail.actions.exportReport') as any || '导出报告')}</h1>
             <div class="meta">${escapeHtml(new Date().toLocaleString())}${courseId ? ` · courseId: ${escapeHtml(courseId)}` : ''}</div>
           </div>
           <div class="divider" style="height: 10px;"></div>
@@ -1061,6 +1074,7 @@ async function exportReportPdf() {
     for (let i = 0; i < sections.length; i++) {
       const el = sections[i]
       const canvas = await renderElementToCanvas(el, { sanitizeThemeColors: false })
+      if (!isCurrent()) return
       const imgH = (canvas.height * innerW) / canvas.width
 
       // 超过一页：单独切片
@@ -1085,13 +1099,12 @@ async function exportReportPdf() {
       cursorY += imgH + gap
     }
 
-    const name = safeFilename(displayStudentName.value || `student_${sid}`)
-    pdf.save(`${name}_report.pdf`)
-    try { document.body.removeChild(iframe) } catch {}
+    pdf.save(`${safeFilename(reportStudentName || `student_${sid}`)}_report.pdf`)
   } catch (e: any) {
-    uiStore.showNotification({ type: 'error', title: (t('shared.common.tip') as any) || '提示', message: e?.message || '导出失败' })
+    if (isCurrent()) uiStore.showNotification({ type: 'error', title: (t('shared.common.tip') as any) || '提示', message: e?.message || '导出失败' })
   } finally {
-    exportingReport.value = false
+    iframe?.remove()
+    if (isCurrent()) exportingReport.value = false
   }
 }
 
