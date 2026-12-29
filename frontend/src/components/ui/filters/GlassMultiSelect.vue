@@ -96,8 +96,26 @@ const checkedMap = computed(() => {
   return m
 })
 
+// 多选时复用索引；字符串/数字代表同一键时仍取原列表中第一个选项。
+const optionsByKey = computed(() => {
+  const byKey = new Map<string, Option>()
+  for (const option of props.options) {
+    const key = String(option.value)
+    if (!byKey.has(key)) byKey.set(key, option)
+  }
+  return byKey
+})
+
 const displayValues = computed(() => {
-  return props.modelValue.map(v => ({ value: v, label: props.options.find(o => String(o.value)===String(v))?.label || String(v) }))
+  const values = props.modelValue
+  // 空选和单选不构建整页索引，单选仍可在首次命中时停止。
+  return values.map(value => {
+    const key = String(value)
+    const option = values.length === 1
+      ? props.options.find(o => String(o.value) === key)
+      : optionsByKey.value.get(key)
+    return { value, label: option?.label || key }
+  })
 })
 
 function computePos() {
