@@ -393,7 +393,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
@@ -425,8 +425,17 @@ function tf(key: string, fallback: string): string {
 }
 const loading = ref(false)
 const error = ref<string | null>(null)
-const insight = ref<BehaviorInsightResponse | null>(null)
-const lastLoadKey = ref('')
+// 缓存按请求窗口匹配，不能按报告自身窗口匹配：后端可能合法地返回历史报告。
+const latestReport = ref<{ key: string; report: BehaviorInsightResponse | null } | null>(null)
+const insight = computed(() => latestReport.value?.key === buildLoadKey() ? latestReport.value.report : null)
+let operationVersion = 0
+// 生成由用户手动触发。切换窗口不撤销该操作，切回时复用同一请求。
+type InsightJob = Promise<BehaviorInsightResponse | null>
+const pendingGenerations = new Map<string, InsightJob>()
+onBeforeUnmount(() => {
+  operationVersion++
+  pendingGenerations.clear()
+})
 const historyVisible = ref(false)
 const historyLoading = ref(false)
 const historyError = ref<string | null>(null)
@@ -577,66 +586,74 @@ function rangeLabel(range: any): string {
   }
 }
 
-async function loadLatest(force = false) {
-  const requestKey = buildLoadKey()
-  if (!force && requestKey === lastLoadKey.value) {
+function beginInsightOperation() {
+  const version = ++operationVersion
+  const key = buildLoadKey()
+  const params = { studentId: props.studentId, courseId: props.courseId, range: props.range || '7d' }
+  return { key, params, isCurrent: () => version === operationVersion && key === buildLoadKey() }
+}
+
+function publishInsight(key: string, report: BehaviorInsightResponse | null) {
+  latestReport.value = { key, report }
+  emit('update:insight', report)
+}
+
+async function loadLatest() {
+  const { key, params, isCurrent } = beginInsightOperation()
+  error.value = null
+  // 父级导出和建议卡片只使用当前窗口的结果；切回上次成功的窗口时可复用。
+  emit('update:insight', insight.value)
+  const pending = pendingGenerations.get(key)
+  if (pending) return observeGeneration(key, pending, isCurrent)
+  if (latestReport.value?.key === key) {
+    loading.value = false
     return
   }
   loading.value = true
-  error.value = null
   try {
-    if (props.adminMode) {
-      insight.value = await adminApi.getBehaviorInsightLatest({
-        studentId: props.studentId,
-        courseId: props.courseId,
-        range: props.range || '7d'
-      }) as any
-    } else {
-      insight.value = await behaviorInsightApi.getLatest({
-        studentId: props.studentId,
-        courseId: props.courseId,
-        range: props.range || '7d'
-      })
-    }
-    lastLoadKey.value = requestKey
-    emit('update:insight', insight.value)
+    const report = props.adminMode
+      ? await adminApi.getBehaviorInsightLatest(params) as BehaviorInsightResponse | null
+      : await behaviorInsightApi.getLatest(params)
+    if (isCurrent()) publishInsight(key, report)
   } catch (e: any) {
-    // 未生成时后端可能返回 null => axios 层会直接返回 null；这里兜底
-    insight.value = null
+    if (!isCurrent()) return
     error.value = e?.message ? String(e.message) : null
     emit('update:insight', null)
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
+  }
+}
+
+async function observeGeneration(key: string, job: InsightJob, isCurrent: () => boolean) {
+  loading.value = true
+  try {
+    const report = await job
+    if (isCurrent()) {
+      publishInsight(key, report)
+    } else if (pendingGenerations.get(key) === job && latestReport.value?.key === key && buildLoadKey() !== key) {
+      // 已离开该窗口：只更新其仍保留的缓存，不向当前页面发布。
+      latestReport.value = { key, report }
+    }
+  } catch (e: any) {
+    if (!isCurrent()) return
+    error.value = e?.message ? String(e.message) : String(e || '')
+    // 同一窗口生成失败，保留之前的有效报告。
+    emit('update:insight', insight.value)
+  } finally {
+    if (pendingGenerations.get(key) === job) pendingGenerations.delete(key)
+    if (isCurrent()) loading.value = false
   }
 }
 
 async function generate(force: boolean) {
-  loading.value = true
+  const { key, params, isCurrent } = beginInsightOperation()
   error.value = null
-  try {
-    if (props.adminMode) {
-      insight.value = await adminApi.generateBehaviorInsight({
-        studentId: props.studentId,
-        courseId: props.courseId,
-        range: props.range || '7d',
-        force
-      }) as any
-    } else {
-      insight.value = await behaviorInsightApi.generate({
-        studentId: props.studentId,
-        courseId: props.courseId,
-        range: props.range || '7d',
-        force
-      })
-    }
-    emit('update:insight', insight.value)
-  } catch (e: any) {
-    error.value = e?.message ? String(e.message) : String(e || '')
-    // 保留原有 insight，不覆盖；但仍同步一次，保证父组件状态一致
-    emit('update:insight', insight.value)
-  } finally {
-    loading.value = false
-  }
+  const submit = async (): InsightJob => props.adminMode
+    ? await adminApi.generateBehaviorInsight({ ...params, force }) as BehaviorInsightResponse | null
+    : behaviorInsightApi.generate({ ...params, force })
+  const job = pendingGenerations.get(key) ?? submit()
+  pendingGenerations.set(key, job)
+  await observeGeneration(key, job, isCurrent)
 }
 
 async function onClickAction() {
