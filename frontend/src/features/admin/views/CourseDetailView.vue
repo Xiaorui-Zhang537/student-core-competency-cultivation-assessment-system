@@ -279,25 +279,40 @@ const contentCounts = ref<{ lessonCount: number; chapterCount: number; materialC
   assignmentCount: null,
 })
 
+let contentReported = false
 function onContentCounts(v: { lessonCount: number; chapterCount: number; materialCount: number; assignmentCount: number | null }) {
+  contentReported = true
   contentCounts.value = { ...contentCounts.value, ...(v || {}) }
+}
+
+async function preloadLessonCount() {
+  try {
+    const page = await lessonApi.getLessonsByCoursePage(courseId, 1, 1)
+    if (disposed || contentReported) return
+    if (Array.isArray(page?.items) && Number.isSafeInteger(page.total) && page.total >= 0) {
+      contentCounts.value.lessonCount = page.total
+      return
+    }
+  } catch (error: unknown) {
+    // 旧服务可能未提供分页路由或映射；限流、网络和权限错误不重试完整列表。
+    const code = (error as { code?: number } | null)?.code
+    if (code == null || ![400, 404, 405, 500, 501].includes(code)) return
+  }
+  if (disposed || contentReported) return
+  const raw: unknown = await lessonApi.getLessonsByCourse(courseId)
+  const lessons = Array.isArray(raw) ? raw : (raw as { data?: unknown } | null)?.data
+  if (!disposed && !contentReported && Array.isArray(lessons)) {
+    contentCounts.value.lessonCount = lessons.length
+  }
 }
 
 async function preloadTabCounts() {
   const results = await Promise.allSettled([
-    lessonApi.getLessonsByCourse(courseId),
+    preloadLessonCount(),
     teacherApi.getCourseAnalytics(courseId),
     adminApi.pageAbilityReports({ page: 1, size: 1, courseId: Number(courseId) }),
   ])
-
-  const lessonsRes = results[0]
-  if (lessonsRes.status === 'fulfilled') {
-    const raw: any = lessonsRes.value
-    const list = raw?.data || raw || []
-    if (Array.isArray(list)) {
-      contentCounts.value.lessonCount = list.length
-    }
-  }
+  if (disposed) return
 
   const gradesRes = results[1]
   if (gradesRes.status === 'fulfilled') {

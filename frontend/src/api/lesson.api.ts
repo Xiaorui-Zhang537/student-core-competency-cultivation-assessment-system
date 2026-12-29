@@ -1,9 +1,14 @@
+import type { PaginatedResponse } from '@/types/api';
 import type { Lesson } from '@/types/lesson';
 import { api } from './config';
 
 export const lessonApi = {
   getLessonsByCourse(courseId: string): Promise<Lesson[]> {
     return api.get(`/lessons/course/${courseId}`);
+  },
+
+  getLessonsByCoursePage(courseId: string, page: number, size: number): Promise<PaginatedResponse<Lesson>> {
+    return api.get(`/lessons/course/${courseId}/page`, { params: { page, size } });
   },
 
   // 课程整体进度（百分比，后端 BigDecimal 0-100）
