@@ -104,6 +104,7 @@
       }
     },
     "people": {
+      "kpiUnavailable": "Unable to load the user count.",
       "hint": "One filter set for all tabs.",
       "gotoCourseGrades": "View grades by course",
       "tabSelectorLabel": "Person Type",
@@ -190,6 +191,7 @@
       }
     },
     "courses": {
+      "statsUnavailable": "Some course counts are unavailable.",
       "assignmentsUnavailable": "Related assignments could not be loaded.",
       "statusLabel": "Status",
       "statusDistTitle": "Course status distribution",
