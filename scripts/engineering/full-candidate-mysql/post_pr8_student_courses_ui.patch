@@ -1,0 +1,591 @@
+diff --git a/frontend/src/features/student/components/MembershipRefreshNotice.vue b/frontend/src/features/student/components/MembershipRefreshNotice.vue
+new file mode 100644
+index 0000000000000000000000000000000000000000..2471cd31247fa2b2e68157f4790d76168eb3232a
+--- /dev/null
++++ b/frontend/src/features/student/components/MembershipRefreshNotice.vue
+@@ -0,0 +1,14 @@
++<template>
++  <p v-if="reading" class="mb-4 text-center" role="status">{{ t('student.courses.membershipSyncing') }}</p>
++  <ErrorState v-else class="mb-4" :title="t('student.courses.membershipSyncFailed')"
++    :retry-label="t('common.retry')" @retry="$emit('retry')" />
++</template>
++
++<script setup lang="ts">
++import { useI18n } from 'vue-i18n'
++import ErrorState from '@/components/ui/ErrorState.vue'
++
++defineProps<{ reading: boolean }>()
++defineEmits<{ retry: [] }>()
++const { t } = useI18n()
++</script>
+diff --git a/frontend/src/features/student/utils/studentCourseMembershipApi.ts b/frontend/src/features/student/utils/studentCourseMembershipApi.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..952f57a3f0ff8eddeeff0c753e96fd3193b12d38
+--- /dev/null
++++ b/frontend/src/features/student/utils/studentCourseMembershipApi.ts
+@@ -0,0 +1,28 @@
++import { api } from '@/api/config'
++import { courseApi } from '@/api/course.api'
++
++// A null or explicit success envelope is the existing void membership receipt.
++async function confirmMembership(request: Promise<unknown>): Promise<void> {
++  const result = await request
++  if (result === null) return
++  if (typeof result === 'object' && !Array.isArray(result)) {
++    if ('code' in result && result.code === 200) return
++    if ('message' in result && typeof result.message === 'string') throw new Error(result.message)
++  }
++  throw new Error()
++}
++
++// The API route scopes this read to the signed-in student. Missing data is unknown, not nonmembership.
++export const studentCourseMembershipApi = {
++  async status(courseId: string): Promise<boolean> {
++    const status = await api.get<unknown>(`/courses/${encodeURIComponent(courseId)}/enrollment-status`)
++    if (typeof status !== 'boolean') throw new Error('No enrollment status')
++    return status
++  },
++  enroll(courseId: string, key?: string) {
++    return confirmMembership(courseApi.enrollInCourse(courseId, key))
++  },
++  unenroll(courseId: string) {
++    return confirmMembership(courseApi.unenrollFromCourse(courseId))
++  },
++}
+diff --git a/frontend/src/features/student/views/CoursesView.vue b/frontend/src/features/student/views/CoursesView.vue
+index 1a12e589f97709c0d575dd1c643b7701e28b3f5d..25d91337c768d15001231d20cf216eb83c65d9a3 100644
+--- a/frontend/src/features/student/views/CoursesView.vue
++++ b/frontend/src/features/student/views/CoursesView.vue
+@@ -9,6 +9,7 @@
+       </template>
+     </page-header>
+ 
++    <p v-if="showPager" class="mb-3 text-sm text-muted">{{ t('student.courses.pageScope') }}</p>
+     <!-- Stats (StatCard, 复用工作台四卡样式) -->
+     <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+       <start-card :label="t('student.courses.active') as string" :value="courseStats.active" tone="blue" :icon="AcademicCapIcon" />
+@@ -65,17 +66,24 @@
+       </filter-bar>
+     </div>
+     
++    <membership-refresh-notice v-if="!showCourseStore && membershipSync !== 'ready'"
++      :reading="membershipSync === 'reading'" @retry="refreshMembership" />
++    <div v-if="stalePage" role="alert" class="flex flex-wrap items-center gap-3 mb-3">
++      <span>{{ t('student.courses.stalePage', { page: pager?.page }) }}</span>
++      <Button variant="secondary" @click="retryMyCourses">{{ t('common.retry') }}</Button>
++    </div>
+     <!-- Loading or Empty State -->
+     <div v-if="!pageLoaded" class="text-center py-12">
+       <p>{{ t('student.courses.loading') }}</p>
+     </div>
+     <error-state
+-      v-else-if="studentStore.myCoursesReadFailed && coursesSafe.length === 0"
++      v-else-if="membershipSync === 'ready' && studentStore.myCoursesReadFailed && coursesSafe.length === 0"
+       :title="t('student.courses.loadFailed')"
+       :retry-label="t('common.retry')"
+       @retry="retryMyCourses"
+     />
+-    <card v-else-if="filteredCourses.length === 0" class="text-center py-12" tint="info">
++    <p v-else-if="showPager && filteredCourses.length === 0" role="status" class="text-center py-12">{{ t('student.courses.noPageMatches') }}</p>
++    <card v-else-if="filteredCourses.length === 0 && (coursesSafe.length > 0 || membershipSync === 'ready')" class="text-center py-12" tint="info">
+       <h3 class="text-lg font-medium">{{ t('student.courses.emptyTitle') }}</h3>
+       <p class="text-gray-500 mt-2">{{ t('student.courses.emptyDesc') }}</p>
+       <Button class="mt-4" variant="primary" @click="showCourseStore = true">{{ t('student.courses.goStore') }}</Button>
+@@ -126,12 +134,27 @@
+       </card>
+     </div>
+ 
++    <nav v-if="showPager && pager" :aria-label="t('student.courses.title')" class="flex flex-wrap items-center justify-center gap-3 mt-6">
++      <Button variant="secondary" :disabled="membershipLocked || stalePage || pager.page <= 1" @click="turnPage(pager.page - 1)">{{ t('student.courses.previousPage') }}</Button>
++      <span role="status">{{ turningPage ? t('student.courses.loading') : t('student.courses.pageNumber', { page: pager.page, pages: pager.pages }) }}</span>
++      <Button variant="secondary" :disabled="membershipLocked || stalePage || pager.page >= pager.pages" @click="turnPage(pager.page + 1)">{{ t('student.courses.nextPage') }}</Button>
++    </nav>
++    <div v-if="failedPage !== null" role="alert" class="flex flex-wrap items-center justify-center gap-3 mt-3">
++      <span>{{ t('student.courses.pageFailed', { page: failedPage }) }}</span>
++      <Button variant="secondary" :disabled="membershipLocked" @click="turnPage(failedPage)">{{ t('common.retry') }}</Button>
++    </div>
++
+     <!-- Course Store Modal (GlassModal) -->
+     <glass-modal v-if="showCourseStore" :title="t('student.courses.storeTitle') as string" size="xl" heightVariant="max" @close="showCourseStore=false">
+       <div class="overflow-y-auto" style="max-height:74vh;">
+-        <div v-if="courseStore.loading" class="text-center"><p>{{ t('student.courses.loading') }}</p></div>
++        <membership-refresh-notice v-if="membershipSync !== 'ready'"
++          :reading="membershipSync === 'reading'" @retry="refreshMembership" />
++        <p v-if="catalog.state === 'waiting' || catalog.state === 'loading'" role="status" class="text-center">{{ t('student.courses.catalogLoading') }}</p>
++        <error-state v-else-if="catalog.state === 'error'" :title="t('student.courses.catalogLoadFailed')"
++          :retry-label="t('common.retry')" @retry="readCatalog" />
++        <p v-else-if="catalog.rows.length === 0" role="status" class="text-center text-muted">{{ t('student.courses.catalogEmpty') }}</p>
+         <div v-else class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+-          <card v-for="course in courseStore.courses" :key="course.id" class="course-store-card">
++          <card v-for="course in catalog.rows" :key="course.id" class="course-store-card">
+             <h4 class="font-medium mb-2">{{ course.title }}</h4>
+             <p class="text-sm text-gray-600 mb-3 whitespace-pre-line line-clamp-3">{{ course.description }}</p>
+             <div class="flex flex-wrap items-center gap-2 mb-2 text-sm">
+@@ -173,20 +196,31 @@
+               <div class="flex items-center gap-2">
+                 <badge v-if="isEnrollClosed(course)" size="sm" variant="warning">{{ t('student.courses.enrollClosed') || '报名已截止' }}</badge>
+                 <Button
+-                  v-if="enrolledCourseIds.has(String(course.id))"
++                  v-if="isConfirmedMember(String(course.id))"
+                   size="sm"
+                   variant="danger"
+                   :loading="enrollingId === `un-${String(course.id)}`"
++                  :disabled="membershipLocked"
+                   @click.stop="handleUnenroll(String(course.id))"
+                 >
+                   {{ t('student.courses.unenroll') || '退课' }}
+                 </Button>
++                <Button
++                  v-else-if="needsMembershipCheck(String(course.id))"
++                  size="sm"
++                  variant="secondary"
++                  :loading="checkingIds.has(String(course.id))"
++                  :disabled="membershipLocked || checkingIds.has(String(course.id))"
++                  @click.stop="checkMembership(String(course.id))"
++                >
++                  {{ t(checkFailed.has(String(course.id)) ? 'student.courses.retryMembershipCheck' : 'student.courses.checkMembership') }}
++                </Button>
+                 <Button
+                   v-else
+                   size="sm"
+                   variant="primary"
+                   :loading="enrollingId === String(course.id)"
+-                  :disabled="isEnrollClosed(course) || enrollingId === String(course.id)"
++                  :disabled="isEnrollClosed(course) || membershipLocked"
+                   @click.stop="startEnroll(course)"
+                 >
+                   {{ isEnrollClosed(course) ? (t('student.courses.enrollClosed') || '报名已截止') : (t('student.courses.enroll') ) }}
+@@ -223,7 +257,7 @@
+         <Button
+           variant="primary"
+           :loading="enrollingId === String(enrollKeyCourseId)"
+-          :disabled="!enrollKeyInput"
++          :disabled="!enrollKeyInput || membershipLocked"
+           @click="confirmEnrollWithKey"
+         >
+           {{ t('student.courses.enroll') }}
+@@ -236,12 +270,17 @@
+ <script setup lang="ts">
+ import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+ import ErrorState from '@/components/ui/ErrorState.vue';
++import MembershipRefreshNotice from '../components/MembershipRefreshNotice.vue';
+ import { storeToRefs } from 'pinia'
+ import { useRouter } from 'vue-router';
+ import { useStudentStore } from '@/stores/student';
+-import { useCourseStore } from '@/stores/course';
++import { useUIStore } from '@/stores/ui';
+ import { useAuthStore } from '@/stores/auth';
+ import type { StudentCourse } from '@/types/student';
++import type { Course as BaseCourse } from '@/types/course';
++import { studentCourseMembershipApi } from '../utils/studentCourseMembershipApi';
++import type { PaginatedResponse } from '@/types/api';
++import { courseApi } from '@/api/course.api';
+ import { useI18n } from 'vue-i18n'
+ import Button from '@/components/ui/Button.vue'
+ import Card from '@/components/ui/Card.vue'
+@@ -263,13 +302,46 @@ import { AcademicCapIcon, CheckCircleIcon, ChartBarIcon } from '@heroicons/vue/2
+ const router = useRouter();
+ const { t, locale } = useI18n()
+ const studentStore = useStudentStore();
+-const courseStore = useCourseStore();
++const uiStore = useUIStore();
+ const authStore = useAuthStore();
+ const coverOwner = authStore.user?.id;
+ 
++// The course catalogue exposes this optional field without changing shared Course types.
++type Course = BaseCourse & { requireEnrollKey?: boolean | null }
++
+ // State
+ const showCourseStore = ref(false);
++type CatalogState = { state: 'waiting' } | { state: 'loading' } | { state: 'error' } | { state: 'ready'; rows: Course[] }
++const catalog = ref<CatalogState>({ state: 'waiting' })
++
++function catalogItems(response: PaginatedResponse<Course> | { data: PaginatedResponse<Course> | null } | null) {
++  if (!response || typeof response !== 'object') return null
++  return ('data' in response ? response.data : response)?.items
++}
++
++async function readCatalog() {
++  if (!pageActive || catalog.value.state === 'loading') return
++  catalog.value = { state: 'loading' }
++  try {
++    const rows = catalogItems(await courseApi.getCourses({ page: 1, size: 20 }))
++    if (!pageActive) return
++    catalog.value = Array.isArray(rows) && rows.every(row => row && row.id != null && typeof row.title === 'string')
++      ? { state: 'ready', rows }
++      : { state: 'error' }
++  } catch {
++    if (pageActive) catalog.value = { state: 'error' }
++  }
++}
++
+ const enrollingId = ref<string | null>(null);
++const membershipSync = ref<'ready' | 'reading' | 'failed'>('ready')
++const turningPage = ref(false)
++const failedPage = ref<number | null>(null)
++const pager = computed(() => studentStore.myCoursesPage)
++const showPager = computed(() => pageLoaded.value && (pager.value?.pages ?? 0) > 1)
++// A failed first read on a return visit may leave a previous page in Pinia.
++const stalePage = computed(() => showPager.value && studentStore.myCoursesReadFailed && membershipSync.value === 'ready')
++const membershipLocked = computed(() => turningPage.value || enrollingId.value !== null || membershipSync.value !== 'ready')
+ const enrollKeyModalVisible = ref(false)
+ const enrollKeyCourseId = ref<string | null>(null)
+ const enrollKeyInput = ref('')
+@@ -328,6 +400,8 @@ const courseStats = computed(() => {
+ 
+ const categories = computed(() => {
+   const cats = new Set(coursesSafe.value.map((c: StudentCourse) => c.category).filter(Boolean));
++  // Keep the active choice visible even when the next page has no courses in it.
++  if (selectedCategory.value) cats.add(selectedCategory.value)
+   return Array.from(cats).sort();
+ });
+ 
+@@ -371,24 +445,57 @@ const enterCourse = (course: StudentCourse) => {
+ };
+ 
+ 
+-function startEnroll(course: any) {
++function startEnroll(course: Course) {
+   const id = String(course?.id || '')
+-  if (!id) return
+-  if (course && course.requireEnrollKey) {
++  if (!id || membershipLocked.value || !pageActive) return
++  if (course.requireEnrollKey) {
+     enrollKeyCourseId.value = id
+     enrollKeyInput.value = ''
+     enrollKeyModalVisible.value = true
+   } else {
+-    handleEnroll(id)
++    void mutateMembership(id, 'enroll')
+   }
+ }
+ 
+-const handleEnroll = async (courseId: string) => {
+-  enrollingId.value = courseId;
+-  await courseStore.enrollInCourse(courseId);
+-  await studentStore.fetchMyCourses();
+-  enrollingId.value = null;
+-};
++async function refreshMembership() {
++  if (!pageActive || membershipSync.value === 'reading') return
++  failedPage.value = null
++  membershipSync.value = 'reading'
++  // Preserve the original unfiltered post-write read. A retry here never sends a write.
++  let confirmed = false
++  try {
++    confirmed = await studentStore.fetchMyCourses(undefined, () => pageActive)
++  } catch {
++    // A failed read never changes the outcome of the acknowledged write.
++  } finally {
++    if (pageActive) membershipSync.value = confirmed ? 'ready' : 'failed'
++  }
++}
++
++async function mutateMembership(id: string, action: 'enroll' | 'unenroll', key?: string) {
++  if (!pageActive || membershipLocked.value) return
++  enrollingId.value = action === 'enroll' ? id : `un-${id}`
++  try {
++    try {
++      if (action === 'enroll') await studentCourseMembershipApi.enroll(id, key)
++      else await studentCourseMembershipApi.unenroll(id)
++    } catch (error) {
++      if (!pageActive) return
++      const detail = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : ''
++      uiStore.showNotification({ type: 'error', title: t('app.notifications.error.title'),
++        message: detail || t(action === 'enroll' ? 'student.courses.enrollFailed' : 'student.courses.unenrollFailed') })
++      return
++    }
++    if (!pageActive) return
++    if (key !== undefined && enrollKeyCourseId.value === id) closeEnrollKeyModal()
++    uiStore.showNotification({ type: 'success', title: t('app.notifications.success.title'),
++      message: t(action === 'enroll' ? 'student.courses.enrolledNotice' : 'student.courses.unenrolledNotice') })
++    clearChecks()
++    await refreshMembership()
++  } finally {
++    if (pageActive) enrollingId.value = null
++  }
++}
+ 
+ function closeEnrollKeyModal() {
+   enrollKeyModalVisible.value = false
+@@ -396,23 +503,46 @@ function closeEnrollKeyModal() {
+   enrollKeyCourseId.value = null
+ }
+ 
+-const confirmEnrollWithKey = async () => {
+-  const id = String(enrollKeyCourseId.value || '')
+-  if (!id || !enrollKeyInput.value) return
+-  enrollingId.value = id
++const confirmEnrollWithKey = () => {
++  const id = enrollKeyCourseId.value
++  if (id && enrollKeyInput.value) void mutateMembership(id, 'enroll', enrollKeyInput.value)
++}
++
++const enrolledCourseIds = computed(() => new Set(coursesSafe.value.map(course => String(course.id))));
++
++// Keep explicit checks local to this page and invalidate them on a new list.
++const checkedMembership = reactive(new Map<string, boolean>())
++const checkingIds = reactive(new Map<string, symbol>())
++const checkFailed = reactive(new Set<string>())
++function clearChecks() {
++  checkedMembership.clear()
++  checkingIds.clear()
++  checkFailed.clear()
++}
++watch([myCourses, () => authStore.user?.id], clearChecks, { flush: 'sync' })
++const canDisplayPage = computed(() => pageLoaded.value &&
++  (!studentStore.myCoursesReadFailed || membershipSync.value !== 'ready'))
++function isConfirmedMember(id: string) {
++  return checkedMembership.get(id) ?? (canDisplayPage.value && enrolledCourseIds.value.has(id))
++}
++function needsMembershipCheck(id: string) {
++  return !checkedMembership.has(id) && (!canDisplayPage.value || !studentStore.myCoursesComplete)
++}
++async function checkMembership(id: string) {
++  if (!pageActive || membershipLocked.value || checkingIds.has(id)) return
++  const token = Symbol()
++  checkingIds.set(id, token)
++  checkFailed.delete(id)
+   try {
+-    await courseStore.enrollInCourse(id, enrollKeyInput.value)
+-    await studentStore.fetchMyCourses()
+-    enrollKeyModalVisible.value = false
++    const enrolled = await studentCourseMembershipApi.status(id)
++    if (pageActive && checkingIds.get(id) === token) checkedMembership.set(id, enrolled)
++  } catch {
++    if (pageActive && checkingIds.get(id) === token) checkFailed.add(id)
+   } finally {
+-    enrollingId.value = null
+-    enrollKeyInput.value = ''
+-    enrollKeyCourseId.value = null
++    if (checkingIds.get(id) === token) checkingIds.delete(id)
+   }
+ }
+ 
+-const enrolledCourseIds = computed(() => new Set(coursesSafe.value.map(course => String(course.id))));
+-
+ function isEnrollClosed(course: any): boolean {
+   try {
+     const end = course?.endDate
+@@ -427,13 +557,11 @@ function isEnrollClosed(course: any): boolean {
+   } catch { return false }
+ }
+ 
+-const handleUnenroll = async (courseId: string) => {
+-  const ok = window.confirm(String(t('student.courses.confirmUnenroll') || '确定要退课吗？'))
+-  if (!ok) return
+-  enrollingId.value = `un-${courseId}`
+-  await courseStore.unenrollFromCourse(courseId)
+-  await studentStore.fetchMyCourses()
+-  enrollingId.value = null
++const handleUnenroll = (id: string) => {
++  if (!pageActive || membershipLocked.value) return
++  if (window.confirm(String(t('student.courses.confirmUnenroll') || '确定要退课吗？'))) {
++    void mutateMembership(id, 'unenroll')
++  }
+ }
+ 
+ const coverUrls = reactive(new Map<string, string>())
+@@ -535,7 +663,19 @@ function toTagArray(raw: any): string[] {
+   return []
+ }
+ 
+-const readMyCoursesPage = () => studentStore.fetchMyCourses({ page: 1, size: 12, q: '' })
++async function turnPage(page: number) {
++  if (!pageActive || membershipLocked.value || stalePage.value || !pager.value || page < 1 || page > pager.value.pages) return
++  turningPage.value = true
++  failedPage.value = null
++  try {
++    const ok = await studentStore.fetchMyCourses({ page, size: 12 }, () => pageActive, true)
++    if (pageActive && !ok) failedPage.value = page
++  } finally {
++    if (pageActive) turningPage.value = false
++  }
++}
++
++const readMyCoursesPage = () => studentStore.fetchMyCourses({ page: 1, size: 12, q: '' }, () => pageActive)
+ async function retryMyCourses() {
+   if (!pageLoaded.value) return
+   pageLoaded.value = false
+@@ -552,7 +692,7 @@ onMounted(async () => {
+   if (!pageActive) return;
+   pageLoaded.value = true;
+   // 课程商店数据异步加载，不影响我的课程首屏
+-  void courseStore.fetchCourses({ page: 1, size: 20 });
++  void readCatalog();
+ });
+ </script>
+ 
+diff --git a/frontend/src/locales/en-US/student.json b/frontend/src/locales/en-US/student.json
+index b3e0a22183b886614696ce7ef5399adadfa71fd1..412fb4b4b8f3b8469cf7e2414671a4393e8d7912 100644
+--- a/frontend/src/locales/en-US/student.json
++++ b/frontend/src/locales/en-US/student.json
+@@ -51,6 +51,18 @@
+       "statusOngoing": "Ongoing",
+       "progressLabel": "Progress",
+       "storeTitle": "Course Store",
++      "checkMembership": "Check enrollment",
++      "retryMembershipCheck": "Retry enrollment check",
++      "catalogLoading": "Loading the course catalog…",
++      "stalePage": "Could not refresh your courses. Showing the previously loaded page {page}. Retry to load page 1.",
++      "pageScope": "Summaries, search and filters apply to the current page.",
++      "noPageMatches": "No courses on this page match your filters.",
++      "previousPage": "Previous page",
++      "nextPage": "Next page",
++      "pageNumber": "Page {page} of {pages}",
++      "pageFailed": "Could not load page {page}. Your current page is still shown.",
++      "catalogLoadFailed": "Could not load the course catalog",
++      "catalogEmpty": "There are no courses in the catalog.",
+       "enterEnrollKey": "Enter Enroll Key",
+       "note": "Notes",
+       "notePh": "Record your key points...",
+@@ -60,6 +72,12 @@
+       "enroll": "Enroll",
+       "unenroll": "Unenroll",
+       "enrollClosed": "Enrollment Closed",
++      "membershipSyncFailed": "Enrollment updated, but your course list could not be refreshed. Retry to refresh the list.",
++      "membershipSyncing": "Refreshing your course list…",
++      "enrollFailed": "Enrollment failed.",
++      "unenrollFailed": "Could not unenroll.",
++      "enrolledNotice": "Enrolled successfully.",
++      "unenrolledNotice": "You have unenrolled.",
+       "confirmUnenroll": "Are you sure you want to unenroll?",
+       "detail": {
+         "lessonListLoadFailed": "The lesson list could not be loaded.",
+diff --git a/frontend/src/locales/zh-CN/student.json b/frontend/src/locales/zh-CN/student.json
+index eb580bf7dfee2d87e68c6f698b506a7b26aac910..d5110ee7fb12016087d0ffdf05da372758acb04b 100644
+--- a/frontend/src/locales/zh-CN/student.json
++++ b/frontend/src/locales/zh-CN/student.json
+@@ -52,6 +52,18 @@
+       "statusOngoing": "进行中",
+       "progressLabel": "学习进度",
+       "storeTitle": "课程商店",
++      "checkMembership": "查询选课状态",
++      "retryMembershipCheck": "重试查询选课状态",
++      "catalogLoading": "正在加载课程目录…",
++      "stalePage": "课程列表刷新失败，仍显示上次加载的第 {page} 页。重试将加载第一页。",
++      "pageScope": "统计、搜索和筛选仅针对当前页。",
++      "noPageMatches": "本页没有符合筛选条件的课程。",
++      "previousPage": "上一页",
++      "nextPage": "下一页",
++      "pageNumber": "第 {page} 页，共 {pages} 页",
++      "pageFailed": "第 {page} 页加载失败，仍显示原页。",
++      "catalogLoadFailed": "暂时无法加载课程目录",
++      "catalogEmpty": "课程目录中暂无课程。",
+       "enterEnrollKey": "输入入课密钥",
+       "processing": "处理中...",
+       "note": "学习笔记",
+@@ -61,6 +73,12 @@
+       "enroll": "加入课程",
+       "unenroll": "退课",
+       "enrollClosed": "报名已截止",
++      "membershipSyncFailed": "选课状态已更新，但课程列表未能刷新。请重试刷新列表。",
++      "membershipSyncing": "正在刷新我的课程…",
++      "enrollFailed": "课程报名失败",
++      "unenrollFailed": "退课失败",
++      "enrolledNotice": "报名成功！",
++      "unenrolledNotice": "已退课",
+       "confirmUnenroll": "确定要退课吗？",
+       "detail": {
+         "lessonListLoadFailed": "课时目录暂时无法加载。",
+diff --git a/frontend/src/stores/student.ts b/frontend/src/stores/student.ts
+index e1e2e8e232cf24b427bdda690f0af6abb9b7cf53..075fceacfff42fa2f6d1c175debd434daf49a087 100644
+--- a/frontend/src/stores/student.ts
++++ b/frontend/src/stores/student.ts
+@@ -28,6 +28,8 @@ export const useStudentStore = defineStore('student', () => {
+   const hasDashboardSnapshot = ref(false);
+   const dashboardReadFailed = ref(false);
+   const myCourses = ref<StudentCourse[]>([]);
++  const myCoursesComplete = ref(false);
++  const myCoursesPage = ref<{ page: number; pages: number } | null>(null);
+   const myCoursesReadFailed = ref(false);
+   const loading = computed(() => uiStore.loading);
+   let dashboardLoadVersion = 0;
+@@ -117,34 +119,56 @@ export const useStudentStore = defineStore('student', () => {
+     }
+   };
+ 
+-  const fetchMyCourses = async (params?: { page?: number; size?: number; q?: string }) => {
++  const fetchMyCourses = async (params?: { page?: number; size?: number; q?: string }, isActive?: () => boolean, requirePage = false) => {
+     const loadVersion = ++myCoursesLoadVersion;
+     // 仅在 q 为非空字符串时传递，避免后端将空串当作过滤条件
+     const p: { page?: number; size?: number; q?: string } = { page: params?.page, size: params?.size }
+     if (params?.q && params.q.trim().length > 0) p.q = params.q.trim()
+ 
+-    const response = await handleApiCall(
+-      () => studentApi.getMyCourses(p),
+-      uiStore,
+-      '获取我的课程失败'
+-    );
+-    if (loadVersion !== myCoursesLoadVersion) return;
+-    myCoursesReadFailed.value = response === null;
+-    if (response) {
+-      const items = (response as any)?.items ?? (Array.isArray(response) ? response : []);
+-      myCourses.value = (items || []).map((c: any) => ({
+-        id: String(c.id),
+-        title: c.title || '',
+-        description: c.description || '',
+-        teacherName: c.teacherName || '',
+-        category: c.category || '',
+-        difficulty: c.difficulty ?? null,
+-        // 优先教师端上传封面（coverImage 为文件ID），否则退到外链/后台提供的 URL
+-        coverImageUrl: c.coverImage || c.coverImageUrl || '',
+-        progress: Number(c.progress ?? 0),
+-        enrolledAt: c.enrolledAt || ''
+-      })) as any;
++    const read = () => studentApi.getMyCourses(p);
++    // Membership refresh has its own inline recovery. Don't emit a global error
++    // or replace a different view's snapshot when its response arrives late.
++    const response = isActive
++      ? await read().catch(() => null)
++      : await handleApiCall(read, uiStore, '获取我的课程失败');
++    if (loadVersion !== myCoursesLoadVersion || (isActive && !isActive())) return false;
++    const items = Array.isArray(response) ? response : response?.items;
++    if (!Array.isArray(items) || !items.every(c => c && c.id != null)) {
++      // Post-write reads lock until confirmed. A failed page turn does not
++      // invalidate known membership on the still-displayed, previously accepted page.
++      if (!requirePage) myCoursesReadFailed.value = true;
++      return false;
+     }
++    // Older responses without pagination metadata are displayable on initial load,
++    // but must never be installed as the result of a specific page turn.
++    const size = p.size ?? 12;
++    const requested = p.page ?? 1;
++    const page = response && !Array.isArray(response) ? response : null;
++    const pages = page && Number.isSafeInteger(page.total) && page.total >= 0
++      ? Math.max(1, Math.ceil(page.total / size)) : 0;
++    const meta = page && !p.q && pages && page.size === size &&
++      page.page === Math.min(requested, pages) &&
++      items.length === Math.min(size, Math.max(0, page.total - (page.page - 1) * size))
++      ? { page: page.page, pages } : null;
++    if (requirePage && !meta) return false;
++    myCoursesPage.value = meta;
++    // Absence is evidence only for an unfiltered, complete first page.
++    myCoursesComplete.value = !!meta && !!page && requested === 1 &&
++      meta.page === 1 && page.total === items.length;
++    myCoursesReadFailed.value = false;
++    myCourses.value = items.map((c: any) => ({
++      id: String(c.id),
++      title: c.title || '',
++      description: c.description || '',
++      teacherName: c.teacherName || '',
++      category: c.category || '',
++      difficulty: c.difficulty ?? null,
++      // 优先教师端上传封面（coverImage 为文件ID），否则退到外链/后台提供的 URL
++      coverImageUrl: c.coverImage || c.coverImageUrl || '',
++      progress: Number(c.progress ?? 0),
++      enrolledAt: c.enrolledAt || ''
++    })) as any;
++    return true;
+   };
+ 
+   return {
+@@ -153,6 +177,8 @@ export const useStudentStore = defineStore('student', () => {
+     dashboardReadFailed,
+     myCourses,
+     myCoursesReadFailed,
++    myCoursesComplete,
++    myCoursesPage,
+     loading,
+     fetchDashboardData,
+     fetchMyCourses,
