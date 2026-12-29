@@ -1,6 +1,7 @@
 package com.noncore.assessment.service.admin.impl;
 
 import com.noncore.assessment.mapper.AdminDashboardMapper;
+import com.noncore.assessment.mapper.AdminOverviewCountsMapper;
 import com.noncore.assessment.service.admin.AdminDashboardService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +23,10 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
 
     private final AdminDashboardMapper adminDashboardMapper;
 
-    public AdminDashboardServiceImpl(AdminDashboardMapper adminDashboardMapper) {
+    private final AdminOverviewCountsMapper overviewCounts;
+
+    public AdminDashboardServiceImpl(AdminDashboardMapper adminDashboardMapper, AdminOverviewCountsMapper overviewCounts) {
+        this.overviewCounts = overviewCounts;
         this.adminDashboardMapper = adminDashboardMapper;
     }
 
@@ -33,30 +37,13 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         Map<String, Object> data = new HashMap<>();
         data.put("daysActiveWindow", days);
 
-        // 用户
-        long usersAll = safe(adminDashboardMapper.countUsersAll(false));
-        long students = safe(adminDashboardMapper.countUsersByRole("student", false));
-        long teachers = safe(adminDashboardMapper.countUsersByRole("teacher", false));
-        long admins = safe(adminDashboardMapper.countUsersByRole("admin", false));
+        var users = overviewCounts.countOverviewUsers();
+        data.put("users", Map.of("total", users.total(), "students", users.students(),
+                "teachers", users.teachers(), "admins", users.admins()));
 
-        data.put("users", Map.of(
-                "total", usersAll,
-                "students", students,
-                "teachers", teachers,
-                "admins", admins
-        ));
-
-        // 课程
-        long coursesAll = safe(adminDashboardMapper.countCoursesAll());
-        long draft = safe(adminDashboardMapper.countCoursesByStatus("draft"));
-        long published = safe(adminDashboardMapper.countCoursesByStatus("published"));
-        long archived = safe(adminDashboardMapper.countCoursesByStatus("archived"));
-        data.put("courses", Map.of(
-                "total", coursesAll,
-                "draft", draft,
-                "published", published,
-                "archived", archived
-        ));
+        var courses = overviewCounts.countOverviewCourses();
+        data.put("courses", Map.of("total", courses.total(), "draft", courses.draft(),
+                "published", courses.published(), "archived", courses.archived()));
 
         // 社区
         long posts = safe(adminDashboardMapper.countPostsAll());
@@ -74,20 +61,9 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
                 "since", since.toString()
         ));
 
-        long gradeA = safe(adminDashboardMapper.countGradesByLevel("A"));
-        long gradeB = safe(adminDashboardMapper.countGradesByLevel("B"));
-        long gradeC = safe(adminDashboardMapper.countGradesByLevel("C"));
-        long gradeD = safe(adminDashboardMapper.countGradesByLevel("D"));
-        long gradeE = safe(adminDashboardMapper.countGradesByLevel("E"));
-        long gradeF = safe(adminDashboardMapper.countGradesByLevel("F"));
-        data.put("grades", Map.of(
-                "A", gradeA,
-                "B", gradeB,
-                "C", gradeC,
-                "D", gradeD,
-                "E", gradeE,
-                "F", gradeF
-        ));
+        var grades = overviewCounts.countOverviewGradeLevels();
+        data.put("grades", Map.of("A", grades.a(), "B", grades.b(), "C", grades.c(),
+                "D", grades.d(), "E", grades.e(), "F", grades.f()));
 
         return data;
     }
@@ -109,18 +85,17 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         int limit = limitInput <= 0 ? 20 : Math.min(limitInput, 100);
         LocalDateTime since = LocalDateTime.now().minusDays(days);
 
-        long conversations = safe(adminDashboardMapper.countAiConversationsSince(since));
+        var conversations = overviewCounts.countConversationUsageSince(since);
         long messages = safe(adminDashboardMapper.countAiMessagesSince(since));
-        long activeUsers = safe(adminDashboardMapper.countAiActiveUsersSince(since));
         List<Map<String, Object>> users = adminDashboardMapper.aiUsageByUser(since, limit);
 
         Map<String, Object> data = new HashMap<>();
         data.put("days", days);
         data.put("limit", limit);
         data.put("summary", Map.of(
-                "conversationCount", conversations,
+                "conversationCount", conversations.createdConversations(),
                 "messageCount", messages,
-                "activeUsers", activeUsers
+                "activeUsers", conversations.activeUsers()
         ));
         data.put("users", users);
         return data;
