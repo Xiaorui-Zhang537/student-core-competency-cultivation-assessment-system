@@ -29,7 +29,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Check course card layout in Chrome
-        run: node tests/course-card-layout.mjs
+        run: npm run test:layout
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
