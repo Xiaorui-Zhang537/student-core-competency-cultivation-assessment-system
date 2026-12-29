@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { communityApi } from '@/api/community.api';
 import { handleApiCall } from '@/utils/api-handler';
 import { useUIStore } from './ui';
+import { i18n } from '@/i18n';
 import type {
   Post,
   PostComment,
@@ -94,14 +95,27 @@ export const useCommunityStore = defineStore('community', () => {
     }
   };
 
-  const fetchPostById = async (id: number) => {
-    const response = await handleApiCall(
-      () => communityApi.getPostById(id),
-      uiStore,
-      '获取帖子详情失败'
-    );
-    if (response) {
-      const r: any = (response as any)?.data ?? response;
+  // 详情读请求只属于发起它的访问；不让已离开的页面改动新帖或提示错误。
+  const postDetailLoading = ref(false);
+  const failedDetailId = ref<number | null>(null);
+  let postDetailRead = 0;
+  const fetchPostById = async (id: number, isCurrentVisit: () => boolean) => {
+    const read = ++postDetailRead;
+    const isCurrent = () => read === postDetailRead && isCurrentVisit();
+    postDetailLoading.value = true;
+    failedDetailId.value = null;
+    try {
+      const response = await communityApi.getPostById(id);
+      const r: any = response && typeof response === 'object' && 'data' in response ? (response as any).data : response;
+      if (!isCurrent()) return false;
+      // 缺失记录返回 success(null)；non_null 序列化时只剩 code 和 message。
+      if (r === null || (r?.code === 200 && typeof r.message === 'string'
+          && Object.keys(r).every(key => key === 'code' || key === 'message'))) return false;
+      if ([401, 403, 404].includes(r?.code)) return false;
+      if (!['number', 'string'].includes(typeof r?.id) || Number(r.id) !== id) {
+        failedDetailId.value = id;
+        return false;
+      }
       const normalizeAuthor = (obj: any) => {
         if (!obj) return undefined
         if (obj.author && (obj.author.avatar || obj.author.username || obj.author.nickname)) {
@@ -126,9 +140,24 @@ export const useCommunityStore = defineStore('community', () => {
         isLiked: r.isLiked ?? r.liked ?? false,
         author: normalizeAuthor(r),
       } as unknown as Post;
+      return true;
+    } catch (e: any) {
+      if (!isCurrent()) return false;
+      if (![401, 403, 404].includes(e?.code)) {
+        failedDetailId.value = id;
+        return false;
+      }
+      uiStore.showNotification({
+        type: 'error', title: i18n.global.t('app.notifications.error.title') as string,
+        message: e?.message || '获取帖子详情失败',
+      });
+      return false;
+    } finally {
+      if (read === postDetailRead) postDetailLoading.value = false;
     }
   };
 
+  // 创建与列表刷新分别确认；读取失败不能触发再次发帖。
   const createPost = async (data: PostCreationRequest) => {
     const response = await handleApiCall(
       () => communityApi.createPost(data),
@@ -325,6 +354,8 @@ export const useCommunityStore = defineStore('community', () => {
     retryPosts: () => fetchPosts(lastPostsQuery),
     refreshPostsPage: (page: number) => fetchPosts({ ...lastPostsQuery, page }),
     fetchPostById,
+    postDetailLoading,
+    failedDetailId,
     createPost,
     toggleLikePost,
     deletePost,

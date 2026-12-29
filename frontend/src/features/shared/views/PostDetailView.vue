@@ -1,7 +1,11 @@
 <template>
   <div class="p-6 min-h-screen">
-    <div v-if="loading && !currentPost" class="text-center">{{ t('shared.community.detail.loading') }}</div>
-    <div v-if="!loading && !currentPost" class="text-center">{{ t('shared.community.detail.notFound') }}</div>
+    <div v-if="postDetailLoading && !currentPost" class="text-center">{{ t('shared.community.detail.loading') }}</div>
+    <div v-else-if="!currentPost && failedDetailId === routePostId" class="text-center">
+      <p role="status">{{ commentLabel('postLoadFailed') }}</p>
+      <Button size="sm" variant="outline" @click="retryPostDetail">{{ t('common.retry') }}</Button>
+    </div>
+    <div v-else-if="!currentPost" class="text-center">{{ t('shared.community.detail.notFound') }}</div>
     
     <div v-if="currentPost" class="max-w-4xl mx-auto">
       <!-- Back Button -->
@@ -81,9 +85,13 @@
         <div class="prose prose-readable dark:prose-invert max-w-none whitespace-pre-line" v-html="currentPost.content"></div>
 
         <!-- Attachments: resources-style -->
-        <div v-if="attachments.length" class="mt-8">
+        <div v-if="attachments.length || attachmentListFailed" class="mt-8">
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-semibold text-base-content">{{ t('shared.community.detail.attachments') }}</h3>
+          </div>
+          <div v-if="attachmentListFailed" class="mb-3 flex items-center gap-2">
+            <span role="status" class="text-sm text-subtle">{{ commentLabel('attachmentListLoadFailed') }}</span>
+            <Button size="sm" variant="outline" :disabled="attachmentListReading" @click="retryAttachmentList">{{ t('common.retry') }}</Button>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div
@@ -103,10 +111,11 @@
                   <div class="text-sm text-base-content truncate" :title="f.originalName || f.fileName">
                     {{ f.originalName || f.fileName || ('#' + f.id) }}
                   </div>
-                  <div class="text-xs text-subtle truncate">{{ t('shared.community.detail.attachmentHint') }}</div>
+                  <div v-if="downloadStates.get(f) === 'failed'" role="status" class="text-xs text-subtle">{{ commentLabel('attachmentDownloadFailed') }}</div>
+                  <div v-else class="text-xs text-subtle truncate">{{ t('shared.community.detail.attachmentHint') }}</div>
                 </div>
-                <Button size="xs" variant="outline" icon="download" class="shrink-0" @click="downloadAttachment(f)">
-                  {{ t('shared.community.detail.download') }}
+                <Button size="xs" variant="outline" icon="download" class="shrink-0" :disabled="downloadStates.get(f) === 'pending'" @click="downloadAttachment(f)">
+                  {{ t(downloadStates.get(f) === 'failed' ? 'common.retry' : 'shared.community.detail.download') }}
                 </Button>
               </div>
             </div>
@@ -254,7 +263,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, reactive } from 'vue';
+import { ref, onMounted, onUnmounted, computed, reactive, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useCommunityStore } from '@/stores/community';
@@ -297,8 +306,8 @@ const { t, locale } = useI18n({ useScope: 'global' })
 const { t: commentLabel } = useI18n({
   useScope: 'local',
   messages: {
-    'en-US': { readFailed: 'Could not load comments.' },
-    'zh-CN': { readFailed: '评论加载失败。' },
+    'en-US': { readFailed: 'Could not load comments.', postLoadFailed: 'Could not load this post.', attachmentListLoadFailed: 'Could not load attachments.', attachmentDownloadFailed: 'Could not download this file.' },
+    'zh-CN': { readFailed: '评论加载失败。', postLoadFailed: '暂时无法加载此帖子。', attachmentListLoadFailed: '暂时无法加载附件。', attachmentDownloadFailed: '此附件下载失败。' },
   },
 })
 const isDark = computed(() => document.documentElement.classList.contains('dark'))
@@ -320,16 +329,13 @@ const labelToCategoryId: Record<string, string> = Object.fromEntries(
   Object.entries(categoryIdToLabel).map(([k, v]) => [v, k])
 ) as Record<string, string>
 
-const { currentPost, comments, totalComments, loading } = storeToRefs(communityStore);
+const { currentPost, comments, totalComments, loading, postDetailLoading, failedDetailId } = storeToRefs(communityStore);
 const localComments = ref<any[]>([])
 const routePostId = computed(() => {
   const n = Number(route.params.id)
   return Number.isFinite(n) && n > 0 ? n : 0
 })
-const activePostId = computed(() => {
-  const current = Number((currentPost.value as any)?.id)
-  return Number.isFinite(current) && current > 0 ? current : routePostId.value
-})
+const activePostId = routePostId
 const safePostTitle = computed(() => String((currentPost.value as any)?.title || ''))
 
 const commentsReading = ref(false);
@@ -341,6 +347,9 @@ let commentsClosed = false;
 const newComment = ref('');
 const postingComment = ref(false);
 const attachments = ref<any[]>([]);
+const failedAttachmentPostId = ref<number | null>(null);
+const attachmentListReading = ref(false);
+const attachmentListFailed = computed(() => failedAttachmentPostId.value === activePostId.value);
 const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
 };
@@ -423,17 +432,18 @@ const openEditCurrentPost = () => {
 }
 
 const handleUpdateCurrentPost = async () => {
-  if (!activePostId.value) return
-  await communityStore.updatePost(activePostId.value, {
+  const id = activePostId.value
+  if (!id) return
+  await communityStore.updatePost(id, {
     title: editCurrent.form.title,
     // 提交给后端中文分类（由稳定 id -> 中文标签）
     category: categoryIdToLabel[editCurrent.form.category] || editCurrent.form.category,
     content: editCurrent.form.content,
     allowComments: editCurrent.form.allowComments,
   })
-  await communityStore.fetchPostById(activePostId.value)
+  if (commentsClosed || routePostId.value !== id || !await readCurrentPost(id)) return
   await refreshMainAttachments()
-  editCurrent.visible = false
+  if (!commentsClosed && routePostId.value === id) editCurrent.visible = false
 }
 
 function pad2(n: number) { return String(n).padStart(2, '0') }
@@ -451,14 +461,40 @@ const formatDate = (dateString: string) => {
   return `${month} ${d.getDate()}, ${d.getFullYear()} ${h}:${m}`
 }
 
-onMounted(async () => {
+const readCurrentPost = (id: number) => communityStore.fetchPostById(id, () => !commentsClosed && routePostId.value === id);
+const loadInitialPost = async () => {
   const postId = routePostId.value;
-  if (postId) {
-    await communityStore.fetchPostById(postId);
-    if (commentsClosed) return;
-    await readComments(1, commentOrderBy.value, postId);
-    await refreshMainAttachments();
-  }
+  if (!postId || !await readCurrentPost(postId) || commentsClosed || routePostId.value !== postId) return;
+  await Promise.all([
+    readComments(1, commentOrderBy.value, postId),
+    refreshMainAttachments(),
+  ]);
+};
+const retryPostDetail = () => {
+  if (!postDetailLoading.value && failedDetailId.value === routePostId.value) return loadInitialPost();
+};
+onMounted(loadInitialPost);
+watch(routePostId, (id, previous) => {
+  if (commentsClosed || !id || id === previous) return;
+  ++commentsRead;
+  ++previewListVersion;
+  releasePreviews();
+  currentPost.value = null;
+  comments.value = [];
+  localComments.value = [];
+  attachments.value = [];
+  commentsConfirmed.value = false;
+  failedCommentsRead.value = null;
+  commentsReading.value = false;
+  failedAttachmentPostId.value = null;
+  attachmentListReading.value = false;
+  commentsPage.value = 1;
+  commentOrderBy.value = 'time';
+  requestedOrder = 'time';
+  newComment.value = '';
+  postingComment.value = false;
+  editCurrent.visible = false;
+  void loadInitialPost();
 });
 
 onUnmounted(() => {
@@ -638,8 +674,17 @@ const downloadDetailEditAttachment = async (f: any) => {
 
 
 // 正文区域附件下载（带鉴权）
+const downloadStates = reactive(new WeakMap<object, 'pending' | 'failed'>());
 const downloadAttachment = async (f: any) => {
-  await fileApi.downloadFile(f.id, f.originalName || f.fileName || `attachment_${f.id}`);
+  if (downloadStates.get(f) === 'pending') return;
+  downloadStates.set(f, 'pending');
+  try {
+    await fileApi.downloadFile(f.id, f.originalName || f.fileName || `attachment_${f.id}`);
+    downloadStates.delete(f);
+  } catch {
+    if (!previewsClosed && attachments.value.includes(f)) downloadStates.set(f, 'failed');
+    else downloadStates.delete(f);
+  }
 };
 
 // 工具：是否为图片
@@ -665,14 +710,26 @@ const refreshMainAttachments = async () => {
   const postId = activePostId.value;
   if (previewsClosed || !currentPost.value || !postId) return;
   const version = ++previewListVersion;
-  const files: any = await fileApi.getRelatedFiles('community_post', postId);
-  if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) return;
+  const isCurrent = () => !previewsClosed && version === previewListVersion && activePostId.value === postId;
+  attachmentListReading.value = true;
+  let nextFiles: any[];
+  try {
+    const result: any = await fileApi.getRelatedFiles('community_post', postId);
+    nextFiles = result?.data ?? result;
+    if (!Array.isArray(nextFiles) || nextFiles.some(file => !file || typeof file !== 'object' || file.id == null)) throw new Error('Expected an attachment list');
+  } catch {
+    if (isCurrent()) failedAttachmentPostId.value = postId;
+    return;
+  } finally {
+    if (isCurrent()) attachmentListReading.value = false;
+  }
+  if (!isCurrent()) return;
+  failedAttachmentPostId.value = null;
   releasePreviews();
-  attachments.value = (files?.data || files || []) as any[];
+  attachments.value = nextFiles;
   // 保留附件展示顺序，最多三个初始预览读取并发；慢图不阻塞其余图片。
   const list = attachments.value;
   let next = 0;
-  const isCurrent = () => !previewsClosed && version === previewListVersion && activePostId.value === postId;
   const loadNext = async () => {
     while (isCurrent() && next < list.length) {
       const f = list[next++];
@@ -682,6 +739,10 @@ const refreshMainAttachments = async () => {
     }
   };
   await Promise.all(Array.from({ length: Math.min(3, list.length) }, loadNext));
+};
+
+const retryAttachmentList = () => {
+  if (attachmentListFailed.value && !attachmentListReading.value) return refreshMainAttachments();
 };
 
 // 选择表情回调（避免模板中隐式 any）
