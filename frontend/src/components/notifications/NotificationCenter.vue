@@ -160,7 +160,7 @@
 
               <!-- 操作按钮 -->
               <div class="flex items-center space-x-1">
-                <Button size="xs" variant="ghost" class="text-red-600" title="删除" @click.stop="handleDeleteNotification(notification.id)">
+                <Button size="xs" variant="ghost" class="text-red-600" title="删除" :disabled="notificationsStore.isDeletePending(notification.id)" @click.stop="handleDeleteNotification(notification.id)">
                   <trash-icon class="w-4 h-4" />
                 </Button>
               </div>
@@ -274,21 +274,14 @@ const handleMarkAllAsRead = async () => {
   }
 }
 
-const handleMarkAsRead = async (notificationId: string) => {
-  try {
-    await notificationsStore.markAsRead(notificationId)
-  } catch (error) {
-    console.error('标记已读失败:', error)
-  }
-}
-
 const handleDeleteNotification = async (notificationId: string) => {
+  if (notificationsStore.isDeletePending(notificationId)) return
   if (confirm(t('shared.notifications.confirm.delete') as string)) {
     try {
-      await notificationsStore.deleteNotification(notificationId)
+      if (!await notificationsStore.deleteNotification(notificationId)) return
       uiToast('success', t('shared.notifications.notify.deletedTitle') as string, t('shared.notifications.notify.deletedMsg') as string)
-    } catch (error) {
-      console.error('删除通知失败:', error)
+    } catch {
+      uiToast('error', t('notifications.notify.errorTitle'), t('notifications.notify.deleteError'))
     }
   }
 }
@@ -323,11 +316,13 @@ const handlePageSizeChange = async (s: number) => {
 }
 
 const openDetail = async (id: string) => {
+  const sourcePath = router.currentRoute.value.fullPath
   const found = notifications.value.find(n => n.id === id)
-  try {
-    if (found && !found.isRead) await notificationsStore.markAsRead(id)
-  } catch (e) {
-    console.error('进入详情前标记已读失败:', e)
+  if (found && !found.isRead) {
+    const result = await notificationsStore.markAsRead(id)
+    if (result === 'inactive' || router.currentRoute.value.fullPath !== sourcePath) return
+    // 回执失败不应拦住阅读正文，也不能把未读行变为已读。
+    if (result === 'refused') uiToast('error', t('notifications.notify.errorTitle'), t('notifications.notify.markReadError'))
   }
 
   const path = window.location.pathname
