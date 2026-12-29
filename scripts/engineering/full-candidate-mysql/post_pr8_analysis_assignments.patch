@@ -1,0 +1,187 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/StudentAnalysisAssignmentMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/StudentAnalysisAssignmentMapper.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e96bc28822b0b130e080fe7eae27bc693a7bfb5
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/StudentAnalysisAssignmentMapper.java
+@@ -0,0 +1,25 @@
++package com.noncore.assessment.mapper;
++
++import com.noncore.assessment.entity.Assignment;
++import org.apache.ibatis.annotations.Mapper;
++import org.apache.ibatis.annotations.Param;
++import org.apache.ibatis.annotations.ResultMap;
++import org.apache.ibatis.annotations.Select;
++
++import java.util.List;
++
++@Mapper
++public interface StudentAnalysisAssignmentMapper {
++
++    @Select("""
++        SELECT a.id, a.status, a.deleted, a.created_at, a.due_date
++        FROM enrollments e
++        JOIN courses c ON c.id = e.course_id
++        JOIN assignments a ON a.course_id = c.id
++        WHERE e.student_id = #{studentId} AND e.status IN ('active', 'completed')
++          AND c.deleted = FALSE AND a.deleted = FALSE
++        ORDER BY e.enrolled_at DESC, e.id, a.created_at DESC, a.id
++        """)
++    @ResultMap("com.noncore.assessment.mapper.AssignmentMapper.AssignmentResultMap")
++    List<Assignment> selectForStudent(@Param("studentId") Long studentId);
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/StudentAnalysisServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/StudentAnalysisServiceImpl.java
+index 0805be9ae65b8d1a154ff02cb15b121bf46c8499..a32db73cf31d944616e3353ef58dcbd502766495 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/StudentAnalysisServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/StudentAnalysisServiceImpl.java
+@@ -7,6 +7,7 @@ import com.noncore.assessment.mapper.LessonProgressMapper;
+ import com.noncore.assessment.mapper.SubmissionMapper;
+ import com.noncore.assessment.mapper.StudentAbilityMapper;
+ import com.noncore.assessment.mapper.AssignmentMapper;
++import com.noncore.assessment.mapper.StudentAnalysisAssignmentMapper;
+ import com.noncore.assessment.mapper.CourseMapper;
+ import com.noncore.assessment.entity.Assignment;
+ import com.noncore.assessment.entity.Submission;
+@@ -33,19 +34,22 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
+     private final StudentAbilityMapper studentAbilityMapper; // reserved for radar dimensions
+     private final AssignmentMapper assignmentMapper;
+     private final CourseMapper courseMapper;
++    private final StudentAnalysisAssignmentMapper analysisAssignmentMapper;
+ 
+     public StudentAnalysisServiceImpl(GradeMapper gradeMapper,
+                                       LessonProgressMapper lessonProgressMapper,
+                                       SubmissionMapper submissionMapper,
+                                       StudentAbilityMapper studentAbilityMapper,
+                                       AssignmentMapper assignmentMapper,
+-                                      CourseMapper courseMapper) {
++                                      CourseMapper courseMapper,
++                                      StudentAnalysisAssignmentMapper analysisAssignmentMapper) {
+         this.gradeMapper = gradeMapper;
+         this.lessonProgressMapper = lessonProgressMapper;
+         this.submissionMapper = submissionMapper;
+         this.studentAbilityMapper = studentAbilityMapper;
+         this.assignmentMapper = assignmentMapper;
+         this.courseMapper = courseMapper;
++        this.analysisAssignmentMapper = analysisAssignmentMapper;
+     }
+ 
+     @Override
+@@ -144,6 +148,16 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
+     }
+ 
+     private List<Assignment> loadStudentAssignments(Long studentId) {
++        try {
++            List<Assignment> rows = analysisAssignmentMapper.selectForStudent(studentId);
++            return rows == null ? List.of() : rows;
++        } catch (Exception ignored) {
++            // 兼容部分课程读取失败时已累计的数据；正常路径只查询一次。
++            return loadStudentAssignmentsByCourse(studentId);
++        }
++    }
++
++    private List<Assignment> loadStudentAssignmentsByCourse(Long studentId) {
+         List<Assignment> allAssignments = new ArrayList<>();
+         try {
+             List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);
+diff --git a/backend/src/test/java/com/noncore/assessment/service/StudentAnalysisAssignmentReadTest.java b/backend/src/test/java/com/noncore/assessment/service/StudentAnalysisAssignmentReadTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..a956078ee41559dbcfe2c4872bb3bca8f4d4eac7
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/service/StudentAnalysisAssignmentReadTest.java
+@@ -0,0 +1,97 @@
++package com.noncore.assessment.service;
++
++import com.noncore.assessment.entity.Assignment;
++import com.noncore.assessment.entity.Submission;
++import com.noncore.assessment.mapper.*;
++import com.noncore.assessment.service.impl.StudentAnalysisServiceImpl;
++import org.junit.jupiter.api.Test;
++import org.mybatis.spring.SqlSessionFactoryBean;
++import org.mybatis.spring.SqlSessionTemplate;
++import org.springframework.core.io.ClassPathResource;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
++
++import java.lang.reflect.Proxy;
++import java.time.LocalDateTime;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++import java.util.function.BiFunction;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class StudentAnalysisAssignmentReadTest {
++
++    @Test
++    void joinRetainsEnrollmentMultiplicityAndFiveFieldProjection() throws Exception {
++        var db = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
++        try {
++            var sql = new JdbcTemplate(db);
++            sql.execute("CREATE TABLE courses(id BIGINT PRIMARY KEY, deleted BOOLEAN)");
++            sql.execute("CREATE TABLE enrollments(id BIGINT PRIMARY KEY, course_id BIGINT, student_id BIGINT, status VARCHAR(16), enrolled_at TIMESTAMP)");
++            sql.execute("CREATE TABLE assignments(id BIGINT PRIMARY KEY, course_id BIGINT, status VARCHAR(16), deleted BOOLEAN, created_at TIMESTAMP, due_date TIMESTAMP)");
++            sql.update("INSERT INTO courses VALUES (1,FALSE),(2,FALSE),(3,TRUE),(4,NULL)");
++            sql.update("""
++                INSERT INTO enrollments VALUES (1,1,42,'active','2026-11-05'),(2,1,42,'completed','2026-10-03'),
++                (3,2,42,'active','2026-10-15'),(4,3,42,'active','2026-12-04'),(5,4,42,'active','2026-12-03'),
++                (6,2,43,'active','2026-10-22'),(7,2,44,'dropped','2026-11-06'),(8,2,44,NULL,'2026-11-06')
++                """);
++            sql.update("""
++                INSERT INTO assignments VALUES (11,1,'draft',FALSE,'2026-05-03',NULL),
++                (12,1,'published',FALSE,'2026-05-04','2026-06-04'),(13,1,'published',TRUE,'2026-05-05',NULL),
++                (14,1,'published',NULL,'2026-05-05',NULL),(21,2,'closed',FALSE,NULL,NULL),
++                (31,3,'published',FALSE,NULL,NULL),(41,4,'published',FALSE,NULL,NULL)
++                """);
++            var f = new SqlSessionFactoryBean();
++            f.setDataSource(db);
++            f.setMapperLocations(new ClassPathResource("mapper/AssignmentMapper.xml"));
++            var factory = f.getObject();
++            factory.getConfiguration().addMapper(StudentAnalysisAssignmentMapper.class);
++            var mapper = new SqlSessionTemplate(factory).getMapper(StudentAnalysisAssignmentMapper.class);
++            var rows = mapper.selectForStudent(42L);
++            assertEquals(List.of(12L,11L,21L,12L,11L), rows.stream().map(Assignment::getId).toList());
++            var first = rows.get(0);
++            assertEquals("published", first.getStatus());
++            assertEquals(Boolean.FALSE, first.getDeleted());
++            assertEquals(LocalDateTime.parse("2026-05-04T00:00"), first.getCreatedAt());
++            assertEquals(LocalDateTime.parse("2026-06-04T00:00"), first.getDueDate());
++            assertNull(rows.get(2).getCreatedAt());
++            assertNull(rows.get(1).getDueDate());
++            assertEquals(List.of(21L), mapper.selectForStudent(43L).stream().map(Assignment::getId).toList());
++            assertTrue(mapper.selectForStudent(44L).isEmpty());
++            assertTrue(mapper.selectForStudent(null).isEmpty());
++        } finally {
++            db.shutdown();
++        }
++    }
++
++    private static <T> T proxy(Class<T> type, BiFunction<String,Object[],Object> fn) {
++        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
++                (p, method, args) -> fn.apply(method.getName(), args)));
++    }
++
++    @Test
++    void failedJoinPreservesPartialCourseReadAndStopsAtFirstFailure() {
++        List<Long> lookedUp = new ArrayList<>();
++        StudentAnalysisServiceImpl service = new StudentAnalysisServiceImpl(
++                proxy(GradeMapper.class, (method, args) -> switch (method) {
++                    case "calculateAverageScore" -> null;
++                    case "selectGradesForExport", "selectDailyAvgScore" -> List.of();
++                    default -> throw new AssertionError(method);
++                }), proxy(LessonProgressMapper.class, (m, a) -> List.of()),
++                proxy(SubmissionMapper.class, (m, a) -> List.of(Submission.builder().assignmentId(18L).build())),
++                proxy(StudentAbilityMapper.class, (m, a) -> List.of()),
++                proxy(AssignmentMapper.class, (method,args) -> {
++                    assertEquals("selectAnalysisAssignmentsByCourseId", method);
++                    lookedUp.add((Long) args[0]);
++                    if (args[0].equals(2L)) throw new IllegalStateException("simulated partial read");
++                    return List.of(Assignment.builder().id(18L).status("published").build());
++                }), proxy(CourseMapper.class, (m,a) -> Arrays.asList(null,1L,2L,3L)),
++                id -> { throw new IllegalStateException("simulated failed join"); });
++        var response = service.getStudentAnalysis(42L, "7d");
++        assertEquals(List.of(1L, 2L), lookedUp);
++        assertEquals(100.0, response.getKpi().getCompletionRate());
++        assertEquals(8, response.getTrends().getCompletion().size());
++    }
++}
