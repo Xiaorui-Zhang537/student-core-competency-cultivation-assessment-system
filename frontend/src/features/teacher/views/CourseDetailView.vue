@@ -165,7 +165,12 @@
                 <div class="mt-3 flex items-center gap-2 whitespace-nowrap min-w-0">
                   <label class="text-sm whitespace-nowrap">{{ t('teacher.courseDetail.sections.materials') }}</label>
                   <div class="w-[28rem] max-w-full">
-                    <glass-multi-select
+                    <span v-if="l._materialState === 'loading'" role="status" class="text-sm">{{ t('common.loading') }}</span>
+                    <div v-else-if="l._materialState === 'error'" class="flex items-center gap-2">
+                      <span role="alert" class="text-sm">{{ materialUnavailable }}</span>
+                      <Button size="sm" variant="outline" @click="retryLessonMaterials(l)">{{ t('common.retry') }}</Button>
+                    </div>
+                    <glass-multi-select v-else
                       :options="materialSelectOptions"
                       :model-value="(l._materialFileIds || []).map((v:any)=>String(v))"
                       @update:modelValue="(vals:any[]) => onMaterialMultiChange(l, vals)"
@@ -408,6 +413,7 @@ import { onMounted, onBeforeUnmount, onUnmounted, computed, ref, watch } from 'v
 import { useCourseStore } from '@/stores/course';
 import { courseApi } from '@/api/course.api';
 import { lessonApi } from '@/api/lesson.api';
+import { createLessonMaterialReader } from '../utils/lessonMaterialReader';
 import { assignmentApi } from '@/api/assignment.api';
 import { useRoute, useRouter } from 'vue-router';
 import apiClient, { baseURL } from '@/api/config';
@@ -436,7 +442,8 @@ const courseStore = useCourseStore();
 const uiStore = useUIStore()
 const route = useRoute();
 const router = useRouter();
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const materialUnavailable = computed(() => String(locale.value).startsWith('zh') ? '未能读取此节次的资料。' : 'Could not load lesson materials.')
 
 const confirmDialog = useConfirmDialog({
   confirmText: (t('common.confirm') as string) || '确定',
@@ -697,6 +704,15 @@ onMounted(async () => {
 let lessonReadVersion = 0;
 let lessonReadState: 'idle' | 'loading' | 'ready' = 'idle';
 let initialLessonFallback = false;
+// Only replacing the confirmed lesson rows invalidates material reads.
+let materialVisit = 0;
+const readLessonMaterials = createLessonMaterialReader(lessonApi.getLessonMaterials, row =>
+  !unmounted && row._materialVisit === materialVisit && row._materialCourse === getCourseId());
+const canEditLessonMaterials = (row: any) => !unmounted && row?._materialState === 'ready' &&
+  row._materialVisit === materialVisit && row._materialCourse === getCourseId();
+const retryLessonMaterials = (row: any) => {
+  if (row._materialState === 'error') void readLessonMaterials(row);
+};
 const reloadLessons = async (): Promise<void> => {
   const courseId = getCourseId();
   if (!courseId || unmounted) return;
@@ -720,6 +736,7 @@ const reloadLessons = async (): Promise<void> => {
   lessonReadState = 'ready';
   initialLessonFallback = false;
   const arr = (res?.data || res || []) as any[];
+  ++materialVisit;
   lessons.value = arr.map((x: any) => ({
     ...x,
     _weight: x.weight ?? 1.0,
@@ -729,23 +746,13 @@ const reloadLessons = async (): Promise<void> => {
     _content: x.content || x.description || '',
     _allowScrubbing: x.allowScrubbing !== false,
     _allowSpeedChange: x.allowSpeedChange !== false,
+    _materialVisit: materialVisit,
+    _materialCourse: courseId,
+    _materialState: 'loading',
     _materialFileIds: [] as Array<number>,
     _materialFiles: [] as Array<any>
   }));
-  // 加载每个节次的资料关联（方案A：lesson_materials）
-  try {
-    await Promise.all(lessons.value.map(async (l: any) => {
-      try {
-        const files: any = await lessonApi.getLessonMaterials(String(l.id));
-        const list = (files?.data || files || []) as any[];
-        l._materialFiles = list;
-        l._materialFileIds = list.map((f: any) => Number(f.id)).filter((v: any) => !isNaN(v));
-      } catch {
-        l._materialFileIds = [];
-        l._materialFiles = [];
-      }
-    }));
-  } catch {}
+  await Promise.all(lessons.value.map(readLessonMaterials));
 };
 
 // Lesson rows and assignment bindings are fetched separately. Either read can finish last.
@@ -787,6 +794,7 @@ const savePlaybackFlags = async (l: any) => {
 };
 
 const saveMaterials = async (l: any) => {
+  if (!canEditLessonMaterials(l)) return;
   // 防抖与竞态保护：确保只以最后一次提交为准
   const key = String(l.id)
   if (!(saveMaterials as any)._seqMap) { (saveMaterials as any)._seqMap = new Map<string, number>() }
@@ -899,6 +907,7 @@ function materialNamesTitle(l: any): string {
 }
 
 function onMaterialMultiChange(l: any, vals: any[]) {
+  if (!canEditLessonMaterials(l)) return;
   const ids = Array.isArray(vals) ? vals.map((v:any)=>Number(v)).filter((x:any)=>!isNaN(x) && x>0) : []
   l._materialFileIds = Array.from(new Set(ids))
   saveMaterials(l)
@@ -1043,7 +1052,7 @@ const chooseVideo = (file: any) => {
   videoPickerVisible.value = false;
   saveVideoUrl(videoPickerFor.value);
 };
-const openMaterialPicker = (l: any) => { materialPickerFor.value = l; materialPickerVisible.value = true; };
+const openMaterialPicker = (l: any) => { if (!canEditLessonMaterials(l)) return; materialPickerFor.value = l; materialPickerVisible.value = true; };
 const isMaterialSelectedForTarget = (file: any): boolean => {
   const target = materialPickerFor.value
   if (!target || !Array.isArray(target._materialFileIds)) return false
@@ -1052,7 +1061,7 @@ const isMaterialSelectedForTarget = (file: any): boolean => {
 }
 const chooseMaterial = (file: any) => {
   const target = materialPickerFor.value
-  if (!target) return
+  if (!canEditLessonMaterials(target)) return
   if (!Array.isArray(target._materialFileIds)) target._materialFileIds = []
   const id = Number(file.id)
   if (!target._materialFileIds.includes(id)) target._materialFileIds.push(id)
