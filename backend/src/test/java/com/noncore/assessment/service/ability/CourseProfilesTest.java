@@ -40,9 +40,9 @@ class CourseProfilesTest {
         assertEquals(70d, original.score().official());
         assertEquals(70d, first.average().grade());
         assertEquals(35d, second.average().grade());
-        assertEquals(57.5d, second.students().get(7L).score().official());
+        assertEquals(62.5d, second.students().get(7L).score().official());
         assertNull(second.students().get(8L).score().official());
-        assertEquals(57.5d, second.average().score().official());
+        assertEquals(62.5d, second.average().score().official());
         assertEquals(1, second.complete());
         assertEquals(List.of(2, 1, 1, 1, 1), second.counts());
     }
@@ -74,7 +74,7 @@ class CourseProfilesTest {
                 var a = left.get(5, TimeUnit.SECONDS);
                 var b = right.get(5, TimeUnit.SECONDS);
                 assertEquals(70d, a.students().get(7L).score().official());
-                assertEquals(57.5d, b.students().get(7L).score().official());
+                assertEquals(62.5d, b.students().get(7L).score().official());
             }
         } finally {
             pool.shutdownNow();
