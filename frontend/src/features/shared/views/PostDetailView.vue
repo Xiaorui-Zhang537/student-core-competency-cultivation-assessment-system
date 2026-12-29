@@ -116,14 +116,14 @@
 
       <!-- Comments Section -->
       <div class="panel-v2 panel-v2-primary glass-regular glass-tint-primary rounded-2xl p-6" v-glass="{ strength: 'regular', interactive: true }">
-        <h2 class="text-xl font-bold text-base-content mb-4">{{ t('shared.community.detail.comments', { count: totalComments }) }}</h2>
+        <h2 class="text-xl font-bold text-base-content mb-4">{{ commentsConfirmed ? t('shared.community.detail.comments', { count: totalComments }) : t('shared.community.comments') }}</h2>
         
         <!-- Post Comment Form -->
         <div class="mb-7">
             <glass-textarea v-model="newComment" :rows="3" :placeholder="t('shared.community.detail.writeComment') as string" class="w-full" />
             <div class="mt-4 md:mt-5 flex items-center gap-4">
               <emoji-picker size="sm" variant="outline" tint="accent" @select="onEmojiSelect" />
-              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="!newComment.trim() || loading">
+              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="postingComment || !newComment.trim() || loading">
                 <paper-airplane-icon class="w-4 h-4 mr-2" />
                 {{ t('shared.community.detail.postComment') }}
               </Button>
@@ -158,12 +158,16 @@
             :post-title="safePostTitle"
             @deleted="onTopDeleted"
           />
+          <div v-if="failedCommentsRead" class="mt-3 flex items-center gap-2">
+            <span role="status" class="text-sm text-subtle">{{ commentLabel('readFailed') }}</span>
+            <Button size="sm" variant="outline" :disabled="commentsReading" @click="retryComments">{{ t('common.retry') }}</Button>
+          </div>
           <!-- 评论分页 -->
-            <div v-if="totalComments > commentsSize" class="mt-4 flex items-center justify-between">
+            <div v-if="commentsConfirmed && totalComments > commentsSize" class="mt-4 flex items-center justify-between">
               <span class="text-xs text-subtle">{{ t('shared.community.detail.total', { count: totalComments }) }}</span>
             <div class="flex items-center space-x-2">
               <span class="text-xs text-subtle">{{ t('shared.community.detail.page', { page: commentsPage }) }}</span>
-              <Button size="sm" variant="outline" :disabled="commentsPage * commentsSize >= totalComments" @click="loadMoreComments">{{ t('shared.community.detail.more') }}</Button>
+              <Button v-if="!failedCommentsRead" size="sm" variant="outline" :disabled="commentsReading || commentsPage * commentsSize >= totalComments" @click="loadMoreComments">{{ t('shared.community.detail.more') }}</Button>
             </div>
           </div>
         </div>
@@ -289,7 +293,14 @@ const route = useRoute();
 const router = useRouter();
 const authStore = useAuthStore();
 const communityStore = useCommunityStore();
-const { t, locale } = useI18n()
+const { t, locale } = useI18n({ useScope: 'global' })
+const { t: commentLabel } = useI18n({
+  useScope: 'local',
+  messages: {
+    'en-US': { readFailed: 'Could not load comments.' },
+    'zh-CN': { readFailed: '评论加载失败。' },
+  },
+})
 const isDark = computed(() => document.documentElement.classList.contains('dark'))
 const isAdminModeration = computed(() =>
   authStore.userRole === 'ADMIN' && String(route.path || '').startsWith('/admin/moderation/center')
@@ -321,7 +332,14 @@ const activePostId = computed(() => {
 })
 const safePostTitle = computed(() => String((currentPost.value as any)?.title || ''))
 
+const commentsReading = ref(false);
+const commentsConfirmed = ref(false)
+type CommentsQuery = { postId: number; page: number; order: 'time' | 'hot' }
+const failedCommentsRead = ref<CommentsQuery | null>(null)
+let commentsRead = 0;
+let commentsClosed = false;
 const newComment = ref('');
+const postingComment = ref(false);
 const attachments = ref<any[]>([]);
 const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
@@ -366,37 +384,22 @@ const categoryOptions = computed(() => [
 // 改为递归组件内部管理回复，无需本地 replyBoxFor/commentReplies
 
 const handlePostComment = async () => {
-  if (!activePostId.value) return;
-  await communityStore.postComment(activePostId.value, newComment.value);
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
-  newComment.value = '';
-  // 重新拉取第一页评论，保证新评论立即可见
-  commentsPage.value = 1;
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value });
-  localComments.value = comments.value.slice();
+  const postId = activePostId.value
+  const draft = newComment.value
+  if (!postId || !draft.trim() || postingComment.value) return
+  postingComment.value = true
+  try {
+    const created = await communityStore.postComment(postId, draft)
+    if (!created || commentsClosed || activePostId.value !== postId) return
+    const { useUIStore } = await import('@/stores/ui')
+    if (commentsClosed || activePostId.value !== postId) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
+    if (newComment.value === draft) newComment.value = ''
+    await readComments(1, requestedOrder, postId)
+  } finally {
+    postingComment.value = false
+  }
 };
-
-const handleDeleteComment = async (commentId: number) => {
-  if (!activePostId.value) return;
-  if (!confirm(t('shared.community.confirm.deleteComment') as string)) return;
-  await communityStore.deleteComment(commentId, activePostId.value);
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentDeletedTitle') as string, message: t('shared.community.notify.commentDeletedMsg') as string })
-}
-
-const onDeleteCurrentPost = async () => {
-  if (!activePostId.value) return;
-  if (!confirm(t('shared.community.confirm.deletePost') as string)) return;
-  await communityStore.deletePost(activePostId.value);
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.postDeletedTitle') as string, message: t('shared.community.notify.postDeletedMsg') as string })
-  // 返回社区
-  window.history.back();
-}
 
 const editCurrent = reactive<{ visible: boolean; form: { title: string; category: string; content: string; allowComments: boolean } }>({
   visible: false,
@@ -452,13 +455,15 @@ onMounted(async () => {
   const postId = routePostId.value;
   if (postId) {
     await communityStore.fetchPostById(postId);
-    await communityStore.fetchComments(postId, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value });
-    localComments.value = comments.value.slice();
+    if (commentsClosed) return;
+    await readComments(1, commentOrderBy.value, postId);
     await refreshMainAttachments();
   }
 });
 
 onUnmounted(() => {
+  commentsClosed = true;
+  ++commentsRead;
   previewsClosed = true;
   releasePreviews();
   currentPost.value = null;
@@ -466,29 +471,48 @@ onUnmounted(() => {
   attachments.value = [];
 });
 
-const changeCommentsPage = async (page: number) => {
-  if (!activePostId.value) return;
-  if (page < 1) return;
-  commentsPage.value = page;
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value });
+// 只在响应成功时推进页码；排序刷新可以取代旧请求。
+let requestedOrder: 'time' | 'hot' = 'time'
+async function readComments(page: number, order: 'time' | 'hot', postId = activePostId.value) {
+  if (!postId || commentsClosed) return
+  const read = ++commentsRead
+  const isCurrent = () => read === commentsRead && !commentsClosed
+  requestedOrder = order
+  commentsReading.value = true
+  try {
+    const rows = await communityStore.fetchComments(postId, { page, size: commentsSize.value, orderBy: order }, isCurrent)
+    if (!isCurrent()) return
+    if (!rows) {
+      failedCommentsRead.value = { postId, page, order }
+      return
+    }
+    commentsConfirmed.value = true
+    failedCommentsRead.value = null
+    localComments.value = page === 1 ? rows.slice() : [...localComments.value, ...rows]
+    commentsPage.value = page
+    commentOrderBy.value = order
+  } finally {
+    if (isCurrent()) {
+      commentsReading.value = false
+      requestedOrder = commentOrderBy.value
+    }
+  }
 }
 
-const loadMoreComments = async () => {
-  if (!activePostId.value) return;
-  if (commentsPage.value * commentsSize.value >= totalComments.value) return;
-  commentsPage.value += 1;
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value });
-  // 追加到本地列表
-  localComments.value = [...localComments.value, ...comments.value];
+const retryComments = () => {
+  const failed = failedCommentsRead.value
+  if (!failed || commentsReading.value || failed.postId !== activePostId.value) return
+  return readComments(failed.page, failed.order, failed.postId)
 }
 
-const setOrder = async (order: 'time' | 'hot') => {
-  if (!activePostId.value) return
-  if (commentOrderBy.value === order) return
-  commentOrderBy.value = order
-  commentsPage.value = 1
-  await communityStore.fetchComments(activePostId.value, { page: commentsPage.value, size: commentsSize.value, orderBy: commentOrderBy.value })
-  localComments.value = comments.value.slice()
+const loadMoreComments = () => {
+  if (commentsReading.value || commentsPage.value * commentsSize.value >= totalComments.value) return
+  return readComments(commentsPage.value + 1, commentOrderBy.value)
+}
+
+const setOrder = (order: 'time' | 'hot') => {
+  if (requestedOrder === order) return
+  return readComments(1, order)
 }
 
 const onTopDeleted = (id: number) => {

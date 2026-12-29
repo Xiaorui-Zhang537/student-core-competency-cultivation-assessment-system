@@ -185,6 +185,7 @@
                             variant="outline"
                             size="xs"
                             icon="delete"
+                            :disabled="deletingPosts.has(post.id)"
                             class="text-subtle"
                             @click.stop="onDeletePost(post.id)"
                           >
@@ -405,7 +406,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed } from 'vue';
+import { ref, reactive, onMounted, onUnmounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useCommunityStore } from '@/stores/community';
@@ -892,13 +893,34 @@ const onAdminDeletePost = async (post: any) => {
   }
 }
 
+const deletingPosts = reactive(new Set<number>())
+let listClosed = false
+onUnmounted(() => { listClosed = true })
+
 const onDeletePost = async (postId: number) => {
-  if (!confirm(t('shared.community.confirm.deletePost') as string)) return;
-  await communityStore.deletePost(postId);
-  {
+  if (deletingPosts.has(postId) || !confirm(t('shared.community.confirm.deletePost') as string)) return
+  deletingPosts.add(postId)
+  try {
+    const deleted = await communityStore.deletePost(postId, () => !listClosed)
+    if (!deleted || listClosed) return
     const { useUIStore } = await import('@/stores/ui')
-    const ui = useUIStore()
-    ui.showNotification({ type: 'success', title: t('shared.community.notify.postDeletedTitle') as string, message: t('shared.community.notify.postDeletedMsg') as string })
+    if (listClosed) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.postDeletedTitle') as string, message: t('shared.community.notify.postDeletedMsg') as string })
+    const { page, size } = filterOptions
+    // 已切换查询时，帖子不在当前页不代表它不在查询结果里；按已提交条件读取准确总数。
+    const reconcile = postsLoading.value || postsError.value || !deleted.removedFromPage
+    if (reconcile) {
+      await communityStore.refreshPostsPage(page)
+      if (listClosed || filterOptions.page !== page || postsLoading.value || postsError.value) return
+    }
+    const validPage = Math.min(page, Math.max(1, Math.ceil(totalPosts.value / size)))
+    const expectedRows = Math.min(size, Math.max(0, totalPosts.value - (validPage - 1) * size))
+    if (validPage !== page || (!reconcile && posts.value.length < expectedRows)) {
+      filterOptions.page = validPage
+      await communityStore.refreshPostsPage(validPage)
+    }
+  } finally {
+    deletingPosts.delete(postId)
   }
 }
 

@@ -13,6 +13,18 @@ import type {
 } from '@/types/community';
 import type { PaginatedResponse } from '@/types/api';
 
+// The client unwraps {code: 200, data: null} to null, but passes a no-data
+// envelope through. Do not remove anything on an unrecognised response.
+async function confirmVoidWrite(request: Promise<unknown>) {
+  const receipt = await request;
+  if (receipt === null) return true;
+  if (receipt && typeof receipt === 'object' && !Array.isArray(receipt)) {
+    if ('code' in receipt && receipt.code === 200) return true;
+    if ('message' in receipt && typeof receipt.message === 'string') throw new Error(receipt.message);
+  }
+  throw new Error(); // handleApiCall displays the action-specific fallback.
+}
+
 export const useCommunityStore = defineStore('community', () => {
   const uiStore = useUIStore();
 
@@ -153,16 +165,19 @@ export const useCommunityStore = defineStore('community', () => {
     }
   };
 
-  const deletePost = async (postId: number) => {
-    const response = await handleApiCall(
-      () => communityApi.deletePost(postId),
-      uiStore,
-      '删除帖子失败'
+  const deletePost = async (postId: number, isCurrent = () => true) => {
+    const deleted = await handleApiCall(
+      () => confirmVoidWrite(communityApi.deletePost(postId)), uiStore, '删除帖子失败'
     );
-    if (response) {
-      posts.value = posts.value.filter(p => p.id !== postId);
-      if (currentPost.value?.id === postId) currentPost.value = null;
+    if (!deleted || !isCurrent()) return null;
+    const remaining = posts.value.filter(p => p.id !== postId);
+    const removedFromPage = remaining.length < posts.value.length;
+    if (removedFromPage) {
+      posts.value = remaining;
+      totalPosts.value = Math.max(0, totalPosts.value - 1);
     }
+    if (currentPost.value?.id === postId) currentPost.value = null;
+    return { removedFromPage };
   }
 
   const updatePost = async (id: number, data: Partial<PostCreationRequest>) => {
@@ -183,13 +198,13 @@ export const useCommunityStore = defineStore('community', () => {
     }
   }
 
-  const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }) => {
+  const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }, isCurrent = () => true) => {
     const response = await handleApiCall(
       () => communityApi.getCommentsByPostId(postId, params),
       uiStore,
       '获取评论失败'
     );
-    if (response) {
+    if (response && isCurrent()) {
       const data = response as unknown as PaginatedResponse<any>;
       const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true';
       const toNum = (v: any) => {
@@ -206,7 +221,9 @@ export const useCommunityStore = defineStore('community', () => {
           : undefined),
       })) as PostComment[];
       totalComments.value = data.total;
+      return comments.value;
     }
+    return null;
   };
 
   const toggleLikeComment = async (commentId: number) => {
@@ -222,26 +239,35 @@ export const useCommunityStore = defineStore('community', () => {
     return undefined
   }
 
-  const postComment = async (postId: number, content: string, parentId?: number) => {
+  const postComment = async (postId: number, content: string, parentId?: number, isCurrent = () => true) => {
     const response = await handleApiCall(
-        () => communityApi.createComment(postId, content, parentId),
+        async () => {
+          const created: unknown = await communityApi.createComment(postId, content, parentId);
+          if (created && typeof created === 'object' && !Array.isArray(created)) {
+            if ('id' in created && (
+              (typeof created.id === 'number' && Number.isInteger(created.id) && created.id > 0) ||
+              (typeof created.id === 'string' && /^[1-9]\d*$/.test(created.id))
+            )) return true;
+            if ('message' in created && typeof created.message === 'string') throw new Error(created.message);
+          }
+          throw new Error();
+        },
         uiStore,
         '发表评论失败'
     );
-    if (response) {
-        await fetchComments(postId, {}); // Refresh comments
-    }
+    if (!response) return false;
+    // 顶层编辑器会按当前排序刷新；回复另行刷新该节点和帖子计数。
+    if (parentId != null && isCurrent()) await fetchComments(postId, {}, isCurrent);
+    return true;
   };
 
-  const deleteComment = async (commentId: number, postId: number) => {
-    const response = await handleApiCall(
-      () => communityApi.deleteComment(commentId),
-      uiStore,
-      '删除评论失败'
+  const deleteComment = async (commentId: number, postId: number, isCurrent = () => true) => {
+    const deleted = await handleApiCall(
+      () => confirmVoidWrite(communityApi.deleteComment(commentId)), uiStore, '删除评论失败'
     );
-    if (response) {
-      await fetchComments(postId, {});
-    }
+    if (!deleted) return false;
+    if (isCurrent()) await fetchComments(postId, {}, isCurrent);
+    return true;
   }
 
   const fetchCommunityStats = async () => {
@@ -297,6 +323,7 @@ export const useCommunityStore = defineStore('community', () => {
     postsLoading,
     postsError,
     retryPosts: () => fetchPosts(lastPostsQuery),
+    refreshPostsPage: (page: number) => fetchPosts({ ...lastPostsQuery, page }),
     fetchPostById,
     createPost,
     toggleLikePost,
