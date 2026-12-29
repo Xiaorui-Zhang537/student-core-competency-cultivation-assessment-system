@@ -1,7 +1,7 @@
 import unittest
 
 from report_radar_history import (
-    FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, PUBLISHED_REPORT_SERVICE, SOURCE_SCOPED_SERVICE, SOURCE_SCOPED_DIGEST,
+    FRESH_WEIGHTS_SERVICE, MERGED_GRADE_SERVICE, PUBLISHED_REPORT_SERVICE, SOURCE_SCOPED_SERVICE, COMPARE_REUSE_SERVICE, SOURCE_SCOPED_DIGEST,
     verify_merged_grade_digest, verify_published_report_digest, verify_selects, verify_source_scoped_digest,
 )
 
@@ -57,11 +57,12 @@ class RadarHistoryContractTest(unittest.TestCase):
                     verify_selects(role, *pair, PUBLISHED_REPORT_SERVICE)
 
     def test_source_scoped_service_pins_measured_cold_and_warm(self):
-        for role in ("teacher", "admin"):
-            verify_selects(role, 27, 27, SOURCE_SCOPED_SERVICE)
-            for pair in ((26, 26), (28, 28), (27, 26), (26, 27), (38, 38), (0, 0)):
-                with self.subTest(role=role, pair=pair), self.assertRaises(AssertionError):
-                    verify_selects(role, *pair, SOURCE_SCOPED_SERVICE)
+        for service in (SOURCE_SCOPED_SERVICE, COMPARE_REUSE_SERVICE):
+            for role in ("teacher", "admin"):
+                verify_selects(role, 27, 27, service)
+                for pair in ((26, 26), (28, 28), (27, 26), (26, 27), (38, 38), (0, 0)):
+                    with self.subTest(service=service, role=role, pair=pair), self.assertRaises(AssertionError):
+                        verify_selects(role, *pair, service)
 
     def test_source_scoped_digest_single_shared_shape(self):
         stmt = ("SELECT aa.id AS assessmentId FROM `ability_assessments` aa "

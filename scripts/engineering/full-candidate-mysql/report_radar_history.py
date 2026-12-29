@@ -75,14 +75,18 @@ FRESH_WEIGHTS_SERVICE = "84e4d924a173e495aee45b1bce1725c2410ebbd2"
 MERGED_GRADE_SERVICE = "aebf662c1ce64dfec4551b2533264e1dcc0eb7e8"
 PUBLISHED_REPORT_SERVICE = "88e69ddaafe58ee779bff1b0320affced8ffd05a"
 SOURCE_SCOPED_SERVICE = "099e7ffb10b86620325ba833a71dd8edd886eb52"
+# Frozen main 0cc40392 changes compare/insights only; the roster/radar
+# paths, XML and existing source-scoped query contract are unchanged.
+COMPARE_REUSE_SERVICE = "058210a1030060f86473c576e10bcd9bbf1166c2"
+SOURCE_SCOPED_SERVICES = (SOURCE_SCOPED_SERVICE, COMPARE_REUSE_SERVICE)
 SOURCE_SCOPED_DIGEST = "cef3fab9aeeb37e41d02b7d11b5051352812b326cda5a25b3a1a3b977ca36e9f"
-PUBLISHED_SERVICES = (PUBLISHED_REPORT_SERVICE, SOURCE_SCOPED_SERVICE)
+PUBLISHED_SERVICES = (PUBLISHED_REPORT_SERVICE, *SOURCE_SCOPED_SERVICES)
 
 
 def verify_selects(role, cold, warm, service):
     if service is None:
         assert 0 < warm < cold, (role, cold, warm)
-    elif service == SOURCE_SCOPED_SERVICE:
+    elif service in SOURCE_SCOPED_SERVICES:
         # CI 52312080657 measured 27 on each role, both cold and warm.
         assert (cold, warm) == (27, 27), (role, cold, warm)
     elif service == PUBLISHED_REPORT_SERVICE:
@@ -175,7 +179,7 @@ def verify(port, db, service=None):
             verify_merged_grade_digest(changes)
             if service in PUBLISHED_SERVICES:
                 verify_published_report_digest(changes)
-            if service == SOURCE_SCOPED_SERVICE:
+            if service in SOURCE_SCOPED_SERVICES:
                 digest = verify_source_scoped_digest(changes)
                 print(f"MEASURE {role} {phase}: native SELECTs={count}, shared assessment digest={digest} x1")
         return value, count, delta_bytes
@@ -573,7 +577,7 @@ def main():
                 if args.verify_admin_user_page:
                     import admin_user_page
                     admin_user_page.verify(port, db)
-                if args.fresh_weights_service == SOURCE_SCOPED_SERVICE:
+                if args.fresh_weights_service in SOURCE_SCOPED_SERVICES:
                     verify_assessment_route(db)
         finally:
             db.close()
