@@ -1,0 +1,144 @@
+name: Post-PR8 community comments and author deletion receipt pair
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-community-mutations.yml'
+      - 'scripts/engineering/full-candidate-mysql/post_pr8_community_mutations.*'
+permissions:
+  contents: read
+jobs:
+  frontend-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble exact frontend pair and protect user changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-community-mutations"
+          mkdir -p "$root/git" "$root/old" "$root/app"
+          git -C "$root/git" init -q
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          active_main=ffce5af22f1422e205ca1027818a445e82e51c8a
+          baseline=5bfc0593f1b6d5642c3ea23fd8256cd57f2f861f
+          expected_baseline_tree=18d1a0cb830dc8b94992ef117e3d629cd13844ec
+          expected_candidate_tree=04034cf7fc4012da30aafaec6e2a8557a306784a
+          git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$active_main" "$baseline"
+          test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
+          patch="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql/post_pr8_community_mutations.patch"
+          test "$(git hash-object "$patch")" = e0efd8e36291652ea5ace2dd73e9dc90ab2fd54a
+          export GIT_INDEX_FILE="$root/isolation.index"
+          git -C "$root/git" read-tree "$baseline"
+          git -C "$root/git" apply --cached "$patch"
+          candidate=$(git -C "$root/git" write-tree)
+          test "$candidate" = "$expected_candidate_tree"
+          git -C "$root/git" diff --name-only -z "$handoff" "$active_main" > "$root/protected"
+          git -C "$root/git" diff --name-only -z "$baseline" "$candidate" > "$root/changed"
+          git -C "$root/git" diff --name-only -z "$active_main" "$candidate" > "$root/allchanges"
+          python3 - "$root/protected" "$root/changed" "$root/allchanges" <<'PY'
+          import pathlib, sys
+          paths = lambda path: set(pathlib.Path(path).read_bytes().split(b'\0')) - {b''}
+          protected, changed, allchanges = map(paths, sys.argv[1:])
+          expected = {p.encode() for p in (
+              "frontend/src/components/comments/CommentThread.vue",
+              "frontend/src/features/shared/views/CommunityView.vue",
+              "frontend/src/features/shared/views/PostDetailView.vue",
+              "frontend/src/stores/community.ts",
+          )}
+          assert len(protected) == 176 and not protected & allchanges, protected & allchanges
+          assert changed == expected, changed
+          print("PASS exact 176 user paths unchanged; four scoped community component/store paths; API and locales unchanged")
+          PY
+          git -C "$root/git" archive "$baseline" frontend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$candidate" frontend | tar -x -C "$root/app"
+          echo "Verified baseline: $baseline $expected_baseline_tree"
+          echo "Verified candidate: $candidate $expected_candidate_tree"
+      - name: Build exact frontend pair with frozen dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-community-mutations"
+          cmp "$root/old/frontend/package.json" "$root/app/frontend/package.json"
+          cmp "$root/old/frontend/package-lock.json" "$root/app/frontend/package-lock.json"
+          cd "$root/app/frontend"
+          # Only the download host is changed in the ephemeral copy; SRI remains locked.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          cd "$root/old/frontend"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          for v in old app; do
+            (cd "$root/$v/frontend/dist"; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/$v.frontend.sha256"
+            sha256sum "$root/$v.frontend.sha256"
+          done
+      - name: Run ordinary post/comment actions against intercepted fixtures on both compiled fronts
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-community-mutations"
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          cd "$kit/browser-driver"
+          npm ci --ignore-scripts --no-audit --no-fund
+          export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
+          test "$(git hash-object "$kit/post-comment-pages.cjs")" = "52f4a13870e01bcc0a524eb783827d3778ab9aa3"
+          test "$(git hash-object "$kit/comment-create-recovery.cjs")" = "92ede9f462f714ecda79dba45e62df5048a52dbf"
+          test "$(git hash-object "$kit/comment-delete-recovery.cjs")" = "b250bdd83a39a3073f398572b7f38e165fc4fd8d"
+          test "$(git hash-object "$kit/own-post-deletion.cjs")" = "93059a5f20f14025ed60490d7c92e784e95b7b74"
+          test "$(git hash-object "$kit/top-comment-read-recovery.cjs")" = "2bc5dda9e0bb70f5dbb94506aacccf29ad0742aa"
+          # Historical composer fixture's "before" means the immediately preceding read-order fix,
+          # not this older product baseline. Here its duplicate default read succeeds before the
+          # explicit page read fails. Keep every after assertion, and assert this extra old GET
+          # and its actual persisted row instead of expecting the intermediate baseline's UI.
+          python3 - "$kit/comment-create-recovery.cjs" "$root/old-comment-composer.cjs" <<'PYCOMPOSER'
+          from pathlib import Path
+          import sys
+          s = Path(sys.argv[1]).read_text()
+          old = "assert.equal(await main.getByText(draft,{exact:true}).count(),0)"
+          assert s.count(old) == 1
+          s = s.replace(old,"assert.equal(await main.getByText(draft,{exact:true}).count(),1); assert.equal(reads.filter(x=>x==='default').length,1)")
+          Path(sys.argv[2]).write_text(s)
+          PYCOMPOSER
+          for mode in before after; do
+            side=old; if [[ "$mode" == after ]]; then side=app; fi
+            for fixture in post-comment-pages comment-create-recovery comment-delete-recovery own-post-deletion; do
+              file="$kit/$fixture.cjs"
+              if [[ "$mode" == before && "$fixture" == comment-create-recovery ]]; then file="$root/old-comment-composer.cjs"; fi
+              timeout --kill-after=5s 260s node "$file" "$root/$side/frontend/dist" "$mode"
+            done
+          done
+          # Additional fixed-version initial read, successful zero, sort/page retry, post/refresh
+          # recovery with exactly one synthetic POST, stale read isolation, and route revisit.
+          timeout --kill-after=5s 260s node "$kit/top-comment-read-recovery.cjs" "$root/app/frontend/dist" after
+          # Also cover a non-success business envelope with its nullable data field omitted.
+          # The shared Axios wrapper returns this envelope unchanged rather than throwing.
+          python3 - "$kit" "$root" <<'PYRECEIPT'
+          from pathlib import Path
+          import re, sys
+          kit, root = map(Path,sys.argv[1:])
+          for fixture in ("own-post-deletion","comment-delete-recovery","comment-create-recovery"):
+              source = (kit/(fixture+".cjs")).read_text()
+              updated, count = re.subn(r"code:1001,data:null,message:", "code:1001,message:",source)
+              if count == 0:
+                  updated, count = re.subn(r"code:1001,message:'Fixture rejected',data:null", "code:1001,message:'Fixture rejected'",source)
+              assert count == 1
+              (root/(fixture+"-no-data.cjs")).write_text(updated)
+          PYRECEIPT
+          for fixture in own-post-deletion comment-delete-recovery comment-create-recovery; do
+            OWN_POST_CASES=business timeout --kill-after=5s 140s node "$root/$fixture-no-data.cjs" "$root/app/frontend/dist" after --smoke
+          done
