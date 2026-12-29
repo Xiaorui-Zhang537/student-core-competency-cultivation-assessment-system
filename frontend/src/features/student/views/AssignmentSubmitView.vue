@@ -159,17 +159,19 @@
         </card>
 
         <!-- AI Report Detail Modal (full report, reuse teacher history rendering/export) -->
-        <glass-modal v-if="aiDetailOpen" :title="i18nText('student.ability.latestReport', 'AI 能力报告（最近一次）')" size="xl" :hideScrollbar="true" heightVariant="max" @close="aiDetailOpen=false">
-          <div ref="aiDetailRef" data-export-root="1" class="space-y-4">
-            <AbilityReportDetailContent :report="latestReport" />
-          </div>
-          <template #footer>
-            <Button size="sm" variant="primary" @click="exportAiDetailAsText" :disabled="!parsedDetailAi"><template #icon><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V7"></path><path d="M9 7V3h6v4"></path><path d="M9 15h6"></path></svg></template>{{ i18nText('teacher.aiGrading.exportText', '导出文本') }}</Button>
-            <Button size="sm" variant="success" @click="exportAiDetailAsPng" :disabled="!parsedDetailAi"><template #icon><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="14" rx="2" ry="2"></rect><path d="M8 21h8"></path><path d="M12 17v4"></path></svg></template>{{ i18nText('teacher.aiGrading.exportPng', '导出 PNG') }}</Button>
-            <Button size="sm" variant="purple" @click="exportAiDetailAsPdf" :disabled="!parsedDetailAi"><template #icon><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"></path><path d="M14 2v6h6"></path></svg></template>{{ i18nText('teacher.aiGrading.exportPdf', '导出 PDF') }}</Button>
-            <Button size="sm" variant="secondary" @click="aiDetailOpen=false"><template #icon><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></template>{{ i18nText('teacher.aiGrading.picker.close', '关闭') }}</Button>
-          </template>
-        </glass-modal>
+        <dialog v-if="aiDetailOpen" ref="reportDialog" class="assignment-report" :aria-label="reportTitle" @cancel.prevent="closeAiDetail" @keydown.tab="cycleReportFocus">
+          <glass-modal :title="reportTitle" size="xl" :hideScrollbar="true" heightVariant="max" @close="closeAiDetail">
+            <div ref="aiDetailRef" data-export-root="1" class="space-y-4">
+              <AbilityReportDetailContent :report="latestReport" />
+            </div>
+            <template #footer>
+              <Button size="sm" variant="primary" @click="exportAiDetailAsText" :disabled="!parsedDetailAi"><template #icon><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V7"></path><path d="M9 7V3h6v4"></path><path d="M9 15h6"></path></svg></template>{{ i18nText('teacher.aiGrading.exportText', '导出文本') }}</Button>
+              <Button size="sm" variant="success" @click="exportAiDetailAsPng" :disabled="!parsedDetailAi"><template #icon><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="14" rx="2" ry="2"></rect><path d="M8 21h8"></path><path d="M12 17v4"></path></svg></template>{{ i18nText('teacher.aiGrading.exportPng', '导出 PNG') }}</Button>
+              <Button size="sm" variant="purple" @click="exportAiDetailAsPdf" :disabled="!parsedDetailAi"><template #icon><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v13a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"></path><path d="M14 2v6h6"></path></svg></template>{{ i18nText('teacher.aiGrading.exportPdf', '导出 PDF') }}</Button>
+              <Button size="sm" variant="secondary" @click="closeAiDetail"><template #icon><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></template>{{ i18nText('teacher.aiGrading.picker.close', '关闭') }}</Button>
+            </template>
+          </glass-modal>
+        </dialog>
 
         
       </div>
@@ -182,7 +184,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onBeforeUnmount, onMounted, computed } from 'vue';
+import { ref, reactive, onBeforeUnmount, onMounted, computed, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAssignmentStore } from '@/stores/assignment';
 import { useSubmissionStore } from '@/stores/submission';
@@ -235,6 +237,11 @@ const teacherAttachments = ref<any[]>([])
 const latestReport = ref<any|null>(null)
 const dimensionRows = ref<Array<{ code: string; label: string; value: number; percent: number }>>([])
 const aiDetailOpen = ref(false)
+const reportTitle = computed(() => i18nText('student.ability.latestReport', 'AI 能力报告（最近一次）'))
+const reportDialog = ref<HTMLDialogElement | null>(null)
+watch(reportDialog, dialog => {
+  if (dialog && !dialog.open) dialog.showModal()
+}, { flush: 'post' })
 const aiDetailRef = ref<HTMLElement | null>(null)
 const parsedDetailAi = computed(() => parseAbilityReport(latestReport.value))
 function i18nText(key: string, fallback: string): string {
@@ -707,6 +714,35 @@ function openAiDetail() {
   aiDetailOpen.value = true
 }
 
+function closeAiDetail() {
+  reportDialog.value?.close()
+  aiDetailOpen.value = false
+}
+
+// Keep the first/last focusable controls connected when tabbing in the modal.
+// The native dialog makes the rest of the app inert; the boundary guard also
+// avoids a tab step into browser chrome between the report's controls.
+function cycleReportFocus(event: KeyboardEvent) {
+  const dialog = reportDialog.value
+  if (!dialog?.open) return
+  const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
+    'button, a[href], input, select, textarea, [tabindex]'
+  )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') &&
+    !el.closest('[inert]') && el.getClientRects().length > 0 &&
+    getComputedStyle(el).visibility !== 'hidden')
+  const first = controls[0]
+  const last = controls[controls.length - 1]
+  if (!first || !last) return
+  const active = document.activeElement
+  if (event.shiftKey && (active === first || active === dialog)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (active === last || active === dialog)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 // 导出功能
 function exportAiDetailAsText() {
   if (!parsedDetailAi.value) return
@@ -749,3 +785,15 @@ async function exportAiDetailAsPdf() {
 }
 </script>
 
+<style scoped>
+/* Keep only this report above the dock; GlassModal supplies its visual backdrop. */
+.assignment-report {
+  position: fixed; inset: 0; margin: 0; width: 100%; height: 100%;
+  max-width: none; max-height: none; padding: 0; border: 0; color: inherit; background: transparent;
+}
+.assignment-report::backdrop { background: transparent; }
+.assignment-report :deep(.modal-header),
+.assignment-report :deep(.modal-footer-glass) { flex-shrink: 0; }
+.assignment-report :deep(.modal-footer-glass) { flex-wrap: wrap; }
+.assignment-report :deep(button:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
+</style>
