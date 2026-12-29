@@ -15,7 +15,41 @@ def observe(port, db, logfile, side, anchor):
     journey.BASE = f"http://127.0.0.1:{port}/api"
     admin = journey.login("fixtureadmin",101,"admin")
     stable = {}
-    pat = r"(?m)^com\.noncore\.assessment\.mapper\.(?:AdminDashboardMapper|AdminOverviewCountsMapper)\.(\w+)\s+==>\s+Preparing:\s*(SELECT\b[^\n]+)"
+    # Production MyBatis uses REUSE. Preparing is once per distinct prepared SQL
+    # shape in a transaction, whereas Parameters logs every JDBC query execution,
+    # including queries with no bind parameters. Keep both metrics separately.
+    pat = r"(?m)^com\.noncore\.assessment\.mapper\.(?:AdminDashboardMapper|AdminOverviewCountsMapper)\.(\w+)\s+==>\s+(Preparing|Parameters):[ \t]*([^\r\n]*)"
+    def trace(offset, expected):
+        with logfile.open("rb") as stream:
+            stream.seek(offset)
+            events = re.findall(pat, stream.read().decode(errors="replace"))
+        preparations = [(name, sql) for name, kind, sql in events if kind == "Preparing"]
+        executions = [(name, params) for name, kind, params in events if kind == "Parameters"]
+        assert [n for n,p in executions] == expected, (side, "executions", executions, expected)
+        assert [n for n,p in preparations] == list(dict.fromkeys(expected)), (side, "preparations", preparations)
+        for name, sql in preparations:
+            assert sql.lower().startswith("select "), (side,name,sql)
+            if name == "countUsersByRole":
+                assert "u.deleted = false" in sql and "u.role = ?" in sql
+            elif name == "countCoursesByStatus":
+                assert "c.deleted = false" in sql and "c.status = ?" in sql
+            elif name == "countGradesByLevel":
+                assert "g.deleted = 0" in sql and "u.deleted = 0" in sql and "u.role = 'student'" in sql and "UPPER(TRIM(COALESCE(g.grade_level, ''))) = ?" in sql
+            elif name == "countOverviewUsers":
+                assert "COUNT(CASE WHEN role = 'student'" in sql and "COUNT(CASE WHEN role = 'teacher'" in sql and "COUNT(CASE WHEN role = 'admin'" in sql and "WHERE deleted = false" in sql
+            elif name == "countOverviewCourses":
+                assert "COUNT(CASE WHEN status = 'draft'" in sql and "COUNT(CASE WHEN status = 'published'" in sql and "COUNT(CASE WHEN status = 'archived'" in sql and "WHERE deleted = false" in sql
+            elif name == "countOverviewGradeLevels":
+                assert all("UPPER(TRIM(COALESCE(g.grade_level, ''))) = '%s'" % bucket in sql for bucket in "ABCDEF")
+                assert "g.deleted = 0" in sql and "u.deleted = 0" in sql and "u.role = 'student'" in sql
+            elif name == "countConversationUsageSince":
+                assert "COUNT(CASE WHEN c.created_at >= ?" in sql and "COUNT(DISTINCT c.user_id)" in sql and "c.deleted = 0" in sql and "(c.updated_at >= ? OR c.created_at >= ?)" in sql
+        for name, values in (("countUsersByRole", ["student","teacher","admin"]),
+                             ("countCoursesByStatus", ["draft","published","archived"]),
+                             ("countGradesByLevel", list("ABCDEF"))):
+            if name in expected:
+                assert [params.strip() for n,params in executions if n == name] == [v+"(String)" for v in values], (side,name,executions)
+        return len(executions), len(preparations)
     original = ["countUsersAll"] + ["countUsersByRole"]*3 + ["countCoursesAll"] + ["countCoursesByStatus"]*3
     other = ["countPostsAll","countPostCommentsAll","countActiveUsersSince"]
     old = original + other + ["countGradesByLevel"]*6
@@ -29,11 +63,7 @@ def observe(port, db, logfile, side, anchor):
         end = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         response = json.loads(raw)
         assert status == response["code"] == 200,(side,label,status,response["code"])
-        with logfile.open("rb") as stream:
-            stream.seek(offset)
-            ids = [name for name,_ in re.findall(pat,stream.read().decode(errors="replace"),re.I)]
-        target = old if side=="old" else new
-        assert ids == target,(side,label,ids)
+        executions, prepares = trace(offset, old if side=="old" else new)
         data = response["data"]
         assert data["daysActiveWindow"] == days
         assert data["users"] == dict(zip(("total","students","teachers","admins"),users))
@@ -45,7 +75,7 @@ def observe(port, db, logfile, side, anchor):
         timestamp = datetime.datetime.fromisoformat(data["activity"].pop("since"))
         assert start-elapsed-datetime.timedelta(seconds=1) <= timestamp <= end-elapsed+datetime.timedelta(seconds=1)
         stable[label]=(status,response)
-        print(f"PASS {side} {label}: {len(ids)} overview SELECTs; 'since' checked against request wall time")
+        print(f"PASS {side} {label}: {executions} overview SELECT executions; {prepares} prepares; 'since' checked against request wall time")
     snapshot("initial","",7,(3,1,1,1),(1,0,1,0),(0,)*6,(0,0),0)
     # Native role/status ENUMs keep their real constraints; unknown role/status combinations are covered in H2.
     db.sql(b"""
@@ -85,18 +115,15 @@ def observe(port, db, logfile, side, anchor):
         status, raw = journey.call("/admin/dashboard/ai-usage-overview"+query,admin)
         packet = json.loads(raw)
         assert status == packet["code"] == 200,(side,label,status,packet["code"])
-        with logfile.open("rb") as stream:
-            stream.seek(offset)
-            ids = [name for name,_ in re.findall(pat,stream.read().decode(errors="replace"),re.I)]
         original = ["countAiConversationsSince","countAiMessagesSince","countAiActiveUsersSince","aiUsageByUser"]
         updated = ["countConversationUsageSince","countAiMessagesSince","aiUsageByUser"]
-        assert ids == (original if side=="old" else updated), (side,label,ids)
+        executions, prepares = trace(offset, original if side=="old" else updated)
         data = packet["data"]
         assert data["days"]==days and data["limit"]==limit and data["summary"] == {
             "conversationCount":created, "activeUsers":active, "messageCount":messages}, (label,data["summary"])
         assert [(r["userId"],r["conversationCount"],r["messageCount"]) for r in data["users"]] == ranked
         stable[label]=(status,packet)
-        print(f"PASS {side} {label}: {len(ids)} usage SELECTs; complete summary, ranking, limits and timestamps")
+        print(f"PASS {side} {label}: {executions} usage SELECT executions; {prepares} prepares; complete summary, ranking, limits and timestamps")
     usage("empty-usage","?days=0&limit=0",30,20,0,0,0,[])
     # One stable day for both sides; dates in ranked rows are compared too.
     day = anchor.isoformat()
