@@ -6,6 +6,7 @@ import com.noncore.assessment.dto.response.CourseStudentBasicResponse;
 import com.noncore.assessment.dto.response.CourseStudentBasicItem;
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.mapper.projection.CourseRosterHeader;
+import com.noncore.assessment.mapper.projection.CourseRosterEnrollment;
 import com.noncore.assessment.entity.Enrollment;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
@@ -194,7 +195,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         }
 
         // 基于 Enrollment 获取选课学生ID列表
-        List<com.noncore.assessment.entity.Enrollment> enrollments = enrollmentMapper.selectEnrollmentsByCourseId(courseId);
+        List<CourseRosterEnrollment> enrollments = enrollmentMapper.selectCourseRosterEnrollments(courseId);
         if (enrollments == null || enrollments.isEmpty()) {
             return CourseStudentBasicResponse.builder()
                     .courseId(courseId)
@@ -207,8 +208,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         }
 
         // 保留选课记录的顺序和重复项；进度仍取同一学生的首条记录。
-        Map<Long, Enrollment> firstEnrollmentByStudentId = new LinkedHashMap<>();
-        for (Enrollment enrollment : enrollments) {
+        Map<Long, CourseRosterEnrollment> firstEnrollmentByStudentId = new LinkedHashMap<>();
+        for (CourseRosterEnrollment enrollment : enrollments) {
             if (enrollment.getStudentId() != null) {
                 firstEnrollmentByStudentId.putIfAbsent(enrollment.getStudentId(), enrollment);
             }
@@ -228,7 +229,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         long matched = 0;
         String kw = keyword == null || keyword.trim().isEmpty() ? null : keyword.toLowerCase();
         List<CourseStudentBasicItem> paged = new ArrayList<>();
-        for (Enrollment enrollment : enrollments) {
+        for (CourseRosterEnrollment enrollment : enrollments) {
             Long sid = enrollment.getStudentId();
             CourseRosterUser u = userById.get(sid);
             if (u == null) continue;

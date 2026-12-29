@@ -2,7 +2,7 @@ package com.noncore.assessment.service;
 
 import com.noncore.assessment.dto.response.CourseStudentBasicItem;
 import com.noncore.assessment.mapper.projection.CourseRosterHeader;
-import com.noncore.assessment.entity.Enrollment;
+import com.noncore.assessment.mapper.projection.CourseRosterEnrollment;
 import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.EnrollmentMapper;
@@ -27,7 +27,7 @@ class TeacherCourseRosterTest {
     private final List<List<Long>> requestedBatches = new ArrayList<>();
     private final List<List<Long>> requestedGradeBatches = new ArrayList<>();
 
-    private TeacherStudentService service(List<Enrollment> roster, Function<List<Long>, List<CourseRosterUser>> results) {
+    private TeacherStudentService service(List<CourseRosterEnrollment> roster, Function<List<Long>, List<CourseRosterUser>> results) {
         var course = new CourseRosterHeader(7L, "Fixture", 9L);
         return new TeacherStudentServiceImpl(
                 mapper(UserMapper.class, "selectCourseRosterUsersByIds", args -> {
@@ -36,7 +36,7 @@ class TeacherCourseRosterTest {
                     requestedBatches.add(List.copyOf(batch));
                     return results.apply(batch);
                 }),
-                mapper(EnrollmentMapper.class, "selectEnrollmentsByCourseId", args -> roster),
+                mapper(EnrollmentMapper.class, "selectCourseRosterEnrollments", args -> roster),
                 mapper(GradeMapper.class, "calculateCourseAverageScores", args -> {
                     assertEquals(7L, args[0]);
                     @SuppressWarnings("unchecked")
@@ -128,8 +128,8 @@ class TeacherCourseRosterTest {
     @Test
     void buildsDisplayDataOnlyForTheRequestedPageButStillCountsAllMatches() {
         var progressReads = new java.util.concurrent.atomic.AtomicInteger();
-        List<Enrollment> rows = LongStream.rangeClosed(1, 501).mapToObj(id -> {
-            Enrollment row = new Enrollment() {
+        List<CourseRosterEnrollment> rows = LongStream.rangeClosed(1, 501).mapToObj(id -> {
+            CourseRosterEnrollment row = new CourseRosterEnrollment() {
                 @Override public Double getProgress() {
                     progressReads.incrementAndGet();
                     return 25.0;
@@ -165,8 +165,8 @@ class TeacherCourseRosterTest {
         assertEquals(0, progressReads.get());
     }
 
-    private static Enrollment enrollment(Long id, Double progress) {
-        Enrollment enrollment = new Enrollment();
+    private static CourseRosterEnrollment enrollment(Long id, Double progress) {
+        CourseRosterEnrollment enrollment = new CourseRosterEnrollment();
         enrollment.setStudentId(id);
         enrollment.setProgress(progress);
         return enrollment;
