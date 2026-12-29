@@ -273,7 +273,7 @@
                  LEFT JOIN users t ON c.teacher_id = t.id
         WHERE e.student_id = #{studentId}
           AND (#{keyword} IS NULL OR #{keyword} = '' OR c.title LIKE CONCAT('%', #{keyword}, '%'))
-        ORDER BY e.enrolled_at DESC
+        ORDER BY e.enrolled_at DESC, e.id DESC
     </select>
 
     <!-- 统计教师的总学生数 -->
