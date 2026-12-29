@@ -1,0 +1,42 @@
+name: 首次交卷、并发草稿和重交事务验收
+on:
+  push:
+    branches: [ci/first-write-62f9632]
+permissions:
+  contents: read
+jobs:
+  revisions:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: d9b2449b4922fe12b0bf203662ae8b4d06bd170a
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: 核对候选并打包
+        run: |
+          test "$(git rev-parse HEAD)" = d9b2449b4922fe12b0bf203662ae8b4d06bd170a
+          mvn -B -ntp -f backend/pom.xml clean verify
+      - name: 隔离 MySQL 8.4 和 Spring 事务并发验证
+        run: |
+          set -euo pipefail
+          export STUCORE_MYSQL_PASSWORD="$(openssl rand -hex 20)"
+          echo "::add-mask::$STUCORE_MYSQL_PASSWORD"
+          db=$(docker run -d --rm -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_USER=stucore_smoke -e MYSQL_PASSWORD="$STUCORE_MYSQL_PASSWORD" -e MYSQL_DATABASE=stucore_submission_smoke mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          export STUCORE_MYSQL_PORT=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          archive=(backend/target/student-assessment-system-*.jar)
+          test "${#archive[@]}" = 1
+          bash scripts/backend/smoke-submission-jdbc.sh "${archive[0]}" --mysql | tee "$RUNNER_TEMP/revision-check.log"
+          grep -Fq 'PASS 16 same-student revisions' "$RUNNER_TEMP/revision-check.log"
+          grep -Fq 'PASS 16 concurrent first submissions' "$RUNNER_TEMP/revision-check.log"
+          grep -Fq 'PASS concurrent draft and first submission' "$RUNNER_TEMP/revision-check.log"
