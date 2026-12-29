@@ -190,6 +190,7 @@
       }
     },
     "courses": {
+      "assignmentsUnavailable": "Related assignments could not be loaded.",
       "statusLabel": "Status",
       "statusDistTitle": "Course status distribution",
       "statusDistSubtitle": "Totals are computed for current query (size=1).",
