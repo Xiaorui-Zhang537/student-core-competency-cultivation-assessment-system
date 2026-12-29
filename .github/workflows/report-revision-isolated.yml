@@ -1,0 +1,35 @@
+name: 重交后 AI 报告可见性隔离验收
+on:
+  push:
+    branches: [ci/report-revision-967fe4171]
+permissions:
+  contents: read
+jobs:
+  report-revision:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 967fe41710374039cc97013840f3ac72f63b68a0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: 验证产品提交并运行隔离 MySQL 8.4 和 Spring 映射测试
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 967fe41710374039cc97013840f3ac72f63b68a0
+          export REPORT_TEST_PASSWORD="$(openssl rand -hex 20)"
+          echo "::add-mask::$REPORT_TEST_PASSWORD"
+          db=$(docker run -d --rm -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_USER=report_fixture -e MYSQL_PASSWORD="$REPORT_TEST_PASSWORD" -e MYSQL_DATABASE=report_test mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          export REPORT_TEST_PORT=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          mvn -B -ntp -f backend/pom.xml -Dtest=ReportRevisionVisibilityTest test
+          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*ReportRevisionVisibilityTest.txt
