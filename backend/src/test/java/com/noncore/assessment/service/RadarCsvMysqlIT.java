@@ -22,6 +22,7 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -68,10 +69,17 @@ class RadarCsvMysqlIT {
 
             var course = new Course();
             course.setTeacherId(9L);
+            var reportReads = new AtomicInteger();
             var service = new AbilityAnalyticsServiceImpl(context.getBean(AbilityAnalyticsMapper.class),
                     stub(CourseMapper.class, (method, args) -> course), null,
-                    stub(EnrollmentMapper.class, (method, args) -> true), null,
-                    stub(AbilityReportMapper.class, (method, args) -> List.of()), null);
+                    stub(EnrollmentMapper.class, (method, args) -> {
+                        if ("checkEnrollmentExists".equals(method)) return 1;
+                        return true;
+                    }), null,
+                    stub(AbilityReportMapper.class, (method, args) -> {
+                        reportReads.incrementAndGet();
+                        return List.of();
+                    }), null);
             var roster = stub(AnalyticsQueryService.class, (method, args) -> {
                 assertEquals("findRadarExportStudent", method);
                 assertEquals(List.of(9L, 1L, 7L), List.of(args));
@@ -103,7 +111,24 @@ class RadarCsvMysqlIT {
                 assertEquals(List.of("64.0","B","64.0","A","0.0"), List.of(b[3],b[4],b[5],b[6],b[7]));
                 assertEquals("-100.0", b[42]);
             });
+            both.setAssignmentIdsB(null);
+            // 单组解释仅执行一次区间聚合，后续普通对比的 B 仍应为全量作业。
+            tx.executeWithoutResult(ignored -> {
+                reportReads.set(0);
+                service.getDimensionInsightsForStudent(both, 7L);
+                assertEquals(1, reportReads.get());
+                assertNull(both.getAssignmentIdsB());
+                var comparison = service.getRadarCompare(both, 9L);
+                assertEquals(3, reportReads.get());
+                assertEquals(-50.0, comparison.getDeltasAB().get(4).doubleValue());
+                assertEquals(0.0, comparison.getCompositeDeltaAB().doubleValue());
+                both.setAssignmentIdsB(List.of(11L));
+                assertEquals(0.0, service.getRadarCompare(both, 9L).getDeltasAB().get(4).doubleValue());
+                assertEquals(4, reportReads.get());
+            });
             sql.update("UPDATE enrollments SET status='dropped'");
+            assertThrows(BusinessException.class, () -> tx.execute(t -> service.getRadarCompare(both, 9L)));
+            assertEquals(4, reportReads.get());
             assertThrows(BusinessException.class, () -> tx.execute(t -> controller.exportRadarCsv(one, "single")));
         }
     }

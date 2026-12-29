@@ -229,16 +229,29 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     @Override
     public AbilityCompareResponse getRadarCompareForStudent(AbilityCompareQuery query, Long studentId) {
-        Objects.requireNonNull(studentId, "studentId required");
-        query.setStudentId(studentId);
-        return getRadarCompare(query, null);
+        requireComparisonStudent(query.getCourseId(), studentId);
+        return readComparison(query, studentId, query.getAssignmentIdsB());
     }
 
     @Override
     public AbilityDimensionInsightsResponse getDimensionInsightsForStudent(AbilityCompareQuery query, Long studentId) {
-        Objects.requireNonNull(studentId, "studentId required");
-        query.setStudentId(studentId);
-        return getDimensionInsights(query, null);
+        requireComparisonStudent(query.getCourseId(), studentId);
+        return readInsights(query, studentId);
+    }
+
+    private void requireComparisonStudent(Long courseId, Long studentId) {
+        if (studentId == null || studentId <= 0 || courseId == null || courseMapper.selectCourseById(courseId) == null
+                || enrollmentMapper.checkEnrollmentExists(studentId, courseId) <= 0) {
+            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        }
+    }
+
+    private void requireRadarTeacher(Long courseId, Long teacherId) {
+        if (teacherId == null || courseId == null) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        Course course = courseMapper.selectCourseById(courseId);
+        if (course == null || (!Objects.equals(course.getTeacherId(), teacherId) && !isAdminUser(teacherId))) {
+            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        }
     }
 
     @Override
@@ -267,42 +280,30 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     @Override
     public AbilityCompareResponse getRadarCompare(AbilityCompareQuery query, Long teacherId) {
-        Objects.requireNonNull(query.getCourseId(), "courseId required");
-        Objects.requireNonNull(query.getStudentId(), "studentId required");
+        requireRadarTeacher(query.getCourseId(), teacherId);
+        return readComparison(query, query.getStudentId(), query.getAssignmentIdsB());
+    }
 
-        Course course = courseMapper.selectCourseById(query.getCourseId());
-        if (course == null) {
-            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
-        }
-        // 教师侧：必须为课程任课老师；学生侧：必须为该课程已报名学生
-        if (teacherId != null) {
-            boolean isAdmin = isAdminUser(teacherId);
-            if (!isAdmin && !Objects.equals(course.getTeacherId(), teacherId)) {
-                throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
-            }
-        } else {
-            // student context
-            int exists = enrollmentMapper.checkEnrollmentExists(query.getStudentId(), query.getCourseId());
-            if (exists <= 0) {
-                throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
-            }
-        }
+    private static boolean samePeriod(AbilityCompareQuery query, List<Long> assignmentIdsB) {
+        return Objects.equals(query.getStartDateA(), query.getStartDateB())
+                && Objects.equals(query.getEndDateA(), query.getEndDateB())
+                && Objects.equals(query.getAssignmentIdsA(), assignmentIdsB);
+    }
 
-        // 校验日期跨度与区间合法性（允许为空；若存在则<=365天，end>=start）
-        // 仅作业对比时可不校验日期
-        if (query.getAssignmentIdsA() == null && query.getAssignmentIdsB() == null) {
-            validateOptionalDates(query.getStartDateA(), query.getEndDateA());
-            validateOptionalDates(query.getStartDateB(), query.getEndDateB());
-        }
-
+    private AbilityCompareResponse readComparison(AbilityCompareQuery query, Long studentId, List<Long> assignmentIdsB) {
+        if (studentId == null || studentId <= 0) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        validateOptionalDates(query.getStartDateA(), query.getEndDateA());
+        validateOptionalDates(query.getStartDateB(), query.getEndDateB());
         String include = (query.getIncludeClassAvg() == null || query.getIncludeClassAvg().isBlank()) ? "both" : query.getIncludeClassAvg();
 
         // 计算A
-        Aggregated aggA = aggregateForPeriod(query.getStudentId(), query.getCourseId(), query.getClassId(),
+        Aggregated aggA = aggregateForPeriod(studentId, query.getCourseId(), query.getClassId(),
                 query.getStartDateA(), query.getEndDateA(), query.getAssignmentIdsA());
-        // 计算B
-        Aggregated aggB = aggregateForPeriod(query.getStudentId(), query.getCourseId(), query.getClassId(),
-                query.getStartDateB(), query.getEndDateB(), query.getAssignmentIdsB());
+        // 单组解释常以 A 对自身。仅在本次已授权的调用内复用，两个响应序列仍可独立修改。
+        Aggregated aggB = samePeriod(query, assignmentIdsB)
+                ? new Aggregated(new ArrayList<>(aggA.studentScores()), new ArrayList<>(aggA.classScores()))
+                : aggregateForPeriod(studentId, query.getCourseId(), query.getClassId(),
+                        query.getStartDateB(), query.getEndDateB(), assignmentIdsB);
 
         Map<String, Double> weights = loadWeightsOrDefault(query.getCourseId());
 
@@ -343,7 +344,7 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
                         .periodB(AbilityCompareResponse.Period.builder()
                                 .startDate(query.getStartDateB() == null ? null : query.getStartDateB().toString())
                                 .endDate(query.getEndDateB() == null ? null : query.getEndDateB().toString())
-                                .assignmentIds(query.getAssignmentIdsB())
+                                .assignmentIds(assignmentIdsB)
                                 .build())
                         .build())
                 .build();
@@ -353,12 +354,17 @@ public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 
     @Override
     public AbilityDimensionInsightsResponse getDimensionInsights(AbilityCompareQuery query, Long teacherId) {
-        // 若未开启对比：允许只传 A 作业集合（或留空），后端用 A 对自己对比以便生成解释，但不显示 delta
-        if ((query.getAssignmentIdsB() == null || query.getAssignmentIdsB().isEmpty()) &&
-                (query.getAssignmentIdsA() != null && !query.getAssignmentIdsA().isEmpty())) {
-            query.setAssignmentIdsB(new ArrayList<>(query.getAssignmentIdsA()));
+        requireRadarTeacher(query.getCourseId(), teacherId);
+        return readInsights(query, query.getStudentId());
+    }
+
+    private AbilityDimensionInsightsResponse readInsights(AbilityCompareQuery query, Long studentId) {
+        // 单组解释不修改原请求，避免影响随后使用同一筛选条件的对比。
+        List<Long> idsB = query.getAssignmentIdsB();
+        if ((idsB == null || idsB.isEmpty()) && query.getAssignmentIdsA() != null && !query.getAssignmentIdsA().isEmpty()) {
+            idsB = query.getAssignmentIdsA();
         }
-        AbilityCompareResponse cmp = getRadarCompare(query, teacherId);
+        AbilityCompareResponse cmp = readComparison(query, studentId, idsB);
         List<AbilityDimensionInsightsResponse.Item> items = new ArrayList<>();
         for (int i = 0; i < DIMENSIONS.size(); i++) {
             String name = DIMENSIONS.get(i);
