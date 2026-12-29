@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=c2204654f0d3c6371338970ad53cb50001ab4120
-          active_main=79891bb1e3f8087832eff542e0d4d61752f1e98a
+          submission=adff26c65dbe4df334aebc5086a97086d63cbaa3
+          active_main=c8b54e6b55fb07bb81b5a442414df75c17635a89
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=63352fd89c1983b5dd00265559683f53455e7544
-          expected_tree=adb53c9e148c9ade98a2ce4ea60448fc080daa58
+          expected_product_tree=350d85e8ca0293b3ce91ee81cd25651f6404b9fc
+          expected_tree=ef09cb9d8b4004d22b80b5e824d1e3cc921eed50
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -68,10 +68,14 @@ jobs:
             backend/src/main/java/com/noncore/assessment/mapper/GradePublicationMapper.java \
             backend/src/main/java/com/noncore/assessment/service/GradeService.java \
             backend/src/main/java/com/noncore/assessment/service/impl/GradeServiceImpl.java \
-            backend/src/test/java/com/noncore/assessment/service/GradeIsolationMysqlIT.java
+            backend/src/test/java/com/noncore/assessment/service/GradeIsolationMysqlIT.java \
+            backend/src/main/java/com/noncore/assessment/controller/AbilityAnalyticsController.java \
+            backend/src/main/java/com/noncore/assessment/service/RadarSummary.java \
+            backend/src/test/java/com/noncore/assessment/controller/AbilityRadarCsvTest.java \
+            backend/src/test/java/com/noncore/assessment/service/RadarCsvMysqlIT.java
           echo "Verified independent product tree: $product_tree; frozen main: $active_main"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 51f0c1c3fa21424b992ddf55dd8610497de2cd9a
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = cb91a61f38e910dac3987b51ccbbf4ff41c2eed9
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -83,7 +87,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = 0453c8ace7c10d57e7e050b6c2f357bf394a39d9
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = bc20062a6870c2aac8fb625775e08e60f58ae21b
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
@@ -159,6 +163,7 @@ jobs:
           # Switch only the download host in the throwaway lock copy; preserve pins and SRI.
           node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
           npm ci --no-audit --no-fund
+          node --experimental-strip-types --test tests/*.test.mjs
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/app_typecheck.py" "$PWD"
           VITE_API_BASE_URL=/api npm run build
           (cd dist; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/frontend.sha256"
@@ -299,6 +304,8 @@ jobs:
           run_browser_fixture ../student-analysis-initial-read-order.cjs after slowAssignment switch
           # Slow goal metadata must not delay course analysis or move the goals deep link early.
           run_browser_fixture ../student-analysis-goal-preload.cjs after goals switch dimensions
+          # Inspect actual ECharts grade points and count tagged timestamp constructions.
+          run_browser_fixture ../student-analysis-score-trend.cjs after
           # Smoke the stale course result, obsolete fallback, and legitimate fallback.
           CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core" \
             timeout --kill-after=5s 120s node ../student-analysis-compare-options-order.cjs \
@@ -416,6 +423,9 @@ jobs:
             --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
             --image "$image_id" --pom "$root/app/backend/pom.xml" --test GradeIsolationMysqlIT \
+            --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
+          python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
+            --image "$image_id" --pom "$root/app/backend/pom.xml" --test RadarCsvMysqlIT \
             --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
 
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/check.py" \

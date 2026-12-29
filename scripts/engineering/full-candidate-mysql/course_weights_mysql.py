@@ -13,7 +13,7 @@ import check
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)
-    parser.add_argument("--test", choices=("CourseWeightsMysqlIT", "RadarGradeMysqlIT", "RadarReportMysqlIT", "RadarAssessmentMysqlIT", "GradeIsolationMysqlIT"), default="CourseWeightsMysqlIT")
+    parser.add_argument("--test", choices=("CourseWeightsMysqlIT", "RadarGradeMysqlIT", "RadarReportMysqlIT", "RadarAssessmentMysqlIT", "GradeIsolationMysqlIT", "RadarCsvMysqlIT"), default="CourseWeightsMysqlIT")
     parser.add_argument("--pom", required=True, type=Path)
     parser.add_argument("--maven-repo", required=True, type=Path)
     parser.add_argument("--java-home", required=True, type=Path)
