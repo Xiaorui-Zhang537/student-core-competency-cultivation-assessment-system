@@ -175,7 +175,7 @@ public interface GradeService {
      * @param gradeId 成绩ID
      * @return 操作结果
      */
-    boolean publishGrade(Long gradeId);
+    boolean publishGrade(Long gradeId, Long actorId, boolean admin);
 
     /**
      * 批量发布成绩
@@ -276,7 +276,7 @@ public interface GradeService {
      * @param publishImmediately 是否立即发布
      * @return 最新成绩
      */
-    Grade upsertGradeAndMaybePublish(Grade grade, boolean publishImmediately);
+    Grade upsertGradeAndMaybePublish(Grade grade, boolean publishImmediately, Long actorId, boolean admin);
 
     /**
      * 打回重做：设置状态为 returned，并可设置重交截止时间。

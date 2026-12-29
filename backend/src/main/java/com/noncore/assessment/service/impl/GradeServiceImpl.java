@@ -427,16 +427,9 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public boolean publishGrade(Long gradeId) {
-        logger.info("发布成绩，ID: {}", gradeId);
-        
-        Grade existing = gradeMapper.selectGradeById(gradeId);
-        if (existing == null) {
-            throw new BusinessException(ErrorCode.GRADE_NOT_FOUND);
-        }
-
-        publishExisting(existing);
-        notifyGradePublished(existing);
+    public boolean publishGrade(Long gradeId, Long actorId, boolean admin) {
+        if (gradeId == null) throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+        publishLocked(List.of(gradeId), actorId, admin);
         return true;
     }
 
@@ -469,7 +462,16 @@ public class GradeServiceImpl implements GradeService {
 
     @Override
     public Map<String, Object> batchPublishGrades(List<Long> gradeIds, Long teacherId) {
-        if (teacherId == null || teacherId <= 0) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        int count = publishLocked(gradeIds, teacherId, false);
+        Map<String, Object> result = new HashMap<>();
+        result.put("successCount", count);
+        result.put("failCount", 0);
+        result.put("errors", List.of());
+        return result;
+    }
+
+    private int publishLocked(List<Long> gradeIds, Long actorId, boolean admin) {
+        if (actorId == null || actorId <= 0) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         if (gradeIds == null || gradeIds.stream().anyMatch(id -> id == null || id <= 0)) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
@@ -478,7 +480,7 @@ public class GradeServiceImpl implements GradeService {
         List<Grade> owned = new ArrayList<>(ids.size());
         for (int start = 0; start < ids.size(); start += PUBLISH_READ_BATCH_SIZE) {
             var part = ids.subList(start, Math.min(start + PUBLISH_READ_BATCH_SIZE, ids.size()));
-            var rows = publicationMapper.lockOwnedForPublish(part, teacherId);
+            var rows = publicationMapper.lockOwnedForPublish(part, actorId, admin);
             int next = 0;
             Long last = null;
             for (Grade row : rows) {
@@ -492,14 +494,12 @@ public class GradeServiceImpl implements GradeService {
             }
             if (next != part.size()) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
-        var drafts = owned.stream().filter(row -> "draft".equals(row.getStatus())).toList();
-        drafts.forEach(this::publishExisting);
-        drafts.forEach(this::notifyGradePublished);
-        Map<String, Object> result = new HashMap<>();
-        result.put("successCount", owned.size());
-        result.put("failCount", 0);
-        result.put("errors", List.of());
-        return result;
+        // 兼容旧客户端先保存 published 再发发布请求的流程，首次发布仍需同步提交和通知。
+        var pending = owned.stream().filter(row -> "draft".equals(row.getStatus())
+                || row.getPublishedAt() == null).toList();
+        pending.forEach(this::publishExisting);
+        pending.forEach(this::notifyGradePublished);
+        return owned.size();
     }
 
     @Override
@@ -699,11 +699,11 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public Grade upsertGradeAndMaybePublish(Grade grade, boolean publishImmediately) {
+    public Grade upsertGradeAndMaybePublish(Grade grade, boolean publishImmediately, Long actorId, boolean admin) {
         // 复用 createGrade 的 upsert 行为
         Grade saved = createGrade(grade);
         if (publishImmediately || "published".equalsIgnoreCase(grade.getStatus())) {
-            publishGrade(saved.getId());
+            publishGrade(saved.getId(), actorId, admin);
             // 返回最新状态
             return gradeMapper.selectGradeById(saved.getId());
         }

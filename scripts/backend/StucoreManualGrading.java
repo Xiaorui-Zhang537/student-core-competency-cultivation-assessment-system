@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.mapper.GradePublicationMapper;
 import com.noncore.assessment.service.AbilityService;
 import com.noncore.assessment.service.GradeService;
 import com.noncore.assessment.service.NotificationService;
@@ -26,12 +27,11 @@ class StucoreManualGrading {
     private static final long STUDENT = 2002;
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    static GradeService service(GradeMapper grades, AssignmentMapper assignments, SubmissionService submissions,
+    static GradeService service(GradeMapper grades, GradePublicationMapper publications, AssignmentMapper assignments, SubmissionService submissions,
                                 DataSourceTransactionManager tx) {
         // No model, ability writes or notification delivery: only manual grading is part of this fixture.
         var notifications = stub(NotificationService.class, "sendGradeNotification", Map.of());
-        var service = new GradeServiceImpl(grades, assignments, submissions, notifications, null,
-                null);
+        var service = new GradeServiceImpl(grades, assignments, submissions, notifications, null, publications);
         var proxy = new ProxyFactory(service);
         proxy.addAdvice(new TransactionInterceptor(tx, new AnnotationTransactionAttributeSource()));
         return (GradeService) proxy.getProxy();

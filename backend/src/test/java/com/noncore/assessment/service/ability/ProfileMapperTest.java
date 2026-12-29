@@ -128,7 +128,8 @@ public class ProfileMapperTest {
 
     private GradeController grades(SqlSession session, long user, String role) {
         var mapper = session.getMapper(GradeMapper.class);
-        var service = new GradeServiceImpl(mapper, null, null, null, null, (ids, actor) -> {
+        var service = new GradeServiceImpl(mapper, null, null, null, null, (ids, actor, admin) -> {
+            assertFalse(admin);
             assertEquals(user, actor);
             return List.of(mapper.selectGradeById(1L));
         }) {

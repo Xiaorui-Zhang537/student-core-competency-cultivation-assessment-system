@@ -19,6 +19,10 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -59,7 +63,7 @@ class GradeIsolationMysqlIT {
             sql.update("INSERT INTO grades(id,student_id,assignment_id,submission_id,score,max_score,status,updated_at)"
                     + " VALUES (1,11,21,31,75,100,'draft','2026-01-02'),(2,12,21,32,80,100,'draft','2026-01-02'),"
                     + "(3,12,22,33,85,100,'draft','2026-01-02')");
-            var notices = new ArrayList<Long>();
+            var notices = java.util.Collections.synchronizedList(new ArrayList<Long>());
             var fail = new AtomicBoolean(true);
             var sync = (SubmissionService) Proxy.newProxyInstance(getClass().getClassLoader(),
                     new Class<?>[]{SubmissionService.class}, (p, method, args) -> {
@@ -114,6 +118,58 @@ class GradeIsolationMysqlIT {
             tx.executeWithoutResult(t -> service.regrade(1L, BigDecimal.valueOf(91), "synthetic"));
             assertEquals(91, sql.queryForObject("SELECT score FROM grades WHERE id=1 AND status='published'", Integer.class));
             assertEquals("draft", sql.queryForObject("SELECT status FROM grades WHERE id=3", String.class));
+
+            // A single request must recheck ownership and submission freshness while holding the lock.
+            assertThrows(BusinessException.class, () -> tx.execute(t -> service.publishGrade(3L, 7L, false)));
+            assertThrows(BusinessException.class, () -> tx.execute(t -> service.publishGrade(3L, null, true)));
+            sql.update("UPDATE submissions SET submitted_at='2026-01-03',submission_count=2 WHERE id=33");
+            assertThrows(BusinessException.class, () -> tx.execute(t -> service.publishGrade(3L, 8L, false)));
+            assertThrows(BusinessException.class, () -> tx.execute(t -> service.publishGrade(3L, 9L, true)));
+            sql.update("UPDATE grades SET updated_at='2026-01-04' WHERE id=3");
+            sql.update("UPDATE submissions SET status='returned' WHERE id=33");
+            assertThrows(BusinessException.class, () -> tx.execute(t -> service.publishGrade(3L, 8L, false)));
+            assertEquals("draft", sql.queryForObject("SELECT status FROM grades WHERE id=3", String.class));
+            assertEquals(List.of(1L, 2L), notices);
+            sql.update("UPDATE submissions SET status='submitted' WHERE id=33");
+
+            var start = new CountDownLatch(1);
+            var ready = new CountDownLatch(8);
+            var pool = Executors.newFixedThreadPool(8);
+            try {
+                var results = new ArrayList<Future<Boolean>>();
+                for (int i = 0; i < 8; i++) {
+                    boolean single = i % 2 == 0;
+                    results.add(pool.submit(() -> {
+                        ready.countDown();
+                        assertTrue(start.await(10, TimeUnit.SECONDS));
+                        return tx.execute(t -> single ? service.publishGrade(3L, 8L, false)
+                                : Integer.valueOf(1).equals(service.batchPublishGrades(List.of(3L), 8L).get("successCount")));
+                    }));
+                }
+                assertTrue(ready.await(10, TimeUnit.SECONDS));
+                start.countDown();
+                for (var result : results) assertTrue(result.get(30, TimeUnit.SECONDS));
+            } finally {
+                start.countDown();
+                pool.shutdownNow();
+                assertTrue(pool.awaitTermination(15, TimeUnit.SECONDS));
+            }
+            assertEquals(List.of(1L, 2L, 3L), notices);
+            var stamp = sql.queryForObject("SELECT published_at FROM grades WHERE id=3", java.sql.Timestamp.class);
+            assertNotNull(stamp);
+            sql.update("UPDATE grades SET published_at='2026-01-05' WHERE id=3");
+            tx.executeWithoutResult(t -> {
+                assertTrue(service.publishGrade(3L, 9L, true));
+                var error = assertThrows(SQLException.class, () -> {
+                    try (var connection = ds.getConnection(); var lock = connection.createStatement()) {
+                        lock.executeQuery("SELECT id FROM submissions WHERE id=33 FOR UPDATE NOWAIT");
+                    }
+                });
+                assertEquals(3572, error.getErrorCode());
+            });
+            assertEquals(java.sql.Timestamp.valueOf("2026-01-05 00:00:00"),
+                    sql.queryForObject("SELECT published_at FROM grades WHERE id=3", java.sql.Timestamp.class));
+            assertEquals(List.of(1L, 2L, 3L), notices);
         }
     }
 }

@@ -269,8 +269,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "发布成绩", description = "发布指定成绩")
     public ResponseEntity<ApiResponse<Void>> publishGrade(@PathVariable Long id) {
-        checkGrade(id);
-        gradeService.publishGrade(id);
+        gradeService.publishGrade(id, getCurrentUserId(), hasRole("ADMIN"));
         return ResponseEntity.ok(ApiResponse.success());
     }
 
