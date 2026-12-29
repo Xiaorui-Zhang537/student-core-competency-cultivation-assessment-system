@@ -40,7 +40,7 @@
                 <Button variant="outline" size="sm" icon="download" :loading="exportingReport" @click="exportReportPdf">
                   {{ t('teacher.studentDetail.actions.exportReport') }}
                 </Button>
-                <Button variant="outline" size="sm" @click="exportGrades">
+                <Button variant="outline" size="sm" :disabled="!canExportGrades" @click="exportGrades">
                   <arrow-down-tray-icon class="w-4 h-4 mr-1" />
                   {{ t('teacher.studentDetail.actions.export') }}
                 </Button>
@@ -340,7 +340,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, computed, ref, watch, nextTick, defineAsyncComponent } from 'vue';
+import { onBeforeUnmount, onMounted, computed, ref, shallowRef, watch, nextTick, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { Grade } from '@/types/grade';
 
@@ -365,6 +365,7 @@ import { userApi } from '@/api/user.api'
 import { resolveUserDisplayName } from '@/shared/utils/user'
 import UserAvatar from '@/components/ui/UserAvatar.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
+import { downloadBlobAsFile } from '@/utils/download'
 import { gradeApi } from '@/api/grade.api'
 import { useUIStore } from '@/stores/ui'
 
@@ -460,6 +461,13 @@ const total = ref(0);
 const totalPages = computed(() => Math.max(1, Math.ceil((total.value || 0) / pageSize.value)));
 const selectedCourseId = ref<string>('');
 const courseContextId = computed(() => selectedCourseId.value || (route.query.courseId ? String(route.query.courseId) : undefined))
+// 只有本次筛选、分页成功返回后才能下载；成功的空页仍可导出表头。
+const exportableGradePage = shallowRef<typeof lastGradeRead>()
+const canExportGrades = computed(() => {
+  const page = exportableGradePage.value
+  return !!page && page.sid === studentId.value && page.courseId === courseContextId.value &&
+    page.page === currentPage.value && page.size === pageSize.value
+})
 const behaviorRange = ref<'7d' | '30d' | '180d' | '365d'>('7d')
 
 const studentCourses = ref<any[]>([])
@@ -529,6 +537,7 @@ async function fetchPage(page: number) {
   const previous = lastGradeRead;
   const read = { sid, courseId, page, size };
   lastGradeRead = read;
+  exportableGradePage.value = undefined;
   const isCurrent = () => detailViewActive && read === lastGradeRead &&
     sid === studentId.value && courseId === courseContextId.value;
   const sameCourse = previous?.sid === sid && previous.courseId === courseId;
@@ -543,6 +552,7 @@ async function fetchPage(page: number) {
     if (isCurrent() && data) {
       grades.value = data.items || data.content || [];
       total.value = data.total ?? data.totalElements ?? 0;
+      exportableGradePage.value = read;
     }
   } catch (error: any) {
     if (isCurrent()) uiStore.showNotification({ type: 'error', title: t('app.notifications.error.title'), message: error?.response?.data?.message || error?.message || '获取学生成绩失败' });
@@ -585,6 +595,7 @@ function contactStudent() {
 }
 
 function exportGrades() {
+  if (!canExportGrades.value) return
   // 前端直接导出当前列表为 CSV（与其他导出方式保持一致体验）
   const rows = (grades.value || []).map((g: any) => ({
     assignment: g.assignmentTitle,
@@ -601,13 +612,7 @@ function exportGrades() {
     ...rows.map(r => [esc(r.assignment), esc(r.course), String(r.score ?? ''), esc(r.teacher), esc(r.gradedAt), esc(r.status)].join(','))
   ].join('\n') + '\n'
   const blob = new Blob([csv], { type: 'text/csv;charset=UTF-8' })
-  const link = document.createElement('a')
-  const sid = studentId.value ? String(studentId.value) : 'unknown'
-  link.href = URL.createObjectURL(blob)
-  link.download = `student_${sid}_grades.csv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  downloadBlobAsFile(blob, `student_${studentId.value}_grades.csv`)
 }
 
 function safeFilename(input: string) {
