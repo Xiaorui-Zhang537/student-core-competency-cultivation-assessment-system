@@ -1,0 +1,35 @@
+name: 单条和批量发布的 MySQL 并发及回滚验收
+on:
+  push:
+    branches: [ci/grade-publish-1b2097cd7]
+permissions:
+  contents: read
+jobs:
+  grade-publication:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1b2097cd7dd6ec27eb4529fae410163a2450ca47
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: 验证产品提交并运行隔离 MySQL 8.4 和 Spring 事务测试
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 1b2097cd7dd6ec27eb4529fae410163a2450ca47
+          export WEIGHT_TEST_PASSWORD="$(openssl rand -hex 20)"
+          echo "::add-mask::$WEIGHT_TEST_PASSWORD"
+          db=$(docker run -d --rm -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_USER=weight_fixture -e MYSQL_PASSWORD="$WEIGHT_TEST_PASSWORD" -e MYSQL_DATABASE=weight_test mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          export WEIGHT_TEST_PORT=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          mvn -B -ntp -f backend/pom.xml -Dtest=GradeIsolationMysqlIT test
+          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*GradeIsolationMysqlIT.txt
