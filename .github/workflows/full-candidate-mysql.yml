@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=dd4f1e370cdc180d733fdc6c2aac973f4826544a
+          submission=d996fa589d2953dad70cf806caa6554e804a80b0
           active_main=c8b54e6b55fb07bb81b5a442414df75c17635a89
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=897b3f06e7d6b58f22a2898937a774f88105acf6
-          expected_tree=3e92d6fb3e53bb0d2c85249764a6510d2e1f590f
+          expected_product_tree=99260222a5403cc2e06ec1416d1d3b0f4a8e48c8
+          expected_tree=7de37e779323d82ffe64d9a34ae8603c8375188f
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -75,7 +75,7 @@ jobs:
             backend/src/test/java/com/noncore/assessment/service/RadarCsvMysqlIT.java
           echo "Verified independent product tree: $product_tree; frozen main: $active_main"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 34799dc45918e087247d8c2bd09803523e13268b
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 54a0a9454e47e1b930052f76088aacf025e23709
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -237,6 +237,7 @@ jobs:
             timeout --kill-after=5s 120s node ../teacher-submission-roster-retry.cjs \
               "$root/app/frontend/dist" after partial,no-submissions,empty-success,metadata-empty,metadata-partial,metadata-main-failure
           run_browser_fixture ../teacher-grading-queue-selection.cjs after --smoke
+          run_browser_fixture ../teacher-grading-picker-submissions.cjs after --smoke
           run_browser_fixture ../notification-list-order.cjs after --smoke
           run_browser_fixture ../notification-page-recovery.cjs after --smoke
           run_browser_fixture ../notification-bulk-filter.cjs after --smoke
