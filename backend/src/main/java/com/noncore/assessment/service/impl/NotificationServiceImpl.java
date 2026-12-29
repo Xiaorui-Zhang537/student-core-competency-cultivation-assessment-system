@@ -187,7 +187,12 @@ public class NotificationServiceImpl implements NotificationService {
 
         int offset = (page - 1) * size;
         List<Notification> notifications = notificationMapper.selectByRecipientWithPagination(userId, type, offset, size);
-        int total = notificationMapper.countByRecipient(userId, type);
+        int rows = notifications.size();
+        // A short first page exhausts the same recipient/type-filtered table. Keep the
+        // legacy count path for all other pages and existing int arithmetic boundaries.
+        boolean exhausted = page == 1 && size > 0 && rows < size
+                && (long) rows + size - 1 <= Integer.MAX_VALUE;
+        int total = exhausted ? rows : notificationMapper.countByRecipient(userId, type);
 
         return PageResult.of(notifications, page, size, (long) total, (total + size - 1) / size);
     }
@@ -561,30 +566,32 @@ public class NotificationServiceImpl implements NotificationService {
     public Map<String, Object> getNotificationStats(Long userId) {
         logger.info("获取通知统计信息，用户ID: {}", userId);
 
-        Map<String, Object> stats = new HashMap<>();
-        
-        // 总通知数和未读数
-        Integer total = notificationMapper.countByRecipient(userId, null);
-        Integer unreadCount = getUnreadCount(userId, null); // Use cached method
-        
-        stats.put("total", total);
-        stats.put("unread", unreadCount);
-        stats.put("read", total - unreadCount);
-        
-        // 按类型统计（XML 返回多行 map：{type, count}）
-        java.util.List<java.util.Map<String, Object>> rows = notificationMapper.countByRecipientGroupByType(userId);
-        java.util.Map<String, Long> typeStats = new java.util.HashMap<>();
+        // Every visible notification is in exactly one type group. Historical null types
+        // still count toward the total but do not become public byType keys.
+        List<Map<String, Object>> rows = notificationMapper.countByRecipientGroupByType(userId);
+        Map<String, Long> typeStats = new HashMap<>();
+        long groupedTotal = 0;
+        boolean hasAllCounts = rows != null;
         if (rows != null) {
-            for (java.util.Map<String, Object> row : rows) {
-                Object t = row.get("type");
-                Object c = row.get("count");
-                if (t != null && c instanceof Number num) {
-                    typeStats.put(String.valueOf(t), num.longValue());
+            for (Map<String, Object> row : rows) {
+                if (row.get("count") instanceof Number count) {
+                    long value = count.longValue();
+                    groupedTotal += value;
+                    Object type = row.get("type");
+                    if (type != null) typeStats.put(String.valueOf(type), value);
+                } else {
+                    hasAllCounts = false;
                 }
             }
         }
+        int total = hasAllCounts && groupedTotal <= Integer.MAX_VALUE
+                ? (int) groupedTotal : notificationMapper.countByRecipient(userId, null);
+        int unread = getUnreadCount(userId, null);
+        Map<String, Object> stats = new HashMap<>();
+        stats.put("total", total);
+        stats.put("unread", unread);
+        stats.put("read", total - unread);
         stats.put("byType", typeStats);
-        
         return stats;
     }
 
