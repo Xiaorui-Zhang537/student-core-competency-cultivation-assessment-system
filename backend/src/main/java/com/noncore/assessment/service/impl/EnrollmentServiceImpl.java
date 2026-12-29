@@ -22,6 +22,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 
 @Service
@@ -29,6 +32,8 @@ import java.util.List;
 public class EnrollmentServiceImpl implements EnrollmentService {
 
     private static final Logger logger = LoggerFactory.getLogger(EnrollmentServiceImpl.class);
+
+    private static final int PROGRESS_READ_BATCH_SIZE = 100;
 
     private final EnrollmentMapper enrollmentMapper;
     private final CourseMapper courseMapper;
@@ -323,13 +328,19 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     public int syncStudentCourseProgress(Long studentId) {
         logger.info("批量同步学生课程进度: studentId={}", studentId);
         List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);
+        if (courseIds == null || courseIds.isEmpty()) return 0;
+
         int updated = 0;
-        if (courseIds != null) {
-            for (Long courseId : courseIds) {
+        for (int start = 0; start < courseIds.size(); start += PROGRESS_READ_BATCH_SIZE) {
+            List<Long> batch = courseIds.subList(start, Math.min(start + PROGRESS_READ_BATCH_SIZE, courseIds.size()));
+            Map<Long, BigDecimal> rates = readProgressBatch(studentId, batch);
+            for (Long courseId : batch) {
                 try {
-                    java.math.BigDecimal rate = lessonProgressMapper.calculateCourseCompletionRate(studentId, courseId);
-                    double pct = rate == null ? 0.0 : rate.doubleValue();
-                    enrollmentMapper.updateProgress(studentId, courseId, pct);
+                    // 分组查询没有返回行表示该课程没有进度。仅在整批查询失败时逐门重读。
+                    BigDecimal rate = rates == null
+                            ? lessonProgressMapper.calculateCourseCompletionRate(studentId, courseId)
+                            : rates.get(courseId);
+                    enrollmentMapper.updateProgress(studentId, courseId, rate == null ? 0.0 : rate.doubleValue());
                     updated++;
                 } catch (Exception e) {
                     logger.warn("同步课程进度失败: courseId={}, studentId={}", courseId, studentId, e);
@@ -338,6 +349,20 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
         return updated;
     }
+
+    private Map<Long, BigDecimal> readProgressBatch(Long studentId, List<Long> courseIds) {
+        try {
+            Map<Long, BigDecimal> rates = new HashMap<>();
+            for (var row : lessonProgressMapper.selectStudentCompletionByCourses(studentId, courseIds)) {
+                rates.put(row.courseId(), row.completionRate());
+            }
+            return rates;
+        } catch (Exception e) {
+            logger.warn("批量读取课程进度失败，按课程重试: studentId={}, count={}", studentId, courseIds.size(), e);
+            return null;
+        }
+    }
+
     private void checkCourseOwnership(Long courseId, Long teacherId) {
         Course course = courseMapper.selectCourseById(courseId);
         if (course == null) {
