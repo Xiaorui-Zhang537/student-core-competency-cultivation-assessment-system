@@ -1,0 +1,88 @@
+name: Post-PR8 course progress paired native regression
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-progress-pair.yml'
+permissions:
+  contents: read
+jobs:
+  course-progress:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble immutable post-PR8 baseline and independently staged optimization
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-progress"
+          mkdir -p "$root/git" "$root/old" "$root/new"
+          git -C "$root/git" init -q
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          baseline=8a4436989501850b67e5541bc05952ddc69da17b
+          expected_baseline_tree=0c1197d5be2cd0d5a8ee4fc8e55dddccf68f4aed
+          candidate=568ed832efdd0ebb88385c165c4bafc9369db56d
+          expected_candidate_tree=7c1d571f2327b51572b6d50a035170aa6fc7b01c
+          git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$baseline" "$candidate"
+          test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
+          test "$(git -C "$root/git" rev-parse "$candidate^{tree}")" = "$expected_candidate_tree"
+          test "$(git -C "$root/git" rev-parse "$candidate^")" = "$baseline"
+          # Protect every changed user path, including modes/additions/deletions,
+          # not only files that conflict on textual merge.
+          git -C "$root/git" diff --name-only -z "$handoff" "$baseline" > "$root/protected"
+          git -C "$root/git" diff --name-only -z "$baseline" "$candidate" > "$root/changed"
+          python3 - "$root/protected" "$root/changed" <<'PY'
+          import pathlib, sys
+          paths = lambda path: set(pathlib.Path(path).read_bytes().split(b'\0')) - {b''}
+          protected, changed = map(paths, sys.argv[1:])
+          expected = {p.encode() for p in (
+              "backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java",
+              "backend/src/main/java/com/noncore/assessment/mapper/projection/CourseCompletionRate.java",
+              "backend/src/main/java/com/noncore/assessment/service/impl/EnrollmentServiceImpl.java",
+              "backend/src/main/resources/mapper/LessonProgressMapper.xml",
+              "backend/src/test/java/com/noncore/assessment/service/StudentCourseProgressSyncTest.java",
+          )}
+          assert len(protected) == 173 and not protected & changed, protected & changed
+          assert changed == expected, changed
+          print("PASS exact 173 user paths unchanged; five scoped progress paths")
+          PY
+          git -C "$root/git" archive "$baseline" backend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$candidate" backend | tar -x -C "$root/new"
+          echo "Verified baseline: $baseline $expected_baseline_tree"
+          echo "Verified candidate: $candidate $expected_candidate_tree"
+      - name: Build baseline and candidate with locked Maven dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-progress"
+          for v in old new; do
+            mvn -B -ntp -f "$root/$v/backend/pom.xml" clean verify
+            jar="$root/$v/backend/target/student-assessment-system-1.0.5.jar"
+            test -f "$jar"
+            sha256sum "$jar" | cut -d ' ' -f1 > "$root/$v.sha256"
+          done
+      - name: Paired normal HTTP lists with native MySQL and scoped row verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-progress"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          python3 -B -u scripts/engineering/full-candidate-mysql/post_pr8_progress_pair.py \
+            --baseline "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
+            --candidate "$root/new/backend/target/student-assessment-system-1.0.5.jar" \
+            --baseline-sha "$(cat "$root/old.sha256")" --candidate-sha "$(cat "$root/new.sha256")" \
+            --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
