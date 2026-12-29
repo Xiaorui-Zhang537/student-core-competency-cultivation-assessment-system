@@ -82,6 +82,18 @@ public interface NotificationMapper {
      */
     Integer countByRecipient(@Param("recipientId") Long recipientId, @Param("type") String type);
 
+    List<Notification> selectFilteredByRecipient(@Param("recipientId") Long recipientId,
+                                                 @Param("type") String type,
+                                                 @Param("isRead") Boolean isRead,
+                                                 @Param("priority") String priority,
+                                                 @Param("offset") int offset,
+                                                 @Param("size") Integer size);
+
+    Integer countFilteredByRecipient(@Param("recipientId") Long recipientId,
+                                     @Param("type") String type,
+                                     @Param("isRead") Boolean isRead,
+                                     @Param("priority") String priority);
+
     /**
      * 根据类型查询通知列表
      *

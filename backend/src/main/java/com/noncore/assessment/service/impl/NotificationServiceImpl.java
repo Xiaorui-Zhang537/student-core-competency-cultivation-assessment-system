@@ -201,6 +201,20 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     @Override
+    public PageResult<Notification> getUserNotifications(Long userId, String type, Boolean isRead, String priority, Integer page, Integer size) {
+        if (isRead == null && (priority == null || priority.isEmpty())) {
+            return getUserNotifications(userId, type, page, size);
+        }
+        int offset = (page - 1) * size;
+        List<Notification> notifications = notificationMapper.selectFilteredByRecipient(userId, type, isRead, priority, offset, size);
+        int rows = notifications.size();
+        boolean exhausted = page == 1 && size > 0 && rows < size
+                && (long) rows + size - 1 <= Integer.MAX_VALUE;
+        int total = exhausted ? rows : notificationMapper.countFilteredByRecipient(userId, type, isRead, priority);
+        return PageResult.of(notifications, page, size, (long) total, (total + size - 1) / size);
+    }
+
+    @Override
     public List<Notification> getAllUserNotifications(Long userId, String type) {
         logger.info("获取用户所有通知，用户ID: {}, 类型: {}", userId, type);
         

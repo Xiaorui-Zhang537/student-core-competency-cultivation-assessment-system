@@ -200,6 +200,32 @@
         </if>
     </select>
 
+    <!-- 已读与优先级筛选：兼容历史 NULL 行的实体默认值；列表与计数共用条件。 -->
+    <sql id="RecipientFilterWhere">
+        WHERE user_id = #{recipientId} AND deleted = 0
+        <if test="type != null and type != ''">
+            AND type = #{type}
+        </if>
+        <if test="isRead != null">
+            AND (is_read = #{isRead}<if test="!isRead"> OR is_read IS NULL</if>)
+        </if>
+        <if test="priority != null and priority != ''">
+            AND (priority = #{priority}<if test="priority == 'normal'"> OR priority IS NULL</if>)
+        </if>
+    </sql>
+    <select id="selectFilteredByRecipient" resultMap="NotificationResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM notifications
+        <include refid="RecipientFilterWhere"/>
+        ORDER BY created_at DESC
+        LIMIT #{offset}, #{size}
+    </select>
+    <select id="countFilteredByRecipient" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM notifications
+        <include refid="RecipientFilterWhere"/>
+    </select>
+
     <!-- 按类型统计未读 -->
     <select id="countUnreadByRecipientWithType" resultType="java.lang.Integer">
         SELECT COUNT(*)

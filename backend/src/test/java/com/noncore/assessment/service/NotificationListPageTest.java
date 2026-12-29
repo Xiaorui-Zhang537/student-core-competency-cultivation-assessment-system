@@ -89,7 +89,7 @@ class NotificationListPageTest {
                         new Case("",1,10,5,List.of(7L,4L,3L,2L,1L),1));
                 for (var c : cases) {
                     statements.prepared = 0;
-                    var result = controller.getMyNotifications(c.type(), c.page(), c.size()).getBody().getData();
+                    var result = controller.getMyNotifications(c.type(), null, null, c.page(), c.size()).getBody().getData();
                     assertEquals(c.total(), result.getTotal(), c.toString());
                     assertEquals(c.ids(), result.getItems().stream().map(Notification::getId).toList());
                     int pages = ((int) c.total() + c.size() - 1) / c.size();
@@ -102,7 +102,7 @@ class NotificationListPageTest {
                 }
                 // Preserve the existing invalid-size behavior; do not normalize it here.
                 statements.prepared = 0;
-                assertThrows(ArithmeticException.class, () -> controller.getMyNotifications(null, 1, 0));
+                assertThrows(ArithmeticException.class, () -> controller.getMyNotifications(null, null, null, 1, 0));
                 assertEquals(2, statements.prepared);
                 assertEquals(java.util.Collections.nCopies(cases.size() + 1, 7L), synced);
             }
