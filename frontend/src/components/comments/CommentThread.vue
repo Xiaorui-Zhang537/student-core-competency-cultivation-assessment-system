@@ -137,7 +137,7 @@
           :post-title="props.postTitle"
           @deleted="handleChildDeleted"
         />
-        <Button v-if="replies.items.length < replies.total" variant="ghost" size="sm" class="mt-3" @click="loadMoreReplies">{{ t('shared.community.detail.more') }}</Button>
+        <Button v-if="replies.items.length < replies.total" variant="ghost" size="sm" class="mt-3" :disabled="repliesLoading" @click="loadMoreReplies">{{ t('shared.community.detail.more') }}</Button>
       </div>
     </div>
   </div>
@@ -168,7 +168,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed, watch } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useCommunityStore } from '@/stores/community'
 import {
@@ -208,6 +208,9 @@ function displayUserName(u: any): string { return resolveUserDisplayName(u) || S
 const showReplyBox = ref(false)
 const replyContent = ref('')
 const replies = ref<{ items: any[]; page: number; size: number; total: number }>({ items: [], page: 0, size: 10, total: 0 })
+const repliesLoading = ref(false)
+let replyRead = 0
+let disposed = false
 const safeLikeCount = computed(() => {
   const v = (props.comment as any).likeCount ?? (props.comment as any).likesCount
   const n = Number(v)
@@ -252,25 +255,37 @@ const submitReply = async () => {
 }
 
 const loadReplies = async (reset = false) => {
-  const nextPage = reset ? 1 : replies.value.page + 1
-  const { communityApi } = await import('@/api/community.api')
-  const res = await communityApi.getCommentsByPostId(props.postId, { page: nextPage, size: replies.value.size, parentId: props.comment.id })
-  const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true'
-  const toNum = (v: any) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, n) : 0 }
-  const items = (res.items || []).map((c: any) => ({
-    ...c,
-    likeCount: toNum(c.likeCount ?? c.likesCount ?? 0),
-    isLiked: toBool(c.isLiked ?? c.liked ?? false),
-    author: c.author || (c.authorUsername || c.author_display_name
-      ? { username: c.authorUsername || c.author_username, nickname: c.authorNickname || c.author_nickname, avatar: c.authorAvatar || c.author_avatar }
-      : undefined),
-  }))
-  const total = res.total || 0
-  replies.value = {
-    items: reset ? items : [...replies.value.items, ...items],
-    page: nextPage,
-    size: replies.value.size,
-    total
+  // 每个评论独立分页；刷新第一页时，先前分页的结果不能再追加。
+  if (disposed || (!reset && repliesLoading.value)) return
+  const request = ++replyRead
+  repliesLoading.value = true
+  try {
+    const nextPage = reset ? 1 : replies.value.page + 1
+    const { communityApi } = await import('@/api/community.api')
+    if (request !== replyRead) return
+    const res = await communityApi.getCommentsByPostId(props.postId, { page: nextPage, size: replies.value.size, parentId: props.comment.id })
+    if (request !== replyRead) return
+    const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true'
+    const toNum = (v: any) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, n) : 0 }
+    const items = (res.items || []).map((c: any) => ({
+      ...c,
+      likeCount: toNum(c.likeCount ?? c.likesCount ?? 0),
+      isLiked: toBool(c.isLiked ?? c.liked ?? false),
+      author: c.author || (c.authorUsername || c.author_display_name
+        ? { username: c.authorUsername || c.author_username, nickname: c.authorNickname || c.author_nickname, avatar: c.authorAvatar || c.author_avatar }
+        : undefined),
+    }))
+    const total = res.total || 0
+    replies.value = {
+      items: reset ? items : [...replies.value.items, ...items],
+      page: nextPage,
+      size: replies.value.size,
+      total
+    }
+  } catch (error) {
+    if (request === replyRead) throw error
+  } finally {
+    if (request === replyRead) repliesLoading.value = false
   }
 }
 
@@ -294,6 +309,10 @@ const handleDeleteSelf = async () => {
 }
 
 onMounted(() => loadReplies(true))
+onBeforeUnmount(() => {
+  disposed = true
+  ++replyRead
+})
 
 const toggleMenu = () => {
   showMenu.value = !showMenu.value
