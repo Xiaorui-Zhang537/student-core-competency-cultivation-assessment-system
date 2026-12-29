@@ -310,7 +310,7 @@ let guardsBoundForSrc = ''
 
 const courseTitle = ref('')
 const breadcrumbItems = computed(() => {
-  const base = [{ label: String(t('student.courses.title')), to: '/student/courses' }]
+  const base: { label: string; to?: string }[] = [{ label: String(t('student.courses.title')), to: '/student/courses' }]
   if (lesson.value?.courseId) base.push({ label: String(courseTitle.value || t('student.courses.detailTitle')), to: `/student/courses/${lesson.value.courseId}` })
   base.push({ label: String(lesson.value?.title || '') })
   return base
@@ -862,7 +862,7 @@ async function fetchVideoBlob(id: string): Promise<Blob> {
 }
 
 function makeFileSentinelRef(id: string) {
-  return (el: Element | null) => registerFileSentinel(el, id)
+  return (el: Element | import('vue').ComponentPublicInstance | null) => registerFileSentinel(el instanceof Element ? el : null, id)
 }
 
 function registerFileSentinel(el: Element | null, id: string) {

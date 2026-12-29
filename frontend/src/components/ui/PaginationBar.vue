@@ -109,7 +109,7 @@ const totalLabel = computed(() => {
   return (t('pagination.total', { n }) as string) || `共 ${n} 条`
 })
 
-const selectSize = computed(() => props.selectSize || 'sm')
+const selectSize = computed(() => props.selectSize === 'md' ? 'md' : 'sm')
 const selectWidth = computed(() => props.selectWidth || '72px')
 
 const perPagePrefix = computed(() => (t('teacher.assignments.pagination.perPagePrefix') as string) || '每页')

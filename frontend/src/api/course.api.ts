@@ -17,11 +17,11 @@ export const courseApi = {
     return api.post('/courses', data);
   },
 
-  updateCourse: (id: number, data: CourseUpdateRequest): Promise<Course> => {
+  updateCourse: (id: string | number, data: CourseUpdateRequest): Promise<Course> => {
     return api.put(`/courses/${id}`, data);
   },
 
-  deleteCourse: (id: number): Promise<void> => {
+  deleteCourse: (id: string | number): Promise<void> => {
     return api.delete(`/courses/${id}`);
   },
 

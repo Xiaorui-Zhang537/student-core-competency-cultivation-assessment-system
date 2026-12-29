@@ -65,7 +65,7 @@ const emit = defineEmits<{ (e:'update:modelValue', v:string): void; (e:'select',
 
 const dockRadius = 28
 
-const wrapStyle = computed(() => ({
+const wrapStyle = computed<import('vue').CSSProperties>(() => ({
   position: 'fixed',
   left: '0',
   right: '0',

@@ -15,7 +15,7 @@ public class UpdateAbilityWeightsRequest {
 
     /**
      * 维度编码到权重的映射：
-     * MORAL_COGNITION / LEARNING_ATTITUDE / LEARNING_ABILITY / LEARNING_METHOD / ACADEMIC_GRADE
+     * MORAL_COGNITION / LEARNING_ATTITUDE / LEARNING_ABILITY / LEARNING_METHOD / AI_LITERACY
      */
     @NotNull
     private Map<String, Double> weights;

@@ -24,7 +24,7 @@ public class CourseStudentPerformanceItem {
     private Integer studyTimePerWeek; // hours
     private String lastActiveAt;
     private Map<String, Double> dimensionScores;
-    private Double radarArea;
-    private String radarClassification;
+    private Double competencyScore;
+    private Double coverage;
 }
 

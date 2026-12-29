@@ -93,7 +93,7 @@ function createMarkedInstance(): Marked {
         + `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`
         + `<span class="copy-text">复制</span></button></div><pre><code class="hljs${lang ? ` language-${escapeHtml(lang)}` : ''}">${highlighted}</code></pre></div>`
     },
-    link(this: any, token: { href: string; title?: string; tokens?: any[] }) {
+    link(this: any, token: { href: string; title?: string | null; tokens?: any[] }) {
       const href = token.href || ''
       const title = token.title ? ` title="${escapeHtml(token.title)}"` : ''
       // 手动渲染子 token 获取文本

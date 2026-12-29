@@ -660,6 +660,7 @@
           "analysis": "Learning strategy — this period {scoreA}, compare ({baseline}) {scoreB}, change {delta}",
           "suggestion": "Adopt diverse strategies and deepen semantic processing."
         },
+        "AI_LITERACY": {"analysis": "AI literacy · {scoreA} vs. {baseline} {scoreB}, change {delta}", "suggestion": "Verify one claim against a source. Explain which suggestion you kept or rejected."},
         "ACADEMIC_GRADE": {
           "analysis": "Academic grade — this period {scoreA}, compare ({baseline}) {scoreB}, change {delta}",
           "suggestion": "Consolidate knowledge points and review weak topics."
@@ -694,6 +695,7 @@
           "abilities": "Strategy integration, deep processing, self-monitoring",
           "scoring": "4A Diversity: single → two weakly integrated → ≥3 effectively combined; 4B Depth: listing/copying → some explanation → semantic reconstruction with multiple connections; 4C Regulation: none → partial → full cycle with specific next steps"
         },
+        "AI_LITERACY": {"title": "AI literacy", "what": "Responsible use of AI in writing", "abilities": "Judgment, prompting, verification, revision and disclosure", "scoring": "0–4 per item. Two or more reviewed assignments must cover A–E. Missing evidence is unassessed."},
         "ACADEMIC_GRADE": {
           "title": "Academic Grade",
           "what": "Overall performance in coursework/exams (normalized to percentage)",

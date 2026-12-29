@@ -34,7 +34,7 @@
         <div class="flex items-end gap-3 flex-wrap min-w-0">
           <div class="flex items-center gap-2">
             <div class="text-xs text-subtle">{{ t('admin.moderation.filterTypeLabel') || '类型' }}</div>
-            <segmented-pills :model-value="tab" :options="tabOptions" size="sm" variant="warning" @update:modelValue="(v:any) => onPickTab(String(v))" />
+            <segmented-pills :model-value="tab" :options="tabOptions" size="sm" variant="warning" @update:modelValue="(v) => (v === 'comments' || v === 'posts') && onPickTab(v)" />
           </div>
           <div class="w-44">
             <div class="flex items-center gap-2">

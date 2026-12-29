@@ -88,7 +88,7 @@
                 <document-arrow-down-icon class="w-4 h-4 mr-1" />
                 {{ t('common.exportCsv') || '导出CSV' }}
               </Button>
-              <Button size="sm" variant="secondary" class="whitespace-nowrap" @click="exportRadarPng">
+              <Button size="sm" variant="secondary" class="whitespace-nowrap" :disabled="!completeRadar.length" @click="exportRadarPng">
                 <arrow-down-tray-icon class="w-4 h-4 mr-1" />
                 {{ t('common.exportPng') || '导出PNG' }}
               </Button>
@@ -100,7 +100,8 @@
           </div>
           <div v-if="radarIndicators.length" class="w-full">
             <div class="max-w-[1040px] mx-auto mt-10 md:mt-12 lg:mt-14 pb-2">
-              <radar-chart ref="radarRef" :indicators="radarIndicators" :series="radarSeries" height="460px" />
+              <CompetencySummary :data="profileData" />
+              <radar-chart v-if="completeRadar.length" ref="radarRef" :indicators="radarIndicators" :series="completeRadar" height="460px" />
             </div>
           </div>
           <div v-else class="text-sm text-gray-500 text-center">{{ t('teacher.analytics.charts.noRadar') }}</div>
@@ -118,7 +119,7 @@
               <div class="collapse-title font-semibold flex items-center justify-between">
                 <span class="text-sm text-[var(--color-base-content)]">{{ localizeDimensionName(it.name) }}</span>
                 <span class="text-xs text-[color-mix(in_oklab,var(--color-base-content)_70%,transparent)]">
-                  {{ t('teacher.analytics.charts.series.student') }}: {{ (it.scoreA ?? it.score ?? 0).toFixed(1) }}
+                  {{ t('teacher.analytics.charts.series.student') }}: {{ (it.scoreA) == null ? '—' : Number((it.scoreA)).toFixed(1) }}
                   <template v-if="it.delta != null">
                     <span :class="(it.delta ?? 0) >= 0 ? 'text-[var(--color-success-content)]' : 'text-[var(--color-error-content)]'" class="ml-2">
                       Δ {{ (it.delta ?? 0).toFixed(1) }}
@@ -127,8 +128,8 @@
                 </span>
               </div>
               <div class="collapse-content text-sm">
-                <div class="text-[color-mix(in_oklab,var(--color-base-content)_82%,transparent)] whitespace-pre-wrap">{{ it.analysisText || it.analysis }}</div>
-                <div class="mt-1 text-[color-mix(in_oklab,var(--color-base-content)_82%,transparent)] whitespace-pre-wrap">{{ it.suggestionText || it.suggestion }}</div>
+                <div class="text-[color-mix(in_oklab,var(--color-base-content)_82%,transparent)] whitespace-pre-wrap">{{ it.analysis }}</div>
+                <div class="mt-1 text-[color-mix(in_oklab,var(--color-base-content)_82%,transparent)] whitespace-pre-wrap">{{ it.suggestion }}</div>
               </div>
             </div>
           </div>
@@ -429,6 +430,8 @@
 </template>
 
 <script setup lang="ts">
+import { competencyInsights } from '@/shared/utils/competencyInsights'
+import CompetencySummary from '@/shared/views/CompetencySummary.vue'
 import { ref, onMounted, computed, watch, onUnmounted, nextTick, defineAsyncComponent } from 'vue'
 import { studentApi } from '@/api/student.api'
 import { useI18n } from 'vue-i18n'
@@ -494,9 +497,14 @@ const enrolledCourses = ref<EnrolledCourseItem[]>([])
 const selectedCourseId = ref<string | null>(null)
 const radarIndicators = ref<{ name: string; max: number }[]>([])
 const radarSeries = ref<{ name: string; values: number[] }[]>([])
+const profileData = ref<any>(null)
+const completeRadar = computed(() => radarSeries.value.filter(row => row.values.length === 5))
 // 保留后端原始维度名称以便在语言切换时重新本地化
 const rawRadarDimensions = ref<string[]>([])
-const insightsItems = ref<any[]>([])
+const insightsItems = computed(() => competencyInsights(profileData.value).map(item => {
+  const { analysis, suggestion } = getInsightTexts(item)
+  return { ...item, analysis, suggestion }
+}))
 let radarRefreshScheduled = false
 const radarRef = ref<any>(null)
 const latestFeedback = ref<{ title: string; feedback: string; gradedAt?: string } | null>(null)
@@ -529,8 +537,8 @@ watch([selectedCourseId, compareEnabled, includeClassAvg, assignmentIdsA, assign
   radarSelectionVersion++
   rawRadarDimensions.value = []
   radarIndicators.value = []
+  profileData.value = null
   radarSeries.value = []
-  insightsItems.value = []
 }, { deep: true, flush: 'sync' })
 
 type GoalFormState = {
@@ -677,7 +685,7 @@ const NAME_ZH_TO_CODE: Record<string, string> = {
   '学习态度': 'LEARNING_ATTITUDE',
   '学习能力': 'LEARNING_ABILITY',
   '学习方法': 'LEARNING_METHOD',
-  '学习成绩': 'ACADEMIC_GRADE'
+  'AI 素养': 'AI_LITERACY'
 }
 function localizeDimensionName(serverName: string): string {
   const code = NAME_ZH_TO_CODE[serverName]
@@ -900,7 +908,7 @@ async function removeGoal(goal: AbilityGoal) {
 }
 
 function normalizeScores(raw: any): number[] {
-  if (!Array.isArray(raw)) return []
+  if (!Array.isArray(raw) || raw.some(v => v == null || !Number.isFinite(Number(v)))) return []
   return raw.map((v: any) => {
     const num = Number(v)
     if (!Number.isFinite(num)) return 0
@@ -912,9 +920,10 @@ function getInsightTexts(it: any): { analysis: string; suggestion: string } {
   try {
     const serverName = String(it?.name || '')
     const code = NAME_ZH_TO_CODE[serverName]
-    const scoreNum = Number(it?.scoreA ?? it?.score ?? 0)
+    if (it?.scoreA == null && it?.score == null) return { analysis: t('shared.radarLegend.insights.na') as string, suggestion: '' }
+    const scoreNum = Number(it?.scoreA)
     const deltaNum = (it?.delta != null) ? Number(it?.delta) : NaN
-    let deltaText = ''
+    let deltaText = String(t('shared.radarLegend.insights.na'))
     if (!Number.isNaN(deltaNum)) {
       const abs = Math.abs(deltaNum).toFixed(1)
       if (deltaNum > 0) deltaText = (t('shared.radarLegend.insights.delta.up', { value: abs }) as any)
@@ -924,23 +933,14 @@ function getInsightTexts(it: any): { analysis: string; suggestion: string } {
     if (code) {
       const base = `shared.radarLegend.insights.${code}`
       const baseline = compareEnabled.value ? (t('shared.radarLegend.insights.baseline.setB') as any) : (t('shared.radarLegend.insights.baseline.classAvg') as any)
-      const analysis = t(`${base}.analysis`, { scoreA: scoreNum.toFixed(1), scoreB: (Number.isFinite(Number(it?.scoreB)) ? Number(it?.scoreB).toFixed(1) : (t('shared.radarLegend.insights.na') as any)), delta: deltaText, baseline }) as any
-      const suggestion = t(`${base}.suggestion`, { scoreA: scoreNum.toFixed(1), scoreB: (Number.isFinite(Number(it?.scoreB)) ? Number(it?.scoreB).toFixed(1) : (t('shared.radarLegend.insights.na') as any)), baseline }) as any
+      const analysis = t(`${base}.analysis`, { scoreA: scoreNum.toFixed(1), scoreB: (it?.scoreB != null && Number.isFinite(Number(it?.scoreB)) ? Number(it?.scoreB).toFixed(1) : (t('shared.radarLegend.insights.na') as any)), delta: deltaText, baseline }) as any
+      const suggestion = t(`${base}.suggestion`, { scoreA: scoreNum.toFixed(1), scoreB: (it?.scoreB != null && Number.isFinite(Number(it?.scoreB)) ? Number(it?.scoreB).toFixed(1) : (t('shared.radarLegend.insights.na') as any)), baseline }) as any
       if (analysis || suggestion) return { analysis, suggestion }
     }
     return { analysis: String(it?.analysis || ''), suggestion: String(it?.suggestion || '') }
   } catch {
     return { analysis: String(it?.analysis || ''), suggestion: String(it?.suggestion || '') }
   }
-}
-
-function recomputeInsightTexts() {
-  try {
-    insightsItems.value = (insightsItems.value || []).map((it: any) => {
-      const texts = getInsightTexts(it)
-      return { ...it, analysisText: texts.analysis || it.analysis, suggestionText: texts.suggestion || it.suggestion }
-    })
-  } catch { /* ignore */ }
 }
 
 const empty = computed(() =>
@@ -1026,7 +1026,7 @@ function scheduleRadarRefresh() {
   radarRefreshScheduled = true
   requestAnimationFrame(async () => {
     radarRefreshScheduled = false
-    await Promise.allSettled([loadRadar(), loadInsights()])
+    await loadRadar()
   })
 }
 
@@ -1036,7 +1036,6 @@ function toggleCompare() {
     fetchAssignmentsForCourse()
   }
   loadRadar()
-  loadInsights()
 }
 
 // 解析松散 JSON（复用学生提交页的宽容解析）
@@ -1132,7 +1131,7 @@ const assignmentSelectOptions = computed(() => assignmentOptions.value.map(a => 
 
 async function loadRadar() {
   const version = radarSelectionVersion
-  if (!selectedCourseId.value) { radarIndicators.value = []; radarSeries.value = []; return }
+  if (!selectedCourseId.value) { radarIndicators.value = []; profileData.value = null; radarSeries.value = []; return }
   try {
     if (!compareEnabled.value) {
       // 与教师端口径保持一致：默认不带日期过滤，避免把历史 assessed_at 为空/较早的数据过滤掉
@@ -1142,6 +1141,7 @@ async function loadRadar() {
       const dims: string[] = data?.dimensions || []
       const nextDims = [...dims]
       const nextIndicators = nextDims.map(n => ({ name: localizeDimensionName(n), max: 100 }))
+      profileData.value = data
       const student = normalizeScores(data?.studentScores)
       const clazz = normalizeScores(data?.classAvgScores)
       const nextSeries = [
@@ -1165,6 +1165,7 @@ async function loadRadar() {
       const nextDims = [...dims]
       const nextIndicators = nextDims.map(n => ({ name: localizeDimensionName(n), max: 100 }))
       const series: { name: string; values: number[] }[] = []
+      profileData.value = dCmp
       const aStu = normalizeScores(dCmp?.seriesA?.studentScores)
       const aCls = normalizeScores(dCmp?.seriesA?.classAvgScores)
       const bStu = normalizeScores(dCmp?.seriesB?.studentScores)
@@ -1183,33 +1184,8 @@ async function loadRadar() {
   } catch {
     if (version !== radarSelectionVersion || !viewActive) return
     radarIndicators.value = []
+    profileData.value = null
     radarSeries.value = []
-  }
-}
-
-async function loadInsights() {
-  const version = radarSelectionVersion
-  if (!selectedCourseId.value) { insightsItems.value = []; return }
-  try {
-    const body: any = { courseId: selectedCourseId.value, includeClassAvg: includeClassAvg.value }
-    if (compareEnabled.value) {
-      if (assignmentIdsA.value?.length) body.assignmentIdsA = assignmentIdsA.value
-      if (assignmentIdsB.value?.length) body.assignmentIdsB = assignmentIdsB.value
-    } else {
-      if (assignmentIdsA.value?.length) body.assignmentIdsA = assignmentIdsA.value
-      body.assignmentIdsB = assignmentIdsA.value && assignmentIdsA.value.length ? assignmentIdsA.value : undefined
-    }
-    const r: any = await abilityApi.postStudentDimensionInsights(body)
-    if (version !== radarSelectionVersion || !viewActive) return
-    const list = (r?.data?.data?.items ?? r?.data?.items ?? r?.items ?? []) as any[]
-    insightsItems.value = (list || []).map((it: any) => {
-      const texts = getInsightTexts(it)
-      return { ...it, analysisText: texts.analysis || it.analysis, suggestionText: texts.suggestion || it.suggestion }
-    })
-  } catch (e: any) {
-    if (version !== radarSelectionVersion || !viewActive) return
-    // 对 400 权限错误静默处理（仅本人课程）
-    insightsItems.value = []
   }
 }
 
@@ -1226,16 +1202,17 @@ async function exportRadarPng() {
 
 function exportRadarCsv() {
   if (!radarIndicators.value.length || !radarSeries.value.length) return
-  const studentSeries = radarSeries.value.find(s => /学生|Student/i.test(s.name)) || radarSeries.value[0]
-  const classSeries = radarSeries.value.find(s => /班级|Class/i.test(s.name))
-  const header = ['dimension','student','class']
-  const lines: string[] = []
-  lines.push(header.join(','))
+  const data = profileData.value
+  if (!data) return
+  const panels = data.seriesA ? [data.seriesA, data.seriesB] : [data]
+  const lines = [data.seriesA ? 'dimension,student_A,class_A,student_B,class_B' : 'dimension,student,class']
   for (let i = 0; i < radarIndicators.value.length; i++) {
-    const dim = `"${radarIndicators.value[i].name.replace(/"/g,'""')}"`
-    const s = studentSeries?.values?.[i] ?? ''
-    const c = classSeries?.values?.[i] ?? ''
-    lines.push([dim, s, c].join(','))
+    const dim = '"' + radarIndicators.value[i].name.replace(/"/g,'""') + '"'
+    lines.push([dim, ...panels.flatMap(p => [p.studentScores?.[i], p.classAvgScores?.[i]])].join(','))
+  }
+  for (const [label, student, group] of [['academic_grade','academicGrade','classAcademicGrade'],
+    ['official','studentComposite','classComposite'], ['coverage','coverage','']]) {
+    lines.push([label, ...panels.flatMap(p => [p[student], p[group]])].join(','))
   }
   const csv = lines.join('\n')
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -1403,7 +1380,7 @@ onMounted(async () => {
   // 先不急于渲染，等待一次 tick 确保容器挂载
   await nextTick()
   if (!viewActive) return
-  await Promise.all([loadSummary(), loadRadar(), loadInsights()])
+  await Promise.all([loadSummary(), loadRadar()])
   // 数据入位后再次稳态渲染（避免首次 loading 切换造成实例被销毁）
   await nextTick()
   if (!viewActive) return
@@ -1452,7 +1429,6 @@ function refreshRadarLocalization() {
 watch(() => i18n.global.locale.value, () => {
   nextTick(() => {
     refreshRadarLocalization()
-    recomputeInsightTexts()
   })
 })
 

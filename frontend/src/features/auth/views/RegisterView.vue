@@ -75,7 +75,7 @@
       </div>
 
       <div>
-        <Button class="w-full rounded-full" variant="info" icon="confirm" type="submit" :disabled="authStore.loading || (form.username && !isUsernameValid) || (form.email && !isEmailValid) || (form.password && !isPasswordValid)">
+        <Button class="w-full rounded-full" variant="info" icon="confirm" type="submit" :disabled="authStore.loading || (!!form.username && !isUsernameValid) || (!!form.email && !isEmailValid) || (!!form.password && !isPasswordValid)">
           {{ authStore.loading ? t('auth.register.action.submitting') : t('auth.register.action.submit') }}
         </Button>
       </div>

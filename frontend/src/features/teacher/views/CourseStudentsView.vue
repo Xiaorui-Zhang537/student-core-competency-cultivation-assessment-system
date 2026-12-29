@@ -38,7 +38,7 @@
       <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <start-card :label="t('teacher.students.cards.total') as string" :value="stats.totalStudents" tone="blue" :icon="UserGroupIcon" />
         <start-card :label="t('teacher.students.cards.avgProgress') as string" :value="`${stats.averageProgress}%`" tone="emerald" :icon="ArrowTrendingUpIcon" />
-        <start-card :label="t('teacher.students.cards.avgGrade') as string" :value="Number(stats.averageGrade || 0).toFixed(1)" tone="amber" :icon="StarIcon" />
+        <start-card :label="t('teacher.students.cards.avgGrade') as string" :value="stats.averageGrade == null ? '—' : Number(stats.averageGrade).toFixed(1)" tone="amber" :icon="StarIcon" />
         <start-card :label="t('teacher.students.cards.active') as string" :value="stats.activeStudents" tone="violet" :icon="ClockIcon" />
       </div>
 
@@ -210,11 +210,11 @@
                 <td class="px-9 py-3 min-w-[260px] text-center">
                   <div class="flex flex-col gap-2 items-center">
                     <div class="flex items-center justify-center gap-2">
-                      <badge :variant="getRadarBadgeVariant(student.radarClassification)" size="sm" class="px-2 font-semibold uppercase tracking-wide">
-                        {{ formatRadarBadgeLabel(student.radarClassification) }}
+                      <badge :variant="getRadarBadgeVariant(student.coverage)" size="sm" class="px-2 font-semibold uppercase tracking-wide">
+                        {{ formatRadarBadgeLabel(student.coverage) }}
                       </badge>
                       <span class="text-sm font-semibold text-gray-900 dark:text-white">
-                        {{ t('teacher.students.table.radarAreaLabel', { value: formatRadarArea(student.radarArea) }) }}
+                        {{ t('teacher.students.table.radarAreaLabel', { value: formatRadarArea(student.competencyScore) }) }}
                       </span>
                     </div>
                     <div v-if="student.dimensionScores && Object.keys(student.dimensionScores).length" class="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-400">
@@ -236,10 +236,10 @@
                 <td class="px-5 py-3 min-w-[112px] text-center">
                   <div class="flex items-center justify-center">
                     <span class="text-sm font-medium text-gray-900 dark:text-white">
-                      {{ student.averageGrade || '--' }}
+                      {{ student.averageGrade ?? '—' }}
                     </span>
                      <badge 
-                      v-if="student.averageGrade"
+                      v-if="student.averageGrade != null"
                       :variant="getGradeBadgeVariant(student.averageGrade)"
                       size="sm"
                       class="ml-2 whitespace-nowrap"
@@ -548,7 +548,7 @@ const stats = reactive({
   totalStudents: 0,
   newStudentsThisWeek: 0,
   averageProgress: 0,
-  averageGrade: 0,
+  averageGrade: null as number | null,
   passRate: 0,
   activeStudents: 0
 })
@@ -610,15 +610,15 @@ const fetchCourseStudents = async () => {
       studyTime: i.studyTimePerWeek || 0,
       lastActiveAt: i.lastActiveAt || new Date().toISOString(),
       joinedAt: new Date().toISOString(),
-      radarArea: i.radarArea ?? 0,
-      radarClassification: i.radarClassification || 'D',
+      competencyScore: i.competencyScore,
+      coverage: i.coverage,
       dimensionScores: i.dimensionScores || {}
     }))
     serverTotal.value = Number(payload?.total || items.length || 0)
     stats.totalStudents = serverTotal.value
     // 汇总统计（后端返回全集过滤统计）
     stats.averageProgress = payload?.averageProgress ?? 0
-    stats.averageGrade = payload?.averageGrade ?? 0
+    stats.averageGrade = payload?.averageGrade ?? null
     stats.activeStudents = payload?.activeStudents ?? 0
     stats.passRate = payload?.passRate ?? 0
   } catch (e: any) {
@@ -677,9 +677,9 @@ const filteredStudents = computed(() => {
   }
   arr.sort((a: any, b: any) => {
     switch (by) {
-      case 'radar': return Number(b.radarArea || 0) - Number(a.radarArea || 0)
+      case 'radar': return Number(b.competencyScore ?? -1) - Number(a.competencyScore ?? -1)
       case 'progress': return Number(b.progress || 0) - Number(a.progress || 0)
-      case 'grade': return Number(b.averageGrade || 0) - Number(a.averageGrade || 0)
+      case 'grade': return Number(b.averageGrade ?? -1) - Number(a.averageGrade ?? -1)
       default: return String(a.name || '').localeCompare(String(b.name || ''))
     }
   })
@@ -719,7 +719,7 @@ watch(students, (arr) => {
     stats.averageProgress = avg(arr.map((s: any) => Number(s.progress || 0)))
   }
   const grades = arr.map((s: any) => Number(s.averageGrade)).filter((n) => Number.isFinite(n))
-  if ((stats.averageGrade ?? 0) === 0 && grades.length > 0) {
+  if (stats.averageGrade == null && grades.length > 0) {
     stats.averageGrade = avg(grades)
   }
 }, { immediate: true })
@@ -759,7 +759,7 @@ const getActivityText = (level?: string) => {
   }
 }
 
-const formatRadarBadgeLabel = (classification?: string) => formatRadarBadgeLabelByLocale((key: string) => String(t(key) as any), classification)
+const formatRadarBadgeLabel = (classification?: number) => formatRadarBadgeLabelByLocale((key: string) => String(t(key) as any), classification)
 const formatDimensionLabel = (code: string) => formatDimensionLabelByLocale((key: string) => String(t(key) as any), code)
 
 const buildDisplayName = (user: any) => {
@@ -873,13 +873,14 @@ const exportStudentData = async (_studentId: string) => {
   const s = students.value.find(x => x.id === _studentId)
   if (!s) return
   // 生成单个学生的CSV（前端导出）
-  const dimCodes = ['MORAL_COGNITION','LEARNING_ATTITUDE','LEARNING_ABILITY','LEARNING_METHOD','ACADEMIC_GRADE'] as const
+  const dimCodes = ['MORAL_COGNITION','LEARNING_ATTITUDE','LEARNING_ABILITY','LEARNING_METHOD','AI_LITERACY'] as const
   const headers = [
     'student_id','name','progress','completed_lessons','total_lessons','average_grade','activity_level','study_time_per_week','last_active_at','joined_at',
-    'radar_area','radar_classification',
+    'competency_score','coverage_percent',
     ...dimCodes.flatMap(c => [`${c}_score`, `${c}_rating`])
   ]
   const dimRating = (v: any) => {
+    if (v == null) return ''
     const n = Number(v)
     if (!Number.isFinite(n)) return ''
     if (n >= 85) return 'A'
@@ -898,8 +899,8 @@ const exportStudentData = async (_studentId: string) => {
     String(s.studyTime ?? ''),
     `"${String(s.lastActiveAt ?? '')}"`,
     `"${String(s.joinedAt ?? '')}"`,
-    String(s.radarArea ?? ''),
-    `"${String(s.radarClassification ?? '')}"`,
+    String(s.competencyScore ?? ''),
+    `"${String(s.coverage ?? '')}"`,
     ...dimCodes.flatMap((c) => {
       const score = (s.dimensionScores || {})[c]
       return [String(score ?? ''), dimRating(score)]
@@ -958,16 +959,17 @@ const batchSendMessage = async () => {
 const batchExport = async () => {
   if (selectedStudents.value.length === 0) return
   // headers 与后端导出保持一致（增加雷达面积/总评级 + 五维分数/评级）
-  const dimCodes = ['MORAL_COGNITION','LEARNING_ATTITUDE','LEARNING_ABILITY','LEARNING_METHOD','ACADEMIC_GRADE'] as const
+  const dimCodes = ['MORAL_COGNITION','LEARNING_ATTITUDE','LEARNING_ABILITY','LEARNING_METHOD','AI_LITERACY'] as const
   const headers = [
     'student_id','name','progress','completed_lessons','total_lessons','average_grade','activity_level','study_time_per_week','last_active_at','joined_at',
-    'radar_area','radar_classification',
+    'competency_score','coverage_percent',
     ...dimCodes.flatMap(c => [`${c}_score`, `${c}_rating`])
   ]
   const selected = students.value.filter(s => selectedStudents.value.includes(s.id))
   if (selected.length === 0) return
   const escape = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`
   const dimRating = (v: any) => {
+    if (v == null) return ''
     const n = Number(v)
     if (!Number.isFinite(n)) return ''
     if (n >= 85) return 'A'
@@ -986,8 +988,8 @@ const batchExport = async () => {
     String(s.studyTime ?? ''),
     escape(s.lastActiveAt),
     escape(s.joinedAt),
-    String(s.radarArea ?? ''),
-    escape(s.radarClassification ?? ''),
+    String(s.competencyScore ?? ''),
+    escape(s.coverage ?? ''),
     ...dimCodes.flatMap((c) => {
       const score = (s.dimensionScores || {})[c]
       return [String(score ?? ''), dimRating(score)]

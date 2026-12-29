@@ -21,6 +21,15 @@ import java.util.Map;
  */
 @Mapper
 public interface GradeMapper {
+    int countGradeContext(@Param("assignmentId") Long assignmentId, @Param("teacherId") Long teacherId,
+                          @Param("studentId") Long studentId, @Param("submissionId") Long submissionId);
+
+    int countTeacherCourse(@Param("teacherId") Long teacherId, @Param("courseId") Long courseId);
+
+    List<Grade> selectScopedGrades(@Param("studentId") Long studentId, @Param("teacherId") Long teacherId,
+                                   @Param("publishedOnly") boolean publishedOnly, @Param("gradeId") Long gradeId,
+                                   @Param("assignmentId") Long assignmentId);
+
 
     /**
      * 插入成绩记录
@@ -96,6 +105,7 @@ public interface GradeMapper {
      * 根据学生ID查询成绩，支持可选课程过滤
      */
     List<Grade> selectByStudentIdFiltered(@Param("studentId") Long studentId,
+                                          @Param("teacherId") Long teacherId, @Param("publishedOnly") boolean publishedOnly,
                                           @Param("courseId") Long courseId);
 
     /**

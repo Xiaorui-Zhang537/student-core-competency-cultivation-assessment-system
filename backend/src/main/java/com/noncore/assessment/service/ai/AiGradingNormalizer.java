@@ -169,10 +169,6 @@ public final class AiGradingNormalizer {
         putSec(out, "strategy_optimization", "depth", pickSub(strategy, "4b", "depth", "深度"));
         putSec(out, "strategy_optimization", "self_regulation", pickSub(strategy, "4c", "regulation", "self", "自我调节"));
 
-        fillDirectGroupFallback(out, "moral_reasoning", moral, List.of("stage_level", "foundations_balance", "argument_chain"));
-        fillDirectGroupFallback(out, "attitude_development", attitude, List.of("emotional_engagement", "resilience", "focus_flow"));
-        fillDirectGroupFallback(out, "ability_growth", ability, List.of("blooms_level", "metacognition", "transfer"));
-        fillDirectGroupFallback(out, "strategy_optimization", strategy, List.of("diversity", "depth", "self_regulation"));
 
         ensureOverall(out);
         return out;
@@ -221,12 +217,6 @@ public final class AiGradingNormalizer {
         if (!(outGroupObj instanceof Map<?, ?> ogm)) return;
         Map<String, Object> outGroup = (Map<String, Object>) ogm;
         List<String> subKeys = subKeysFor(targetKey);
-        boolean direct = isSectionLike(group);
-        if (direct) {
-            Map<String, Object> sec = toSection(group);
-            for (String subKey : subKeys) outGroup.put(subKey, new HashMap<>(sec));
-            return;
-        }
         for (Map.Entry<String, Object> e : group.entrySet()) {
             String subKey = subKeys.contains(e.getKey()) ? e.getKey() : mapSubCriterion(targetKey, e.getKey());
             if (subKey.isEmpty() || !(e.getValue() instanceof Map<?, ?> sm)) continue;
@@ -244,11 +234,6 @@ public final class AiGradingNormalizer {
             Object outGroupObj = out.get(dimKey);
             if (!(outGroupObj instanceof Map<?, ?> ogm)) continue;
             Map<String, Object> outGroup = (Map<String, Object>) ogm;
-            if (isSectionLike(group)) {
-                Map<String, Object> sec = toSection(group);
-                for (String subKey : subKeysFor(dimKey)) outGroup.put(subKey, new HashMap<>(sec));
-                continue;
-            }
             for (Map.Entry<String, Object> child : group.entrySet()) {
                 String subKey = mapSubCriterion(dimKey, child.getKey());
                 if (subKey.isEmpty() || !(child.getValue() instanceof Map<?, ?> sm)) continue;
@@ -299,21 +284,6 @@ public final class AiGradingNormalizer {
         return null;
     }
 
-    @SuppressWarnings("unchecked")
-    private static void fillDirectGroupFallback(Map<String, Object> out, String dimKey, Map<String, Object> group, List<String> subKeys) {
-        if (group == null || !isSectionLike(group)) return;
-        Object outGroupObj = out.get(dimKey);
-        if (!(outGroupObj instanceof Map<?, ?> ogm)) return;
-        Map<String, Object> outGroup = (Map<String, Object>) ogm;
-        Map<String, Object> sec = toSection(group);
-        for (String subKey : subKeys) {
-            Object existing = outGroup.get(subKey);
-            if (!(existing instanceof Map<?, ?> em) || !hasPositiveScore((Map<?, ?>) em)) {
-                outGroup.put(subKey, new HashMap<>(sec));
-            }
-        }
-    }
-
     private static String normalizeKey(String s) {
         if (s == null) return "";
         return s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
@@ -342,19 +312,7 @@ public final class AiGradingNormalizer {
         return false;
     }
 
-    private static boolean isSectionLike(Map<?, ?> map) {
-        if (map == null) return false;
-        return firstValue(map, "score", "score_value", "scoreValue", "rating", "level", "points") != null
-                || firstValue(map, "evidence", "reasoning", "analysis", "feedback", "comment") != null
-                || firstValue(map, "suggestions", "suggestion", "recommendations", "improvements") != null;
-    }
-
-    private static boolean hasPositiveScore(Map<?, ?> map) {
-        Double d = toDouble(firstValue(map, "score", "score_value", "scoreValue", "rating", "level", "points"));
-        return d != null && d > 0;
-    }
-
-    private static List<String> subKeysFor(String dimKey) {
+    static List<String> subKeysFor(String dimKey) {
         return switch (dimKey) {
             case "moral_reasoning" -> List.of("stage_level", "foundations_balance", "argument_chain");
             case "attitude_development" -> List.of("emotional_engagement", "resilience", "focus_flow");
@@ -390,12 +348,11 @@ public final class AiGradingNormalizer {
         out.put("ability_growth", new HashMap<String, Object>());
         out.put("strategy_optimization", new HashMap<String, Object>());
         out.put("overall", new HashMap<String, Object>());
-        ensureOverall(out);
         return out;
     }
 
     @SuppressWarnings("unchecked")
-    private static void ensureOverall(Map<String, Object> out) {
+    static void ensureOverall(Map<String, Object> out) {
         if (out == null) return;
         Map<String, Object> overall;
         Object ov = out.get("overall");
@@ -416,18 +373,22 @@ public final class AiGradingNormalizer {
             overall.put("dimension_averages", dimAvg);
         }
 
-        double mrAvg = avg3(out, "moral_reasoning", List.of("stage_level", "foundations_balance", "argument_chain"));
-        double adAvg = avg3(out, "attitude_development", List.of("emotional_engagement", "resilience", "focus_flow"));
-        double agAvg = avg3(out, "ability_growth", List.of("blooms_level", "metacognition", "transfer"));
-        double soAvg = avg3(out, "strategy_optimization", List.of("diversity", "depth", "self_regulation"));
-        dimAvg.put("moral_reasoning", round1(mrAvg));
-        dimAvg.put("attitude", round1(adAvg));
-        dimAvg.put("ability", round1(agAvg));
-        dimAvg.put("strategy", round1(soAvg));
-        double finalScore = round1(avg(List.of(mrAvg, adAvg, agAvg, soAvg)));
+        List<Double> averages = new ArrayList<>();
+        for (String key : GradingConfidence.GROUPS) {
+            String name = switch (key) {
+                case "attitude_development" -> "attitude";
+                case "ability_growth" -> "ability";
+                case "strategy_optimization" -> "strategy";
+                default -> key;
+            };
+            double value = avg3(out, key, subKeysFor(key));
+            dimAvg.put(name, value > 0 ? round1(value) : null);
+            if (value > 0) averages.add(value);
+        }
+        double finalScore = round1(avg(averages));
         overall.put("final_score", finalScore);
         Object feedback = overall.get("holistic_feedback");
-        if (feedback == null || String.valueOf(feedback).trim().isEmpty()) {
+        if (averages.size() < 4 || feedback == null || String.valueOf(feedback).trim().isEmpty()) {
             overall.put("holistic_feedback", buildHolisticFeedback(out, dimAvg, finalScore));
         }
     }
@@ -436,10 +397,10 @@ public final class AiGradingNormalizer {
     private static String buildHolisticFeedback(Map<String, Object> out, Map<String, Object> dimAvg, double finalScore) {
         StringBuilder sb = new StringBuilder();
         sb.append("总体评分：").append(round1(finalScore)).append("/5。");
-        sb.append("维度均分：道德推理 ").append(dimAvg.getOrDefault("moral_reasoning", 0));
-        sb.append("，学习态度 ").append(dimAvg.getOrDefault("attitude", 0));
-        sb.append("，能力成长 ").append(dimAvg.getOrDefault("ability", 0));
-        sb.append("，策略优化 ").append(dimAvg.getOrDefault("strategy", 0)).append("。");
+        sb.append("维度均分：道德推理 ").append(java.util.Objects.toString(dimAvg.get("moral_reasoning"), "待核实"));
+        sb.append("，学习态度 ").append(java.util.Objects.toString(dimAvg.get("attitude"), "待核实"));
+        sb.append("，能力成长 ").append(java.util.Objects.toString(dimAvg.get("ability"), "待核实"));
+        sb.append("，策略优化 ").append(java.util.Objects.toString(dimAvg.get("strategy"), "待核实")).append("。");
 
         List<String> suggestions = new ArrayList<>();
         collectSuggestions(suggestions, out.get("moral_reasoning"));
@@ -545,8 +506,15 @@ public final class AiGradingNormalizer {
     private static Map<String, Object> toSection(Map<?, ?> raw) {
         Map<String, Object> sec = new HashMap<>();
         Double score = toDouble(firstValue(raw, "score", "score_value", "scoreValue", "rating", "level", "points"));
-        sec.put("score", round1(clamp05(score == null ? 0.0 : score)));
+        if (score != null && (!Double.isFinite(score) || score < 1 || score > 5)) {
+            throw new IllegalArgumentException("Invalid rubric score");
+        }
+        sec.put("score", score == null ? null : round1(score));
         sec.put("evidence", toEvidence(firstValue(raw, "evidence", "reasoning", "analysis", "feedback", "comment", "comments")));
+        if (sec.get("evidence") instanceof List<?> evidence && evidence.stream().anyMatch(item ->
+                item instanceof Map<?, ?> e && "no evidence found".equalsIgnoreCase(String.valueOf(e.get("quote")).strip()))) {
+            sec.put("score", null);
+        }
         sec.put("suggestions", toSuggestions(firstValue(raw, "suggestions", "suggestion", "recommendations", "recommendation", "improvements", "improvement")));
         return sec;
     }
@@ -677,11 +645,7 @@ public final class AiGradingNormalizer {
     }
 
     private static Map<String, Object> defaultSection() {
-        return new HashMap<>(Map.of(
-                "score", 0.0,
-                "evidence", new ArrayList<>(),
-                "suggestions", new ArrayList<>()
-        ));
+        return toSection(Map.of());
     }
 
     private static Double toDouble(Object v) {

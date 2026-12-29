@@ -35,12 +35,17 @@ export const useAuthStore = defineStore('auth', () => {
   };
 
   const setAuthData = (data: AuthResponse) => {
+    if (data?.user?.id == null || !data.accessToken) {
+      throw new Error(String(i18n.global.t('auth.login.error.generic')));
+    }
     const userData: User = { ...data.user, id: String(data.user.id) };
     userData.role = (data.user.role || 'STUDENT').toUpperCase() as 'STUDENT' | 'TEACHER' | 'ADMIN';
     user.value = userData;
     token.value = data.accessToken;
     localStorage.setItem('token', data.accessToken);
-    localStorage.setItem('refreshToken', data.refreshToken);
+    if (data.refreshToken) localStorage.setItem('refreshToken', data.refreshToken);
+    else localStorage.removeItem('refreshToken');
+    return userData;
   };
 
   const clearAuthData = () => {
@@ -61,12 +66,12 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const response = await authApi.login(credentials);
       const data = unwrap<AuthResponse>(response);
-      setAuthData(data);
+      const signedIn = setAuthData(data);
       if (opts?.notify !== false) {
         uiStore.showNotification({
           type: 'success',
           title: i18n.global.t('app.auth.loginSuccess.title') as string,
-          message: i18n.global.t('app.auth.loginSuccess.msg', { name: data.user.username }) as string
+          message: i18n.global.t('app.auth.loginSuccess.msg', { name: signedIn.username }) as string
         });
       }
       await nextTick();
@@ -76,7 +81,7 @@ export const useAuthStore = defineStore('auth', () => {
         await router.push(queryRedirect);
         return;
       }
-      const role = String(data.user.role || '').toUpperCase()
+      const role = signedIn.role
       const target = role === 'TEACHER' ? '/teacher/dashboard' : role === 'ADMIN' ? '/admin/dashboard' : '/student/dashboard';
       await router.push(target);
     } catch (e: any) {

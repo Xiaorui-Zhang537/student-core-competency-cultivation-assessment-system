@@ -16,6 +16,9 @@ import java.util.Map;
  * @since 2024-12-28
  */
 public interface SubmissionService {
+    void requireAssignmentTeacher(Long assignmentId, Long teacherId);
+    Map<String, Object> getOwnSubmissionGrade(Long submissionId, Long studentId);
+
 
     /**
      * 提交作业

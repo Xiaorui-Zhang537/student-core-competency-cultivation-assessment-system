@@ -9,6 +9,8 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "ai")
 public class AiConfigProperties {
 
+    private int chatStreamLimit = 8;
+    private int gradingStreamLimit = 8;
     private Providers providers = new Providers();
     private String defaultProvider = "volc";
     private String defaultModel = "volc/doubao-seed-2.0-lite";
@@ -28,6 +30,7 @@ public class AiConfigProperties {
         private Provider deepseek = new Provider();
         private Provider google = new Provider();
         private Provider volc = new Provider();
+        private Provider qwen = new Provider();
     }
 
     @Data

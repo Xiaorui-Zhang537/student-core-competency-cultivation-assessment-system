@@ -5,11 +5,12 @@
   "scripts": {
     "dev": "concurrently -n FRONTEND,DOCS \"vite\" \"npm --prefix ../docs run docs:dev\"",
     "dev:solo": "vite",
-    "build": "vue-tsc && vite build",
+    "build": "npm run type-check && vite build",
+    "test": "node --experimental-strip-types --test tests/*.mjs",
     "preview": "vite preview",
     "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs,.ts,.tsx,.cts,.mts --fix --ignore-path .gitignore",
     "format": "prettier --write src/",
-    "type-check": "vue-tsc --noEmit",
+    "type-check": "vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json",
     "frontend:dev": "npm --prefix frontend run dev",
     "docs:dev": "vitepress dev docs --port 4174 --host",
     "dev:all": "concurrently -n FRONTEND,DOCS \"npm:frontend:dev\" \"npm:docs:dev\""

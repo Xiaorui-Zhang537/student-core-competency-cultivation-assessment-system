@@ -92,6 +92,7 @@
         <card padding="sm" tint="secondary">
           <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.overall') }}</h4>
           <div>
+            <GradingConfidence :ensemble="parsed?.meta?.ensemble" :usage="parsed?.usage" />
             <div class="text-sm mb-2 flex items-center gap-3" v-if="getOverall(parsed)?.final_score != null">
               <span>{{ t('teacher.aiGrading.render.final_score') }}: {{ overallScore(parsed) }}</span>
               <div class="h-2 w-64 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
@@ -141,6 +142,7 @@
 </template>
 
 <script setup lang="ts">
+import GradingConfidence from '../components/grading/GradingConfidence.vue'
 import { ref, computed, onMounted, nextTick } from 'vue'
 import { exportNodeAsPng, exportNodeAsPdf, applyExportGradientsInline } from '@/shared/utils/exporters'
 import { useI18n } from 'vue-i18n'
@@ -284,7 +286,7 @@ function exportDetailAsText() {
     if (!sec) return
     for (const [k, v] of Object.entries(sec)) {
       const s = v as any
-      lines.push(`${title} - ${String(k)}: ${Number(s?.score ?? 0)}/5`)
+      lines.push(`${title} - ${String(k)}: ${(s?.score ?? '—')}/5`)
       const ev = Array.isArray(s?.evidence) ? s.evidence : []
       if (ev.length) {
         const e0 = ev[0] as any
@@ -394,7 +396,7 @@ function dimensionBars(obj: any): Array<{ key: string; label: string; value: num
       { key: 'attitude', label: t('teacher.aiGrading.render.attitude_development') as string, value: Number(dm.attitude ?? 0) },
       { key: 'ability', label: t('teacher.aiGrading.render.ability_growth') as string, value: Number(dm.ability ?? 0) },
       { key: 'strategy', label: t('teacher.aiGrading.render.strategy_optimization') as string, value: Number(dm.strategy ?? 0) }
-    ]
+    ].filter(row => dm[row.key] != null)
   } catch { return null }
 }
 function dimGradient(key: string): 'dimension' | 'overall' | 'dimension_moral' | 'dimension_attitude' | 'dimension_ability' | 'dimension_strategy' {
@@ -452,6 +454,7 @@ function escapeHtml(s: string) {
 }
 
 function normalizeAssessment(obj: any) {
+  if (obj?.meta?.ensemble?.version === 'evidence-agreement-v2') return obj
   try {
     if (obj == null) return obj
     if (typeof obj === 'string') return obj

@@ -3,7 +3,7 @@ import type { PaginatedResponse } from '@/types/api';
 import type { Assignment, AssignmentCreationRequest, AssignmentUpdateRequest } from '@/types/assignment';
 
 const normalizeDueDate = (v?: string | null): string | undefined => {
-  if (!v) return v;
+  if (!v) return v ?? undefined;
   // 如果是日期字符串（YYYY-MM-DD），补全为一天结束时间，匹配后端 yyyy-MM-dd HH:mm:ss
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return `${v} 23:59:59`;
   // 如果是 ISO 字符串，转化为 yyyy-MM-dd HH:mm:ss

@@ -24,7 +24,7 @@ defineProps<{
   message: string
   confirmText: string
   cancelText: string
-  confirmVariant?: string
+  confirmVariant?: InstanceType<typeof Button>['$props']['variant']
 }>()
 
 const emit = defineEmits<{

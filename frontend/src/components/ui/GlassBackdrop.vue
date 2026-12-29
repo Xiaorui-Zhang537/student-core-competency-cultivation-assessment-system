@@ -8,7 +8,7 @@ import { computed } from 'vue'
 interface Props { blur?: number; opacity?: number }
 const props = withDefaults(defineProps<Props>(), { blur: 10, opacity: 0.86 })
 
-const styleObject = computed(() => ({
+const styleObject = computed<import('vue').CSSProperties>(() => ({
   position: 'absolute',
   inset: '0',
   pointerEvents: 'none',

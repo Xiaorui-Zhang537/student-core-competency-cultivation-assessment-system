@@ -1,19 +1,16 @@
 package com.noncore.assessment.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.noncore.assessment.dto.request.AbilityRadarQuery;
 import com.noncore.assessment.dto.response.AbilityRadarResponse;
 import com.noncore.assessment.dto.response.CourseStudentPerformanceItem;
 import com.noncore.assessment.entity.Assignment;
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.mapper.*;
-import com.noncore.assessment.mapper.projection.ReportGradeTotals;
 import com.noncore.assessment.service.impl.AnalyticsQueryServiceImpl;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
-import java.math.BigDecimal;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.List;
@@ -24,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ReportGradeFallbackTest {
     @Test
-    void combinesRawSumsAcrossBatchesBeforeRoundingAndKeepsRadarOverride() {
+    void readsOneCourseProfileBatchAndExcludesMissingGradesFromMean() {
         var course = new Course();
         course.setTeacherId(9L);
         var users = stub(UserMapper.class, (name, args) -> switch (name) {
@@ -36,20 +33,17 @@ class ReportGradeFallbackTest {
         var assignments = stub(AssignmentMapper.class, (name, args) -> LongStream.rangeClosed(1, 501)
                 .mapToObj(id -> { var a = new Assignment(); a.setId(id); return a; }).toList());
         var lessonCountCalls = new AtomicInteger();
-        var gradeCalls = new AtomicInteger();
-        var grades = stub(GradeMapper.class, (name, args) -> {
-            assertEquals("selectReportGradeTotals", name);
-            assertEquals(List.of(1L, 2L, 3L), args[0]);
-            gradeCalls.incrementAndGet();
-            return ((List<?>) args[1]).size() == 500
-                    ? List.of(new ReportGradeTotals(1L, new BigDecimal("90.00"), 2L),
-                              new ReportGradeTotals(2L, new BigDecimal("10.00"), 1L))
-                    : List.of(new ReportGradeTotals(1L, new BigDecimal("10.00"), 1L));
+        var profileCalls = new AtomicInteger();
+        var grades = stub(GradeMapper.class, (name, args) -> { throw new AssertionError(name); });
+        var radar = stub(CompetencyAnalyticsService.class, (name, args) -> {
+            assertEquals("getCourseRadars", name);
+            assertArrayEquals(new Object[]{7L, 9L}, args);
+            profileCalls.incrementAndGet();
+            return java.util.Map.of(
+                    1L, AbilityRadarResponse.builder().academicGrade(33.33).coverage(80.0).build(),
+                    2L, AbilityRadarResponse.builder().academicGrade(73.8).coverage(100.0)
+                            .studentComposite(89.0).build());
         });
-        var radar = stub(AbilityAnalyticsService.class, (name, args) ->
-            ((AbilityRadarQuery) args[0]).getStudentId() == 2L
-                    ? AbilityRadarResponse.builder().dimensions(List.of("学习成绩")).studentScores(List.of(73.8)).build()
-                    : null);
         var service = new AnalyticsQueryServiceImpl(users, courses, assignments, grades,
                 stub(LessonProgressMapper.class, (name, args) -> List.of()),
                 stub(LessonMapper.class, (name, args) -> {
@@ -63,13 +57,17 @@ class ReportGradeFallbackTest {
 
         var report = service.getCourseStudentPerformance(9L, 7L, 1, 20, null, null, null, null, null);
         var result = report.getItems().stream().collect(Collectors.toMap(CourseStudentPerformanceItem::getStudentId,
-                CourseStudentPerformanceItem::getAverageGrade));
-        assertEquals(33.33, result.get(1L));
-        assertEquals(73.8, result.get(2L));
-        assertEquals(0.0, result.get(3L));
+                item -> item));
+        assertEquals(33.33, result.get(1L).getAverageGrade());
+        assertEquals(73.8, result.get(2L).getAverageGrade());
+        assertNull(result.get(3L).getAverageGrade());
+        assertNull(result.get(1L).getCompetencyScore());
+        assertEquals(89.0, result.get(2L).getCompetencyScore());
+        assertEquals(53.6, report.getAverageGrade());
+        assertEquals(50.0, report.getPassRate());
         assertEquals(List.of(4, 4, 4), report.getItems().stream()
                 .map(CourseStudentPerformanceItem::getTotalLessons).toList());
-        assertEquals(2, gradeCalls.get());
+        assertEquals(1, profileCalls.get());
         assertEquals(1, lessonCountCalls.get());
 
         var emptyReport = service.getCourseStudentPerformance(9L, 7L, 1, 20,
@@ -93,7 +91,7 @@ class ReportGradeFallbackTest {
                 stub(LessonMapper.class, (name, args) -> 4),
                 stub(EnrollmentMapper.class, (name, args) -> List.of()),
                 stub(SubmissionMapper.class, (name, args) -> List.of()),
-                stub(AbilityAnalyticsService.class, (name, args) -> null));
+                stub(CompetencyAnalyticsService.class, (name, args) -> java.util.Map.of()));
         var legacy = service.getCourseStudentPerformance(9L, 7L, 1, 1000, null, "radar", null, null, null);
         var first = service.getCourseStudentPerformance(9L, 7L, 1, 10, null, "radar", null, null, null, true);
         assertEquals(1002, first.getTotal());

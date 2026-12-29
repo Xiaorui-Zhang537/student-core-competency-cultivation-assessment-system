@@ -26,6 +26,8 @@ import com.noncore.assessment.service.AiService;
 import com.noncore.assessment.service.FileStorageService;
 import com.noncore.assessment.service.file.DocumentTextExtractor;
 import com.noncore.assessment.service.ai.AiGradingEnsembler;
+import com.noncore.assessment.service.ai.GradingModel;
+import com.noncore.assessment.service.ai.GradingUsage;
 import com.noncore.assessment.service.ai.AiGradingNormalizer;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -36,11 +38,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.ScheduledFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @RestController
@@ -80,22 +77,29 @@ public class AiController extends BaseController {
         this.documentTextExtractor = documentTextExtractor;
         this.historyService = historyService;
         this.aiConfigProperties = aiConfigProperties;
+        var limits = aiConfigProperties == null ? new com.noncore.assessment.config.AiConfigProperties() : aiConfigProperties;
+        this.chatStreams = new AiStreamPool("chat", limits.getChatStreamLimit());
+        this.gradingStreams = new AiStreamPool("grading", limits.getGradingStreamLimit());
         this.behaviorEventRecorder = behaviorEventRecorder;
     }
 
     private final com.noncore.assessment.service.AiGradingHistoryService historyService;
 
-    /**
-     * SSE 线程池：用于将长耗时的 LLM 调用从请求线程中移出。
-     * <p>
-     * 注意：该线程池仅用于 SSE 推送，不承诺顺序执行；每个请求会在独立线程中运行。
-     */
-    private static final ExecutorService SSE_EXECUTOR = Executors.newCachedThreadPool();
+    private final AiStreamPool chatStreams;
+    private final AiStreamPool gradingStreams;
 
-    /**
-     * SSE 心跳线程池：用于在模型耗时较长时保持连接活跃（降低部分代理 idle timeout 风险）。
-     */
-    private static final ScheduledExecutorService SSE_HEARTBEAT = Executors.newScheduledThreadPool(1);
+    @jakarta.annotation.PreDestroy
+    void stopStreams() {
+        chatStreams.close();
+        gradingStreams.close();
+    }
+
+    @ExceptionHandler(AiStreamPool.Busy.class)
+    public ResponseEntity<ApiResponse<Void>> busyStream() {
+        return ResponseEntity.status(503).header("Retry-After", "15")
+                .body(ApiResponse.error(503, "当前 AI 请求较多，请稍后重试。"));
+    }
+
     private static final int GRADING_FILE_TEXT_MAX_CHARS = 12000;
 
     @PostMapping("/chat")
@@ -192,6 +196,13 @@ public class AiController extends BaseController {
         String targetModel = resolveModel(request, userId);
         enforceAssistantModelVisibility(request, targetModel);
 
+        return chatStreams.open(() -> {
+            Long fConvId = prepareChatStream(request, userId, targetModel);
+            return (emitter, aborted) -> sendChatStream(request, userId, fConvId, targetModel, emitter, aborted);
+        });
+    }
+
+    private Long prepareChatStream(AiChatRequest request, Long userId, String targetModel) {
         enforceStudentAiChatQuota(userId, targetModel, true);
 
         Long convId = request.getConversationId();
@@ -228,58 +239,44 @@ public class AiController extends BaseController {
                 } catch (Exception ignored) {}
             }
         }
+        return convId;
+    }
 
-        SseEmitter emitter = new SseEmitter(0L);
-        AtomicBoolean aborted = new AtomicBoolean(false);
-        final Long fConvId = convId;
-        final String fModel = targetModel;
+    private void sendChatStream(AiChatRequest request, Long userId, Long fConvId, String fModel,
+                                SseEmitter emitter, AtomicBoolean aborted) {
+        try {
+            emitter.send(SseEmitter.event().name("meta").data(java.util.Map.of(
+                    "conversationId", fConvId, "model", fModel != null ? fModel : "")));
 
-        ScheduledFuture<?> hb = SSE_HEARTBEAT.scheduleAtFixedRate(() -> {
-            if (aborted.get()) return;
-            try { emitter.send(SseEmitter.event().name("ping").data(java.util.Map.of("ts", System.currentTimeMillis()))); }
-            catch (Exception ignored) { aborted.set(true); }
-        }, 15, 15, TimeUnit.SECONDS);
+            String answer = aiService.generateAnswer(request, userId);
 
-        Runnable stop = () -> { aborted.set(true); try { hb.cancel(true); } catch (Exception ignored) {} };
-        emitter.onCompletion(stop);
-        emitter.onTimeout(stop);
-        emitter.onError(e -> stop.run());
-
-        SSE_EXECUTOR.submit(() -> {
-            try {
-                emitter.send(SseEmitter.event().name("meta").data(java.util.Map.of(
-                        "conversationId", fConvId, "model", fModel != null ? fModel : "")));
-
-                String answer = aiService.generateAnswer(request, userId);
-
-                if (answer == null || answer.trim().isEmpty()) {
-                    emitter.send(SseEmitter.event().name("error").data(java.util.Map.of("message", "大模型未返回有效文本")));
-                    emitter.complete();
-                    return;
-                }
-
-                // 分句推送（不做 sleep，让前端控制打字机节奏）
-                String[] paragraphs = answer.split("(?<=\\n)");
-                for (String para : paragraphs) {
-                    if (aborted.get()) break;
-                    String[] sentences = para.split("(?<=[。！？；.!?;\\n])");
-                    for (String s : sentences) {
-                        if (aborted.get()) break;
-                        if (s.isEmpty()) continue;
-                        emitter.send(SseEmitter.event().name("token").data(java.util.Map.of("text", s)));
-                    }
-                }
-
-                var assistantMsg = conversationService.appendMessage(userId, fConvId, "assistant", answer, null);
-                emitter.send(SseEmitter.event().name("done").data(java.util.Map.of(
-                        "messageId", assistantMsg != null ? assistantMsg.getId() : 0, "fullText", answer)));
+            if (answer == null || answer.trim().isEmpty()) {
+                emitter.send(SseEmitter.event().name("error").data(java.util.Map.of("message", "大模型未返回有效文本")));
                 emitter.complete();
-            } catch (Exception e) {
-                try { emitter.send(SseEmitter.event().name("error").data(java.util.Map.of("message", e.getMessage() != null ? e.getMessage() : "AI request failed"))); } catch (Exception ignored) {}
-                try { emitter.complete(); } catch (Exception ignored) {}
-            } finally { stop.run(); }
-        });
-        return emitter;
+                return;
+            }
+
+            // 分句推送（不做 sleep，让前端控制打字机节奏）
+            String[] paragraphs = answer.split("(?<=\\n)");
+            for (String para : paragraphs) {
+                if (aborted.get()) break;
+                String[] sentences = para.split("(?<=[。！？；.!?;\\n])");
+                for (String s : sentences) {
+                    if (aborted.get()) break;
+                    if (s.isEmpty()) continue;
+                    emitter.send(SseEmitter.event().name("token").data(java.util.Map.of("text", s)));
+                }
+            }
+
+            if (aborted.get()) return;
+            var assistantMsg = conversationService.appendMessage(userId, fConvId, "assistant", answer, null);
+            emitter.send(SseEmitter.event().name("done").data(java.util.Map.of(
+                    "messageId", assistantMsg != null ? assistantMsg.getId() : 0, "fullText", answer)));
+            emitter.complete();
+        } catch (Exception e) {
+            try { emitter.send(SseEmitter.event().name("error").data(java.util.Map.of("message", "AI 请求未完成，请稍后重试。"))); } catch (Exception ignored) {}
+            try { emitter.complete(); } catch (Exception ignored) {}
+        }
     }
 
     /**
@@ -428,13 +425,14 @@ public class AiController extends BaseController {
         Long userId = getCurrentUserId();
         java.util.List<Integer> ids = (java.util.List<Integer>) body.getOrDefault("fileIds", java.util.List.of());
         java.util.List<Long> fileIds = ids.stream().map(Integer::longValue).toList();
-        String model = modelRegistry.normalizeGradingModel((String) body.get("model"));
+        String model = modelRegistry.requireTeacherGradingModel((String) body.get("model"));
         // 批改场景：默认强制 JSON-only
-        Boolean jsonOnly = (Boolean) body.get("jsonOnly");
-        if (jsonOnly == null) jsonOnly = Boolean.TRUE;
-        Boolean usePrompt = (Boolean) body.get("useGradingPrompt");
-        if (usePrompt == null) usePrompt = Boolean.TRUE;
-        // 稳定化参数（可选）：默认保持旧行为（samples=1）
+        if (Boolean.FALSE.equals(body.get("jsonOnly")) || Boolean.FALSE.equals(body.get("useGradingPrompt"))) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "文件批改必须使用评分量规与 JSON 格式");
+        }
+        if (body.get("thinking") != null && !(body.get("thinking") instanceof Boolean)) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "thinking 必须为布尔值");
+        }
         int samplesRequested = toInt(body.get("samples"), 1);
         if (samplesRequested < 1) samplesRequested = 1;
         if (samplesRequested > 3) samplesRequested = 3;
@@ -457,60 +455,25 @@ public class AiController extends BaseController {
                 var req = new com.noncore.assessment.dto.request.AiChatRequest();
                 req.setMessages(java.util.List.of(new com.noncore.assessment.dto.request.AiChatRequest.Message("user", text)));
                 req.setModel(model);
-                req.setJsonOnly(jsonOnly);
-                req.setUseGradingPrompt(usePrompt);
-                // JSON-only：支持稳定化取样；非 JSON-only 保持一次调用（供前端 fallback 调试用）
-                String respText;
-                java.util.Map<String, Object> parsed;
-                if (Boolean.TRUE.equals(jsonOnly) && samplesRequested > 1) {
-                    var stable = generateStableJsonOnly(req, userId, samplesRequested, diffThreshold);
-                    parsed = stable.get("result") instanceof java.util.Map<?,?> m ? (java.util.Map<String, Object>) m : java.util.Map.of();
-                    respText = String.valueOf(stable.getOrDefault("rawJson", ""));
-                    if (!AiGradingNormalizer.isRenderable(parsed)) {
-                        throw new IllegalArgumentException("Invalid grading JSON shape returned by model");
-                    }
-                } else {
-                    respText = Boolean.TRUE.equals(jsonOnly)
-                            ? aiService.generateAnswerJsonOnly(req, userId)
-                            : aiService.generateAnswer(req, userId);
-                    java.util.Map<String, Object> p = Boolean.TRUE.equals(jsonOnly)
-                            ? com.noncore.assessment.util.Jsons.parseObject(respText)
-                            : java.util.Map.of("text", respText);
-                    // 单次也补齐 overall，保持输出一致（并同步 rawJson）
-                    if (Boolean.TRUE.equals(jsonOnly)) {
-                        p = normalizeRenderableGrading(p);
-                        respText = com.noncore.assessment.util.Jsons.toJson(p);
-                    }
-                    parsed = p;
-                }
-                // save history when jsonOnly
-                if (jsonOnly) {
-                    Double finalScore = null;
-                    try {
-                        finalScore = AiGradingNormalizer.extractFinalScore05(parsed);
-                    } catch (Exception ignored) {}
-                    var rec = new com.noncore.assessment.entity.AiGradingHistory();
-                    rec.setTeacherId(userId);
-                    rec.setFileId(fid);
-                    rec.setFileName(fileName);
-                    rec.setModel(model);
-                    rec.setFinalScore(finalScore);
-                    rec.setRawJson(respText);
-                    rec.setCreatedAt(java.time.LocalDateTime.now());
-                    historyService.save(rec);
-                    java.util.Map<String, Object> row = new java.util.HashMap<>();
-                    row.put("fileId", fid);
-                    row.put("fileName", fileName);
-                    row.put("result", parsed);
-                    row.put("historyId", rec.getId());
-                    results.add(row);
-                } else {
-                    results.add(java.util.Map.of(
-                            "fileId", fid,
-                            "fileName", fileName,
-                            "result", parsed
-                    ));
-                }
+                req.setThinking((Boolean) body.get("thinking"));
+                var parsed = gradeSamples(req, userId, samplesRequested, diffThreshold, null);
+                String respText = com.noncore.assessment.util.Jsons.toJson(parsed);
+                double finalScore = AiGradingNormalizer.extractFinalScore05(parsed);
+                var rec = new com.noncore.assessment.entity.AiGradingHistory();
+                rec.setTeacherId(userId);
+                rec.setFileId(fid);
+                rec.setFileName(fileName);
+                rec.setModel(model);
+                rec.setFinalScore(finalScore);
+                rec.setRawJson(respText);
+                rec.setCreatedAt(java.time.LocalDateTime.now());
+                historyService.save(rec);
+                java.util.Map<String, Object> row = new java.util.HashMap<>();
+                row.put("fileId", fid);
+                row.put("fileName", fileName);
+                row.put("result", parsed);
+                row.put("historyId", rec.getId());
+                results.add(row);
             } catch (Exception e) {
                 String fileNameFallback = null;
                 try {
@@ -520,7 +483,7 @@ public class AiController extends BaseController {
                 results.add(java.util.Map.of(
                         "fileId", fid,
                         "fileName", fileNameFallback != null ? fileNameFallback : String.valueOf(fid),
-                        "error", e.getMessage()
+                        "error", "文件批改失败，请核对文件内容和格式后重试"
                 ));
             }
         }
@@ -542,23 +505,13 @@ public class AiController extends BaseController {
 
         // 强制 JSON-only（与接口语义一致）
         request.setJsonOnly(Boolean.TRUE);
-        request.setModel(modelRegistry.normalizeGradingModel(request.getModel()));
+        request.setModel(modelRegistry.requireTeacherGradingModel(request.getModel()));
 
         String json = "";
         java.util.Map<String, Object> parsed;
         try {
-            if (samplesRequested > 1) {
-                var stable = generateStableJsonOnly(request, userId, samplesRequested, diffThreshold);
-                parsed = stable.get("result") instanceof java.util.Map<?,?> m ? (java.util.Map<String, Object>) m : java.util.Map.of();
-                json = String.valueOf(stable.getOrDefault("rawJson", ""));
-                if (!AiGradingNormalizer.isRenderable(parsed)) {
-                    throw new IllegalArgumentException("Invalid grading JSON shape returned by model");
-                }
-            } else {
-                json = aiService.generateAnswerJsonOnly(request, userId);
-                parsed = normalizeRenderableGrading(com.noncore.assessment.util.Jsons.parseObject(json));
-                json = com.noncore.assessment.util.Jsons.toJson(parsed);
-            }
+            parsed = gradeSamples(request, userId, samplesRequested, diffThreshold, null);
+            json = com.noncore.assessment.util.Jsons.toJson(parsed);
             // 写入 AI 批改历史（essay 无文件ID）
             try {
                 Double finalScore = null;
@@ -581,8 +534,7 @@ public class AiController extends BaseController {
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(ApiResponse.error(
                     400,
-                    "AI 批改返回的 JSON 不符合前端报告结构：" + ex.getMessage(),
-                    java.util.Map.of("raw", json)
+                    "未收到完整、可评分的报告，请核对原文后重试。", java.util.Map.of()
             ));
         }
     }
@@ -622,35 +574,9 @@ public class AiController extends BaseController {
 
         // 强制 JSON-only（与批改接口语义一致）
         request.setJsonOnly(Boolean.TRUE);
-        request.setModel(modelRegistry.normalizeGradingModel(request.getModel()));
+        request.setModel(modelRegistry.requireTeacherGradingModel(request.getModel()));
 
-        // 0 表示不由 Spring 触发超时；由心跳与前端 Abort 控制生命周期
-        SseEmitter emitter = new SseEmitter(0L);
-        AtomicBoolean done = new AtomicBoolean(false);
-
-        // 心跳：每 15 秒发送一次 ping，直到 done
-        ScheduledFuture<?> hb = SSE_HEARTBEAT.scheduleAtFixedRate(() -> {
-            if (done.get()) return;
-            try {
-                emitter.send(SseEmitter.event()
-                        .name("ping")
-                        .data(java.util.Map.of("ts", System.currentTimeMillis())));
-            } catch (Exception ignored) {
-                // 客户端断开/网络异常：不再继续心跳
-                done.set(true);
-            }
-        }, 15, 15, TimeUnit.SECONDS);
-
-        // 客户端关闭时，停止心跳
-        Runnable stop = () -> {
-            done.set(true);
-            try { hb.cancel(true); } catch (Exception ignored) {}
-        };
-        emitter.onCompletion(stop);
-        emitter.onTimeout(stop);
-        emitter.onError((e) -> stop.run());
-
-        SSE_EXECUTOR.submit(() -> {
+        return gradingStreams.open(() -> (emitter, done) -> {
             try {
                 // meta
                 emitter.send(SseEmitter.event().name("meta").data(java.util.Map.of(
@@ -658,89 +584,16 @@ public class AiController extends BaseController {
                         "diffThreshold", diffThresholdFinal
                 )));
 
-                java.util.List<java.util.Map<String, Object>> runs = new java.util.ArrayList<>();
-                java.util.List<String> rawRuns = new java.util.ArrayList<>();
-
-                // 1) 先跑两次（或一次）
-                int firstBatch = Math.min(reqFinal, 2);
-                for (int i = 0; i < firstBatch; i++) {
-                    int attemptIndex = i + 1;
-                    String json = aiService.generateAnswerJsonOnly(request, userId);
-                    rawRuns.add(json);
+                var merged = gradeSamples(request, userId, reqFinal, diffThresholdFinal, (event, data) -> {
+                    if (done.get()) throw new IllegalStateException("Stream closed");
                     try {
-                        java.util.Map<String, Object> parsed = com.noncore.assessment.util.Jsons.parseObject(json);
-                        java.util.Map<String, Object> normalized = normalizeRenderableGrading(parsed);
-                        runs.add(normalized);
-                        double score05 = AiGradingNormalizer.extractFinalScore05(normalized);
-                        emitter.send(SseEmitter.event().name("run").data(java.util.Map.of(
-                                "index", attemptIndex,
-                                "ok", true,
-                                "finalScore05", score05
-                        )));
-                    } catch (Exception ex) {
-                        emitter.send(SseEmitter.event().name("run").data(java.util.Map.of(
-                                "index", attemptIndex,
-                                "ok", false,
-                                "error", "INVALID_JSON",
-                                "message", ex.getMessage() == null ? "Invalid grading JSON shape" : ex.getMessage(),
-                                "raw", briefRaw(json)
-                        )));
+                        emitter.send(SseEmitter.event().name(event).data(data));
+                    } catch (java.io.IOException failure) {
+                        throw new java.io.UncheckedIOException(failure);
                     }
-                }
+                });
 
-                // 2) 两次都有效时，计算分差，必要时触发第 3 次
-                boolean triggeredThird = false;
-                if (runs.size() >= 2 && runs.size() < 3) {
-                    double s1 = AiGradingNormalizer.extractFinalScore05(runs.get(0));
-                    double s2 = AiGradingNormalizer.extractFinalScore05(runs.get(1));
-                    double diff12 = Math.abs(s1 - s2);
-                    triggeredThird = diff12 > diffThresholdFinal;
-                    emitter.send(SseEmitter.event().name("diff").data(java.util.Map.of(
-                            "s1", s1,
-                            "s2", s2,
-                            "diff12", diff12,
-                            "threshold", diffThresholdFinal,
-                            "triggeredThird", triggeredThird
-                    )));
-                    if (triggeredThird) {
-                        try {
-                            String json3 = aiService.generateAnswerJsonOnly(request, userId);
-                            rawRuns.add(json3);
-                            java.util.Map<String, Object> parsed3 = com.noncore.assessment.util.Jsons.parseObject(json3);
-                            java.util.Map<String, Object> normalized3 = normalizeRenderableGrading(parsed3);
-                            runs.add(normalized3);
-                            double s3 = AiGradingNormalizer.extractFinalScore05(normalized3);
-                            emitter.send(SseEmitter.event().name("run").data(java.util.Map.of(
-                                    "index", 3,
-                                    "ok", true,
-                                    "finalScore05", s3
-                            )));
-                        } catch (Exception ex) {
-                            emitter.send(SseEmitter.event().name("run").data(java.util.Map.of(
-                                    "index", 3,
-                                    "ok", false,
-                                    "error", "INVALID_JSON",
-                                    "message", ex.getMessage() == null ? "Invalid grading JSON shape" : ex.getMessage(),
-                                    "raw", briefRaw(rawRuns.isEmpty() ? "" : rawRuns.get(rawRuns.size() - 1))
-                            )));
-                        }
-                    }
-                }
-
-                // 3) 聚合：至少 1 条有效结果
-                if (runs.isEmpty()) {
-                    String raw = rawRuns.isEmpty() ? "" : rawRuns.get(rawRuns.size() - 1);
-                    emitter.send(SseEmitter.event().name("error").data(java.util.Map.of(
-                            "message", "模型返回了 JSON，但无法转换成前端报告结构。请查看本次取样错误或 raw 摘要。",
-                            "raw", briefRaw(raw)
-                    )));
-                    emitter.complete();
-                    stop.run();
-                    return;
-                }
-
-                java.util.Map<String, Object> merged = AiGradingEnsembler.ensemble(runs, reqFinal, diffThresholdFinal);
-
+                if (done.get()) return;
                 // 仅最终落库历史（避免 run1/run2 也落库导致历史污染）
                 String rawJson = com.noncore.assessment.util.Jsons.toJson(merged);
                 Double finalScore = null;
@@ -762,82 +615,76 @@ public class AiController extends BaseController {
                 java.util.Map<String, Object> out = new java.util.HashMap<>(merged);
                 if (historyId != null) out.put("historyId", historyId);
 
-                emitter.send(SseEmitter.event().name("final").data(java.util.Map.of(
-                        "result", out,
-                        "historyId", historyId
-                )));
+                java.util.Map<String, Object> event = new java.util.HashMap<>();
+                event.put("result", out);
+                if (historyId != null) event.put("historyId", historyId);
+                emitter.send(SseEmitter.event().name("final").data(event));
                 emitter.complete();
             } catch (Exception e) {
                 try {
                     emitter.send(SseEmitter.event().name("error").data(java.util.Map.of(
-                            "message", e.getMessage() == null ? "Failed" : e.getMessage()
+                            "message", "未收到完整、可评分的报告，请核对原文后重试。"
                     )));
                 } catch (Exception ignored) {}
                 try { emitter.complete(); } catch (Exception ignored) {}
-            } finally {
-                stop.run();
             }
         });
-
-        return emitter;
     }
 
-    /**
-     * 对 JSON-only 批改执行“2 次均值 + 分差大则第 3 次 + 取最近对”的稳定化算法，并输出聚合后的 JSON。
-     *
-     * @param baseRequest 已构造好的请求（messages/model/useGradingPrompt/jsonOnly 等）
-     * @param userId 当前教师ID
-     * @param samplesRequested 请求的取样次数（建议 2）
-     * @param diffThreshold 触发第 3 次的阈值（0~5 标尺，推荐 0.8）
-     * @return { result: Map, rawJson: String }
-     */
-    private java.util.Map<String, Object> generateStableJsonOnly(AiChatRequest baseRequest, Long userId, int samplesRequested, double diffThreshold) {
-        // 仅允许 1~3
-        int req = Math.max(1, Math.min(samplesRequested, 3));
-
-        java.util.List<java.util.Map<String, Object>> runs = new java.util.ArrayList<>();
-        java.util.List<String> rawRuns = new java.util.ArrayList<>();
-
-        // 1) 先跑两次（或一次）
-        int firstBatch = Math.min(req, 2);
-        for (int i = 0; i < firstBatch; i++) {
-            String json = aiService.generateAnswerJsonOnly(baseRequest, userId);
-            rawRuns.add(json);
+    // All grading endpoints use the same sampling, validation and review metadata.
+    java.util.Map<String, Object> gradeSamples(AiChatRequest request, Long userId,
+            int requested, double threshold,
+            java.util.function.BiConsumer<String, java.util.Map<String, Object>> progress) {
+        if (request.getMessages() == null || request.getMessages().isEmpty()) {
+            throw new IllegalArgumentException("Missing grading input");
+        }
+        String source = request.getMessages().stream()
+                .filter(m -> "user".equals(m.getRole()) && m.getContent() != null)
+                .reduce((first, last) -> last).map(AiChatRequest.Message::getContent).orElse("");
+        int marker = source.lastIndexOf("\n\n[系统提示：文件 ");
+        boolean truncated = marker >= 0 && source.endsWith("不要因为截断而等待更多文本。]");
+        if (truncated) source = source.substring(0, marker);
+        if (!Double.isFinite(threshold)) threshold = 0.8;
+        var runs = new java.util.ArrayList<java.util.Map<String, Object>>();
+        var indices = new java.util.ArrayList<Integer>();
+        var usage = new GradingUsage(GradingModel.require(request.getModel()), !Boolean.FALSE.equals(request.getThinking()));
+        int attempts = Math.min(2, requested);
+        for (int index = 1; index <= attempts; index++) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException();
+            var event = new java.util.HashMap<String, Object>();
+            event.put("index", index);
             try {
-                java.util.Map<String, Object> parsed = com.noncore.assessment.util.Jsons.parseObject(json);
-                runs.add(normalizeRenderableGrading(parsed));
-            } catch (Exception ignored) {
-                // 忽略无效 JSON（后续若无可用结果则整体返回 INVALID_JSON）
+                String json = aiService.gradeWriting(request, usage);
+                var report = normalizeRenderableGrading(com.noncore.assessment.util.Jsons.parseObject(json));
+                if (progress != null) {
+                    event.putAll(AiGradingEnsembler.sample(index, report, source));
+                    event.put("finalScore05", event.get("finalScore"));
+                }
+                event.put("ok", true);
+                runs.add(report);
+                indices.add(index);
+            } catch (RuntimeException failure) {
+                if (runs.isEmpty() && !(failure instanceof IllegalArgumentException)) throw failure;
+                event.put("ok", false);
+                event.put("error", failure instanceof IllegalArgumentException ? "INVALID_JSON" : "UPSTREAM_ERROR");
+                event.put("message", "未收到完整、可评分的报告");
+            }
+            if (progress != null) progress.accept("run", event);
+            if (index == 2 && runs.size() == 2) {
+                double first = AiGradingNormalizer.extractFinalScore05(runs.get(0));
+                double second = AiGradingNormalizer.extractFinalScore05(runs.get(1));
+                boolean third = AiGradingEnsembler.exceedsThreshold(first, second, threshold);
+                if (third) attempts = 3;
+                if (progress != null) progress.accept("diff", java.util.Map.of(
+                        "s1", first, "s2", second, "diff12", Math.round(Math.abs(first - second) * 10) / 10.0,
+                        "threshold", threshold, "triggeredThird", third));
             }
         }
-
-        // 2) 若两次都有效且分差过大，则补第 3 次（即使 samplesRequested=2，也允许触发一次“稳定补采样”）
-        if (runs.size() >= 2 && runs.size() < 3) {
-            double s1 = AiGradingNormalizer.extractFinalScore05(runs.get(0));
-            double s2 = AiGradingNormalizer.extractFinalScore05(runs.get(1));
-            if (Math.abs(s1 - s2) > diffThreshold) {
-                try {
-                    String json3 = aiService.generateAnswerJsonOnly(baseRequest, userId);
-                    rawRuns.add(json3);
-                    java.util.Map<String, Object> parsed3 = com.noncore.assessment.util.Jsons.parseObject(json3);
-                    runs.add(normalizeRenderableGrading(parsed3));
-                } catch (Exception ignored) {}
-            }
-        }
-
-        // 3) 聚合：至少 1 条有效结果
-        if (runs.isEmpty()) {
-            // 将最后一次 raw 透出，便于排障
-            String raw = rawRuns.isEmpty() ? "" : rawRuns.get(rawRuns.size() - 1);
-            return java.util.Map.of(
-                    "result", java.util.Map.of("error", "INVALID_JSON", "message", "Invalid JSON returned by model", "raw", raw),
-                    "rawJson", raw
-            );
-        }
-
-        java.util.Map<String, Object> merged = AiGradingEnsembler.ensemble(runs, req, diffThreshold);
-        String rawJson = com.noncore.assessment.util.Jsons.toJson(merged);
-        return java.util.Map.of("result", merged, "rawJson", rawJson);
+        if (runs.isEmpty()) throw new IllegalArgumentException("No valid grading sample");
+        var result = AiGradingEnsembler.ensemble(runs, requested, threshold, source, indices, attempts, truncated);
+        if (!AiGradingNormalizer.isRenderable(result)) throw new IllegalArgumentException("No comparable scores");
+        result.put("usage", usage.summary(attempts));
+        return result;
     }
 
     private int toInt(Object v, int def) {
@@ -866,12 +713,6 @@ public class AiController extends BaseController {
             throw new IllegalArgumentException("Invalid grading JSON shape returned by model");
         }
         return normalized;
-    }
-
-    private String briefRaw(String raw) {
-        if (raw == null) return "";
-        String s = raw.replaceAll("\\s+", " ").trim();
-        return s.length() > 800 ? s.substring(0, 800) + "...(truncated)" : s;
     }
 
     private String trimGradingInputText(String text, String fileName) {
@@ -905,23 +746,13 @@ public class AiController extends BaseController {
             if (diffThreshold > 5) diffThreshold = 5;
 
             req.setJsonOnly(Boolean.TRUE);
-            req.setModel(modelRegistry.normalizeGradingModel(req.getModel()));
+            req.setModel(modelRegistry.requireTeacherGradingModel(req.getModel()));
 
             String json = "";
             java.util.Map<String, Object> parsed;
             try {
-                if (samplesRequested > 1) {
-                    var stable = generateStableJsonOnly(req, userId, samplesRequested, diffThreshold);
-                    parsed = stable.get("result") instanceof java.util.Map<?,?> m ? (java.util.Map<String, Object>) m : java.util.Map.of();
-                    json = String.valueOf(stable.getOrDefault("rawJson", ""));
-                    if (!AiGradingNormalizer.isRenderable(parsed)) {
-                        throw new IllegalArgumentException("Invalid grading JSON shape returned by model");
-                    }
-                } else {
-                    json = aiService.generateAnswerJsonOnly(req, userId);
-                    parsed = normalizeRenderableGrading(com.noncore.assessment.util.Jsons.parseObject(json));
-                    json = com.noncore.assessment.util.Jsons.toJson(parsed);
-                }
+                parsed = gradeSamples(req, userId, samplesRequested, diffThreshold, null);
+                json = com.noncore.assessment.util.Jsons.toJson(parsed);
                 results.add(parsed);
                 // history
                 Double finalScore = null;
@@ -940,8 +771,7 @@ public class AiController extends BaseController {
             } catch (IllegalArgumentException ex) {
                 results.add(java.util.Map.of(
                         "error", "INVALID_JSON",
-                        "message", ex.getMessage(),
-                        "raw", json
+                        "message", "未收到完整、可评分的报告"
                 ));
             }
         }

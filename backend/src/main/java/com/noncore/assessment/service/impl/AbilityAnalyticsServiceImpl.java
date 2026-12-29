@@ -31,7 +31,8 @@ import java.time.ZoneId;
 import java.util.*;
 import java.util.regex.Pattern;
 
-@Service
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "assessment.legacy-radar.enabled", havingValue = "true")
+@Service("legacyRadar")
 @Transactional(readOnly = true)
 public class AbilityAnalyticsServiceImpl implements AbilityAnalyticsService {
 

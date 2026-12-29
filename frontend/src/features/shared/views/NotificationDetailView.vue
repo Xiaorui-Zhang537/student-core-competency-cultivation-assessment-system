@@ -157,13 +157,13 @@ const iconColorClass = computed(() => {
 })
 
 const typeTint = computed(() => {
-  const map: Record<string, string> = { system: 'primary', assignment: 'warning', grade: 'success', course: 'accent', message: 'secondary', post: 'secondary' }
+  const map: Record<string, 'primary' | 'warning' | 'success' | 'accent' | 'secondary'> = { system: 'primary', assignment: 'warning', grade: 'success', course: 'accent', message: 'secondary', post: 'secondary' }
   return map[nType.value] || 'secondary'
 })
 
 const typeVariant = computed(() => {
-  const map: Record<string, string> = { system: 'info', assignment: 'warning', grade: 'success', course: 'default', message: 'secondary', post: 'secondary' }
-  return map[nType.value] || 'default'
+  const map: Record<string, 'info' | 'warning' | 'success' | 'secondary'> = { system: 'info', assignment: 'warning', grade: 'success', course: 'secondary', message: 'secondary', post: 'secondary' }
+  return map[nType.value] || 'secondary'
 })
 
 const localizedType = computed(() => {

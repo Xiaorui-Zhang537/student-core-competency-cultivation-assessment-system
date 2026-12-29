@@ -29,8 +29,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "assessment.legacy-radar.enabled", havingValue = "true")
 @RestController
-@RequestMapping("/teachers/ability")
+@RequestMapping("/v1/teachers/ability")
 @Tag(name = "Teacher Ability Analytics")
 @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
 public class AbilityAnalyticsController extends BaseController {
@@ -41,7 +42,7 @@ public class AbilityAnalyticsController extends BaseController {
             "MORAL_COGNITION", "LEARNING_ATTITUDE", "LEARNING_ABILITY", "LEARNING_METHOD", "ACADEMIC_GRADE"
     );
 
-    public AbilityAnalyticsController(AbilityAnalyticsService abilityAnalyticsService, AnalyticsQueryService analyticsQueryService, UserService userService) {
+    public AbilityAnalyticsController(@org.springframework.beans.factory.annotation.Qualifier("legacyRadar") AbilityAnalyticsService abilityAnalyticsService, AnalyticsQueryService analyticsQueryService, UserService userService) {
         super(userService);
         this.abilityAnalyticsService = abilityAnalyticsService;
         this.analyticsQueryService = analyticsQueryService;

@@ -71,7 +71,7 @@
                            WHEN 'LEARNING_ATTITUDE' THEN COALESCE(rpt.attitude_avg, 0)
                            WHEN 'LEARNING_ABILITY' THEN COALESCE(rpt.ability_avg, 0)
                            WHEN 'LEARNING_METHOD' THEN COALESCE(rpt.method_avg, 0)
-                           WHEN 'ACADEMIC_GRADE' THEN COALESCE(grade.avg_value, 0)
+                           WHEN 'AI_LITERACY' THEN COALESCE(grade.avg_value, 0)
                            ELSE 0
                            END
                    , 2) AS value,
@@ -80,7 +80,7 @@
                    WHEN 'LEARNING_ATTITUDE' THEN COALESCE(rpt.attitude_count, 0)
                    WHEN 'LEARNING_ABILITY' THEN COALESCE(rpt.ability_count, 0)
                    WHEN 'LEARNING_METHOD' THEN COALESCE(rpt.method_count, 0)
-                   WHEN 'ACADEMIC_GRADE' THEN COALESCE(grade.sample_size, 0)
+                   WHEN 'AI_LITERACY' THEN COALESCE(grade.sample_size, 0)
                    ELSE 0
                    END AS sampleSize
         FROM (
@@ -92,7 +92,7 @@
                  UNION ALL
                  SELECT 'LEARNING_METHOD' AS code, '学习方法' AS name, 4 AS sort_order
                  UNION ALL
-                 SELECT 'ACADEMIC_GRADE' AS code, '学业成绩' AS name, 5 AS sort_order
+                 SELECT 'AI_LITERACY' AS code, 'AI 素养' AS name, 5 AS sort_order
              ) d
         LEFT JOIN (
             SELECT AVG(CASE WHEN moral_raw &lt;= 5.5 THEN moral_raw * 20 ELSE moral_raw END) AS moral_avg,
@@ -128,6 +128,7 @@
                      FROM ability_reports r
                               JOIN users u ON u.id = r.student_id
                      WHERE r.report_type = 'ai'
+                       AND <include refid="com.noncore.assessment.mapper.AbilityReportMapper.studentVisible"/>
                        AND u.deleted = 0
                        AND u.role = 'student'
                        AND (
@@ -137,21 +138,29 @@
                  ) report_rows
         ) rpt ON 1 = 1
         LEFT JOIN (
-            SELECT AVG(COALESCE(
-                    g.percentage,
-                    CASE WHEN g.max_score IS NOT NULL AND g.max_score &gt; 0 THEN (g.score / g.max_score) * 100 ELSE NULL END
-                       )) AS avg_value,
-                   COUNT(DISTINCT g.student_id) AS sample_size
-            FROM grades g
-                     JOIN users u ON g.student_id = u.id
-            WHERE g.deleted = 0
-              AND u.deleted = 0
-              AND u.role = 'student'
-              AND (
-                #{days} &lt;= 0
-                    OR g.created_at &gt;= DATE_SUB(NOW(), INTERVAL #{days} DAY)
-                )
-        ) grade ON d.code = 'ACADEMIC_GRADE'
+            SELECT AVG(p.score) AS avg_value, COUNT(*) AS sample_size
+            FROM (
+                SELECT s.student_id, a.course_id,
+                       (20*AVG(r.a_score)+20*AVG(r.b_score)+30*AVG(r.c_score)
+                        +20*AVG(r.d_score)+10*AVG(r.e_score))/4 AS score
+                FROM ai_literacy_reviews r
+                JOIN submissions s ON s.id=r.submission_id AND s.submission_count=r.revision
+                    AND r.source_digest=SHA2(s.content,256)
+                JOIN assignments a ON a.id=s.assignment_id
+                JOIN users u ON u.id=s.student_id AND u.deleted=0 AND u.role='student'
+                JOIN enrollments e ON e.course_id=a.course_id AND e.student_id=s.student_id
+                    AND e.status IN ('active','completed')
+                WHERE s.status='graded' AND r.rubric='writing-ai-v1'
+                    AND COALESCE(r.a_score,r.b_score,r.c_score,r.d_score,r.e_score) IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM grades g WHERE g.submission_id=s.id AND g.deleted=0
+                        AND g.assignment_id=s.assignment_id AND g.student_id=s.student_id AND g.status='published'
+                        AND (s.submitted_at IS NULL OR s.submitted_at &lt;= COALESCE(g.published_at,g.created_at))
+                        AND (#{days} &lt;= 0 OR COALESCE(g.published_at,g.created_at) &gt;= DATE_SUB(NOW(),INTERVAL #{days} DAY)))
+                GROUP BY s.student_id, a.course_id
+                HAVING COUNT(DISTINCT s.assignment_id) &gt;= 2 AND COUNT(r.a_score)&gt;0
+                    AND COUNT(r.b_score)&gt;0 AND COUNT(r.c_score)&gt;0 AND COUNT(r.d_score)&gt;0 AND COUNT(r.e_score)&gt;0
+            ) p
+        ) grade ON d.code = 'AI_LITERACY'
         ORDER BY d.sort_order ASC
     </select>
 

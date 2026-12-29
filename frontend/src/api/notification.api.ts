@@ -1,3 +1,4 @@
+import type { PaginatedResponse } from '@/types/api'
 import { api } from './config'
 
 /**

@@ -21,9 +21,9 @@ export const handleApiCall = async <T>(
   try {
     const response = await apiCall();
     if (options?.successI18n) {
-      const title = i18n.global.t(options.successI18n.titleKey, options.successI18n.params) as string
+      const title = i18n.global.t(options.successI18n.titleKey, options.successI18n.params ?? {}) as string
       const message = options.successI18n.messageKey
-        ? (i18n.global.t(options.successI18n.messageKey, options.successI18n.params) as string)
+        ? (i18n.global.t(options.successI18n.messageKey, options.successI18n.params ?? {}) as string)
         : ''
       uiStore.showNotification({ type: 'success', title, message });
     } else if (options?.successMessage) {

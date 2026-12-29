@@ -23,6 +23,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import com.noncore.assessment.config.AiConfigProperties;
+import com.noncore.assessment.service.ai.GradingModel;
+import com.noncore.assessment.service.ai.GradingUsage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 
@@ -127,6 +129,68 @@ public class LlmClient {
         }
     }
 
+    RequestBody gradingBody(List<Map<String, Object>> messages, GradingUsage usage) {
+        RequestBody body = new RequestBody();
+        body.setModel(usage.model().snapshot);
+        body.setMessages(withJsonOnlyInstruction(messages));
+        usage.verifyPrompt((String) body.getMessages().get(0).get("content"));
+        body.setStream(false);
+        // Prompt-only JSON keeps the same output contract when switching thinking on and off.
+        if (usage.model().isQwen()) {
+            body.setEnableThinking(usage.thinking());
+            body.setMaxTokens(16384);
+        } else {
+            body.setThinking(Map.of("type", usage.thinking() ? "enabled" : "disabled"));
+            body.setMaxCompletionTokens(16384);
+        }
+        return body;
+    }
+
+    public String gradeWriting(List<Map<String, Object>> messages, GradingUsage usage) {
+        var model = usage.model();
+        var provider = model.isQwen() ? aiConfig.getProviders().getQwen() : aiConfig.getProviders().getVolc();
+        if (!StringUtils.hasText(provider.getApiKey()) || !StringUtils.hasText(provider.getBaseUrl())) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "批改服务地址或密钥尚未配置");
+        }
+        if (model == GradingModel.SEED_20_PRO && !model.snapshot.equals(aiConfig.getModels().getDoubaoSeed20Pro())) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "自定义接入点与固定批改快照不一致");
+        }
+        String base = normalizeBaseUrl(provider.getBaseUrl());
+        boolean valid = model.isQwen()
+                ? base.matches("https://(dashscope[.]aliyuncs[.]com|[A-Za-z0-9-]+[.]cn-beijing[.]maas[.]aliyuncs[.]com)/compatible-mode/v1")
+                : "https://ark.cn-beijing.volces.com/api/v3".equals(base);
+        if (!valid) throw new BusinessException(ErrorCode.INVALID_PARAMETER, "请配置批改服务的北京地域 API 地址");
+
+        var headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(provider.getApiKey());
+        var entity = new HttpEntity<>(gradingBody(messages, usage), headers);
+        // One billable attempt per round. An ambiguous timeout never triggers a silent retry.
+        long start = System.nanoTime();
+        ResponseEntity<Map<String, Object>> response;
+        try {
+            response = directRestTemplate.exchange(buildChatUrl(base), HttpMethod.POST, entity,
+                    new org.springframework.core.ParameterizedTypeReference<Map<String, Object>>() {});
+        } catch (RestClientException failure) {
+            usage.record(null, (System.nanoTime() - start) / 1_000_000);
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "批改服务调用失败，请核对授权、配额与网络");
+        }
+        return parseGradingResponse(response, usage, (System.nanoTime() - start) / 1_000_000);
+    }
+
+    String parseGradingResponse(ResponseEntity<Map<String, Object>> response, GradingUsage usage, long elapsedMs) {
+        var body = response.getBody();
+        usage.record(body, elapsedMs);
+        if (body == null || !(body.get("choices") instanceof List<?> choices) || choices.size() != 1
+                || !(choices.get(0) instanceof Map<?, ?> choice) || !"stop".equals(choice.get("finish_reason"))
+                || !(choice.get("message") instanceof Map<?, ?> message) || message.get("refusal") != null) {
+            throw new IllegalArgumentException("Incomplete grading response");
+        }
+        String answer = extractContentText(message.get("content"));
+        if (!StringUtils.hasText(answer)) throw new IllegalArgumentException("Missing grading answer");
+        return answer;
+    }
+
     private RequestBody buildBody(List<Map<String, Object>> payloadMessages, String model, boolean includeReasoning, boolean jsonOnly) {
         RequestBody body = new RequestBody();
         body.setModel(model);
@@ -220,9 +284,9 @@ public class LlmClient {
         }
     }
 
-    private String parseSuccessfulResponse(ResponseEntity<Map<String, Object>> resp) {
+    String parseSuccessfulResponse(ResponseEntity<Map<String, Object>> resp) {
         if (!resp.getStatusCode().is2xxSuccessful() || resp.getBody() == null) {
-            log.error("LLM non-2xx or empty body: status={}, body={}", resp.getStatusCode(), resp.getBody());
+            log.error("LLM non-2xx or empty body: status={}", resp.getStatusCode());
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "LLM错误: " + resp.getStatusCode());
         }
 
@@ -230,6 +294,14 @@ public class LlmClient {
         // GLM 有时会包裹一层 data，或在顶层返回 output_text/text
         Map<?, ?> root = unwrapData(respBody);
 
+        if (root.get("choices") instanceof List<?> choices && !choices.isEmpty()
+                && choices.get(0) instanceof Map<?, ?> choice) {
+            Object finish = choice.get("finish_reason");
+            if ((finish != null && !"stop".equals(finish))
+                    || (choice.get("message") instanceof Map<?, ?> msg && msg.get("refusal") != null)) {
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "模型输出不完整，请重试");
+            }
+        }
         String direct = extractFromMap(root);
         if (direct != null && !direct.isBlank()) {
             return direct;
@@ -250,15 +322,6 @@ public class LlmClient {
                     return fromChoice;
                 }
             }
-        }
-        // 尝试返回原始 JSON 字符串，避免前端收到空结果
-        try {
-            return OBJECT_MAPPER.writeValueAsString(respBody);
-        } catch (Exception ignored) {
-        }
-        String asString = String.valueOf(respBody);
-        if (asString != null && !asString.isBlank()) {
-            return asString;
         }
         throw new BusinessException(ErrorCode.SYSTEM_ERROR, "无法解析大模型返回");
     }
@@ -489,18 +552,16 @@ public class LlmClient {
         if (content == null) return null;
         if (content instanceof String s) return s;
         if (content instanceof List<?> list) {
+            StringBuilder answer = new StringBuilder();
             for (Object it : list) {
                 if (it instanceof Map<?,?> m) {
-                    Object text = m.get("text");
-                    if (text != null && !String.valueOf(text).isBlank()) {
-                        return String.valueOf(text);
-                    }
-                    Object innerContent = m.get("content");
-                    if (innerContent != null && !String.valueOf(innerContent).isBlank()) {
-                        return String.valueOf(innerContent);
-                    }
+                    Object type = m.get("type");
+                    if (type != null && !"text".equals(type) && !"output_text".equals(type)) continue;
+                    if (m.get("text") instanceof String text) answer.append(text);
+                    else if (m.get("content") instanceof String text) answer.append(text);
                 }
             }
+            return answer.isEmpty() ? null : answer.toString();
         }
         return null;
     }
@@ -529,12 +590,6 @@ public class LlmClient {
         Object message = map.get("message");
         if (message instanceof Map<?,?> mm) {
             resolved = extractContentText(mm.get("content"));
-            if (resolved != null && !resolved.isBlank()) return resolved;
-            Object reasoning = mm.get("reasoning_content");
-            if (reasoning == null) {
-                reasoning = mm.get("reasoningcontent");
-            }
-            resolved = extractContentText(reasoning);
             if (resolved != null && !resolved.isBlank()) return resolved;
         } else if (message != null && !(message instanceof Map)) {
             String msg = String.valueOf(message);
@@ -573,9 +628,9 @@ public class LlmClient {
             if (v instanceof Map<?,?> mv) {
                 String nested = extractFromMap(mv);
                 if (nested != null && !nested.isBlank()) return nested;
-            } else if (v != null) {
-                String s = String.valueOf(v);
-                if (!s.isBlank()) return s;
+            } else {
+                String text = extractContentText(v);
+                if (text != null && !text.isBlank()) return text;
             }
         }
 
@@ -607,6 +662,11 @@ public class LlmClient {
         private Boolean stream;
         @JsonProperty("max_tokens")
         private Integer maxTokens;
+        @JsonProperty("max_completion_tokens")
+        private Integer maxCompletionTokens;
+        @JsonProperty("enable_thinking")
+        private Boolean enableThinking;
+        private Map<String, String> thinking;
         private Double temperature;
         private Map<String, Object> reasoning;
         @JsonProperty("response_format")

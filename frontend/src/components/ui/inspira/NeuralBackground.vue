@@ -1,14 +1,13 @@
 <template>
   <canvas
     ref="canvasRef"
-    :class="cn('absolute inset-0 w-full h-full pointer-events-none opacity-95', props.class)"
+    :class="['absolute inset-0 w-full h-full pointer-events-none opacity-95', props.class]"
   />
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, type HTMLAttributes } from 'vue'
 import { Renderer, Camera, Transform, Program, Mesh, Plane } from 'ogl'
-import { cn } from '@/lib/utils'
 
 interface Props {
   hue?: number

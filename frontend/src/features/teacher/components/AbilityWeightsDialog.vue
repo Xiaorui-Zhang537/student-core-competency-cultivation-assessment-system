@@ -3,7 +3,7 @@
     <div class="space-y-3">
       <div v-for="d in dims" :key="d.code" class="flex items-center justify-between">
         <span class="text-sm">{{ t(`teacher.analytics.weights.dimensions.${d.code}`) }}</span>
-        <input type="number" step="0.1" min="0" max="10" class="input input--glass w-28 text-right" v-model.number="localWeights[d.code]" />
+        <input type="number" step="0.01" min="0" max="10" class="input input--glass w-28 text-right" v-model.number="localWeights[d.code]" />
       </div>
     </div>
     <template #footer>
@@ -14,13 +14,13 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, watch, computed } from 'vue'
+import { reactive, watch, computed } from 'vue'
 import GlassModal from '@/components/ui/GlassModal.vue'
 // @ts-ignore shim for vue-i18n types in this project
 import { useI18n } from 'vue-i18n'
 import Button from '@/components/ui/Button.vue'
 
-const props = defineProps<{ open: boolean; weights: Record<string, number> | null }>()
+const props = defineProps<{ open: boolean; saving: boolean; weights: Record<string, number> | null }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'saved', weights: Record<string, number>): void }>()
 
 const { t } = useI18n()
@@ -30,27 +30,20 @@ const dims = [
   { code: 'LEARNING_ATTITUDE' },
   { code: 'LEARNING_ABILITY' },
   { code: 'LEARNING_METHOD' },
-  { code: 'ACADEMIC_GRADE' }
+  { code: 'AI_LITERACY' }
 ]
 
 const localWeights = reactive<Record<string, number>>({})
-const saving = ref(false)
 
-watch(() => props.weights, (w) => {
-  Object.assign(localWeights, w || {})
+watch(() => [props.open, props.weights] as const, () => {
+  for (const { code } of dims) localWeights[code] = props.weights?.[code] ?? 1
 }, { immediate: true, deep: true })
 
-const valid = computed(() => Object.values(localWeights).every(v => typeof v === 'number' && v >= 0 && v <= 10))
+const valid = computed(() => Object.values(localWeights).some(v => v > 0)
+  && Object.values(localWeights).every(v => typeof v === 'number' && v >= 0 && v <= 10 && Number(v.toFixed(2)) === v))
 
-const save = async () => {
-  if (!valid.value) return
-  saving.value = true
-  try {
-    emit('saved', { ...localWeights })
-  } finally {
-    saving.value = false
-    emit('close')
-  }
+const save = () => {
+  if (valid.value && !props.saving) emit('saved', { ...localWeights })
 }
 </script>
 

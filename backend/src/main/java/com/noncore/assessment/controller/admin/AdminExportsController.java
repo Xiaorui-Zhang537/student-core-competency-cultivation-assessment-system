@@ -585,7 +585,7 @@ public class AdminExportsController extends BaseController {
 
         // 2) summary（聚合）
         java.math.BigDecimal avgScore = gradeMapper.calculateCourseAverageScore(studentId, courseId);
-        // 复用分析服务生成雷达（会包含 dimensionScores / radarArea / classification 等）
+        // 复用分析服务生成雷达（会包含 dimensionScores / competencyScore / classification 等）
         com.noncore.assessment.dto.response.CourseStudentPerformanceResponse perf = analyticsQueryService.getCourseStudentPerformance(
                 getCurrentUserId(), courseId, 1, 50000, null, "radar", null, null, null
         );
@@ -602,8 +602,8 @@ public class AdminExportsController extends BaseController {
                     summary.put("progress", me.getProgress());
                     summary.put("completedLessons", me.getCompletedLessons());
                     summary.put("totalLessons", me.getTotalLessons());
-                    summary.put("radarArea", me.getRadarArea());
-                    summary.put("radarClassification", me.getRadarClassification());
+                    summary.put("competencyScore", me.getCompetencyScore());
+                    summary.put("coverage", me.getCoverage());
                     summary.put("dimensionScores", me.getDimensionScores());
                 }
             }
@@ -793,7 +793,7 @@ public class AdminExportsController extends BaseController {
                 "LEARNING_ATTITUDE",
                 "LEARNING_ABILITY",
                 "LEARNING_METHOD",
-                "ACADEMIC_GRADE"
+                "AI_LITERACY"
         );
 
         // 2.1 课程学生汇总（增强列：姓名/学号 + 维度分数/等级 + 每作业分数 + 平均分/维度均分）
@@ -809,14 +809,12 @@ public class AdminExportsController extends BaseController {
         summaryHeaders.add("averageGrade");
         summaryHeaders.add("activityLevel");
         summaryHeaders.add("lastActiveAt");
-        summaryHeaders.add("radarArea");
-        summaryHeaders.add("radarClassification");
+        summaryHeaders.add("competencyScore");
+        summaryHeaders.add("coverage");
         for (String code : dimCodes) {
             summaryHeaders.add("dim_" + code + "_score");
             summaryHeaders.add("dim_" + code + "_level");
         }
-        summaryHeaders.add("dimensionAverageScore");
-        summaryHeaders.add("dimensionAverageLevel");
         List<Assignment> sortedAssignments = assignments == null ? java.util.Collections.emptyList() :
                 assignments.stream().filter(a -> a != null && a.getId() != null).sorted(java.util.Comparator.comparing(Assignment::getId)).collect(Collectors.toList());
         for (Assignment a : sortedAssignments) {
@@ -851,25 +849,18 @@ public class AdminExportsController extends BaseController {
             row.add(CsvUtils.escape(it == null || it.getAverageGrade() == null ? "" : String.valueOf(it.getAverageGrade())));
             row.add(CsvUtils.escape(it == null ? "" : it.getActivityLevel()));
             row.add(CsvUtils.escape(it == null ? "" : it.getLastActiveAt()));
-            row.add(CsvUtils.escape(it == null || it.getRadarArea() == null ? "" : String.valueOf(it.getRadarArea())));
-            row.add(CsvUtils.escape(it == null ? "" : it.getRadarClassification()));
+            row.add(CsvUtils.escape(it == null || it.getCompetencyScore() == null ? "" : String.valueOf(it.getCompetencyScore())));
+            row.add(CsvUtils.nullToEmpty(it == null ? null : it.getCoverage()));
 
-            double dimSum = 0D;
-            int dimCount = 0;
             for (String code : dimCodes) {
                 Double v = dimMap.get(code);
                 row.add(CsvUtils.escape(v == null ? "" : String.format(java.util.Locale.US, "%.1f", v)));
                 String lv = "";
                 if (v != null) {
                     lv = Grade.getString(java.math.BigDecimal.valueOf(v));
-                    dimSum += v;
-                    dimCount++;
                 }
                 row.add(CsvUtils.escape(lv));
             }
-            Double dimAvg = dimCount == 0 ? null : (dimSum / dimCount);
-            row.add(CsvUtils.escape(dimAvg == null ? "" : String.format(java.util.Locale.US, "%.1f", dimAvg)));
-            row.add(CsvUtils.escape(dimAvg == null ? "" : Grade.getString(java.math.BigDecimal.valueOf(dimAvg))));
 
             Map<Long, Grade> studentGrades = gradeByStudentAssignment.getOrDefault(sid, java.util.Collections.emptyMap());
             for (Assignment a : sortedAssignments) {
@@ -899,12 +890,6 @@ public class AdminExportsController extends BaseController {
         gradeHeaders.add("status");
         gradeHeaders.add("publishedAt");
         gradeHeaders.add("updatedAt");
-        for (String code : dimCodes) {
-            gradeHeaders.add("dim_" + code + "_score");
-            gradeHeaders.add("dim_" + code + "_level");
-        }
-        gradeHeaders.add("dimensionAverageScore");
-        gradeHeaders.add("dimensionAverageLevel");
         gradesCsv.append(String.join(",", gradeHeaders.stream().map(CsvUtils::escape).collect(Collectors.toList()))).append('\n');
 
         if (grades != null) {
@@ -919,9 +904,6 @@ public class AdminExportsController extends BaseController {
                 String studentNo = it != null && it.getStudentNo() != null && !it.getStudentNo().isBlank()
                         ? it.getStudentNo()
                         : (user == null ? "" : user.getStudentNo());
-                Map<String, Double> dimMap = it == null ? java.util.Collections.emptyMap() :
-                        (it.getDimensionScores() == null ? java.util.Collections.emptyMap() : it.getDimensionScores());
-
                 List<String> row = new java.util.ArrayList<>();
                 Long aid = g.getAssignmentId();
                 row.add(CsvUtils.nullToEmpty(courseId));
@@ -938,23 +920,6 @@ public class AdminExportsController extends BaseController {
                 row.add(CsvUtils.escape(g.getStatus()));
                 row.add(CsvUtils.escape(g.getPublishedAt() == null ? "" : g.getPublishedAt().toString()));
                 row.add(CsvUtils.escape(g.getUpdatedAt() == null ? "" : g.getUpdatedAt().toString()));
-
-                double dimSum = 0D;
-                int dimCount = 0;
-                for (String code : dimCodes) {
-                    Double v = dimMap.get(code);
-                    row.add(CsvUtils.escape(v == null ? "" : String.format(java.util.Locale.US, "%.1f", v)));
-                    String lv = "";
-                    if (v != null) {
-                        lv = Grade.getString(java.math.BigDecimal.valueOf(v));
-                        dimSum += v;
-                        dimCount++;
-                    }
-                    row.add(CsvUtils.escape(lv));
-                }
-                Double dimAvg = dimCount == 0 ? null : (dimSum / dimCount);
-                row.add(CsvUtils.escape(dimAvg == null ? "" : String.format(java.util.Locale.US, "%.1f", dimAvg)));
-                row.add(CsvUtils.escape(dimAvg == null ? "" : Grade.getString(java.math.BigDecimal.valueOf(dimAvg))));
 
                 gradesCsv.append(String.join(",", row)).append('\n');
             }
@@ -982,12 +947,8 @@ public class AdminExportsController extends BaseController {
         reportHeaders.add("assignmentId");
         reportHeaders.add("submissionId");
         reportHeaders.add("createdAt");
-        for (String code : dimCodes) {
-            reportHeaders.add("dim_" + code + "_score");
-            reportHeaders.add("dim_" + code + "_level");
-        }
-        reportHeaders.add("dimensionAverageScore");
-        reportHeaders.add("dimensionAverageLevel");
+        // Preserve the actual report snapshot, including its original scale and V1 codes.
+        reportHeaders.add("originalDimensionScoresJson");
         reportsCsv.append(String.join(",", reportHeaders.stream().map(CsvUtils::escape).collect(Collectors.toList()))).append('\n');
         if (reports != null) {
             for (AbilityReport r : reports) {
@@ -1005,10 +966,6 @@ public class AdminExportsController extends BaseController {
                         ? it.getStudentNo()
                         : (user == null ? "" : user.getStudentNo()));
 
-                Map<String, Double> reportDimRaw = parseDimensionScores(r.getDimensionScores());
-                Map<String, Double> perfDimRaw = (it != null && it.getDimensionScores() != null) ? it.getDimensionScores() : java.util.Collections.emptyMap();
-                Map<String, Double> dimMap = normalizeDimensionMap(reportDimRaw, perfDimRaw);
-
                 List<String> row = new java.util.ArrayList<>();
                 row.add(CsvUtils.nullToEmpty(courseId));
                 row.add(CsvUtils.nullToEmpty(sid));
@@ -1022,22 +979,7 @@ public class AdminExportsController extends BaseController {
                 row.add(CsvUtils.nullToEmpty(r.getSubmissionId()));
                 row.add(CsvUtils.escape(r.getCreatedAt() == null ? "" : r.getCreatedAt().toString()));
 
-                double dimSum = 0D;
-                int dimCount = 0;
-                for (String code : dimCodes) {
-                    Double v = dimMap.get(code);
-                    row.add(CsvUtils.escape(v == null ? "" : String.format(java.util.Locale.US, "%.1f", v)));
-                    String lv = "";
-                    if (v != null) {
-                        lv = Grade.getString(java.math.BigDecimal.valueOf(v));
-                        dimSum += v;
-                        dimCount++;
-                    }
-                    row.add(CsvUtils.escape(lv));
-                }
-                Double dimAvg = dimCount == 0 ? null : (dimSum / dimCount);
-                row.add(CsvUtils.escape(dimAvg == null ? "" : String.format(java.util.Locale.US, "%.1f", dimAvg)));
-                row.add(CsvUtils.escape(dimAvg == null ? "" : Grade.getString(java.math.BigDecimal.valueOf(dimAvg))));
+                row.add(CsvUtils.escape(r.getDimensionScores()));
                 reportsCsv.append(String.join(",", row)).append('\n');
             }
         }
@@ -1151,67 +1093,6 @@ public class AdminExportsController extends BaseController {
         } catch (Exception ignore) {
             return java.util.Collections.emptyList();
         }
-    }
-
-    private Map<String, Double> parseDimensionScores(String json) {
-        if (json == null || json.isBlank()) return java.util.Collections.emptyMap();
-        try {
-            Map<?, ?> raw = new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Map.class);
-            Map<String, Double> out = new HashMap<>();
-            for (Map.Entry<?, ?> e : raw.entrySet()) {
-                if (e == null || e.getKey() == null || e.getValue() == null) continue;
-                String k = String.valueOf(e.getKey());
-                try {
-                    out.put(k, Double.parseDouble(String.valueOf(e.getValue())));
-                } catch (Exception ignore) {}
-            }
-            return out;
-        } catch (Exception ignore) {
-            return java.util.Collections.emptyMap();
-        }
-    }
-
-    private Map<String, Double> normalizeDimensionMap(Map<String, Double> preferred, Map<String, Double> fallback) {
-        Map<String, Double> out = new HashMap<>();
-        for (String code : java.util.List.of("MORAL_COGNITION", "LEARNING_ATTITUDE", "LEARNING_ABILITY", "LEARNING_METHOD", "ACADEMIC_GRADE")) {
-            Double p = readDimensionValueByAnyKey(preferred, code);
-            Double f = readDimensionValueByAnyKey(fallback, code);
-            if (p != null) out.put(code, p);
-            else if (f != null) out.put(code, f);
-        }
-        return out;
-    }
-
-    private Double readDimensionValueByAnyKey(Map<String, Double> source, String canonicalCode) {
-        if (source == null || source.isEmpty()) return null;
-        // direct hit
-        if (source.containsKey(canonicalCode)) return source.get(canonicalCode);
-        // case-insensitive hit
-        for (Map.Entry<String, Double> e : source.entrySet()) {
-            if (e.getKey() != null && canonicalCode.equalsIgnoreCase(e.getKey())) return e.getValue();
-        }
-        // known Chinese aliases
-        String zh = switch (canonicalCode) {
-            case "MORAL_COGNITION" -> "道德认知";
-            case "LEARNING_ATTITUDE" -> "学习态度";
-            case "LEARNING_ABILITY" -> "学习能力";
-            case "LEARNING_METHOD" -> "学习方法";
-            case "ACADEMIC_GRADE" -> "学习成绩";
-            default -> "";
-        };
-        if (!zh.isEmpty()) {
-            for (Map.Entry<String, Double> e : source.entrySet()) {
-                if (e.getKey() != null && (e.getKey().contains(zh) || zh.contains(e.getKey()))) return e.getValue();
-            }
-        }
-        // fuzzy alias hit (different separators/casing)
-        String normCode = canonicalCode.replaceAll("[^A-Za-z0-9]", "").toUpperCase();
-        for (Map.Entry<String, Double> e : source.entrySet()) {
-            if (e.getKey() == null) continue;
-            String k = e.getKey().replaceAll("[^A-Za-z0-9]", "").toUpperCase();
-            if (k.equals(normCode)) return e.getValue();
-        }
-        return null;
     }
 
     private Long toLong(Object v) {

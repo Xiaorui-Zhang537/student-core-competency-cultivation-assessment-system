@@ -1,6 +1,9 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.config.AiConfigProperties;
+import com.noncore.assessment.service.ai.GradingModel;
+import com.noncore.assessment.exception.BusinessException;
+import com.noncore.assessment.exception.ErrorCode;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -26,8 +29,6 @@ public class AiModelRegistryService {
     private static final Set<String> CHAT_MODELS = Set.of(LITE, MINI, PRO,
             "google/gemini-2.5-pro", "google/gemini-2.5-flash", "google/gemini-2.5-flash-lite",
             "glm-4.5-air", "glm-4.6", "glm-4.6v");
-    // 已有教师批改页面的三个选项；仅用于目录，不改变评分请求可接受的模型。
-    private static final Set<String> GRADING_CATALOG_MODELS = Set.of(PRO, "google/gemini-2.5-pro", "glm-4.6");
     private static final Set<String> VOICE_MODELS = Set.of(VOLC_VOICE, GOOGLE_AUDIO_VOICE, GOOGLE_TEXT_VOICE);
     private static final Map<String, String> ALIASES = Map.of(
             "z-ai/glm-4.5-air", "glm-4.5-air",
@@ -52,7 +53,16 @@ public class AiModelRegistryService {
     }
 
     public String normalizeGradingModel(String requested) {
-        return defaultFor(requested, CHAT_MODELS, defaultFor(configuration.getGradingModel(), CHAT_MODELS, PRO));
+        String id = requested == null || requested.isBlank() ? configuration.getGradingModel() : requested;
+        return GradingModel.require(canonical(id)).id;
+    }
+
+    public String requireTeacherGradingModel(String requested) {
+        String id = normalizeGradingModel(requested);
+        if (!isVisibleFor(id, SURFACE_GRADING, AUDIENCE_TEACHER)) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED, "批改模型未启用或授权配置不可用");
+        }
+        return id;
     }
 
     public String normalizeVoiceModel(String requested, String mode) {
@@ -66,13 +76,15 @@ public class AiModelRegistryService {
             if (!CHAT_MODELS.contains(id)) return false;
         } else if (SURFACE_VOICE.equals(surface)) {
             if (!VOICE_MODELS.contains(id)) return false;
+        } else if (SURFACE_GRADING.equals(surface)) {
+            if (!AUDIENCE_TEACHER.equals(audience) || !GradingModel.IDS.contains(id)) return false;
         } else {
             return false;
         }
 
         try {
             return jdbc.query("select visible from ai_model_visibility where surface = ? and audience = ? and model_id = ?",
-                    rs -> rs.next() && rs.getBoolean(1), surface, audience, id);
+                    rs -> rs.next() && rs.getBoolean(1) && !rs.next(), surface, audience, id);
         } catch (DataAccessException ex) {
             // Missing or unavailable policy is not permission to send data upstream.
             return false;
@@ -96,7 +108,7 @@ public class AiModelRegistryService {
         return switch (surface) {
             case SURFACE_ASSISTANT -> CHAT_MODELS;
             case SURFACE_VOICE -> VOICE_MODELS;
-            case SURFACE_GRADING -> GRADING_CATALOG_MODELS;
+            case SURFACE_GRADING -> GradingModel.IDS;
             default -> throw new IllegalArgumentException("Unsupported AI surface");
         };
     }

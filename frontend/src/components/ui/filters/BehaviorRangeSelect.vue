@@ -4,9 +4,9 @@
     <glass-popover-select
       :model-value="modelValue"
       :options="options"
-      :size="size"
+      :size="size === 'sm' || size === 'xs' ? 'sm' : 'md'"
       :width="width"
-      :tint="tint"
+      :tint="tint === 'neutral' ? null : tint"
       @update:model-value="onUpdate"
       @change="onChange"
     />

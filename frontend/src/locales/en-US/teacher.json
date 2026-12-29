@@ -498,6 +498,38 @@
 			"progress": {
 				"label": "Progress"
 			},
+			"review": {
+				"thinking": "Thinking",
+				"standard": "Standard",
+				"loading": "Loading models",
+				"unavailable": "No grading model available. Retry",
+				"cost": "Estimated",
+				"unknownCost": "Cost pending",
+				"costHint": "Mainland text list price before discounts. Output includes reasoning. Mode shows the requested setting.",
+				"tokens": "Input / output tokens",
+				"reasoning": "Of which reasoning",
+				"title": "Grading confidence indicator",
+				"MANUAL": "Prioritize manual review",
+				"RESCORE": "Reassessment recommended",
+				"ROUTINE": "Routine review",
+				"evidence": "Traceable quotes",
+				"agreement": "Supported and identical scores",
+				"pending": "Awaiting another run",
+				"hint": "How this is calculated · Not a probability of correctness",
+				"formula": "Each item earns one check if scored with quotes in every selected run, each at least 8 characters and found in the source. An identical score in both runs earns a second check for that item. The rounded percentage uses two possible checks per item. One run can reach 50%. A quote match does not verify the reasoning.",
+				"sample": "Run",
+				"singleIndex": "Quote checks only",
+				"TRUNCATED": "Source truncated. Verify the full text.",
+				"MISSING": "Some scores are missing. Check the supporting material.",
+				"CONFLICT": "Item scores differ by at least 2 points.",
+				"TIED": "Multiple pairs have the same minimum gap.",
+				"GAP": "Even the closest pair exceeds the threshold.",
+				"FAILED": "At least one run failed.",
+				"SINGLE": "Only one valid run. Agreement has not been checked.",
+				"QUOTE": "Quotes are missing, too short or untraceable.",
+				"LOW": "Fewer than 80% of checks passed.",
+				"rescoreButton": "Reassess (2–3 runs)"
+			},
 			"stable": {
 				"title": "Sampling",
 				"scaleExplain": "Scale: 0–5 is the model score; scaled ({total}) = (0–5)/5×{total}.",
@@ -592,13 +624,15 @@
                 "LEARNING_ATTITUDE": "Learning attitude",
                 "LEARNING_ABILITY": "Learning ability",
                 "LEARNING_METHOD": "Learning method",
+                "AI_LITERACY": "AI literacy",
                 "ACADEMIC_GRADE": "Academic performance"
               }
             },
 			"tables": {
 				"studentRanking": "Student Ranking",
 				"noRanking": "No ranking data",
-				"radarAreaValue": "Area {value}",
+				"weightCoverage": "Coverage",
+				"radarAreaValue": "Weighted score {value}",
 				"averageGradeShort": "Grade {value}",
 				"pickStudent": "Set As Focus",
 				"pickStudentActive": "Current Focus"
@@ -722,7 +756,7 @@
 					"inactive": "Inactive"
 				},
 				"sort": {
-					"radar": "Sort by radar area",
+					"radar": "Sort by official score",
 					"name": "Sort by name",
 					"progress": "Sort by progress",
 					"grade": "Sort by grade",
@@ -796,7 +830,7 @@
 				"removeSuccessMsg": "Student removed",
 				"removeFail": "Remove failed",
 				"removeFailMsg": "Error while removing",
-				"radarAreaLabel": "Area · {value}"
+				"radarAreaLabel": "Weighted score · {value}"
 			},
 			"radar": {
 				"classification": {

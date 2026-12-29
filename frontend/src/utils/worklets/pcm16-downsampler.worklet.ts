@@ -5,6 +5,14 @@
  * - Runs in AudioWorkletGlobalScope (no DOM APIs).
  * - We deliberately keep the implementation small & robust.
  */
+// Worklet globals are supplied by AudioWorkletGlobalScope at runtime.
+declare const sampleRate: number
+declare abstract class AudioWorkletProcessor {
+  readonly port: MessagePort
+  abstract process(inputs: Float32Array[][]): boolean
+}
+declare function registerProcessor(name: string, processor: new (options?: AudioWorkletNodeOptions) => AudioWorkletProcessor): void
+
 class Pcm16DownsamplerProcessor extends AudioWorkletProcessor {
   private readonly targetSampleRate: number;
   private ratio: number;

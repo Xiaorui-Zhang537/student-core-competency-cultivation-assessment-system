@@ -17,6 +17,12 @@ import java.util.List;
  */
 @Mapper
 public interface AbilityReportMapper {
+    int countTeacherContexts(@Param("teacherId") Long teacherId, @Param("studentId") Long studentId,
+                             @Param("courseId") Long courseId, @Param("assignmentId") Long assignmentId,
+                             @Param("submissionId") Long submissionId);
+
+    AbilityReport selectVisibleReport(@Param("studentId") Long studentId, @Param("id") Long id);
+
 
     /**
      * 插入能力报告
@@ -125,6 +131,14 @@ public interface AbilityReportMapper {
     /**
      * 雷达统计使用：按课程/学生/作业筛选AI报告
      */
+    record ProfileReportPayload(Long id, String dimensionScores, String trendsAnalysis, Long studentId, Long assignmentId) {}
+
+    List<ProfileReportPayload> selectReportsForRadar(@Param("studentId") Long studentId,
+                                              @Param("courseId") Long courseId,
+                                              @Param("start") LocalDateTime start,
+                                              @Param("end") LocalDateTime end,
+                                              @Param("assignmentIds") List<Long> assignmentIds);
+
     record RadarReportPayload(Long id, Long studentId, String dimensionScores, String trendsAnalysis) {}
 
     List<RadarReportPayload> selectPublishedRadarReports(@Param("classId") Long classId,

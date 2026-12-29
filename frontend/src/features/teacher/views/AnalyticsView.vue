@@ -73,8 +73,8 @@
                     <div class="flex flex-col gap-1">
                       <div class="flex items-center gap-2">
                         <span class="text-sm font-semibold text-gray-900 dark:text-gray-100">{{ s.studentName }}</span>
-                        <badge :variant="getRadarBadgeVariant(s.radarClassification)" size="xs" class="px-2 text-xs font-semibold uppercase tracking-wide">
-                          {{ formatRadarBadgeLabel(s.radarClassification) }}
+                        <badge :variant="getRadarBadgeVariant(s.coverage)" size="sm" class="px-2 text-xs font-semibold uppercase tracking-wide">
+                          {{ formatRadarBadgeLabel(s.coverage) }}
                         </badge>
                       </div>
                       <div v-if="s.dimensionScores && Object.keys(s.dimensionScores || {}).length" class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-400 mt-1">
@@ -94,7 +94,7 @@
                     </div>
                   </div>
                   <div class="flex flex-col items-end text-sm text-gray-700 dark:text-gray-200">
-                    <span class="text-sm font-semibold whitespace-nowrap text-gray-900 dark:text-gray-100">{{ t('teacher.analytics.tables.radarAreaValue', { value: formatRadarArea(s.radarArea) }) }}</span>
+                    <span class="text-sm font-semibold whitespace-nowrap text-gray-900 dark:text-gray-100">{{ t('teacher.analytics.tables.radarAreaValue', { value: formatRadarArea(s.competencyScore) }) }}</span>
                   </div>
                 </div>
                 <div class="shrink-0 self-end">
@@ -199,11 +199,16 @@
           <template #header>
             <div class="flex items-center justify-between h-11 relative z-10 overflow-hidden">
               <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('teacher.analytics.charts.radar') }}</h3>
-              <div class="flex items-center gap-2"></div>
+              <Button v-if="profileData?.weights" size="sm" variant="secondary" @click="weightsOpen = true">
+                {{ t('teacher.analytics.weights.title') }}
+              </Button>
             </div>
           </template>
           <div v-if="radarIndicators.length" class="w-full">
-            <radar-chart :indicators="radarIndicators" :series="radarSeries" height="320px" :appendTooltipToBody="true" :showLegend="true" />
+            <AbilityWeightsDialog :open="weightsOpen" :saving="savingWeights" :weights="profileData?.weights || null"
+              @close="weightsOpen = false" @saved="saveWeightsV2" />
+            <CompetencySummary :data="profileData" :class-only="!selectedStudentId" />
+            <radar-chart v-if="completeRadar.length" :indicators="radarIndicators" :series="completeRadar" height="320px" :appendTooltipToBody="true" :showLegend="true" />
           </div>
           <div v-else class="text-sm text-gray-500 text-center">{{ t('teacher.analytics.charts.noRadar') }}</div>
         </card>
@@ -218,7 +223,7 @@
           <template #header>
             <div class="flex items-center justify-between h-11">
               <h3 class="text-lg font-semibold text-gray-900 dark:text-white">{{ t('teacher.analytics.charts.dimensionInsights') || '维度解析' }}</h3>
-              <Button size="sm" variant="outline" @click="loadInsights" :disabled="!selectedCourseId">{{ t('teacher.analytics.charts.refresh') || '刷新' }}</Button>
+              <Button size="sm" variant="outline" @click="loadRadar" :disabled="!selectedCourseId">{{ t('teacher.analytics.charts.refresh') || '刷新' }}</Button>
             </div>
           </template>
           <div v-if="insightsItems.length === 0" class="text-sm text-gray-500">{{ t('teacher.analytics.charts.noInsights') || '暂无解析' }}</div>
@@ -232,9 +237,9 @@
               <div class="collapse-title font-semibold flex items-center justify-between">
                 <span class="text-sm text-[var(--color-base-content)]">{{ localizeDimensionName(it.name) }}</span>
                 <span class="text-xs text-[color-mix(in_oklab,var(--color-base-content)_70%,transparent)]">
-                  A: {{ (it.scoreA ?? 0).toFixed(1) }}
+                  A: {{ it.scoreA == null ? '—' : Number(it.scoreA).toFixed(1) }}
                   <template v-if="compareEnabled">
-                    <span class="ml-2">B: {{ (it.scoreB ?? 0).toFixed(1) }}</span>
+                    <span class="ml-2">B: {{ it.scoreB == null ? '—' : Number(it.scoreB).toFixed(1) }}</span>
                     <span v-if="it.delta != null" :class="(it.delta ?? 0) >= 0 ? 'text-[var(--color-success-content)]' : 'text-[var(--color-error-content)]'" class="ml-2">
                       Δ {{ (it.delta ?? 0).toFixed(1) }}
                     </span>
@@ -242,8 +247,8 @@
                 </span>
               </div>
               <div class="collapse-content text-sm">
-                <div class="text-[color-mix(in_oklab,var(--color-base-content)_82%,transparent)] whitespace-pre-wrap">{{ getInsightTexts(it).analysis || it.analysis }}</div>
-                <div class="mt-1 text-[color-mix(in_oklab,var(--color-base-content)_82%,transparent)] whitespace-pre-wrap">{{ getInsightTexts(it).suggestion || it.suggestion }}</div>
+                <div class="text-[color-mix(in_oklab,var(--color-base-content)_82%,transparent)] whitespace-pre-wrap">{{ getInsightTexts(it).analysis }}</div>
+                <div class="mt-1 text-[color-mix(in_oklab,var(--color-base-content)_82%,transparent)] whitespace-pre-wrap">{{ getInsightTexts(it).suggestion }}</div>
               </div>
             </div>
           </div>
@@ -256,6 +261,9 @@
 </template>
 
 <script setup lang="ts">
+import AbilityWeightsDialog from '../components/AbilityWeightsDialog.vue'
+import { competencyInsights } from '@/shared/utils/competencyInsights'
+import CompetencySummary from '@/shared/views/CompetencySummary.vue'
 import { ref, onMounted, onUnmounted, nextTick, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useTeacherStore } from '@/stores/teacher'
@@ -268,7 +276,6 @@ import Card from '@/components/ui/Card.vue'
 import StartCard from '@/components/ui/StartCard.vue'
 import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
-import type * as echarts from 'echarts'
 import { resolveEChartsTheme, glassTooltipCss, resolveThemePalette } from '@/charts/echartsTheme'
 import { getOrInitChart, bindHideTipOnGlobalOut, bindTooltipVisibility, bindThemeChangeEvents } from '@/charts/echartsHelpers'
 import RadarChart from '@/components/charts/RadarChart.vue'
@@ -315,7 +322,6 @@ let rankingRequest = 0
 let courseChange = 0
 let radarRequest = 0
 let radarRequested = false
-let insightsRequest = 0
 const rankingPageOptions = [
   { label: '10', value: 10 },
   { label: '20', value: 20 },
@@ -339,10 +345,12 @@ watch(selectedCourseId, () => {
   assignmentIdsA.value = []
   assignmentIdsB.value = []
 }, { flush: 'sync' })
-const insightsItems = ref<any[]>([])
+const insightsItems = computed(() => selectedStudentId.value ? competencyInsights(profileData.value) : [])
 // 权重设置已废弃：保留后端接口但本页不再使用
 const radarIndicators = ref<{ name: string; max: number }[]>([])
 const radarSeries = ref<{ name: string; values: number[] }[]>([])
+const profileData = ref<any>(null)
+const completeRadar = computed(() => radarSeries.value.filter(row => row.values.length === 5))
 // 保留后端原始维度名称以便在语言切换时重新本地化
 const rawRadarDimensions = ref<string[]>([])
 
@@ -352,7 +360,7 @@ const NAME_ZH_TO_CODE: Record<string, string> = {
   '学习态度': 'LEARNING_ATTITUDE',
   '学习能力': 'LEARNING_ABILITY',
   '学习方法': 'LEARNING_METHOD',
-  '学习成绩': 'ACADEMIC_GRADE'
+  'AI 素养': 'AI_LITERACY'
 }
 
 function localizeDimensionName(serverName: string): string {
@@ -362,7 +370,7 @@ function localizeDimensionName(serverName: string): string {
 }
 
 function normalizeScores(raw: any): number[] {
-  if (!Array.isArray(raw)) return []
+  if (!Array.isArray(raw) || raw.some(v => v == null || !Number.isFinite(Number(v)))) return []
   return raw.map((v: any) => {
     const num = Number(v)
     if (!Number.isFinite(num)) return 0
@@ -494,7 +502,7 @@ const loadStudentRanking = async (includeStudentPool = false) => {
 // 图表引用（仅保留成绩分布图）
 const scoreDistributionRef = ref<HTMLElement>()
 
-let scoreDistributionChart: echarts.ECharts | null = null
+let scoreDistributionChart: ReturnType<typeof getOrInitChart> | null = null
 let darkObserver: { disconnect: () => void } | null = null
 let reRenderScheduled = false
 
@@ -639,7 +647,7 @@ const onCourseChange = async () => {
 }
 
 // 手动切课从班级开始，不将上一门课的学生带入新课程。
-const onCourseSelection = (value: string | number | boolean) => {
+const onCourseSelection = (value: string | number | boolean | null) => {
   const courseId = String(value || '')
   if (!courseId || courseId === selectedCourseId.value) return
   selectedStudentId.value = null
@@ -694,7 +702,6 @@ watch(compareEnabled, () => {
 const scheduleRadarAndInsights = debounce(() => {
   // 合并多处 watch 触发，避免同一次交互下重复请求
   try { ensureRadar() } catch {}
-  try { loadInsights() } catch {}
 }, 120)
 
 const exportReport = async () => {
@@ -750,7 +757,6 @@ onUnmounted(() => {
   ++courseChange
   ++rankingRequest
   ++radarRequest
-  ++insightsRequest
   scoreDistributionChart?.dispose()
   window.removeEventListener('resize', resizeCharts)
   if (darkObserver) { try { darkObserver.disconnect() } catch {}; darkObserver = null }
@@ -784,7 +790,7 @@ const askAiForAnalytics = () => {
   router.push({ path: '/teacher/assistant', query: { q } })
 }
 
-const formatRadarBadgeLabel = (classification?: string) => formatRadarBadgeLabelByLocale((key: string) => String(t(key) as any), classification)
+const formatRadarBadgeLabel = (classification?: number) => formatRadarBadgeLabelByLocale((key: string) => String(t(key) as any), classification)
 const formatDimensionLabel = (code: string) => formatDimensionLabelByLocale((key: string) => String(t(key) as any), code)
 
 function setRadarDimensions(dims: string[]) {
@@ -806,6 +812,7 @@ async function loadRadarSingle(isCurrent: () => boolean) {
   if (!isCurrent()) return
   const data: any = r?.data?.data ?? r?.data ?? r
   setRadarDimensions(data?.dimensions || [])
+  profileData.value = data
   const student = normalizeScores(data?.studentScores)
   const clazz = normalizeScores(data?.classAvgScores)
   radarSeries.value = [
@@ -839,6 +846,7 @@ async function loadRadarCompare(isCurrent: () => boolean) {
   setRadarDimensions(data?.dimensions || [])
 
   const series: { name: string; values: number[] }[] = []
+  profileData.value = data
   const aStu = normalizeScores(data?.seriesA?.studentScores)
   const aCls = normalizeScores(data?.seriesA?.classAvgScores)
   const bStu = normalizeScores(data?.seriesB?.studentScores)
@@ -857,6 +865,7 @@ watch(() => JSON.stringify(compareEnabled.value
   ++radarRequest
   radarRequested = false
   setRadarDimensions([])
+  profileData.value = null
   radarSeries.value = []
 }, { flush: 'sync' })
 
@@ -879,13 +888,33 @@ const loadRadar = async () => {
   } catch (e: any) {
     if (!isCurrent()) return
     radarRequested = false
+    profileData.value = null
+    radarSeries.value = []
     uiStore.showNotification({ type: 'error', title: t('teacher.analytics.messages.refreshFailed'), message: e?.message || t('teacher.analytics.messages.refreshFailedMsg') })
+  }
+}
+
+const weightsOpen = ref(false)
+const savingWeights = ref(false)
+watch(selectedCourseId, () => { weightsOpen.value = false })
+async function saveWeightsV2(weights: Record<string, number>) {
+  const id = selectedCourseId.value
+  if (!id || savingWeights.value) return
+  savingWeights.value = true
+  try {
+    await teacherApi.saveAbilityWeights(String(id), weights)
+    if (id !== selectedCourseId.value) return
+    weightsOpen.value = false
+    await Promise.all([loadRadar(), loadStudentRanking(true)])
+  } catch (error: any) {
+    uiStore.showNotification({ type: 'error', title: t('common.error'), message: error?.message || t('teacher.analytics.messages.refreshFailedMsg') })
+  } finally {
+    savingWeights.value = false
   }
 }
 
 const onRefreshAnalytics = async () => {
   await loadRadar()
-  await loadInsights()
 }
 
 const exportAnalytics = async () => {
@@ -903,48 +932,14 @@ const exportAnalytics = async () => {
   }
 }
 
-function buildInsightsBody(): any {
-  const base: any = {
-    courseId: selectedCourseId.value,
-    studentId: selectedStudentId.value,
-    includeClassAvg: includeClassAvg.value,
-  }
-  // compare 开启：带上A/B作业集；未开启：仅用A作业集或留空（后端将用同组对比）
-  if (compareEnabled.value) {
-    if (assignmentIdsA.value?.length) base.assignmentIdsA = assignmentIdsA.value
-    if (assignmentIdsB.value?.length) base.assignmentIdsB = assignmentIdsB.value
-  } else {
-    if (assignmentIdsA.value?.length) base.assignmentIdsA = assignmentIdsA.value
-    base.assignmentIdsB = assignmentIdsA.value && assignmentIdsA.value.length ? assignmentIdsA.value : undefined
-  }
-  return base
-}
-
-// 切换分析对象时立即清空旧解析，不等待下一次防抖请求。
-watch(() => JSON.stringify([compareEnabled.value, buildInsightsBody()]), () => {
-  ++insightsRequest
-  insightsItems.value = []
-}, { flush: 'sync' })
-
-const loadInsights = async () => {
-  if (!selectedCourseId.value || !selectedStudentId.value) return
-  const request = ++insightsRequest
-  try {
-    const r: any = await teacherApi.postAbilityDimensionInsights(buildInsightsBody())
-    if (request !== insightsRequest) return
-    insightsItems.value = (r?.data?.data?.items ?? r?.data?.items ?? r?.items ?? []) as any[]
-  } catch {
-    if (request === insightsRequest) insightsItems.value = []
-  }
-}
-
 function getInsightTexts(it: any): { analysis: string; suggestion: string } {
   try {
     const serverName = String(it?.name || '')
     const code = NAME_ZH_TO_CODE[serverName]
-    const scoreNum = Number(it?.scoreA ?? it?.score ?? 0)
+    if (it?.scoreA == null && it?.score == null) return { analysis: t('shared.radarLegend.insights.na') as string, suggestion: '' }
+    const scoreNum = Number(it?.scoreA ?? it?.score)
     const deltaNum = (it?.delta != null) ? Number(it?.delta) : NaN
-    let deltaText = ''
+    let deltaText = String(t('shared.radarLegend.insights.na'))
     if (!Number.isNaN(deltaNum)) {
       const abs = Math.abs(deltaNum).toFixed(1)
       if (deltaNum > 0) deltaText = (t('shared.radarLegend.insights.delta.up', { value: abs }) as any)
@@ -954,8 +949,8 @@ function getInsightTexts(it: any): { analysis: string; suggestion: string } {
     if (code) {
       const base = `shared.radarLegend.insights.${code}`
     const baseline = compareEnabled.value ? (t('shared.radarLegend.insights.baseline.setB') as any) : (t('shared.radarLegend.insights.baseline.classAvg') as any)
-    const analysis = t(`${base}.analysis`, { scoreA: scoreNum.toFixed(1), scoreB: (Number.isFinite(Number(it?.scoreB)) ? Number(it?.scoreB).toFixed(1) : (t('shared.radarLegend.insights.na') as any)), delta: deltaText, baseline }) as any
-    const suggestion = t(`${base}.suggestion`, { scoreA: scoreNum.toFixed(1), scoreB: (Number.isFinite(Number(it?.scoreB)) ? Number(it?.scoreB).toFixed(1) : (t('shared.radarLegend.insights.na') as any)), baseline }) as any
+    const analysis = t(`${base}.analysis`, { scoreA: scoreNum.toFixed(1), scoreB: (it?.scoreB != null && Number.isFinite(Number(it?.scoreB)) ? Number(it?.scoreB).toFixed(1) : (t('shared.radarLegend.insights.na') as any)), delta: deltaText, baseline }) as any
+    const suggestion = t(`${base}.suggestion`, { scoreA: scoreNum.toFixed(1), scoreB: (it?.scoreB != null && Number.isFinite(Number(it?.scoreB)) ? Number(it?.scoreB).toFixed(1) : (t('shared.radarLegend.insights.na') as any)), baseline }) as any
       if (analysis || suggestion) return { analysis, suggestion }
     }
     return { analysis: String(it?.analysis || ''), suggestion: String(it?.suggestion || '') }

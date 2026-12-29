@@ -125,6 +125,8 @@ springdoc:
 
 # AI 集成配置（Gemini/GLM/火山方舟）
 ai:
+  chat-stream-limit: ${AI_CHAT_STREAM_LIMIT:8}
+  grading-stream-limit: ${AI_GRADING_STREAM_LIMIT:8}
   default-provider: ${AI_DEFAULT_PROVIDER:volc}
   default-model: ${AI_DEFAULT_MODEL:volc/doubao-seed-2.0-lite}
   grading-model: ${AI_GRADING_MODEL:volc/doubao-seed-2.0-pro}
@@ -143,6 +145,9 @@ ai:
     backoff-ms: ${AI_RETRY_BACKOFF_MS:800}
     jitter-ms: ${AI_RETRY_JITTER_MS:200}
   providers:
+    qwen:
+      base-url: ${QWEN_BASE_URL:}
+      api-key: ${DASHSCOPE_API_KEY:}
     glm:
       base-url: ${GLM_API_BASE_URL:https://open.bigmodel.cn/api/paas/v4}
       api-key: ${GLM_API_KEY:}

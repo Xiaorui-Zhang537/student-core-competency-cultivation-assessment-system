@@ -1,6 +1,7 @@
 package com.noncore.assessment.service;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import com.noncore.assessment.service.ai.GradingModel;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -88,10 +89,12 @@ public class AiModelCatalogReader {
     }
 
     private static String label(String id) {
+        if (GradingModel.IDS.contains(id)) return GradingModel.require(id).label;
         return LABELS.getOrDefault(id, id);
     }
 
     private String provider(String id) {
+        if (id.startsWith("qwen/")) return "qwen";
         if (registry.isGoogleModel(id)) return "google";
         if (registry.isVolcModel(id)) return "volc";
         return "glm";
@@ -99,7 +102,7 @@ public class AiModelCatalogReader {
 
     private List<String> capabilities(String surface, String id) {
         if (SURFACE_VOICE.equals(surface)) return List.of("voice", "realtime");
-        if (SURFACE_GRADING.equals(surface)) return List.of("json");
+        if (SURFACE_GRADING.equals(surface)) return List.of("json", "thinking");
         return registry.isGoogleModel(id) ? List.of("chat", "json", "attachments") : List.of("chat", "json");
     }
 

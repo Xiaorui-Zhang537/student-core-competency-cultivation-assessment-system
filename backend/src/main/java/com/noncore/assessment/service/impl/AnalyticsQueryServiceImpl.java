@@ -13,13 +13,12 @@ import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.*;
-import com.noncore.assessment.mapper.projection.ReportGradeTotals;
 import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
 import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
 import com.noncore.assessment.mapper.projection.StudentEnrollmentAccess;
 import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
 import com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime;
-import com.noncore.assessment.service.AbilityAnalyticsService;
+import com.noncore.assessment.service.CompetencyAnalyticsService;
 import com.noncore.assessment.service.AnalyticsQueryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,11 +54,10 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
     private final LessonMapper lessonMapper;
     private final EnrollmentMapper enrollmentMapper;
     private final SubmissionMapper submissionMapper;
-    private final AbilityAnalyticsService abilityAnalyticsService;
+    private final CompetencyAnalyticsService abilityAnalyticsService;
 
     private static final Map<String, String> DIMENSION_NAME_TO_CODE;
     private static final int REPORT_BATCH_SIZE = 500;
-    private static final double HIGH_THRESHOLD = 75.0;
 
     static {
         Map<String, String> map = new HashMap<>();
@@ -67,11 +65,11 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         map.put("学习态度", "LEARNING_ATTITUDE");
         map.put("学习能力", "LEARNING_ABILITY");
         map.put("学习方法", "LEARNING_METHOD");
-        map.put("学习成绩", "ACADEMIC_GRADE");
+        map.put("AI 素养", "AI_LITERACY");
         DIMENSION_NAME_TO_CODE = Collections.unmodifiableMap(map);
     }
 
-    public AnalyticsQueryServiceImpl(UserMapper userMapper, CourseMapper courseMapper, AssignmentMapper assignmentMapper, GradeMapper gradeMapper, LessonProgressMapper lessonProgressMapper, LessonMapper lessonMapper, EnrollmentMapper enrollmentMapper, SubmissionMapper submissionMapper, AbilityAnalyticsService abilityAnalyticsService) {
+    public AnalyticsQueryServiceImpl(UserMapper userMapper, CourseMapper courseMapper, AssignmentMapper assignmentMapper, GradeMapper gradeMapper, LessonProgressMapper lessonProgressMapper, LessonMapper lessonMapper, EnrollmentMapper enrollmentMapper, SubmissionMapper submissionMapper, CompetencyAnalyticsService abilityAnalyticsService) {
         this.userMapper = userMapper;
         this.courseMapper = courseMapper;
         this.assignmentMapper = assignmentMapper;
@@ -284,7 +282,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         Map<Long, LocalDateTime> lastSubmissions = latestSubmissions(students, courseAssignmentIds);
         Map<Long, ReportLessonActivity> lessonActivity = collectLessonActivity(courseId, students);
         Map<Long, LocalDateTime> accessTimes = collectEnrollmentAccess(courseId, students);
-        Map<Long, ReportGradeTotals> fallbackTotals = collectFallbackGrades(students, courseAssignmentIds);
+        Map<Long, AbilityRadarResponse> profiles = students.isEmpty() ? Map.of() : abilityAnalyticsService.getCourseRadars(courseId, teacherId);
 
         // 课时总数属于课程，非空报表只查一次。
         Integer totalLessons = students.isEmpty() ? null : lessonMapper.countLessonsByCourse(courseId);
@@ -292,9 +290,9 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         // 构建条目并计算平均分（基于该课程的作业）
         List<CourseStudentPerformanceItem> items = new ArrayList<>();
         for (User s : students) {
-            ReportGradeTotals totals = fallbackTotals.get(s.getId());
-            double averageScore = totals == null ? 0.0 : totals.scoreSum()
-                    .divide(BigDecimal.valueOf(totals.rowCount()), 2, RoundingMode.HALF_UP).doubleValue();
+            var profile = profiles.get(s.getId());
+            Double averageScore = profile == null ? null : profile.getAcademicGrade();
+            Double competency = profile == null ? null : profile.getStudentComposite();
 
             // 进度与活跃度（简化聚合示例）
             int weekly = weeklyWatchTime.getOrDefault(s.getId(), 0L).intValue();
@@ -318,31 +316,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             if (enrollmentLastAccess != null && (lastActiveAt == null || enrollmentLastAccess.isAfter(lastActiveAt))) {
                 lastActiveAt = enrollmentLastAccess;
             }
-            Map<String, Double> dimensionScores = Collections.emptyMap();
-            double radarArea = 0.0;
-            String radarClassification = "D";
-
-            try {
-                AbilityRadarQuery radarQuery = new AbilityRadarQuery();
-                radarQuery.setCourseId(courseId);
-                radarQuery.setStudentId(s.getId());
-                AbilityRadarResponse radarResponse = isAdmin
-                        ? abilityAnalyticsService.getRadarForStudent(radarQuery, s.getId())
-                        : abilityAnalyticsService.getRadar(radarQuery, teacherId);
-                dimensionScores = buildDimensionScoreMap(radarResponse);
-                if (!dimensionScores.isEmpty()) {
-                    List<Double> radarValues = new ArrayList<>(dimensionScores.values());
-                    radarArea = calculateRadarAreaPercent(radarValues);
-                    radarClassification = classifyRadar(radarValues);
-                    Double radarGrade = dimensionScores.get("ACADEMIC_GRADE");
-                    if (radarGrade != null) {
-                        averageScore = radarGrade;
-                    }
-                }
-            } catch (Exception e) {
-                logger.warn("生成学生雷达评分失败 studentId={}, courseId={}", s.getId(), courseId, e);
-            }
-
+            Map<String, Double> dimensionScores = buildDimensionScoreMap(profile);
             CourseStudentPerformanceItem item = CourseStudentPerformanceItem.builder()
                     .studentId(s.getId())
                     .studentName(resolveDisplayName(s))
@@ -356,8 +330,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     .studyTimePerWeek(weekly / 60)
                     .lastActiveAt(lastActiveAt != null ? lastActiveAt.toString() : null)
                     .dimensionScores(dimensionScores)
-                    .radarArea(radarArea)
-                    .radarClassification(radarClassification)
+                    .competencyScore(competency)
+                    .coverage(profile == null ? null : profile.getCoverage())
                     .build();
             items.add(item);
         }
@@ -366,7 +340,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         if (gradeFilter != null && !gradeFilter.isBlank()) {
             String gf = gradeFilter.toLowerCase();
             items = items.stream().filter(i -> {
-                double g = i.getAverageGrade() == null ? 0.0 : i.getAverageGrade();
+                if (i.getAverageGrade() == null) return false;
+                double g = i.getAverageGrade();
                 return switch (gf) {
                     case "excellent" -> g >= 90.0;
                     case "good" -> g >= 80.0 && g < 90.0;
@@ -380,11 +355,11 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         String effectiveSort = (sortBy == null || sortBy.isBlank()) ? "radar" : sortBy;
 
         if ("radar".equalsIgnoreCase(effectiveSort)) {
-            items = items.stream().sorted((a, b) -> Double.compare(
-                    b.getRadarArea() == null ? 0.0 : b.getRadarArea(),
-                    a.getRadarArea() == null ? 0.0 : a.getRadarArea())).toList();
+            items = items.stream().sorted(java.util.Comparator.comparing(CourseStudentPerformanceItem::getCompetencyScore,
+                    java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()))).toList();
         } else if ("grade".equalsIgnoreCase(effectiveSort)) {
-            items = items.stream().sorted((a, b) -> Double.compare(b.getAverageGrade() == null ? 0 : b.getAverageGrade(), a.getAverageGrade() == null ? 0 : a.getAverageGrade())).toList();
+            items = items.stream().sorted(java.util.Comparator.comparing(CourseStudentPerformanceItem::getAverageGrade,
+                    java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()))).toList();
         } else if ("progress".equalsIgnoreCase(effectiveSort)) {
             items = items.stream().sorted((a, b) -> Integer.compare(b.getProgress() == null ? 0 : b.getProgress(), a.getProgress() == null ? 0 : a.getProgress())).toList();
         } else if ("lastActive".equalsIgnoreCase(effectiveSort)) {
@@ -405,9 +380,8 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                 return an.compareToIgnoreCase(bn);
             }).toList();
         } else {
-            items = items.stream().sorted((a, b) -> Double.compare(
-                    b.getRadarArea() == null ? 0.0 : b.getRadarArea(),
-                    a.getRadarArea() == null ? 0.0 : a.getRadarArea())).toList();
+            items = items.stream().sorted(java.util.Comparator.comparing(CourseStudentPerformanceItem::getCompetencyScore,
+                    java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()))).toList();
         }
 
         // 分页
@@ -419,17 +393,18 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
         // 汇总统计（基于过滤后的全集）
         int avgProgress = 0;
-        double avgGrade = 0.0;
+        Double avgGrade = null;
         int activeCount = 0;
-        double passRate = 0.0;
+        Double passRate = null;
         if (!items.isEmpty()) {
             int sumProgress = items.stream().map(i -> i.getProgress() == null ? 0 : i.getProgress()).reduce(0, Integer::sum);
             avgProgress = Math.round(sumProgress / (float) items.size());
             double sumGrade = items.stream().map(i -> i.getAverageGrade() == null ? 0.0 : i.getAverageGrade()).reduce(0.0, Double::sum);
-            avgGrade = Math.round((sumGrade / items.size()) * 10.0) / 10.0;
+            long graded = items.stream().filter(i -> i.getAverageGrade() != null).count();
+            if (graded > 0) avgGrade = Math.round((sumGrade / graded) * 10.0) / 10.0;
             activeCount = (int) items.stream().filter(i -> i.getActivityLevel() != null && !"inactive".equalsIgnoreCase(i.getActivityLevel())).count();
             int passCount = (int) items.stream().filter(i -> (i.getAverageGrade() != null ? i.getAverageGrade() : 0.0) >= 60.0).count();
-            passRate = Math.round((passCount * 100.0 / items.size()) * 10.0) / 10.0;
+            if (graded > 0) passRate = Math.round((passCount * 100.0 / graded) * 10.0) / 10.0;
         }
 
         return CourseStudentPerformanceResponse.builder()
@@ -489,26 +464,6 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             }
         }
         return activity;
-    }
-
-    private Map<Long, ReportGradeTotals> collectFallbackGrades(List<User> students, Set<Long> assignmentIds) {
-        if (students.isEmpty() || assignmentIds.isEmpty()) {
-            return Collections.emptyMap();
-        }
-        List<Long> ids = students.stream().map(User::getId).distinct().toList();
-        List<Long> assignments = new ArrayList<>(assignmentIds);
-        Map<Long, ReportGradeTotals> totals = new HashMap<>();
-        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
-            List<Long> studentBatch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
-            for (int j = 0; j < assignments.size(); j += REPORT_BATCH_SIZE) {
-                List<Long> assignmentBatch = assignments.subList(j, Math.min(j + REPORT_BATCH_SIZE, assignments.size()));
-                for (ReportGradeTotals row : gradeMapper.selectReportGradeTotals(studentBatch, assignmentBatch)) {
-                    totals.merge(row.studentId(), row, (left, right) -> new ReportGradeTotals(left.studentId(),
-                            left.scoreSum().add(right.scoreSum()), left.rowCount() + right.rowCount()));
-                }
-            }
-        }
-        return totals;
     }
 
     private Map<Long, LocalDateTime> collectEnrollmentAccess(Long courseId, List<User> students) {
@@ -619,60 +574,9 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             String name = dimensions.get(i);
             String code = DIMENSION_NAME_TO_CODE.getOrDefault(name, name);
             Double raw = (scores != null && i < scores.size()) ? scores.get(i) : null;
-            map.put(code, Math.round(safeScore(raw) * 10.0) / 10.0);
+            if (raw != null) map.put(code, raw);
         }
         return map;
-    }
-
-    private double calculateRadarAreaPercent(List<Double> scores) {
-        if (scores == null || scores.size() < 3) {
-            return 0.0;
-        }
-        int n = scores.size();
-        double angle = (2 * Math.PI) / n;
-        double sum = 0.0;
-        for (int i = 0; i < n; i++) {
-            double r1 = safeScore(scores.get(i)) / 100.0;
-            double r2 = safeScore(scores.get((i + 1) % n)) / 100.0;
-            sum += r1 * r2 * Math.sin(angle);
-        }
-        double area = 0.5 * sum;
-        double maxArea = 0.5 * n * Math.sin(angle);
-        if (maxArea <= 0) {
-            return 0.0;
-        }
-        double percent = (area / maxArea) * 100.0;
-        if (percent < 0) percent = 0;
-        if (percent > 100) percent = 100;
-        return Math.round(percent * 10.0) / 10.0;
-    }
-
-    private String classifyRadar(List<Double> scores) {
-        if (scores == null || scores.isEmpty()) {
-            return "D";
-        }
-        int n = scores.size();
-        if (n == 0) {
-            return "D";
-        }
-        double gradeScore = safeScore(scores.get(n - 1));
-        double nonGradeSum = 0.0;
-        int count = 0;
-        for (int i = 0; i < n - 1; i++) {
-            nonGradeSum += safeScore(scores.get(i));
-            count++;
-        }
-        double nonGradeAvg = count == 0 ? 0.0 : nonGradeSum / count;
-        boolean abilityHigh = nonGradeAvg >= HIGH_THRESHOLD;
-        boolean gradeHigh = gradeScore >= HIGH_THRESHOLD;
-        if (abilityHigh && gradeHigh) return "A";
-        if (abilityHigh) return "B";
-        if (gradeHigh) return "C";
-        return "D";
-    }
-
-    private double safeScore(Double value) {
-        return value == null ? 0.0 : value;
     }
 
     private boolean shouldReplace(ScoreEntry existing, LocalDateTime assessedAt) {

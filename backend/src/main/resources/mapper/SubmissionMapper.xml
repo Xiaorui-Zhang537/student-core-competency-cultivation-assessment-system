@@ -186,6 +186,37 @@
         SELECT COUNT(*) FROM submissions WHERE assignment_id = #{assignmentId}
     </select>
 
+    <sql id="releasedSubmissionGrade">
+        LEFT JOIN grades g ON g.submission_id=s.id AND g.assignment_id=s.assignment_id
+             AND g.student_id=s.student_id AND g.deleted=false AND g.status='published'
+             AND s.status='graded' AND (s.submitted_at IS NULL
+                 OR s.submitted_at &lt;= COALESCE(g.published_at,g.created_at))
+    </sql>
+
+    <!-- 学生只能查看本人的提交，教师草稿、已退回和已重交的成绩均不参与展示。 -->
+    <select id="selectOwnSubmissionGrade" resultType="java.util.Map">
+        SELECT s.id AS submission_id, a.id AS assignment_id, a.title AS assignment_title,
+               c.title AS course_name, s.content AS submission_content, s.file_name, s.file_path,
+               s.submitted_at, s.is_late, g.id AS grade_id, g.status AS grade_status,
+               g.resubmit_until, g.score, g.max_score, g.percentage, g.grade_level, g.feedback,
+               g.updated_at AS graded_at, COALESCE(t.nickname, t.username) AS teacher_name,
+               (SELECT AVG(x.score) FROM grades x WHERE x.assignment_id=g.assignment_id
+                    AND x.deleted=false AND x.status='published') AS avg_score,
+               (SELECT NULLIF(COUNT(*),0) FROM enrollments e WHERE e.course_id=a.course_id
+                    AND e.status IN ('active','completed')) AS total_students,
+               CASE WHEN g.score IS NOT NULL THEN 1 + (SELECT COUNT(*) FROM grades x
+                    WHERE x.assignment_id=g.assignment_id AND x.status='published'
+                        AND x.deleted=false AND x.score &gt; g.score) END AS student_rank,
+               u.avatar AS avatar
+        FROM submissions s
+        JOIN assignments a ON a.id=s.assignment_id
+        LEFT JOIN courses c ON c.id=a.course_id
+        <include refid="releasedSubmissionGrade"/>
+        LEFT JOIN users t ON t.id=a.teacher_id
+        LEFT JOIN users u ON u.id=s.student_id
+        WHERE s.id=#{submissionId} AND s.student_id=#{studentId}
+    </select>
+
     <!-- 获取学生成绩列表（关联查询，分页） -->
     <select id="selectStudentGrades" resultType="java.util.Map">
         SELECT
@@ -204,7 +235,7 @@
         FROM submissions s
                  LEFT JOIN assignments a ON s.assignment_id = a.id
                  LEFT JOIN courses c ON a.course_id = c.id
-                 LEFT JOIN grades g ON g.submission_id = s.id
+                 <include refid="releasedSubmissionGrade"/>
         WHERE s.student_id = #{studentId}
         ORDER BY s.created_at DESC, s.id DESC
     </select>

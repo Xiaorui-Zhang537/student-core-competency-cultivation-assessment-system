@@ -74,5 +74,6 @@ trap 'rm -rf -- "$sandbox"' EXIT
     [[ -d legacy/BOOT-INF/classes && -d legacy/BOOT-INF/lib ]]
     export STUCORE_LEGACY_CLASSPATH="$PWD/harness:$PWD/legacy/BOOT-INF/classes:$PWD/legacy/BOOT-INF/lib/*$extra_classpath"
   fi
-  "$java_bin" -classpath "harness:$classpath" StucoreSubmissionJdbc "$script_dir/submission-jdbc-fixture.sql" "${engine_args[@]}"
+  # Bash 3.2 on macOS treats an empty array as unset under nounset.
+  "$java_bin" -classpath "harness:$classpath" StucoreSubmissionJdbc "$script_dir/submission-jdbc-fixture.sql" ${engine_args[@]+"${engine_args[@]}"}
 )

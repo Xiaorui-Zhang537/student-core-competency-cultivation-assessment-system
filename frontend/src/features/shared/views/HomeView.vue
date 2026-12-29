@@ -516,7 +516,7 @@ const baseReviews = [
   { name: 'Chen', username: '@chen', mbti: 'ENTJ', tint: 'warning', bodyKey: 'layout.auth.reviews.r4' },
   { name: 'Liu', username: '@liu', mbti: 'INFJ', tint: 'secondary', bodyKey: 'layout.auth.reviews.r5' },
   { name: 'Zhao', username: '@zhao', mbti: 'ISTJ', tint: 'accent', bodyKey: 'layout.auth.reviews.r6' }
-]
+] as const
 const homeMarqueeAll = computed(() => baseReviews.map((r, idx) => ({
   ...r,
   img: avatars.length ? avatars[idx % avatars.length] : '/brand/logo.png',

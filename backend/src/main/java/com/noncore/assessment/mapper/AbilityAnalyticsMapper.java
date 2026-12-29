@@ -106,5 +106,8 @@ public interface AbilityAnalyticsMapper {
     List<Map<String, Object>> selectClassAbilitySnapshot(
             @Param("courseId") Long courseId
     );
-}
 
+    List<Map<String, Object>> selectProfileRows(@Param("courseId") Long courseId,
+        @Param("start") java.time.LocalDateTime start, @Param("end") java.time.LocalDateTime end,
+        @Param("assignmentIds") List<Long> assignments);
+}

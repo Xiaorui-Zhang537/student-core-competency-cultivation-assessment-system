@@ -130,6 +130,9 @@ export const api = {
   post: <T>(url: string, data?: any, config?: any): Promise<T> =>
     apiClient.post(url, data, config),
 
+  patch: <T>(url: string, data?: any, config?: any): Promise<T> =>
+    apiClient.patch(url, data, config),
+
   put: <T>(url: string, data?: any, config?: any): Promise<T> =>
     apiClient.put(url, data, config),
 

@@ -18,6 +18,12 @@ import java.util.Map;
  * @since 2024-12-28
  */
 public interface GradeService {
+    void requireGradeContext(Long assignmentId, Long teacherId, Long studentId, Long submissionId);
+    void requireTeacherCourse(Long teacherId, Long courseId);
+    List<Grade> getScopedGrades(Long studentId, Long teacherId, boolean publishedOnly, Long gradeId, Long assignmentId);
+    PageResult<GradeListItem> getScopedGradePage(Long studentId, Integer page, Integer size, Long courseId,
+                                                Long teacherId, boolean publishedOnly);
+
 
     /**
      * 创建成绩记录
@@ -206,7 +212,10 @@ public interface GradeService {
      * @param format 导出格式（excel, csv）
      * @return 导出文件信息
      */
-    Map<String, Object> exportGrades(Long courseId, Long assignmentId, String format);
+    default Map<String, Object> exportGrades(Long courseId, Long assignmentId, String format) {
+        return exportGrades(courseId, assignmentId, null, format);
+    }
+    Map<String, Object> exportGrades(Long courseId, Long assignmentId, Long studentId, String format);
 
     /**
      * 获取成绩趋势数据

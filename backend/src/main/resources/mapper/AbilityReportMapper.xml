@@ -117,6 +117,41 @@
         ORDER BY r.created_at DESC, r.id DESC
     </select>
 
+    <resultMap id="ProfileReportPayloadMap" type="com.noncore.assessment.mapper.AbilityReportMapper$ProfileReportPayload">
+        <constructor>
+            <idArg column="id" javaType="java.lang.Long"/>
+            <arg column="dimension_scores" javaType="java.lang.String"/>
+            <arg column="trends_analysis" javaType="java.lang.String"/>
+            <arg column="student_id" javaType="java.lang.Long"/>
+            <arg column="assignment_id" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <!-- 雷达聚合只需要维度 JSON；id 保留空 JSON 报告行的映射。 -->
+    <select id="selectReportsForRadar" resultMap="ProfileReportPayloadMap">
+        SELECT r.id, r.dimension_scores, r.trends_analysis, r.student_id, r.assignment_id
+        FROM ability_reports r
+        <where>
+            <if test="courseId != null">r.course_id = #{courseId}</if>
+            <if test="studentId != null">AND r.student_id = #{studentId}</if>
+            <if test="assignmentIds != null and assignmentIds.size > 0">
+                AND r.assignment_id IN
+                <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">
+                    #{id}
+                </foreach>
+            </if>
+            AND r.report_type = 'ai' AND r.is_published=1 AND r.assignment_id IS NOT NULL
+            AND EXISTS (SELECT 1 FROM grades g JOIN submissions s ON s.id=g.submission_id
+                WHERE g.assignment_id=r.assignment_id AND g.student_id=r.student_id AND g.submission_id=r.submission_id
+                AND g.status='published' AND g.deleted=0 AND s.status='graded'
+                AND s.student_id=r.student_id AND s.assignment_id=r.assignment_id
+                <if test="start != null">AND COALESCE(g.published_at,g.created_at) &gt;= #{start}</if>
+                <if test="end != null">AND COALESCE(g.published_at,g.created_at) &lt;= #{end}</if>
+                AND (s.submitted_at IS NULL OR r.created_at &gt;= s.submitted_at))
+        </where>
+        ORDER BY r.created_at DESC, r.id DESC
+    </select>
+
     <!-- 更新能力报告 -->
     <update id="updateReport" parameterType="com.noncore.assessment.entity.AbilityReport">
         UPDATE ability_reports
@@ -141,80 +176,51 @@
         WHERE id = #{id}
     </update>
 
-    <!-- 按作业/提交获取最新AI报告 -->
-    <select id="selectLatestReportByContext" resultMap="AbilityReportResultMap">
-        SELECT <include refid="abilityReportColumns"/>
-        FROM ability_reports r
-        WHERE r.student_id = #{studentId}
+    <!-- Students can see an AI draft only after the matching grade and report have both been released. -->
+    <sql id="studentVisible">
+        (r.report_type &lt;&gt; 'ai' OR (r.is_published=1 AND EXISTS (
+            SELECT 1 FROM grades g JOIN submissions s ON s.id=g.submission_id
+            WHERE g.deleted=0 AND g.status='published' AND s.status='graded'
+              AND g.student_id=r.student_id AND g.assignment_id=r.assignment_id AND s.id=r.submission_id
+              AND s.student_id=r.student_id AND s.assignment_id=r.assignment_id
+              AND (s.submitted_at IS NULL OR (s.submitted_at &lt;= r.created_at
+                  AND s.submitted_at &lt;= COALESCE(g.published_at, g.created_at)))
+        )))
+    </sql>
+
+    <select id="countTeacherContexts" resultType="int">
+        SELECT COUNT(*) FROM courses c
+        JOIN enrollments e ON e.course_id=c.id AND e.student_id=#{studentId} AND e.status IN ('active','completed')
+        <if test="assignmentId != null or submissionId != null">
+            JOIN assignments a ON a.course_id=c.id
+        </if>
         <if test="submissionId != null">
-            AND (
-                r.submission_id = #{submissionId}
-                OR (
-                    r.submission_id IS NULL
-                    AND r.assignment_id IN (
-                        SELECT s.assignment_id
-                        FROM submissions s
-                        WHERE s.id = #{submissionId}
-                    )
-                )
-                OR (
-                    r.submission_id IS NULL
-                    AND r.assignment_id IS NULL
-                    AND r.course_id IN (
-                        SELECT a.course_id
-                        FROM submissions s
-                        JOIN assignments a ON a.id = s.assignment_id
-                        WHERE s.id = #{submissionId}
-                    )
-                )
-            )
+            JOIN submissions s ON s.assignment_id=a.id AND s.student_id=e.student_id AND s.id=#{submissionId}
         </if>
-        <if test="submissionId == null and assignmentId != null">
-            AND (
-                r.assignment_id = #{assignmentId}
-                OR (
-                    r.assignment_id IS NULL
-                    AND r.submission_id IN (
-                        SELECT s.id
-                        FROM submissions s
-                        WHERE s.assignment_id = #{assignmentId}
-                    )
-                )
-                OR (
-                    r.assignment_id IS NULL
-                    AND r.course_id IN (
-                        SELECT a.course_id
-                        FROM assignments a
-                        WHERE a.id = #{assignmentId}
-                    )
-                )
-            )
+        WHERE c.teacher_id=#{teacherId}
+        <if test="courseId != null">AND c.id=#{courseId}</if>
+        <if test="assignmentId != null">AND a.id=#{assignmentId}</if>
+        <if test="courseId == null and assignmentId == null and submissionId == null">AND 1=0</if>
+    </select>
+
+    <select id="selectVisibleReport" resultMap="AbilityReportResultMap">
+        SELECT <include refid="abilityReportColumns"/> FROM ability_reports r
+        WHERE r.student_id=#{studentId} AND r.id=#{id} AND <include refid="studentVisible"/>
+    </select>
+
+    <select id="selectLatestReportByContext" resultMap="AbilityReportResultMap">
+        SELECT <include refid="abilityReportColumns"/> FROM ability_reports r
+        WHERE r.student_id=#{studentId} AND r.report_type='ai'
+        <if test="studentView == true">AND <include refid="studentVisible"/></if>
+        <if test="courseId != null">AND r.course_id=#{courseId}</if>
+        <if test="assignmentId != null">AND r.assignment_id=#{assignmentId}</if>
+        <if test="submissionId != null">
+            AND r.submission_id=#{submissionId}
+            AND EXISTS (SELECT 1 FROM submissions s WHERE s.id=r.submission_id
+                        AND s.student_id=r.student_id AND s.assignment_id=r.assignment_id
+                        AND (s.submitted_at IS NULL OR r.created_at &gt;= s.submitted_at))
         </if>
-        <if test="submissionId == null and assignmentId == null and courseId != null">
-            AND (
-                r.course_id = #{courseId}
-                OR (
-                    r.course_id IS NULL
-                    AND r.assignment_id IN (
-                        SELECT a.id
-                        FROM assignments a
-                        WHERE a.course_id = #{courseId}
-                    )
-                )
-                OR (
-                    r.course_id IS NULL
-                    AND r.assignment_id IS NULL
-                    AND r.submission_id IN (
-                        SELECT s.id
-                        FROM submissions s
-                        JOIN assignments a ON a.id = s.assignment_id
-                        WHERE a.course_id = #{courseId}
-                    )
-                )
-            )
-        </if>
-        AND r.report_type = 'ai'
-        ORDER BY r.created_at DESC
+        ORDER BY r.created_at DESC, r.id DESC
         LIMIT 1
     </select>
 
@@ -228,7 +234,7 @@
         SELECT <include refid="abilityReportColumns"/>
         FROM ability_reports r
         WHERE r.student_id = #{studentId}
-        ORDER BY r.report_period_end DESC
+        ORDER BY r.report_period_end DESC, r.id DESC
     </select>
 
     <!-- 分页查询能力报告 -->
@@ -239,8 +245,9 @@
             <if test="studentId != null">r.student_id = #{studentId}</if>
             <if test="reportType != null and reportType != ''">AND r.report_type = #{reportType}</if>
             <if test="isPublished != null">AND r.is_published = #{isPublished}</if>
+            AND <include refid="studentVisible"/>
         </where>
-        ORDER BY r.report_period_end DESC
+        ORDER BY r.report_period_end DESC, r.id DESC
         LIMIT #{offset}, #{size}
     </select>
 
@@ -252,6 +259,7 @@
             <if test="studentId != null">r.student_id = #{studentId}</if>
             <if test="reportType != null and reportType != ''">AND r.report_type = #{reportType}</if>
             <if test="isPublished != null">AND r.is_published = #{isPublished}</if>
+            AND <include refid="studentVisible"/>
         </where>
     </select>
 
@@ -316,7 +324,8 @@
         SELECT <include refid="abilityReportColumns"/>
         FROM ability_reports r
         WHERE r.student_id = #{studentId}
-        ORDER BY r.report_period_end DESC
+        AND <include refid="studentVisible"/>
+        ORDER BY r.report_period_end DESC, r.id DESC
         LIMIT 1
     </select>
 
@@ -335,7 +344,7 @@
       AND r.report_type = #{reportType}
       AND r.report_period_start &gt;= #{periodStart}
       AND r.report_period_end &lt;= #{periodEnd}
-    ORDER BY r.report_period_end DESC
+    ORDER BY r.report_period_end DESC, r.id DESC
   ]]>
     </select>
 

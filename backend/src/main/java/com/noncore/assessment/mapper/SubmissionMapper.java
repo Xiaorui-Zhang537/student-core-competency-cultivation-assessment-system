@@ -20,6 +20,9 @@ import java.util.Map;
  */
 @Mapper
 public interface SubmissionMapper {
+    Map<String, Object> selectOwnSubmissionGrade(@Param("submissionId") Long submissionId,
+                                                 @Param("studentId") Long studentId);
+
 
     /**
      * 插入提交记录
