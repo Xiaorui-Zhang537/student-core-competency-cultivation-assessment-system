@@ -645,12 +645,19 @@ const refreshMainAttachments = async () => {
   if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) return;
   releasePreviews();
   attachments.value = (files?.data || files || []) as any[];
-  for (const f of attachments.value) {
-    if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) break;
-    if (!isImageAttachment(f)) continue;
-    previews.set(f, { url: '', retried: false });
-    await loadPreview(f);
-  }
+  // 保留附件展示顺序，最多三个初始预览读取并发；慢图不阻塞其余图片。
+  const list = attachments.value;
+  let next = 0;
+  const isCurrent = () => !previewsClosed && version === previewListVersion && activePostId.value === postId;
+  const loadNext = async () => {
+    while (isCurrent() && next < list.length) {
+      const f = list[next++];
+      if (!isImageAttachment(f)) continue;
+      previews.set(f, { url: '', retried: false });
+      await loadPreview(f);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, list.length) }, loadNext));
 };
 
 // 选择表情回调（避免模板中隐式 any）
