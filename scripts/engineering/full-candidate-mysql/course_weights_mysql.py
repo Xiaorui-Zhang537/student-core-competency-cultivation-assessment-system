@@ -1,4 +1,4 @@
-"""Run the current main's explicit selected IT on a fresh owned MySQL only."""
+"""Run the combined candidate's explicit selected IT on a fresh owned MySQL only."""
 import argparse
 import os
 from pathlib import Path
@@ -13,7 +13,7 @@ import check
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--image", required=True)
-    parser.add_argument("--test", choices=("CourseWeightsMysqlIT", "RadarGradeMysqlIT", "RadarReportMysqlIT", "RadarAssessmentMysqlIT", "GradeIsolationMysqlIT", "RadarCsvMysqlIT"), default="CourseWeightsMysqlIT")
+    parser.add_argument("--test", choices=("CourseWeightsMysqlIT", "RadarGradeMysqlIT", "RadarReportMysqlIT", "RadarAssessmentMysqlIT", "GradeIsolationMysqlIT", "RadarCsvMysqlIT", "TeacherActivityCommunityMysqlIT"), default="CourseWeightsMysqlIT")
     parser.add_argument("--pom", required=True, type=Path)
     parser.add_argument("--maven-repo", required=True, type=Path)
     parser.add_argument("--java-home", required=True, type=Path)
@@ -46,7 +46,8 @@ def main():
             subprocess.run([maven, "-o", "-B", "-ntp", f"-Dmaven.repo.local={repo}",
                             "-f", str(pom), f"-Dtest={args.test}", "test"],
                            env=env, check=True, timeout=120)
-            print(f"PASS current-main {args.test} on fresh disposable MySQL")
+            source = "candidate" if args.test == "TeacherActivityCommunityMysqlIT" else "current-main"
+            print(f"PASS {source} {args.test} on fresh disposable MySQL")
         finally:
             db.close()
 
