@@ -20,6 +20,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Service
@@ -406,14 +407,14 @@ public class LessonServiceImpl implements LessonService {
 
     @Override
     public Long getTotalStudyMinutes(Long studentId, Long courseId) {
-        return Optional.ofNullable(lessonProgressMapper.calculateTotalStudyTime(studentId, courseId))
-                .map(Integer::longValue)
-                .orElse(0L);
+        int seconds = Optional.ofNullable(lessonProgressMapper.calculateTotalStudyTime(studentId, courseId)).orElse(0);
+        return TimeUnit.SECONDS.toMinutes(seconds);
     }
 
     @Override
     public Long getWeeklyStudyMinutes(Long studentId) {
-        return Optional.ofNullable(lessonProgressMapper.calculateWeeklyStudyTime(studentId)).orElse(0L);
+        long seconds = Optional.ofNullable(lessonProgressMapper.calculateWeeklyStudyTime(studentId)).orElse(0L);
+        return TimeUnit.SECONDS.toMinutes(seconds);
     }
 
     @Override
