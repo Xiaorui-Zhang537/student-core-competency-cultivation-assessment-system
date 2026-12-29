@@ -139,7 +139,7 @@
     </sql>
 
     <sql id="releasedReportSubmission">
-        <include refid="currentReportSubmission"/>
+        <include refid="com.noncore.assessment.mapper.AbilityReportMapper.currentReportSubmission"/>
         AND s.status='graded' AND g.status='published' AND g.deleted=0
         AND g.assignment_id=r.assignment_id AND g.student_id=r.student_id AND g.submission_id=r.submission_id
         AND (COALESCE(g.published_at,g.created_at) &gt; s.submitted_at
@@ -161,7 +161,7 @@
             </if>
             AND r.report_type = 'ai' AND r.is_published=1 AND r.assignment_id IS NOT NULL
             AND EXISTS (SELECT 1 FROM grades g JOIN submissions s ON s.id=g.submission_id
-                WHERE <include refid="releasedReportSubmission"/>
+                WHERE <include refid="com.noncore.assessment.mapper.AbilityReportMapper.releasedReportSubmission"/>
                 <if test="start != null">AND COALESCE(g.published_at,g.created_at) &gt;= #{start}</if>
                 <if test="end != null">AND COALESCE(g.published_at,g.created_at) &lt;= #{end}</if>
             )
@@ -197,7 +197,7 @@
     <sql id="studentVisible">
         (r.report_type &lt;&gt; 'ai' OR (r.is_published=1 AND EXISTS (
             SELECT 1 FROM grades g JOIN submissions s ON s.id=g.submission_id
-            WHERE <include refid="releasedReportSubmission"/>
+            WHERE <include refid="com.noncore.assessment.mapper.AbilityReportMapper.releasedReportSubmission"/>
         )))
     </sql>
 
@@ -231,7 +231,7 @@
         <if test="studentView != true">
             AND (r.submission_id IS NULL OR EXISTS (
                 SELECT 1 FROM submissions s WHERE s.id=r.submission_id
-                  AND <include refid="currentReportSubmission"/>
+                  AND <include refid="com.noncore.assessment.mapper.AbilityReportMapper.currentReportSubmission"/>
             ))
         </if>
         ORDER BY r.created_at DESC, r.id DESC
