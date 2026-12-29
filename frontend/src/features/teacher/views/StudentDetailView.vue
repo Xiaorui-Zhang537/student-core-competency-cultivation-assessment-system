@@ -200,7 +200,7 @@
           </div>
 
           <!-- 行为洞察（阶段二：AI解释与建议，不算分；学生7天仅一次，教师可重跑） -->
-          <div ref="reportInsightWrap" class="perf-section perf-section--medium">
+          <div class="perf-section perf-section--medium">
             <behavior-insight-section
               v-if="studentId"
               :student-id="String(studentId)"
@@ -213,7 +213,7 @@
           </div>
 
           <!-- 行为证据（阶段一：纯代码聚合，不调用AI，不算分） -->
-          <div ref="reportEvidenceWrap" class="perf-section perf-section--medium">
+          <div class="perf-section perf-section--medium">
           <behavior-evidence-section
             v-if="studentId"
             :student-id="String(studentId)"
@@ -227,7 +227,7 @@
           <!-- 风险预警/行动建议：改为完全从“洞察（AI）”读取（v2 结构化输出），不再展示规则容器 -->
           
           <!-- 成绩记录（重做为与“学生管理”一致的表格风格） -->
-          <div ref="reportGradesWrap" class="perf-section perf-section--large">
+          <div class="perf-section perf-section--large">
           <card padding="md" tint="secondary">
             <!-- 统计信息放在标题行右侧并右对齐 -->
             <div class="flex items-center justify-between gap-3 mb-4">
@@ -399,9 +399,6 @@ let behaviorEvidenceSummary: any = null
 
 // 导出报告（PDF）：洞察 + 行为证据 + 成绩记录
 const exportingReport = ref(false)
-const reportInsightWrap = ref<HTMLElement | null>(null)
-const reportEvidenceWrap = ref<HTMLElement | null>(null)
-const reportGradesWrap = ref<HTMLElement | null>(null)
 
 type Html2CanvasFn = (element: HTMLElement, options?: any) => Promise<HTMLCanvasElement>
 type JsPdfCtor = new (options?: any) => any
@@ -622,52 +619,8 @@ function safeFilename(input: string) {
     .slice(0, 80)
 }
 
-function cloneForExport(el: HTMLElement) {
-  const clone = el.cloneNode(true) as HTMLElement
-  // 移除按钮等交互元素（只保留展示内容）
-  clone.querySelectorAll('button').forEach(b => b.remove())
-  // 移除可能的 svg loading/spinner（避免导出时出现转圈）
-  clone.querySelectorAll('svg.animate-spin').forEach(s => s.remove())
-  return clone
-}
-
-function buildGradesTableForExport(allGrades: any[]) {
-  const wrap = document.createElement('div')
-  wrap.className = 'rounded-xl overflow-hidden border border-gray-200/40'
-  wrap.innerHTML = `
-    <table class="min-w-full divide-y divide-white/10">
-      <thead class="bg-white/5 backdrop-blur-sm">
-        <tr>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide min-w-[220px]">${String(t('teacher.studentDetail.table.assignment'))}</th>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide min-w-[180px]">${String(t('teacher.studentDetail.table.course'))}</th>
-          <th class="px-4 py-3 text-center text-xs font-semibold tracking-wide whitespace-nowrap w-20">${String(t('teacher.studentDetail.table.score'))}</th>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide min-w-[120px]">${String(t('teacher.studentDetail.table.teacher'))}</th>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide whitespace-nowrap min-w-[120px]">${String(t('teacher.studentDetail.table.date'))}</th>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide whitespace-nowrap w-24">${String(t('teacher.studentDetail.table.status'))}</th>
-        </tr>
-      </thead>
-      <tbody class="bg-transparent divide-y divide-white/10">
-        ${(allGrades || []).map((g: any) => `
-          <tr>
-            <td class="px-6 py-3 text-center"><div class="text-sm font-medium truncate">${String(g.assignmentTitle || '')}</div></td>
-            <td class="px-6 py-3 text-center"><div class="text-sm truncate">${String(g.courseTitle || '')}</div></td>
-            <td class="px-4 py-3 text-center"><span class="text-sm font-semibold">${String(g.score ?? '')}</span></td>
-            <td class="px-6 py-3 text-center"><div class="text-sm truncate">${String(g.teacherName || '')}</div></td>
-            <td class="px-6 py-3 text-center text-sm whitespace-nowrap">${String(formatDate(g.gradedAt) || '')}</td>
-            <td class="px-6 py-3 text-center">
-              <span class="text-xs px-2 py-1 rounded-full border border-white/20">${g.isPublished ? String(t('teacher.studentDetail.table.published')) : String(t('teacher.studentDetail.table.unpublished'))}</span>
-            </td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  `
-  return wrap
-}
-
-async function renderElementToCanvas(el: HTMLElement, opts?: { sanitizeThemeColors?: boolean }) {
+async function renderElementToCanvas(el: HTMLElement) {
   await ensureReportExportLibs()
-  const sanitizeThemeColors = opts?.sanitizeThemeColors !== false
   return await (html2canvasLoader as Html2CanvasFn)(el, {
     scale: 2,
     backgroundColor: '#ffffff',
@@ -677,62 +630,6 @@ async function renderElementToCanvas(el: HTMLElement, opts?: { sanitizeThemeColo
     scrollY: 0,
     windowWidth: el.scrollWidth || el.clientWidth,
     windowHeight: el.scrollHeight || el.clientHeight,
-    // 兼容：仅在“截取页面真实 DOM（带主题 CSS）”时才需要强行净化颜色函数
-    onclone: sanitizeThemeColors
-      ? (doc: Document) => {
-          try {
-            // 清理克隆 DOM 中可能包含 oklab/oklch/color-mix 的 inline style（html2canvas 不支持）
-            try {
-              const styled = doc.querySelectorAll('[style]')
-              styled.forEach((el) => {
-                const s = String((el as HTMLElement).getAttribute('style') || '')
-                if (/oklab|oklch|color-mix/i.test(s)) {
-                  ;(el as HTMLElement).removeAttribute('style')
-                }
-              })
-            } catch {}
-
-            // 覆盖主题色变量（项目里大量使用 oklch/oklab 定义变量，html2canvas 不支持）
-            try {
-              const root = doc.documentElement as any
-              const applyVars = (el: any) => {
-                if (!el || !el.style) return
-                el.style.setProperty('color-scheme', 'light')
-                el.style.setProperty('--color-base-100', '#ffffff')
-                el.style.setProperty('--color-base-content', '#111827')
-                el.style.setProperty('--color-primary', '#6366f1')
-                el.style.setProperty('--color-primary-content', '#111827')
-                el.style.setProperty('--color-secondary', '#a78bfa')
-                el.style.setProperty('--color-secondary-content', '#111827')
-                el.style.setProperty('--color-accent', '#22d3ee')
-                el.style.setProperty('--color-accent-content', '#111827')
-                el.style.setProperty('--color-neutral', '#e5e7eb')
-                el.style.setProperty('--color-neutral-content', '#111827')
-                el.style.setProperty('--color-info', '#0ea5e9')
-                el.style.setProperty('--color-info-content', '#0b1220')
-                el.style.setProperty('--color-success', '#10b981')
-                el.style.setProperty('--color-success-content', '#052e2b')
-                el.style.setProperty('--color-warning', '#f59e0b')
-                el.style.setProperty('--color-warning-content', '#1f1605')
-                el.style.setProperty('--color-error', '#ef4444')
-                el.style.setProperty('--color-error-content', '#1f0b0b')
-              }
-              applyVars(root)
-              applyVars(doc.body as any)
-            } catch {}
-
-            const style = doc.createElement('style')
-            style.setAttribute('data-export-style', 'true')
-            // 注意：这里不要再做“全黑白覆盖”，否则导出会变成黑白报告
-            style.textContent = `
-              :root, body { background: #ffffff !important; color: #111827 !important; }
-              canvas { display: none !important; }
-              * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-            `
-            doc.head.appendChild(style)
-          } catch {}
-        }
-      : undefined,
     // 避免把玻璃背景 canvas / 图表 canvas 捕获进来
     ignoreElements: (node: any) => {
       try {
@@ -1079,7 +976,7 @@ async function exportReportPdf() {
     const sections = Array.from(doc.querySelectorAll('.export-section')) as HTMLElement[]
     for (let i = 0; i < sections.length; i++) {
       const el = sections[i]
-      const canvas = await renderElementToCanvas(el, { sanitizeThemeColors: false })
+      const canvas = await renderElementToCanvas(el)
       if (!isCurrent()) return
       const imgH = (canvas.height * innerW) / canvas.width
 
