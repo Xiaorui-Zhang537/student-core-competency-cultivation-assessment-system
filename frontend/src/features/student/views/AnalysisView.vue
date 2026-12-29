@@ -429,6 +429,7 @@
 </template>
 
 <script setup lang="ts">
+import { projectScoreTrend } from '../utils/scoreTrend'
 import { ref, onMounted, computed, watch, onUnmounted, nextTick, defineAsyncComponent } from 'vue'
 import { studentApi } from '@/api/student.api'
 import { useI18n } from 'vue-i18n'
@@ -1296,26 +1297,7 @@ async function loadScoreTrend(version: number) {
     const unwrap = (r: any) => r?.data?.items?.items ?? r?.data?.items ?? r?.items ?? (Array.isArray(r) ? r : [])
     const list = unwrap(resp) as any[]
 
-    // 仅取已发布或有评分时间的记录
-    const filtered = (list || []).filter(g => g?.isPublished === true || g?.status === 'published' || !!g?.gradedAt)
-
-    // 每个作业仅保留最新一条成绩
-    const latestByAssignment = new Map<string, any>()
-    for (const g of filtered) {
-      const aid = String(g.assignmentId || g.assignment?.id || g.submissionId || '')
-      if (!aid) continue
-      const cur = latestByAssignment.get(aid)
-      const timeOf = (x: any) => new Date(x?.gradedAt || x?.updatedAt || x?.updated_at || x?.createdAt || 0).getTime()
-      if (!cur || timeOf(g) >= timeOf(cur)) latestByAssignment.set(aid, g)
-    }
-
-    const finals = Array.from(latestByAssignment.values())
-      .sort((a, b) => new Date(a?.gradedAt || a?.updatedAt || a?.updated_at || 0).getTime() - new Date(b?.gradedAt || b?.updatedAt || b?.updated_at || 0).getTime())
-
-    trends.value.score = finals.map(g => ({
-      x: String((g?.gradedAt || g?.updatedAt || g?.updated_at || '').toString().substring(0, 10)),
-      y: Number(g?.score ?? g?.percentage ?? 0) || 0
-    }))
+    trends.value.score = projectScoreTrend(list)
   } catch {
     if (version === courseSelectionVersion) trends.value.score = []
   }
