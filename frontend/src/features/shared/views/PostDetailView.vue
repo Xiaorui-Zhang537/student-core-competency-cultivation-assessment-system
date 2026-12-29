@@ -94,9 +94,9 @@
             >
               <img
                 v-if="isImageAttachment(f)"
-                :src="f._previewUrl || ''"
+                :src="f._previewUrl || undefined"
                 class="w-full h-32 object-cover glass-img-border"
-                @error="loadPreview(f)"
+                @error="loadPreview(f, true)"
               />
               <div class="p-3 flex items-center justify-between gap-3">
                 <div class="min-w-0">
@@ -459,6 +459,8 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  previewsClosed = true;
+  releasePreviews();
   currentPost.value = null;
   comments.value = [];
   attachments.value = [];
@@ -624,18 +626,30 @@ const isImageAttachment = (f: any) => {
   return mime.startsWith('image/') || ['png','jpg','jpeg','gif','webp','bmp'].includes(ext);
 };
 
-// 加载/刷新正文附件与预览
+// 只管理此详情页创建的 blob URL，不动下载链接或其他页面的预览。
+const previews = new Map<object, { url: string; retried: boolean }>();
+let previewListVersion = 0;
+let previewsClosed = false;
+const releasePreviews = () => {
+  for (const { url } of previews.values()) {
+    if (url) URL.revokeObjectURL(url);
+  }
+  previews.clear();
+};
+
 const refreshMainAttachments = async () => {
-  if (!currentPost.value) return;
-  if (!activePostId.value) return;
-  const files: any = await fileApi.getRelatedFiles('community_post', activePostId.value);
-  const list = (files?.data || files || []) as any[];
-  attachments.value = list;
-  // 为图片准备预览 URL（鉴权 blob）
+  const postId = activePostId.value;
+  if (previewsClosed || !currentPost.value || !postId) return;
+  const version = ++previewListVersion;
+  const files: any = await fileApi.getRelatedFiles('community_post', postId);
+  if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) return;
+  releasePreviews();
+  attachments.value = (files?.data || files || []) as any[];
   for (const f of attachments.value) {
-    if (isImageAttachment(f)) {
-      await loadPreview(f);
-    }
+    if (previewsClosed || version !== previewListVersion || activePostId.value !== postId) break;
+    if (!isImageAttachment(f)) continue;
+    previews.set(f, { url: '', retried: false });
+    await loadPreview(f);
   }
 };
 
@@ -644,12 +658,24 @@ const onEmojiSelect = (emoji: string) => {
   newComment.value = (newComment.value || '') + emoji
 }
 
-const loadPreview = async (f: any) => {
+const loadPreview = async (f: any, decodeFailed = false) => {
+  const state = previews.get(f);
+  if (!state) return;
+  if (decodeFailed) {
+    if (!state.url) return;
+    URL.revokeObjectURL(state.url);
+    state.url = '';
+    f._previewUrl = '';
+    if (state.retried) return;
+    state.retried = true;
+  }
   try {
     const blob = await fileApi.getPreview(f.id);
-    f._previewUrl = URL.createObjectURL(blob);
+    if (previews.get(f) !== state) return;
+    state.url = URL.createObjectURL(blob);
+    f._previewUrl = state.url;
   } catch (_) {
-    f._previewUrl = '';
+    if (previews.get(f) === state) f._previewUrl = '';
   }
 };
 
