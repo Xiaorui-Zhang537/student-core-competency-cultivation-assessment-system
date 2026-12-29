@@ -530,8 +530,7 @@ const getMyAvatar = (): string => {
   return (auth.user as any)?.avatar || ''
 }
 
-const formatTimeDivider = (ts: string) => {
-  const d = new Date(ts)
+const formatTimeDivider = (d: Date) => {
   if (isNaN(d.getTime())) return ''
   const now = new Date()
   const sameDay = d.toDateString() === now.toDateString()
@@ -544,18 +543,28 @@ const formatTimeDivider = (ts: string) => {
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${hm}`
 }
 
-const buildRenderedItems = (list: MessageItem[]): RenderItem[] => {
+// 加载和渲染各保留原有的稳定排序。不要把无效日期归到第一或最后：
+// 排序时它仍是 NaN，只有计算分隔条时才沿用 0 的回退。
+const sortDatedMessages = (list: MessageItem[]) => list.map(message => {
+  const date = new Date(message.createdAt)
+  return { message, date, ts: date.getTime() }
+}).sort((a, b) => a.ts - b.ts)
+
+// 头像、昵称等变化不改变时间顺序；消息追加、替换或原地修改日期仍会重新计算。
+const datedMessages = computed(() => sortDatedMessages(messages.value))
+const renderedItems = computed<RenderItem[]>(() => {
+  void peerAvatarMap.value
   const items: RenderItem[] = []
-  if (!list || list.length === 0) return items
-  const sorted = list.slice().sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-  const THRESHOLD = 5 * 60 * 1000 // 5分钟
-  let lastTs = 0
-  for (const m of sorted) {
-    const curTs = new Date(m.createdAt).getTime() || 0
-    if (lastTs === 0 || Math.abs(curTs - lastTs) > THRESHOLD || new Date(curTs).toDateString() !== new Date(lastTs).toDateString()) {
-      items.push({ type: 'time-divider', key: `t-${m.id}-${curTs}`, timeText: formatTimeDivider(m.createdAt) })
+  const threshold = 5 * 60 * 1000
+  const epoch = new Date(0)
+  let previous = epoch
+  for (const { message: m, date, ts } of datedMessages.value) {
+    const current = Number.isNaN(ts) ? epoch : date
+    const lastTs = previous.getTime()
+    if (lastTs === 0 || Math.abs(current.getTime() - lastTs) > threshold || current.toDateString() !== previous.toDateString()) {
+      items.push({ type: 'time-divider', key: `t-${m.id}-${current.getTime()}`, timeText: formatTimeDivider(date) })
     }
-    lastTs = curTs
+    previous = current
     items.push({
       type: 'message',
       data: {
@@ -566,9 +575,7 @@ const buildRenderedItems = (list: MessageItem[]): RenderItem[] => {
     })
   }
   return items
-}
-
-const renderedItems = computed<RenderItem[]>(() => { void peerAvatarMap.value; return buildRenderedItems(messages.value as MessageItem[]) })
+})
 const currentPeerAvatar = computed(() => {
   void peerAvatarMap.value
   if (!currentPeerId.value) return ''
@@ -762,7 +769,7 @@ const load = async (pick?: PeerPick) => {
     )
     // 合并：服务端 + 未确认的本地消息
     const merged = [...list, ...localPending]
-    messages.value = merged.sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    messages.value = sortDatedMessages(merged).map(row => row.message)
     total.value = res?.total || (res?.data?.total) || (messages.value as any[]).length
     // 预取附件元数据与图片预览 Blob
     try {
@@ -794,7 +801,7 @@ const load = async (pick?: PeerPick) => {
       }))
       if (list2.length > 0) {
         const localPending = (messages.value as any[]).filter((m: any) => String(m.id).startsWith('local-'))
-        messages.value = [...list2, ...localPending].sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+        messages.value = sortDatedMessages([...list2, ...localPending]).map(row => row.message)
       }
     } catch {}
   }
