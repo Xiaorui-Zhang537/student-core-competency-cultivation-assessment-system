@@ -289,6 +289,9 @@
                 </Button>
               </div>
 
+              <p v-if="articleOpenFailed" role="alert" class="mb-4 text-sm text-error">
+                {{ isZh ? '这篇文章暂时打不开，请点击文章重试。' : 'Could not open this article. Select it again to retry.' }}
+              </p>
               <!-- 文章卡片列表 -->
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <card
@@ -902,6 +905,7 @@ import GlassTextarea from '@/components/ui/inputs/GlassTextarea.vue'
 import { useI18n } from 'vue-i18n'
 const { t, locale } = useI18n()
 import { useHelpStore } from '@/stores/help'
+import { helpApi } from '@/api/help.api'
 import { useAuthStore } from '@/stores/auth'
 import type { HelpArticle } from '@/types/help'
 import { installCodeCopyHandler, renderMarkdown } from '@/shared/utils/markdownRenderer'
@@ -937,6 +941,8 @@ const isZh = computed(() => String(locale.value || '').toLowerCase().startsWith(
 
 // 状态
 const activeSection = ref('articles')
+let articleOpenVersion = 0
+const articleOpenFailed = ref(false)
 const searchQuery = ref('')
 const isSubmittingTicket = ref(false)
 const isReplyingTicket = ref(false)
@@ -1564,8 +1570,23 @@ function changeSort(s: 'latest' | 'hot') {
 }
 
 async function openArticle(slug: string) {
-  await helpStore.fetchArticle(slug, true)
-  activeSection.value = 'articleDetail'
+  const version = ++articleOpenVersion
+  articleOpenFailed.value = false
+  try {
+    const article = await helpApi.getArticle(slug, true)
+    if (version !== articleOpenVersion || activeSection.value !== 'articles') return
+    // An article removed since the list loaded can have a successful but empty response.
+    if (!article?.id || !article.slug) {
+      articleOpenFailed.value = true
+      return
+    }
+    helpStore.article = article
+    activeSection.value = 'articleDetail'
+  } catch {
+    if (version === articleOpenVersion && activeSection.value === 'articles') {
+      articleOpenFailed.value = true
+    }
+  }
 }
 
 async function voteArticle(helpful: boolean) {
@@ -1811,12 +1832,15 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  ++articleOpenVersion
   clearSearchTimer()
   helpStore.invalidateArticleSearch()
 })
 
 // 分区变化时写回到 URL，避免主题/语言切换导致重置
 watch(activeSection, (s) => {
+  ++articleOpenVersion
+  articleOpenFailed.value = false
   try {
     const q = { ...(route.query as any), section: s }
     router.replace({ query: q })
