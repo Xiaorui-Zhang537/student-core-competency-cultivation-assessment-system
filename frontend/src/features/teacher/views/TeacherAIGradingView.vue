@@ -129,7 +129,7 @@
       <!-- Picker Modal (GlassModal) -->
       <glass-modal v-if="modalOpen" :title="t('teacher.aiGrading.picker.title') as string" size="xl" heightVariant="normal" @close="modalOpen=false">
         <div class="picker-controls flex items-center gap-4 flex-wrap md:flex-nowrap mb-4">
-          <glass-popover-select :label="t('teacher.aiGrading.picker.assignment') || '作业选择'" :options="assignmentOptions" v-model="picker.assignmentId" size="sm" width="clamp(200px, 28vw, 320px)" :fullWidth="false" :truncate-label="false" :placeholder="(t('common.pleaseSelect') || '请选择') + (t('teacher.assignments.title') || '作业')" />
+          <glass-popover-select :label="t('teacher.aiGrading.picker.assignment') || '作业选择'" :options="assignmentOptions" :model-value="picker.assignmentId" @update:model-value="selectPickerAssignment" size="sm" width="clamp(200px, 28vw, 320px)" :fullWidth="false" :truncate-label="false" :placeholder="(t('common.pleaseSelect') || '请选择') + (t('teacher.assignments.title') || '作业')" />
           <glass-popover-select :label="t('teacher.aiGrading.picker.student') || '学生'" :options="picker.students" v-model="picker.studentId" size="sm" width="clamp(200px, 28vw, 320px)" :fullWidth="false" :truncate-label="false" :placeholder="(t('common.pleaseSelect') || '请选择') + (t('teacher.aiGrading.picker.student') || '学生')" />
         </div>
 
@@ -353,11 +353,18 @@ const picker = ref({
 })
 // 默认将弹窗选择器的课程与面包屑同步
 watch(courseId, (cid) => { if (cid) picker.value.courseId = String(cid) }, { immediate: true })
-const loadSubmissions = async () => {
-  if (!picker.value.assignmentId) return
+let submissionReadVersion = 0
+let currentSubmissionRead = Promise.resolve(false)
+function loadSubmissions() {
+  currentSubmissionRead = readSubmissions(picker.value.assignmentId, ++submissionReadVersion)
+  return currentSubmissionRead
+}
+async function readSubmissions(assignmentId: string, version: number) {
+  if (!assignmentId) return false
   try {
     const api = (await import('@/api/submission.api')).submissionApi
-    const resp: any = await api.getSubmissionsByAssignment(String(picker.value.assignmentId), { page: 1, size: 200 })
+    const resp: any = await api.getSubmissionsByAssignment(assignmentId, { page: 1, size: 200 })
+    if (version !== submissionReadVersion) return false
     const items = resp?.data?.items || resp?.data?.list || resp?.items || []
     picker.value.submissions = Array.isArray(items) ? items : []
     // derive students list (unique by studentId)
@@ -372,9 +379,11 @@ const loadSubmissions = async () => {
     }
     picker.value.students = students
   } catch {
+    if (version !== submissionReadVersion) return false
     picker.value.submissions = []
     picker.value.students = []
   }
+  return true
 }
 function selectAll() { /* legacy no-op in new modal */ }
 async function addSelected() {
@@ -638,10 +647,8 @@ onMounted(async () => {
     await loadAssignmentOptions()
 
     if (preAssignmentId) {
-      picker.value.assignmentId = preAssignmentId
-      // 直接加载该作业的提交列表
-      await loadSubmissions()
-      if (preStudentId) {
+      const current = await selectPickerAssignment(preAssignmentId)
+      if (current && picker.value.assignmentId === preAssignmentId && preStudentId) {
         picker.value.studentId = preStudentId
       }
     }
@@ -667,7 +674,7 @@ watch([courseId, courseOptions], async () => {
 
 async function loadAssignmentOptions() {
   assignmentOptions.value = []
-  picker.value.assignmentId = ''
+  void selectPickerAssignment('')
   try {
     const { assignmentApi } = await import('@/api/assignment.api')
     if (courseId.value) {
@@ -686,16 +693,20 @@ async function loadAssignmentOptions() {
 // 当页面级 courseId 变化时，刷新作业下拉
 watch(courseId, async () => { await loadAssignmentOptions() })
 
-// When assignment changes, reload submissions and reset student/preview
-watch(() => picker.value.assignmentId, async (aid) => {
+// 下拉选择和链接预选共用一次读取；手动刷新仍可重新请求同一作业。
+function selectPickerAssignment(value: string | number | boolean | null) {
+  const aid = String(value ?? '')
+  // 初始化期间若已手动选中同一作业，等现有读取完成再预选学生。
+  if (aid === picker.value.assignmentId) return currentSubmissionRead
+  picker.value.assignmentId = aid
   picker.value.studentId = ''
   picker.value.students = []
   picker.value.submissions = []
   picker.value.preview = { submission: null, text: '', files: [] }
   picker.value.useText = false
   picker.value.selectedFileIds = []
-  if (aid) await loadSubmissions()
-})
+  return loadSubmissions()
+}
 
 // When student changes, prepare preview (text + related files)
 watch(() => picker.value.studentId, async (sid) => {
@@ -708,10 +719,12 @@ watch(() => picker.value.studentId, async (sid) => {
     const subs = picker.value.submissions.filter(s => String(s?.studentId || s?.userId || '') === String(sid))
     if (!subs.length) return
     const latest = subs.sort((a: any, b: any) => new Date(String(b?.submittedAt || b?.createdAt || 0)).getTime() - new Date(String(a?.submittedAt || a?.createdAt || 0)).getTime())[0]
-    picker.value.preview.submission = latest
-    picker.value.preview.text = String(latest?.content || '').trim()
+    const preview = picker.value.preview
+    preview.submission = latest
+    preview.text = String(latest?.content || '').trim()
     try {
       const res: any = await fileApi.getRelatedFiles('submission', String(latest?.id))
+      if (picker.value.preview !== preview) return
       const list: any[] = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : [])
       picker.value.preview.files = list
       // default selection strategy
@@ -722,6 +735,7 @@ watch(() => picker.value.studentId, async (sid) => {
         picker.value.useText = true
       }
     } catch {
+      if (picker.value.preview !== preview) return
       // no files, fallback to text only if exists
       picker.value.preview.files = []
       if (picker.value.preview.text) picker.value.useText = true
