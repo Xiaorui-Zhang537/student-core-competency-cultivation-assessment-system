@@ -7,6 +7,7 @@ import com.noncore.assessment.mapper.LessonProgressMapper;
 import com.noncore.assessment.mapper.SubmissionMapper;
 import com.noncore.assessment.mapper.StudentAbilityMapper;
 import com.noncore.assessment.mapper.AssignmentMapper;
+import com.noncore.assessment.mapper.StudentAnalysisAssignmentMapper;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.entity.Assignment;
 import com.noncore.assessment.entity.Submission;
@@ -33,19 +34,22 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
     private final StudentAbilityMapper studentAbilityMapper; // reserved for radar dimensions
     private final AssignmentMapper assignmentMapper;
     private final CourseMapper courseMapper;
+    private final StudentAnalysisAssignmentMapper analysisAssignmentMapper;
 
     public StudentAnalysisServiceImpl(GradeMapper gradeMapper,
                                       LessonProgressMapper lessonProgressMapper,
                                       SubmissionMapper submissionMapper,
                                       StudentAbilityMapper studentAbilityMapper,
                                       AssignmentMapper assignmentMapper,
-                                      CourseMapper courseMapper) {
+                                      CourseMapper courseMapper,
+                                      StudentAnalysisAssignmentMapper analysisAssignmentMapper) {
         this.gradeMapper = gradeMapper;
         this.lessonProgressMapper = lessonProgressMapper;
         this.submissionMapper = submissionMapper;
         this.studentAbilityMapper = studentAbilityMapper;
         this.assignmentMapper = assignmentMapper;
         this.courseMapper = courseMapper;
+        this.analysisAssignmentMapper = analysisAssignmentMapper;
     }
 
     @Override
@@ -144,6 +148,16 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
     }
 
     private List<Assignment> loadStudentAssignments(Long studentId) {
+        try {
+            List<Assignment> rows = analysisAssignmentMapper.selectForStudent(studentId);
+            return rows == null ? List.of() : rows;
+        } catch (Exception ignored) {
+            // 兼容部分课程读取失败时已累计的数据；正常路径只查询一次。
+            return loadStudentAssignmentsByCourse(studentId);
+        }
+    }
+
+    private List<Assignment> loadStudentAssignmentsByCourse(Long studentId) {
         List<Assignment> allAssignments = new ArrayList<>();
         try {
             List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);
