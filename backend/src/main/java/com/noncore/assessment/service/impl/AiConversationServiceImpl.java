@@ -27,6 +27,8 @@ import java.util.Set;
 @Transactional
 public class AiConversationServiceImpl implements AiConversationService {
 
+    private static final int MESSAGE_PAGE_LIMIT = 100;
+
     private final AiConversationMapper conversationMapper;
     private final AiMessageMapper messageMapper;
     private final FileStorageService fileStorageService;
@@ -58,6 +60,14 @@ public class AiConversationServiceImpl implements AiConversationService {
         List<AiConversation> list = conversationMapper.listByUser(userId, q, pinned, archived);
         PageInfo<AiConversation> pi = new PageInfo<>(list);
         return PageResult.of(pi.getList(), pi.getPageNum(), pi.getPageSize(), pi.getTotal(), pi.getPages());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AiConversation findFirstConversationForActivity(Long userId) {
+        PageHelper.startPage(1, 1, false);
+        List<AiConversation> rows = conversationMapper.listByUser(userId, null, null, null);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     @Override
@@ -103,14 +113,24 @@ public class AiConversationServiceImpl implements AiConversationService {
     @Override
     @Transactional(readOnly = true)
     public PageResult<AiMessage> listMessages(Long userId, Long conversationId, Integer page, Integer size) {
-        getConversation(userId, conversationId); // 所有权校验
-        int sz = size == null ? 100 : Math.min(100, size);
+        int sz = size == null ? MESSAGE_PAGE_LIMIT : Math.min(MESSAGE_PAGE_LIMIT, size);
         int pg = page == null ? 1 : page;
         int offset = (pg - 1) * sz;
-        List<AiMessage> list = messageMapper.listByConversation(conversationId, offset, sz);
+        List<AiMessage> list = readMessageWindow(userId, conversationId, offset, sz);
         long total = messageMapper.countByConversation(conversationId);
         int pages = (int) Math.ceil(total / (double) sz);
         return PageResult.of(list, pg, sz, total, pages);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<AiMessage> listFirstMessagesForActivity(Long userId, Long conversationId) {
+        return readMessageWindow(userId, conversationId, 0, MESSAGE_PAGE_LIMIT);
+    }
+
+    private List<AiMessage> readMessageWindow(Long userId, Long conversationId, int offset, int size) {
+        getConversation(userId, conversationId); // 与普通列表相同的所有权校验及既有模型名规范化
+        return messageMapper.listByConversation(conversationId, offset, size);
     }
 
     @Override

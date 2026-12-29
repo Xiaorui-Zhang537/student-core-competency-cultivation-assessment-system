@@ -222,21 +222,28 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             }
         }
 
-        List<CourseStudentBasicItem> items = new ArrayList<>();
+        int p = (page == null || page < 1) ? 1 : page;
+        int s = (size == null || size < 1) ? 10000 : size;
+        long offset = (long) (p - 1) * s;
+        long matched = 0;
+        String kw = keyword == null || keyword.trim().isEmpty() ? null : keyword.toLowerCase();
+        List<CourseStudentBasicItem> paged = new ArrayList<>();
         for (Enrollment enrollment : enrollments) {
             Long sid = enrollment.getStudentId();
             CourseRosterUser u = userById.get(sid);
             if (u == null) continue;
-            if (keyword != null && !keyword.trim().isEmpty()) {
+            if (kw != null) {
                 String name = u.nickname() != null ? u.nickname() : u.username();
                 String no = u.studentNo();
-                String kw = keyword.toLowerCase();
                 String nm = name == null ? "" : name.toLowerCase();
                 String sno = no == null ? "" : no.toLowerCase();
                 if (!nm.contains(kw) && !sno.contains(kw)) {
                     continue;
                 }
             }
+            // 所有匹配行都计入总数，只有本页构造展示数据；保留选课原始顺序。
+            long index = matched++;
+            if (index < offset || paged.size() >= s) continue;
             Double progress = firstEnrollmentByStudentId.get(sid).getProgress();
             String displayName;
             boolean hasCnName = (u.lastName() != null && !u.lastName().isBlank()) || (u.firstName() != null && !u.firstName().isBlank());
@@ -248,7 +255,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             } else {
                 displayName = u.username();
             }
-            items.add(CourseStudentBasicItem.builder()
+            paged.add(CourseStudentBasicItem.builder()
                     .studentId(sid)
                     .studentName(displayName)
                     .firstName(u.firstName())
@@ -263,18 +270,12 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                     .build());
         }
 
-        // 简单分页
-        int p = (page == null || page < 1) ? 1 : page;
-        int s = (size == null || size < 1) ? 10000 : size;
-        int from = (p - 1) * s;
-        int to = Math.min(from + s, items.size());
-        List<CourseStudentBasicItem> paged = from >= items.size() ? java.util.Collections.emptyList() : items.subList(from, to);
         fillRosterAverageGrades(courseId, paged);
 
         return CourseStudentBasicResponse.builder()
                 .courseId(course.id())
                 .courseTitle(course.title())
-                .total((long) items.size())
+                .total(matched)
                 .page(p)
                 .size(s)
                 .items(paged)
@@ -417,18 +418,17 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         } catch (Exception ignore) {}
         // AI 对话：按学生ID读取其最近对话与消息（教师端已做课程交集校验）
         try {
-            var convs = aiConversationService.listConversations(studentId, null, null, null, 1, 1);
-            if (convs != null && convs.getItems() != null && !convs.getItems().isEmpty()) {
-                var c = convs.getItems().get(0);
+            var c = aiConversationService.findFirstConversationForActivity(studentId);
+            if (c != null) {
                 String title = c.getTitle();
                 java.util.Date occurredAt = c.getLastMessageAt() == null ? null : java.util.Date.from(c.getLastMessageAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
-                // 尝试拿到最近一次 user 提问内容片段
+                // 保留原消息第一页（最多 100 条）及其逆序查找逻辑
                 try {
-                    var msgs = aiConversationService.listMessages(studentId, c.getId(), 1, 100);
-                    if (msgs != null && msgs.getItems() != null && !msgs.getItems().isEmpty()) {
+                    var msgs = aiConversationService.listFirstMessagesForActivity(studentId, c.getId());
+                    if (msgs != null && !msgs.isEmpty()) {
                         String lastUser = null;
-                        for (int i = msgs.getItems().size() - 1; i >= 0; i--) {
-                            var m = msgs.getItems().get(i);
+                        for (int i = msgs.size() - 1; i >= 0; i--) {
+                            var m = msgs.get(i);
                             if (m != null && "user".equalsIgnoreCase(m.getRole()) && m.getContent() != null && !m.getContent().isBlank()) {
                                 lastUser = m.getContent().trim();
                                 break;
