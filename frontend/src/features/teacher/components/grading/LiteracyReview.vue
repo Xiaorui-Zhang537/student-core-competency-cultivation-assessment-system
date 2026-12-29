@@ -10,7 +10,8 @@
       <button type="button" :disabled="busy || !model || dirty" class="my-2 underline disabled:opacity-50" @click="preview">
         {{ tr('生成 AI 建议（另计一次调用）','Suggest scores (one additional call)') }}
       </button>
-      <p class="text-xs">{{ model || '—' }} · {{ thinking ? tr('深度思考','Thinking') : tr('普通模式','Standard') }} {{ cost }}</p>
+      <p v-if="cost" class="text-xs">{{ tr('本次建议','This suggestion') }} · {{ cost }}</p>
+      <p v-else class="text-xs">{{ model || '—' }} · {{ thinking ? tr('深度思考','Thinking') : tr('普通模式','Standard') }}</p>
       <p class="my-2 text-xs">{{ tr('0 有明确错误证据 · 1 识别但处理不当 · 2 基本完成 · 3 有据取舍 · 4 核验并说明局限', '0 demonstrated error · 1 flawed action · 2 basic action · 3 justified decision · 4 verified with limits') }}</p>
       <fieldset v-for="(item,index) in items" :key="item.code" class="my-3 space-y-2" :disabled="busy" @input="dirty = true" @change="dirty = true">
         <legend class="font-medium">{{ item.code }} · {{ names[index] }}</legend>
@@ -44,7 +45,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from '@/api/config'
 
@@ -61,20 +62,30 @@ const statuses = computed(() => ({
 }))
 type Item = { code: string; status: string; score: number | null; quote: string; reference: string; rationale: string; nextStep: string }
 const items = ref<Item[]>([])
-const path = '/ability/teacher/literacy/' + props.submissionId
+const path = () => '/ability/teacher/literacy/' + props.submissionId
 const busy = ref(false), loaded = ref(false), dirty = ref(false)
 const message = ref(''), cost = ref('')
 let revision: { digest: string; revision: number; version: number }
 function open(event: Event) {
   if ((event.target as HTMLDetailsElement).open && !loaded.value) void load()
 }
-async function run(action: () => Promise<void>) {
+// An old request may finish after a different revision has already started loading.
+let generation = 0
+onBeforeUnmount(() => { generation++ })
+async function run(action: (current: () => boolean) => Promise<void>) {
   if (busy.value) return
+  const started = generation
+  const current = () => started === generation
   busy.value = true
   message.value = tr('处理中…','Working…')
-  try { await action() } catch (error: any) {
+  try {
+    await action(current)
+  } catch (error: any) {
+    if (!current()) return
     message.value = error?.message || tr('请核对引文、等级及提交版本。','Check the quotes, scores and submission version.')
-  } finally { busy.value = false }
+  } finally {
+    if (current()) busy.value = false
+  }
 }
 function populate(data: any) {
   revision = { digest: data.digest, revision: data.revision, version: data.version }
@@ -85,14 +96,18 @@ function populate(data: any) {
   loaded.value = true
 }
 const staleMessage = () => tr('学生已更新提交，请刷新作业后再复核。','The submission changed. Reload the assignment before reviewing.')
-watch(() => [props.source, props.submissionCount], () => {
+watch(() => [props.submissionId, props.source, props.submissionCount], () => {
+  generation++
+  busy.value = false
+  dirty.value = false
   loaded.value = false
   items.value = []
   cost.value = ''
   message.value = staleMessage()
-})
-const load = () => run(async () => {
-  const res: any = await api.get(path)
+}, { flush: 'sync' })
+const load = () => run(async current => {
+  const res: any = await api.get(path())
+  if (!current()) return
   const data = res?.data ?? res
   if (data.source !== props.source ||
       (props.submissionCount != null && data.revision !== Number(props.submissionCount))) {
@@ -101,21 +116,28 @@ const load = () => run(async () => {
   populate(data)
   message.value = revision.version ? tr('已确认','Confirmed') : tr('未测','Not assessed')
 })
-const preview = () => run(async () => {
-  const currentSource = props.source
-  const res: any = await api.post(path + '/preview', { digest: revision.digest, revision: revision.revision,
-    model: props.model, thinking: props.thinking }, { timeout: 360000 })
+const preview = () => run(async current => {
+  if (!loaded.value || dirty.value || !props.model) return
+  const { model, thinking } = props
+  const res: any = await api.post(path() + '/preview', { digest: revision.digest, revision: revision.revision,
+    model, thinking }, { timeout: 360000 })
+  if (!current()) return
   const data = res?.data ?? res
-  if (!loaded.value || currentSource !== props.source) throw new Error(staleMessage())
+  const usage = data.usage
+  if (usage?.modelId !== model || usage.thinkingRequested !== thinking) {
+    throw new Error(tr('建议的模型或推理模式与请求不符，未采用。','Model or thinking mode mismatch. Suggestion discarded.'))
+  }
+  const estimate = usage.complete && Number.isFinite(usage.estimatedCny)
+    ? '≈ ¥' + usage.estimatedCny.toFixed(6) : tr('待核账','Cost pending')
+  cost.value = [model, thinking ? tr('深度思考','Thinking') : tr('普通模式','Standard'), estimate].join(' · ')
   items.value = data.items
-  cost.value = data.usage?.complete ? '≈ ¥' + Number(data.usage.estimatedCny).toFixed(6) : tr('待核账','Cost pending')
   dirty.value = true
   message.value = tr('建议未入分，请逐项核实。','Draft only. Verify each item.')
 })
-const save = () => run(async () => {
-  const currentSource = props.source
-  const res: any = await api.put(path, { ...revision, items: items.value })
-  if (!loaded.value || currentSource !== props.source) throw new Error(staleMessage())
+const save = () => run(async current => {
+  if (!loaded.value || !dirty.value) return
+  const res: any = await api.put(path(), { ...revision, items: items.value })
+  if (!current()) return
   populate(res?.data ?? res)
   message.value = tr('复核已保存。成绩发布后，符合条件的证据参与课程汇总。','Saved. Eligible evidence counts after grade publication.')
 })
