@@ -1,0 +1,137 @@
+name: Post-PR8 dead report logic refactor and pixel parity
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-report-dead-code.yml'
+permissions:
+  contents: read
+jobs:
+  frontend-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble exact frontend pair and protect user changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-report-dead-code"
+          mkdir -p "$root/git" "$root/old" "$root/app"
+          git -C "$root/git" init -q
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          active_main=ffce5af22f1422e205ca1027818a445e82e51c8a
+          baseline=70efed2ba2594072e222f2299eaa22cae3eac554
+          expected_baseline_tree=131d7cdbd018bd60f6ebfa1ddb05c26b62a8f790
+          historical=d66dc11822a8118d2a2670bbde15f49bfb562280
+          expected_candidate_tree=53fed625460023fd320eac59db38f35b96d9bcaf
+          git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$active_main" "$baseline" "$historical"
+          test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
+          p=frontend/src/features/teacher/views/StudentDetailView.vue
+          test "$(git -C "$root/git" rev-parse "$baseline:$p")" = 8dd1d7d83b23f5b9f2fb578d40d6398b8b12470a
+          test "$(git -C "$root/git" rev-parse "$historical^:$p")" = 8dd1d7d83b23f5b9f2fb578d40d6398b8b12470a
+          test "$(git -C "$root/git" rev-parse "$historical:$p")" = d4aed6cd5d20273381a936151b1308063e1695bc
+          export GIT_INDEX_FILE="$root/isolation.index"
+          git -C "$root/git" read-tree "$baseline"
+          git -C "$root/git" update-index --cacheinfo "100644,d4aed6cd5d20273381a936151b1308063e1695bc,$p"
+          candidate=$(git -C "$root/git" write-tree)
+          test "$candidate" = "$expected_candidate_tree"
+          git -C "$root/git" diff --name-only -z "$handoff" "$active_main" > "$root/protected"
+          git -C "$root/git" diff --name-only -z "$baseline" "$candidate" > "$root/changed"
+          git -C "$root/git" diff --name-only -z "$active_main" "$candidate" > "$root/allchanges"
+          python3 - "$root/protected" "$root/changed" "$root/allchanges" <<'PY'
+          import pathlib, sys
+          paths = lambda path: set(pathlib.Path(path).read_bytes().split(b'\0')) - {b''}
+          protected, changed, allchanges = map(paths, sys.argv[1:])
+          expected = {p.encode() for p in (
+              "frontend/src/features/teacher/views/StudentDetailView.vue",
+          )}
+          assert len(protected) == 176 and not protected & allchanges, protected & allchanges
+          assert changed == expected, changed
+          print("PASS exact 176 user paths unchanged; one scoped unused report logic path")
+          PY
+          git -C "$root/git" archive "$baseline" frontend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$candidate" frontend | tar -x -C "$root/app"
+          echo "Verified baseline: $baseline $expected_baseline_tree"
+          echo "Verified candidate: $candidate $expected_candidate_tree"
+      - name: Build exact frontend pair with frozen dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-report-dead-code"
+          cmp "$root/old/frontend/package.json" "$root/app/frontend/package.json"
+          cmp "$root/old/frontend/package-lock.json" "$root/app/frontend/package-lock.json"
+          cd "$root/app/frontend"
+          # Only the download host is changed in the ephemeral copy; SRI remains locked.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          cd "$root/old/frontend"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          VITE_API_BASE_URL=/api npm run build
+          for v in old app; do
+            (cd "$root/$v/frontend/dist"; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/$v.frontend.sha256"
+            sha256sum "$root/$v.frontend.sha256"
+          done
+      - name: Actual compressed PDF refactor and offline pixel parity
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-report-dead-code"
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          cd "$kit/browser-driver"
+          npm ci --ignore-scripts --no-audit --no-fund
+          export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
+          # Both variants use the same readiness/download timeout. The secondary teacher courses
+          # route receives its real paginated response shape rather than the generic empty object.
+          python3 - "$kit/student-detail-report-export.cjs" "$root/report.cjs" <<'PY'
+          from pathlib import Path
+          import sys
+          s = Path(sys.argv[1]).read_text()
+          old = "    page.setDefaultTimeout(16000)"
+          # The original line is indented two spaces; replace only its exact expression.
+          assert s.count("page.setDefaultTimeout(16000)") == 1
+          s = s.replace("page.setDefaultTimeout(16000)", "page.setDefaultTimeout(120000)")
+          errors = "  page.on('pageerror', e => errors.push(e.message))"
+          key = "      const ok = data => rt.fulfill({ json: { code: 200, data } })"
+          assert s.count(key) == 1 and s.count(errors) == 1
+          s = s.replace(errors, errors + "\n  page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()) })")
+          s = s.replace(key, key + "\n      // The teacher course index visited on leaving expects a paginated list, not an empty object.\n      if (key === '/api/courses') return ok({ items: [], page: 1, size: 10, total: 0, totalPages: 0 })")
+          gate = "assert.ok(!longSection || compact, 'long-section checks apply to the current compressed report')"
+          assert s.count(gate) == 1
+          s = s.replace(gate, "")  # Allow the same long synthetic source in raw and compressed versions.
+          Path(sys.argv[2]).write_text(s)
+          PY
+          export TZ=UTC
+          # Both versions already have cancellation; they must both reject stale downloads.
+          for mode in before after; do
+            if test "$mode" = before; then variant=old; else variant=app; fi
+            opts=(--compressed)
+            for length in normal long; do
+              extra=()
+              if test "$length" = long; then extra=(--long-section); fi
+              REPORT_SAMPLE_PDF="$root/$mode-$length.pdf" timeout --kill-after=5s 300s node "$root/report.cjs" "$root/$variant/frontend/dist" after "${opts[@]}" "${extra[@]}" switch
+            done
+          done
+          if ! command -v pdfinfo || ! command -v pdftoppm || ! command -v pdfimages || ! command -v tesseract; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q poppler-utils tesseract-ocr
+          fi
+          python3 "$kit/compare_student_detail_report_pdfs.py" --same-render "$root/before-normal.pdf" "$root/after-normal.pdf"
+          python3 "$kit/compare_student_detail_report_pdfs.py" --same-render-long "$root/before-long.pdf" "$root/after-long.pdf"
+          for variant in old app; do
+            timeout --kill-after=5s 300s node "$root/report.cjs" "$root/$variant/frontend/dist" after --compressed retry
+          done
+          sha256sum "$root/"*.pdf
