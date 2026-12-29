@@ -8,6 +8,8 @@ import com.zaxxer.hikari.HikariDataSource;
 
 import com.noncore.assessment.dto.request.SubmissionRequest;
 import com.noncore.assessment.entity.Submission;
+import com.noncore.assessment.exception.BusinessException;
+import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.service.CourseService;
 import com.noncore.assessment.service.NotificationService;
@@ -319,6 +321,7 @@ class StucoreSubmissionJdbc {
                         Integer.class, assignmentId), size);
                 System.out.printf("PASS %d distinct students, up to 16 workers: stored rows and counters match%n", size);
             }
+            checkFirstWrites(harness, jdbc, workers);
             // 多个请求更新同一份已提交的作业，每个事务必须得到独立的版本号。
             var sameStudent = new ArrayList<java.util.concurrent.Callable<Submission>>();
             for (int n = 0; n < 16; n++) {
@@ -347,6 +350,94 @@ class StucoreSubmissionJdbc {
                     submissionService, harness.manager());
             StucoreSubmissionHttp.run(jdbc, submissionService, timings, harness.files(), gradeService);
         }
+    }
+
+    private static SubmissionServiceImpl afterEmptyRead(Harness harness, java.util.function.LongConsumer afterRead) {
+        var firstReads = (SubmissionMapper) Proxy.newProxyInstance(SubmissionMapper.class.getClassLoader(),
+                new Class<?>[]{SubmissionMapper.class}, (proxy, method, args) -> {
+                    Object result;
+                    try {
+                        result = method.invoke(harness.submissions(), args);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                    if ("selectByAssignmentAndStudent".equals(method.getName())) {
+                        eq(result, null);
+                        afterRead.accept((Long) args[1]);
+                    }
+                    return result;
+                });
+        return new SubmissionServiceImpl(firstReads, harness.assignmentMapper(), null, harness.grades(),
+                null, null, null);
+    }
+
+    private static void checkFirstWrites(Harness harness, JdbcTemplate jdbc,
+                                         java.util.concurrent.ExecutorService workers) throws Exception {
+        // 暂停第一次查询，确保每个事务确实都读到了空记录。其余操作执行原始 Mapper。
+        var tx = new TransactionTemplate(harness.manager());
+        long assignment = 5200;
+        jdbc.update("""
+                INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, assignment_type)
+                VALUES (?, 7, 9, 'Concurrent first writes', FALSE, 'published', 'normal')
+                """, assignment);
+        var barrier = new java.util.concurrent.CyclicBarrier(16);
+        var service = afterEmptyRead(harness, student -> {
+            try {
+                barrier.await(10, TimeUnit.SECONDS);
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
+        var jobs = new ArrayList<java.util.concurrent.Callable<Submission>>();
+        for (int n = 0; n < 16; n++) {
+            String body = "first answer " + n;
+            jobs.add(() -> {
+                try {
+                    return tx.execute(status -> service.submitAssignment(assignment, 1001L, request(body)));
+                } catch (BusinessException conflict) {
+                    eq(conflict.getCode(), ErrorCode.ASSIGNMENT_ALREADY_SUBMITTED.getCode());
+                    return null;
+                }
+            });
+        }
+        var accepted = new ArrayList<Submission>();
+        for (var future : workers.invokeAll(jobs, 45, TimeUnit.SECONDS)) {
+            var result = future.get();
+            if (result != null) accepted.add(result);
+        }
+        eq(accepted.size(), 1);
+        var stored = harness.submissions().selectByAssignmentAndStudent(assignment, 1001L);
+        eq(stored.getId(), accepted.get(0).getId());
+        eq(stored.getContent(), accepted.get(0).getContent());
+        eq(stored.getSubmissionCount(), 1);
+        checkCounts(jdbc, assignment, 1);
+        System.out.println("PASS 16 concurrent first submissions: one winner, 15 conflicts rolled back");
+
+        // 模拟首次读取后，另一事务先完成草稿或正式提交。独立事务提交后再恢复原请求。
+        var independent = new TransactionTemplate(harness.manager());
+        independent.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        var mixed = afterEmptyRead(harness, student -> independent.executeWithoutResult(status -> {
+            if (student == 1002L) harness.service().saveDraft(assignment, student, "autosave");
+            else harness.service().submitAssignment(assignment, student, request("final"));
+        }));
+        var promoted = tx.execute(status -> mixed.submitAssignment(assignment, 1002L, request("official")));
+        var readback = harness.submissions().selectByAssignmentAndStudent(assignment, 1002L);
+        eq(readback.getId(), promoted.getId());
+        eq(readback.getContent(), "official");
+        eq(readback.getSubmissionCount(), 1);
+        eq(readback.getStatus(), "submitted");
+        try {
+            tx.executeWithoutResult(status -> mixed.saveDraft(assignment, 1003L, "stale"));
+            throw new AssertionError("stale first draft accepted");
+        } catch (BusinessException conflict) {
+            eq(conflict.getCode(), ErrorCode.OPERATION_FAILED.getCode());
+        }
+        var kept = harness.submissions().selectByAssignmentAndStudent(assignment, 1003L);
+        eq(kept.getContent(), "final");
+        eq(kept.getStatus(), "submitted");
+        eq(kept.getSubmissionCount(), 1);
+        checkCounts(jdbc, assignment, 3);
+        System.out.println("PASS concurrent draft and first submission in both commit orders");
     }
 
     static void checkCounts(JdbcTemplate jdbc, long assignmentId, int expected) {
