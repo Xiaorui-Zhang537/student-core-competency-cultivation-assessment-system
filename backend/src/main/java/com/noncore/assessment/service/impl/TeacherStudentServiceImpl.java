@@ -382,9 +382,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         } catch (Exception ignore) {}
         // 社区发问/回答：取最近一条帖子与评论
         try {
-            var myPosts = communityService.getUserPosts(studentId, 1, 1);
-            if (myPosts != null && myPosts.getItems() != null && !myPosts.getItems().isEmpty()) {
-                var p = myPosts.getItems().get(0);
+            var p = communityService.getLatestPublishedUserPost(studentId);
+            if (p != null) {
                 java.util.Date created = p.getCreatedAt() == null ? null : java.util.Date.from(p.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
                 if (isWithinWindow(created, cutoff)) {
                     events.add(TeacherStudentActivityResponse.ActivityEventDto.builder()
@@ -398,9 +397,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                             .build());
                 }
             }
-            var myComments = communityService.getUserComments(studentId, 1, 1);
-            if (myComments != null && myComments.getItems() != null && !myComments.getItems().isEmpty()) {
-                var c = myComments.getItems().get(0);
+            var c = communityService.getLatestUserComment(studentId);
+            if (c != null) {
                 String snippet = c.getContent();
                 if (snippet != null && snippet.length() > 32) snippet = snippet.substring(0, 32);
                 java.util.Date created = c.getCreatedAt() == null ? null : java.util.Date.from(c.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant());

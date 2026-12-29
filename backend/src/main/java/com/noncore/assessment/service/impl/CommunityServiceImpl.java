@@ -384,13 +384,21 @@ public class CommunityServiceImpl implements CommunityService {
     @Override
     public PageResult<Post> getUserPosts(Long userId, int page, int size) {
         PageHelper.startPage(page, size);
-        Map<String, Object> params = new HashMap<>();
-        params.put("status", "published");
-
-        List<Post> posts = postMapper.selectByUserId(userId, params);
+        List<Post> posts = selectPublishedUserPosts(userId);
 
         PageInfo<Post> pageInfo = new PageInfo<>(posts);
         return PageResult.of(posts, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
+    }
+
+    @Override
+    public Post getLatestPublishedUserPost(Long userId) {
+        PageHelper.startPage(1, 1, false);
+        List<Post> rows = selectPublishedUserPosts(userId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private List<Post> selectPublishedUserPosts(Long userId) {
+        return postMapper.selectByUserId(userId, Map.of("status", "published"));
     }
 
     @Override
@@ -401,11 +409,20 @@ public class CommunityServiceImpl implements CommunityService {
     @Override
     public PageResult<PostComment> getUserComments(Long userId, int page, int size) {
         PageHelper.startPage(page, size);
-        Map<String, Object> params = new HashMap<>();
-        params.put("orderBy", "time");
-        List<PostComment> list = postCommentMapper.selectByUserId(userId, params);
+        List<PostComment> list = selectUserCommentsByTime(userId);
         PageInfo<PostComment> pi = new PageInfo<>(list);
         return PageResult.of(list, pi.getPageNum(), pi.getPageSize(), pi.getTotal(), pi.getPages());
+    }
+
+    @Override
+    public PostComment getLatestUserComment(Long userId) {
+        PageHelper.startPage(1, 1, false);
+        List<PostComment> rows = selectUserCommentsByTime(userId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private List<PostComment> selectUserCommentsByTime(Long userId) {
+        return postCommentMapper.selectByUserId(userId, Map.of("orderBy", "time"));
     }
 
     /**
