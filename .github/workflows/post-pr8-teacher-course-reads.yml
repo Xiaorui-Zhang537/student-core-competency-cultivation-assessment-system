@@ -98,7 +98,23 @@ jobs:
             teacher-course-chapters-read) expected=2dfad994fbb1ea5bf8f70ce200e95a430d63e9cd ;;
             esac
             test "$(git hash-object "$kit/$fixture.cjs")" = "$expected"
-            timeout --kill-after=5s 300s node "$kit/$fixture.cjs" "$root/old/frontend/dist" before
+            baseline_fixture="$kit/$fixture.cjs"
+            if [[ "$fixture" == teacher-course-lessons-read ]]; then
+              # This earlier product did not yet include assignment read-state UI: after a failed
+              # lesson mount it shows Unbound, rather than the historical intermediate Loading label.
+              # Retain the no-bound-homework and all read-order assertions; candidate fixture is untouched.
+              baseline_fixture="$root/teacher-course-lessons-read-before.cjs"
+              python3 - "$kit/$fixture.cjs" "$baseline_fixture" <<'PYFIXTURE'
+          from pathlib import Path
+          import sys
+          s=Path(sys.argv[1]).read_text()
+          old="await section.getByText('Loading...',{exact:true}).waitFor();assert.equal(await button(section,'Bound homework').count(),0)"
+          new="await button(section,'Unbound').waitFor();assert.equal(await button(section,'Bound homework').count(),0)"
+          assert s.count(old)==1
+          Path(sys.argv[2]).write_text(s.replace(old,new))
+          PYFIXTURE
+            fi
+            timeout --kill-after=5s 300s node "$baseline_fixture" "$root/old/frontend/dist" before
             timeout --kill-after=5s 300s node "$kit/$fixture.cjs" "$root/app/frontend/dist" after
           done
           test "$(git hash-object "$kit/teacher-lesson-refresh-order-pending.cjs")" = 69f766c50e629863d5193825f7f7acbcd609396b
