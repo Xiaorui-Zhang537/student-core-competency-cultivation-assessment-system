@@ -1329,6 +1329,9 @@ function openRecentEventLink(link: any) {
 
 onMounted(async () => {
     const sid = studentId.value || resolvedStudentId.value
+    const mountedPath = route.path
+    // 切换学生时布局会重挂载；旧详情的异步结果不得继续触发补查或写入。查询参数变化不算离开。
+    const isCurrent = () => detailViewActive && route.path === mountedPath && resolvedStudentId.value === sid
     if (!sid) {
         initialDataReady.value = true
         return
@@ -1341,6 +1344,7 @@ onMounted(async () => {
               courseId: courseContextId.value,
               eventLimit: 8
             })
+            if (!isCurrent()) return
             const data: any = (res as any)?.data?.data ?? (res as any)?.data ?? (res as any)
             detailData = data
             const student = data?.student || {}
@@ -1374,16 +1378,17 @@ onMounted(async () => {
             }))
           } else {
             const res = await teacherStudentApi.getStudentProfile(sid)
+            if (!isCurrent()) return
             const data: any = (res as any)?.data?.data ?? (res as any)?.data ?? (res as any)
             profile.value = {
               ...data,
               mbti: data?.mbti || data?.MBTI || data?.profile?.mbti || data?.profile?.MBTI || ''
             }
-            try { (window as any).__studentDetailProfile = { source: 'teacherStudentApi', raw: res, data: profile.value } } catch {}
           }
           if (!profile.value.mbti) {
             try {
               const ures: any = await userApi.getProfileById(String(sid))
+              if (!isCurrent()) return
               const udata: any = (ures?.data?.data) ?? (ures?.data) ?? ures
               if (udata) {
                 const resolvedMbti = udata?.mbti || udata?.MBTI || udata?.profile?.mbti || udata?.profile?.MBTI || ''
@@ -1402,6 +1407,7 @@ onMounted(async () => {
               }
             } catch {}
           }
+          if (!isCurrent()) return
           const resolvedName = pickStudentDisplayName(
             profile.value,
             detailData?.student,
@@ -1409,6 +1415,7 @@ onMounted(async () => {
           )
           if (resolvedName) studentName.value = resolvedName
         } catch {}
+        if (!isCurrent()) return
         // 并行拉取，减少首帧阻塞；失败不阻断其他任务
         // 无课程参数的教师详情需要课程列表的首项来确定雷达范围。其他读取保持并行。
         const radarNeedsCourseList = !isAdminView.value && !courseContextId.value
@@ -1418,9 +1425,11 @@ onMounted(async () => {
               if (isAdminView.value) {
                 // 管理员课程列表已由 admin student detail 聚合接口返回，这里不再做前端拼接查询。
               } else {
-                studentCourses.value = await teacherStudentApi.getStudentCourses(sid)
+                const courses = await teacherStudentApi.getStudentCourses(sid)
+                if (!isCurrent()) return
+                studentCourses.value = courses
                 // 已在下拉框选课时，onCourseChange 已发起该课程的读取。
-                if (radarNeedsCourseList && detailViewActive && studentId.value === sid && !selectedCourseId.value) {
+                if (radarNeedsCourseList && !selectedCourseId.value) {
                   void fetchAbilityRadar()
                 }
               }
@@ -1431,7 +1440,7 @@ onMounted(async () => {
           (async () => { try { await fetchPage(1) } catch {} })()
         ]
         await Promise.allSettled(tasks)
-        initialDataReady.value = true
+        if (isCurrent()) initialDataReady.value = true
     }
 });
 </script>
