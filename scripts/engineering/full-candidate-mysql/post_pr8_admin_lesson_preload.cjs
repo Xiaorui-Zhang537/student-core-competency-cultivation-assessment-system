@@ -43,9 +43,9 @@ async function main(){
       return record({items,total:mode==='empty'?0:201,page:1,size:1,totalPages:mode==='empty'?0:201},items.length)
      }
      if(k===lesson){
-      full++
-      if(!after && full===1){seen.open();if(delayed)await snapshot.wait}
-      const data=content&&(after||full===2)?rows.slice(0,2):mode==='empty'?[]:rows
+      const requestNumber=++full
+      if(!after && requestNumber===1){seen.open();if(delayed)await snapshot.wait}
+      const data=content&&(after||requestNumber===2)?rows.slice(0,2):mode==='empty'?[]:rows
       return record(mode==='legacy400'?{data}:data,data.length)
      }
      if(/\/teachers\/analytics\/course\/51$/.test(k))return ok({totalStudents:5,totalAssignments:3})
