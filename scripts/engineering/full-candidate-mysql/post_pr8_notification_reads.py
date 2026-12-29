@@ -1,5 +1,6 @@
 """Compare normal authenticated notification list and stats against isolated native MySQL databases."""
 import argparse
+import datetime
 import json
 from pathlib import Path
 import re
@@ -23,7 +24,9 @@ def observe(port, db, logfile, side):
     unread_id="countUnreadByRecipient"
     def get(label,route,token,expected):
         offset=logfile.stat().st_size
+        start=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         status,raw=journey.call(route,token)
+        end=datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         packet=json.loads(raw)
         assert status==packet["code"]==200,(side,label,status,packet["code"])
         with logfile.open("rb") as stream:
@@ -34,6 +37,20 @@ def observe(port, db, logfile, side):
             assert sql.upper().startswith("SELECT"), (name,sql)
             if name==page_id:
                 assert re.search(r"order by created_at desc\s+limit \?, \?",sql,re.I),sql
+        if route.startswith("/notifications/my"):
+            # Notification.getAgeInMinutes() is computed at serialization from
+            # the running JVM's clock, not stored in the row. Independently
+            # assert its minute range using the request interval, then remove
+            # ONLY this time-dependent scalar from cross-process equality.
+            # Retain and validate its related isNew() field as well.
+            for item in packet["data"]["items"]:
+                origin=datetime.datetime.fromisoformat(item["createdAt"])
+                lower=int((start-origin).total_seconds()/60)
+                upper=int((end-origin).total_seconds()/60)
+                age=item["ageInMinutes"]
+                assert type(age) is int and lower-1<=age<=upper+1, (side,label,item["id"],age,lower,upper)
+                assert item["new"] is (age<=30), (side,label,item["id"],item["new"],age)
+                del item["ageInMinutes"]
         stable[label]=(status,packet)
         print(f"PASS {side} {label}: {expected}")
         return packet["data"]
@@ -113,8 +130,27 @@ def main():
                     rows_by_version.append(observe(http, db, folder / "app.log", v))
             finally:
                 db.close()
-    assert rows_by_version[0] == rows_by_version[1], "Complete ordinary HTTP responses must match"
-    print("PASS 16 identical ordinary notification HTTP pairs: ten lists, six stats, cold/warm independent recipient cache, no notification row edits")
+    def differences(left,right,path=()):
+        if type(left)!=type(right):
+            yield (path,type(left).__name__,type(right).__name__)
+        elif isinstance(left,dict):
+            for key in sorted(left.keys()|right.keys()):
+                if key not in left or key not in right:
+                    yield (path+(key,), "present" if key in left else "missing", "present" if key in right else "missing")
+                else:
+                    yield from differences(left[key],right[key],path+(key,))
+        elif isinstance(left,(list,tuple)):
+            if len(left)!=len(right):
+                yield (path+("length",),len(left),len(right))
+            for i,(a,b) in enumerate(zip(left,right)):
+                yield from differences(a,b,path+(i,))
+        elif left!=right:
+            # Fixture data are entirely synthetic. Report a path and bounded
+            # values only; do not print authentication sessions, headers or logs.
+            yield (path,str(left)[:120],str(right)[:120])
+    mismatch=list(differences(*rows_by_version))
+    assert not mismatch, ("Stable response parity, with age independently validated",mismatch[:12])
+    print("PASS 16 equal stable ordinary notification HTTP pairs; every ageInMinutes/new value verified against wall time; ten lists, six stats, cold/warm independent recipient cache, no notification row edits")
 
 
 if __name__ == "__main__":
