@@ -13,7 +13,7 @@
           <!-- 顶部：全部已读 + 刷新（遵循仪表盘按钮主题样式） -->
           <Button size="sm" variant="primary"
             @click="handleMarkAllAsRead"
-            :disabled="loading || !hasUnread"
+            :disabled="loading || notificationsStore.bulkWritePending || !hasUnread"
             :title="t('notifications.actions.markAll') as string"
           >
             <check-icon class="w-4 h-4 mr-2" />
