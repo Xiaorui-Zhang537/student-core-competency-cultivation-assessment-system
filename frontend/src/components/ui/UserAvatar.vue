@@ -12,8 +12,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
-import { baseURL } from '@/api/config'
+import { computed, ref, watch } from 'vue'
 import { api } from '@/api/config'
 import { fileApi } from '@/api/file.api'
 
@@ -110,53 +109,44 @@ const finalSrc = computed(() => {
   return blobUrl.value || props.fallbackSrc || null
 })
 
-const tryLoadBlob = async () => {
+// 每次预览只持有自己的对象 URL；切换头像或卸载后不再采用此前的响应。
+watch(() => props.avatar, async (av, _, onCleanup) => {
+  let active = true
+  let ownedUrl: string | null = null
+  onCleanup(() => {
+    active = false
+    if (ownedUrl) URL.revokeObjectURL(ownedUrl)
+  })
+  blobUrl.value = null
+  hadError.value = false
+  if (!av || avatarKind.value === 'http') return
+
   try {
-    const av = props.avatar
-    if (!av) return
-    const s = String(av)
-    const isHttp = /^https?:\/\//i.test(s)
-    const isData = /^data:/i.test(s)
-    if (isHttp || isData) { blobUrl.value = null; hadError.value = false; return }
-    // 未登录时，不去请求受保护的 /files/*，避免控制台刷 401；直接走 fallback/slot
-    const token = (() => { try { return localStorage.getItem('token') } catch { return null } })()
+    const token = localStorage.getItem('token')
     if (!token) {
-      blobUrl.value = null
       hadError.value = true
       return
     }
-    // 受保护预览：优先根据文件ID走 /files/{id}/preview
+    const s = String(av)
     const id = s.startsWith('/') ? extractFileIdFromPath(s) : s
-    let resp: any = null
-    if (id && /^\d+$/.test(String(id))) {
-      // 用 fetch 版本（会把后端 JSON 错误解析成 message，而不是 Blob）
-      resp = await fileApi.getPreview(String(id))
+    let resp: Blob
+    if (id && /^\d+$/.test(id)) {
+      resp = await fileApi.getPreview(id)
     } else if (s.startsWith('/')) {
-      // 无法提取ID时：尝试直接用 axios 拉取该相对路径（仍带鉴权头）
       resp = await api.get(s, { responseType: 'blob' })
     } else {
-      // 非 http 且非路径，但也非纯数字，回退
-      blobUrl.value = null
       return
     }
-    if (blobUrl.value) {
-      try { URL.revokeObjectURL(blobUrl.value) } catch {}
-    }
-    const url = URL.createObjectURL(resp as Blob)
-    blobUrl.value = url
+    if (!active) return
+    ownedUrl = URL.createObjectURL(resp)
+    blobUrl.value = ownedUrl
     hadError.value = false
   } catch {
-    // 对于需要鉴权的头像，失败就直接走 fallback/slot，避免 <img> 重复请求刷屏
-    blobUrl.value = null
-    hadError.value = true
+    if (active) hadError.value = true
   }
-}
+}, { immediate: true })
 
 const onImgError = () => { hadError.value = true }
-
-onMounted(() => { tryLoadBlob() })
-watch(() => props.avatar, () => { tryLoadBlob() })
-onUnmounted(() => { if (blobUrl.value) { try { URL.revokeObjectURL(blobUrl.value) } catch {} } })
 </script>
 
 <style scoped></style>

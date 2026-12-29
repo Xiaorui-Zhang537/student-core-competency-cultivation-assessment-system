@@ -69,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch, CSSProperties, nextTick } from 'vue'
+import { ref, computed, watch, CSSProperties, nextTick } from 'vue'
 import Button from '@/components/ui/Button.vue'
 
 interface Option { label: string; value: string | number | boolean; disabled?: boolean }
@@ -186,15 +186,12 @@ function openMenu() {
   // set active index to current selected
   const i = props.options.findIndex(o => isSelected(o.value))
   activeIndex.value = i >= 0 ? i : 0
-  // attach scroll listeners to scrollable ancestors so popover follows within scrollable containers
-  attachScrollParents()
-  nextTick(() => computePos())
+  nextTick(() => { if (open.value) computePos() })
 }
 
 function closeMenu() {
   open.value = false
   emit('close')
-  detachScrollParents()
 }
 
 function toggle() {
@@ -233,21 +230,26 @@ function onDocClick(e: MouseEvent) {
   if (root && !root.contains(t)) closeMenu()
 }
 
-onMounted(() => {
+function onDocumentKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeMenu()
+}
+
+// Only an open menu needs global dismissal or position updates.
+watch(open, (isOpen, _, onCleanup) => {
+  if (!isOpen) return
   window.addEventListener('resize', onWindow, { passive: true })
   window.addEventListener('scroll', onWindow, { passive: true })
   document.addEventListener('click', onDocClick)
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu() })
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', onWindow)
-  window.removeEventListener('scroll', onWindow)
-  document.removeEventListener('click', onDocClick)
-  detachScrollParents()
-})
-
-watch(() => props.modelValue, () => { /* keep */ })
+  document.addEventListener('keydown', onDocumentKeydown)
+  attachScrollParents()
+  onCleanup(() => {
+    window.removeEventListener('resize', onWindow)
+    window.removeEventListener('scroll', onWindow)
+    document.removeEventListener('click', onDocClick)
+    document.removeEventListener('keydown', onDocumentKeydown)
+    detachScrollParents()
+  })
+}, { flush: 'sync' })
 
 function attachScrollParents() {
   detachScrollParents()
