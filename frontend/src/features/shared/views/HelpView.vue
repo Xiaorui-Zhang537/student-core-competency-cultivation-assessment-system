@@ -1455,14 +1455,16 @@ const escapeHtml = (value: string) => value
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+const highlightPatterns = computed(() =>
+  searchTerms.value.map(term => new RegExp(`(${escapeRegExp(escapeHtml(term))})`, 'ig'))
+)
+
 const highlightText = (value?: string | null) => {
   let output = escapeHtml(String(value || ''))
-  if (!searchTerms.value.length) return output
 
-  for (const term of searchTerms.value) {
-    const escapedTerm = escapeRegExp(escapeHtml(term))
+  for (const pattern of highlightPatterns.value) {
     output = output.replace(
-      new RegExp(`(${escapedTerm})`, 'ig'),
+      pattern,
       '<mark class="rounded-md px-1 py-0.5 bg-white/80 text-slate-800 ring-1 ring-white/45">$1</mark>'
     )
   }
