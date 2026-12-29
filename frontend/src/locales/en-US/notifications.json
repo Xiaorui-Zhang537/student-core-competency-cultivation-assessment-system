@@ -1,5 +1,6 @@
 {
   "notifications": {
+    "listLoadFailed": "Unable to load notifications.",
     "title": "Notifications",
     "subtitle": "View and manage system notifications",
     "actions": {

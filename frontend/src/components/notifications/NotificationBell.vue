@@ -173,7 +173,7 @@ const router = useRouter()
 const notificationsStore = useNotificationsStore()
 const {
   notifications,
-  loading,
+  listLoading: loading,
   unreadCount,
   hasUnread
 } = storeToRefs(notificationsStore)
