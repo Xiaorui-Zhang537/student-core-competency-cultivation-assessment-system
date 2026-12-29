@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=f461737a0b4c8ba7a8e1b9ceed76feadb57870a3
+          submission=dd4f1e370cdc180d733fdc6c2aac973f4826544a
           active_main=c8b54e6b55fb07bb81b5a442414df75c17635a89
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=274e8b42f99747ec6828cfe4f62b224adc15942b
-          expected_tree=8bb81f2b27d9b14a0e6c2cb5c5d6daf4d337e04d
+          expected_product_tree=897b3f06e7d6b58f22a2898937a774f88105acf6
+          expected_tree=3e92d6fb3e53bb0d2c85249764a6510d2e1f590f
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -87,7 +87,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = d8515c14497e8856ed19f86af21d8f280ee3707c
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = c61ce30472894f5c0739ca537cde991fb4e8189e
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
@@ -430,6 +430,9 @@ jobs:
             --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
             --image "$image_id" --pom "$root/app/backend/pom.xml" --test TeacherActivityCommunityMysqlIT \
+            --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
+          python3 "$root/verify/scripts/engineering/full-candidate-mysql/course_weights_mysql.py" \
+            --image "$image_id" --pom "$root/app/backend/pom.xml" --test TeacherActivityAiMysqlIT \
             --maven-repo "$RUNNER_TEMP/stucore-maven-repo" --java-home "$JAVA_HOME_17_X64"
 
           python3 "$root/verify/scripts/engineering/full-candidate-mysql/check.py" \
