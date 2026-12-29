@@ -228,9 +228,8 @@
     </select>
 
 <sql id="courseCompletionRateExpression">
-    IF(
-      COUNT(*) = 0, 0,
-      SUM(
+    CASE WHEN COUNT(*) = 0 THEN 0
+    ELSE SUM(
         CASE
           WHEN lp.completed = 1 THEN 1
           WHEN EXISTS (
@@ -247,7 +246,7 @@
           ELSE 0
         END
       ) * 100.0 / COUNT(*)
-    )
+    END
 </sql>
 
 <!-- 计算课程完成率 -->

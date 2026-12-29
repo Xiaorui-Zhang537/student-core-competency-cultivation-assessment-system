@@ -82,16 +82,16 @@
             <h3 class="font-bold text-lg line-clamp-1">{{ course.title }}</h3>
             <p class="text-xs text-gray-500 mb-2">{{ localizeCategory(course.category) }}</p>
             <p class="text-sm text-gray-600 dark:text-gray-300 line-clamp-2 min-h-[2.5rem] whitespace-pre-line">{{ course.description }}</p>
-            <div class="mt-4 flex justify-between items-center">
-              <div class="flex flex-wrap gap-1.5 items-center min-h-[1.5rem]">
-                <badge v-for="tag in toTagList(course)" :key="String(tag)" size="sm" :variant="tagVariant(String(tag))">
-                  {{ localizeTag(String(tag)) }}
+            <div data-course-footer class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2">
+              <div class="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 min-h-[1.5rem]">
+                <badge v-for="tag in toTagList(course)" :key="String(tag)" size="sm" :variant="tagVariant(String(tag))" class="min-w-0 max-w-full">
+                  <span class="truncate text-base-content" :title="localizeTag(String(tag))">{{ localizeTag(String(tag)) }}</span>
                 </badge>
                 <span v-if="toTagList(course).length===0" class="text-xs text-gray-400">{{ t('teacher.courses.card.none') }}</span>
               </div>
-              <div class="flex items-center">
-                <Button size="sm" variant="secondary" class="mr-2" icon="edit" @click.stop="openEditModal(course)">{{ t('teacher.courses.actions.edit') }}</Button>
-                <Button size="sm" variant="danger" icon="delete" @click.stop="handleDeleteCourse(String(course.id))">{{ t('teacher.courses.actions.delete') }}</Button>
+              <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+                <Button size="sm" variant="secondary" class="shrink-0 whitespace-nowrap" icon="edit" @click.stop="openEditModal(course)">{{ t('teacher.courses.actions.edit') }}</Button>
+                <Button size="sm" variant="danger" class="shrink-0 whitespace-nowrap" icon="delete" @click.stop="handleDeleteCourse(String(course.id))">{{ t('teacher.courses.actions.delete') }}</Button>
               </div>
             </div>
           </div>

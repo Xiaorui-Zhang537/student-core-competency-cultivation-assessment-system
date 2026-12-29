@@ -14,6 +14,10 @@ def schema():
     sql = re.sub('(?m)^--.*', '', sql)
     for statement in sql.split(';'):
         table = statement.strip()
+        # MySQL declares these separately. H2 needs the same keys for idempotent upserts.
+        if re.fullmatch(r'alter\s+table\s+\w+\s+add\s+constraint\s+\w+\s+unique\s*\([\w,\s]+\)', table, re.I):
+            yield table
+            continue
         if not re.match('create table', table, re.I):
             continue
         table = table[:table.rfind(')') + 1]
