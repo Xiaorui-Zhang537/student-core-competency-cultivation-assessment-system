@@ -129,10 +129,10 @@ const orangeRightEyeRef = ref<HTMLElement | null>(null)
 const yellowLeftEyeRef = ref<HTMLElement | null>(null)
 const yellowRightEyeRef = ref<HTMLElement | null>(null)
 
-let purpleBlinkTimer: ReturnType<typeof window.setTimeout> | null = null
-let purpleBlinkEndTimer: ReturnType<typeof window.setTimeout> | null = null
-let blackBlinkTimer: ReturnType<typeof window.setTimeout> | null = null
-let blackBlinkEndTimer: ReturnType<typeof window.setTimeout> | null = null
+let purpleBlinkTimer: number | null = null
+let purpleBlinkEndTimer: number | null = null
+let blackBlinkTimer: number | null = null
+let blackBlinkEndTimer: number | null = null
 let mouseRafId: number | null = null
 const clickTransitionCursor: Record<CharacterKey, number> = {
   purple: 0,
@@ -140,13 +140,13 @@ const clickTransitionCursor: Record<CharacterKey, number> = {
   orange: 0,
   yellow: 0,
 }
-const bounceTimers: Record<CharacterKey, ReturnType<typeof window.setTimeout> | null> = {
+const bounceTimers: Record<CharacterKey, number | null> = {
   purple: null,
   black: null,
   orange: null,
   yellow: null,
 }
-const expressionTimers: Record<CharacterKey, ReturnType<typeof window.setTimeout> | null> = {
+const expressionTimers: Record<CharacterKey, number | null> = {
   purple: null,
   black: null,
   orange: null,
@@ -162,7 +162,7 @@ const usernamePose = ref(0)
 const passwordPose = ref(0)
 const showPose = ref(0)
 
-function clearTimer(t: ReturnType<typeof window.setTimeout> | null) {
+function clearTimer(t: number | null) {
   if (t) window.clearTimeout(t)
 }
 

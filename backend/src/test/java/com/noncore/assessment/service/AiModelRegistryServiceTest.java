@@ -72,4 +72,24 @@ class AiModelRegistryServiceTest {
     void missingPolicyDoesNotOpenModelAccess() {
         assertFalse(registry.isVisibleFor(config.getDefaultModel(), "assistant", "student"));
     }
+
+    @Test
+    void gradingUsesTheVisibleTeacherCatalogAndNeverSubstitutesAChatModel() {
+        String id = "qwen/qwen3.7-plus";
+        var error = com.noncore.assessment.exception.BusinessException.class;
+        assertThrows(error, () -> registry.requireTeacherGradingModel(id));
+        jdbc.execute("create table ai_model_visibility (surface varchar(32), audience varchar(32), model_id varchar(128), visible boolean, default_model boolean)");
+        jdbc.update("insert into ai_model_visibility values ('grading','teacher',?,true,true)", id);
+        var catalog = new AiModelCatalogReader(jdbc, registry).read("grading", "teacher");
+        assertEquals(id, catalog.defaultModel());
+        assertEquals("qwen", catalog.models().get(0).provider());
+        assertTrue(catalog.models().get(0).capabilities().contains("thinking"));
+        assertEquals(id, registry.requireTeacherGradingModel(id));
+        assertFalse(registry.isVisibleFor(id, "assistant", "teacher"));
+        assertFalse(registry.isVisibleFor(id, "grading", "student"));
+        assertThrows(error, () -> registry.requireTeacherGradingModel("unknown"));
+        assertThrows(error, () -> registry.requireTeacherGradingModel("volc/doubao-seed-2.1-pro"));
+        jdbc.update("update ai_model_visibility set visible=false");
+        assertThrows(error, () -> registry.requireTeacherGradingModel(id));
+    }
 }

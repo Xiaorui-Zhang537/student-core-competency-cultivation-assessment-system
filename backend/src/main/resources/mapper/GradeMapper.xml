@@ -39,6 +39,50 @@
         created_at, updated_at, published_at, deleted
     </sql>
 
+    <select id="countGradeContext" resultType="int">
+        SELECT COUNT(*) FROM assignments a WHERE a.id=#{assignmentId} AND a.deleted=false
+        <if test="teacherId != null">AND a.teacher_id=#{teacherId}</if>
+        <if test="studentId != null">
+            <choose>
+                <when test="submissionId != null">
+                    AND EXISTS (SELECT 1 FROM submissions s WHERE s.id=#{submissionId}
+                        AND s.student_id=#{studentId} AND s.assignment_id=a.id)
+                </when>
+                <otherwise>
+                    AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id=a.course_id
+                        AND e.student_id=#{studentId} AND e.status IN ('active','completed'))
+                </otherwise>
+            </choose>
+        </if>
+    </select>
+
+    <select id="countTeacherCourse" resultType="int">
+        SELECT COUNT(*) FROM courses WHERE id=#{courseId} AND teacher_id=#{teacherId}
+    </select>
+
+    <sql id="gradeScope">
+        <if test="teacherId != null">
+            AND EXISTS (SELECT 1 FROM assignments owner WHERE owner.id=g.assignment_id
+                AND owner.teacher_id=#{teacherId} AND owner.deleted=false)
+        </if>
+        <if test="publishedOnly">
+            AND g.status='published'
+            AND (g.submission_id IS NULL OR EXISTS (SELECT 1 FROM submissions s
+                WHERE s.id=g.submission_id AND s.student_id=g.student_id AND s.assignment_id=g.assignment_id
+                    AND s.status='graded' AND (s.submitted_at IS NULL
+                        OR s.submitted_at &lt;= COALESCE(g.published_at,g.created_at))))
+        </if>
+    </sql>
+
+    <select id="selectScopedGrades" resultMap="GradeResultMap">
+        SELECT <include refid="Base_Column_List"/> FROM grades g
+        WHERE g.student_id=#{studentId} AND g.deleted=false
+        <include refid="gradeScope"/>
+        <if test="gradeId != null">AND g.id=#{gradeId}</if>
+        <if test="assignmentId != null">AND g.assignment_id=#{assignmentId}</if>
+        ORDER BY g.created_at DESC, g.id DESC
+    </select>
+
     <!-- 插入成绩 -->
     <insert id="insertGrade" parameterType="com.noncore.assessment.entity.Grade" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO grades (
@@ -188,6 +232,7 @@
         FROM grades g
         WHERE g.student_id = #{studentId}
           AND g.deleted = false
+        <include refid="gradeScope"/>
         <if test="courseId != null">
           AND EXISTS (
             SELECT 1 FROM assignments a

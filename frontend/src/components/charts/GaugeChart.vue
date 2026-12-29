@@ -55,7 +55,7 @@ const buildOption = (valNum: number): EChartsCoreOption => {
   const base = baseColors.primary
   const isDark = document.documentElement.classList.contains('dark')
   const value = Math.max(0, Math.min(100, Number(valNum || 0)))
-  const option: echarts.EChartsCoreOption = {
+  const option: EChartsCoreOption = {
     backgroundColor: 'transparent',
     series: [
       { type: 'gauge', startAngle: 200, endAngle: -20, min: 0, max: 100,
@@ -104,7 +104,7 @@ const init = async () => {
 
 const update = () => {
   if (!isMounted || !isInstAlive()) return
-  try { inst.setOption(buildOption(props.value), true) } catch {}
+  try { inst?.setOption(buildOption(props.value), true) } catch {}
 }
 
 function scheduleThemeRefresh() {

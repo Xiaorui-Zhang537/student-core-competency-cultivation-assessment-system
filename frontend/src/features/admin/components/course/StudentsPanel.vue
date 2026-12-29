@@ -112,11 +112,11 @@
             <td class="px-4 py-3 min-w-[220px] text-center">
               <div class="flex flex-col gap-2 items-center">
                 <div class="flex items-center justify-center gap-2">
-                  <badge :variant="getRadarBadgeVariant((s as any).radarClassification)" size="sm" class="px-2 font-semibold uppercase tracking-wide">
-                    {{ formatRadarBadgeLabel((s as any).radarClassification) }}
+                  <badge :variant="getRadarBadgeVariant((s as any).coverage)" size="sm" class="px-2 font-semibold uppercase tracking-wide">
+                    {{ formatRadarBadgeLabel((s as any).coverage) }}
                   </badge>
                   <span class="text-sm font-semibold text-gray-900 dark:text-white">
-                    {{ formatRadarArea((s as any).radarArea) }}
+                    {{ formatRadarArea((s as any).competencyScore) }}
                   </span>
                 </div>
                 <div v-if="radarDimensionEntries((s as any)).length" class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-400 text-left max-w-[210px]">
@@ -261,7 +261,7 @@ const sortOptions = computed(() => ([
   { label: String(t('admin.courseStudents.filters.sort.activity') || '活跃度'), value: 'activity' },
 ]))
 
-const formatRadarBadgeLabel = (classification?: string) => {
+const formatRadarBadgeLabel = (classification?: number) => {
   const translate = (key: string) => te(key) ? String(t(key)) : key
   return formatRadarBadgeLabelByLocale(translate, classification)
 }

@@ -13,6 +13,8 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AbilityCompareResponse {
+    private String profileVersion;
+    private List<String> dimensionCodes;
     private List<String> dimensions;
     private Series seriesA;
     private Series seriesB;
@@ -28,6 +30,14 @@ public class AbilityCompareResponse {
     public static class Series {
         private List<Double> studentScores;
         private List<Double> classAvgScores; // 可为空，取决于 includeClassAvg
+        private Double academicGrade;
+        private Double classAcademicGrade;
+        private Double provisionalComposite;
+        private Double coverage;
+        private Integer assessedStudents;
+        private Integer enrolledStudents;
+        private List<Integer> dimensionCounts;
+        private com.noncore.assessment.service.ability.LiteracyRubric.Evidence literacy;
         private Double studentComposite;
         private Double classComposite; // 可为空
     }

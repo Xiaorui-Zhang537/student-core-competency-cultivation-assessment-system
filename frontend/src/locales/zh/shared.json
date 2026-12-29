@@ -46,6 +46,7 @@
           "analysis": "学习方法 — 本期 {scoreA}，对比期（{baseline}）{scoreB}，变化 {delta}",
           "suggestion": "结合多样策略，提升深度加工与自我调节。"
         },
+        "AI_LITERACY": {"analysis": "AI 素养 · 本期 {scoreA}，对比期（{baseline}）{scoreB}，变化 {delta}", "suggestion": "对照原始材料核验一条 AI 建议，说明采纳或拒绝的理由。"},
         "ACADEMIC_GRADE": {
           "analysis": "学习成绩 — 本期 {scoreA}，对比期（{baseline}）{scoreB}，变化 {delta}",
           "suggestion": "查缺补漏，系统复习薄弱点以巩固成绩。"
@@ -76,6 +77,7 @@
           "abilities": "策略统合、深度加工、自主监控",
           "scoring": "4A 多样性：单一→2 种弱整合→≥3 种有效结合；4B 深度：罗列/复述→有限解释→语义重构与多连接；4C 调节：无→部分→完整前-中-后与具体下一步"
         },
+        "AI_LITERACY": {"title": "AI 素养", "what": "英语写作中判断、使用与核验 AI 建议的能力", "abilities": "判断、提问、核验、修订与披露", "scoring": "每项 0–4 级，至少两份教师确认的作业覆盖 A–E 后计分。缺少证据记为未测。"},
         "ACADEMIC_GRADE": {
           "title": "学习成绩",
           "what": "课程作业/考试成绩的总体表现（百分制归一化）",

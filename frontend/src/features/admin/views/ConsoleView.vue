@@ -56,7 +56,12 @@
             <div class="flex items-center justify-between gap-3 mb-3">
               <div class="text-sm font-medium">{{ t('admin.console.abilityRadarTitle') || '整体五维能力雷达' }}</div>
             </div>
-            <RadarChart
+            <div v-if="!radarComplete" class="space-y-2">
+              <div v-for="d in defaultRadarDimensions" :key="d.code" class="flex justify-between text-sm">
+                <span>{{ d.name }}</span><b>{{ radarDataMap.get(d.code) ?? '—' }}</b>
+              </div>
+            </div>
+            <RadarChart v-else
               :indicators="radarIndicators"
               :series="radarSeries"
               height="360px"
@@ -261,13 +266,14 @@ const defaultRadarDimensions = computed(() => ([
   { code: 'LEARNING_ATTITUDE', name: t('admin.console.radarDims.attitude') || '学习态度' },
   { code: 'LEARNING_ABILITY', name: t('admin.console.radarDims.ability') || '学习能力' },
   { code: 'LEARNING_METHOD', name: t('admin.console.radarDims.method') || '学习方法' },
-  { code: 'ACADEMIC_GRADE', name: t('admin.console.radarDims.academic') || '学业成绩' },
+  { code: 'AI_LITERACY', name: t('shared.radarLegend.dimensions.AI_LITERACY.title') },
 ]))
 
 const radarDataMap = computed(() => {
   const map = new Map<string, number>()
   ;(abilityRadar.value?.dimensions || []).forEach((item) => {
-    const value = Number(item?.value || 0)
+    if (!item?.sampleSize || Number(item.sampleSize) <= 0 || item.value == null) return
+    const value = Number(item.value)
     if (item?.code) map.set(String(item.code), value)
     const name = String(item?.name || '')
     if (name) map.set(name, value)
@@ -275,7 +281,7 @@ const radarDataMap = computed(() => {
     if (name.includes('态度')) map.set('LEARNING_ATTITUDE', value)
     if (name.includes('能力')) map.set('LEARNING_ABILITY', value)
     if (name.includes('方法')) map.set('LEARNING_METHOD', value)
-    if (name.includes('成绩')) map.set('ACADEMIC_GRADE', value)
+    if (name.includes('AI 素养')) map.set('AI_LITERACY', value)
   })
   return map
 })
@@ -290,6 +296,7 @@ const radarSeries = computed(() => {
     },
   ]
 })
+const radarComplete = computed(() => defaultRadarDimensions.value.every(item => radarDataMap.value.has(item.code)))
 const radarHasData = computed(() => (abilityRadar.value?.dimensions || []).some((item) => Number(item.sampleSize || 0) > 0))
 
 const aiUsageTopList = computed(() => (aiUsage.value?.users || []).slice(0, 10))

@@ -33,14 +33,45 @@ public class GradeController extends BaseController {
         this.gradeService = gradeService;
     }
 
+    private Long teacherScope() {
+        return hasRole("ADMIN") || hasRole("STUDENT") ? null : getCurrentUserId();
+    }
+
+    private void checkAssignment(Long assignmentId) {
+        if (!hasRole("ADMIN")) gradeService.requireGradeContext(assignmentId, getCurrentUserId(), null, null);
+    }
+
+    private void checkCourse(Long courseId) {
+        if (hasRole("TEACHER") && !hasRole("ADMIN")) gradeService.requireTeacherCourse(getCurrentUserId(), courseId);
+    }
+
+    private void checkGrade(Long id) {
+        if (id == null || (!hasRole("ADMIN") && gradeService.canModifyGrade(id, getCurrentUserId()))) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
+    }
+
+    private void prepareGrade(Grade grade, Long existingId) {
+        if (grade == null) throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+        if (existingId != null) {
+            Grade saved = gradeService.getGradeById(existingId);
+            grade.setAssignmentId(saved.getAssignmentId());
+            grade.setStudentId(saved.getStudentId());
+            if (grade.getSubmissionId() == null) grade.setSubmissionId(saved.getSubmissionId());
+        }
+        if (grade.getStudentId() == null) throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+        Long actor = getCurrentUserId();
+        gradeService.requireGradeContext(grade.getAssignmentId(), hasRole("ADMIN") ? null : actor,
+                grade.getStudentId(), grade.getSubmissionId());
+        grade.setGraderId(actor);
+    }
+
     @PostMapping
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "创建成绩", description = "教师为学生作业创建成绩记录")
     public ResponseEntity<ApiResponse<Grade>> createGrade(@Valid @RequestBody Grade grade) {
-        // 补充评分人ID
-        if (grade.getGraderId() == null) {
-            grade.setGraderId(getCurrentUserId());
-        }
+        grade.setId(null);
+        prepareGrade(grade, null);
         Grade createdGrade = gradeService.createGrade(grade);
         return ResponseEntity.ok(ApiResponse.success(createdGrade));
     }
@@ -49,6 +80,12 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasAnyRole('TEACHER', 'STUDENT', 'ADMIN')")
     @Operation(summary = "获取成绩详情", description = "根据成绩ID获取详细信息")
     public ResponseEntity<ApiResponse<Grade>> getGradeById(@PathVariable Long id) {
+        if (hasRole("STUDENT")) {
+            var own = gradeService.getScopedGrades(getCurrentUserId(), null, true, id, null);
+            if (own.isEmpty()) throw new BusinessException(ErrorCode.GRADE_NOT_FOUND);
+            return ResponseEntity.ok(ApiResponse.success(own.get(0)));
+        }
+        checkGrade(id);
         Grade grade = gradeService.getGradeById(id);
         return ResponseEntity.ok(ApiResponse.success(grade));
     }
@@ -57,9 +94,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "更新成绩", description = "更新成绩信息")
     public ResponseEntity<ApiResponse<Grade>> updateGrade(@PathVariable Long id, @Valid @RequestBody Grade grade) {
-        if (gradeService.canModifyGrade(id, getCurrentUserId())) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        prepareGrade(grade, id);
         Grade updatedGrade = gradeService.updateGrade(id, grade);
         return ResponseEntity.ok(ApiResponse.success(updatedGrade));
     }
@@ -68,9 +103,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "删除成绩", description = "删除指定成绩记录")
     public ResponseEntity<ApiResponse<Void>> deleteGrade(@PathVariable Long id) {
-        if (gradeService.canModifyGrade(id, getCurrentUserId())) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        checkGrade(id);
         gradeService.deleteGrade(id);
         return ResponseEntity.ok(ApiResponse.success());
     }
@@ -82,7 +115,7 @@ public class GradeController extends BaseController {
         if (hasRole("STUDENT") && !getCurrentUserId().equals(studentId)) {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
-        List<Grade> grades = gradeService.getGradesByStudent(studentId);
+        List<Grade> grades = gradeService.getScopedGrades(studentId, teacherScope(), hasRole("STUDENT"), null, null);
         return ResponseEntity.ok(ApiResponse.success(grades));
     }
 
@@ -97,7 +130,7 @@ public class GradeController extends BaseController {
         if (hasRole("STUDENT") && !getCurrentUserId().equals(studentId)) {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
-        PageResult<GradeListItem> result = gradeService.getStudentGradesWithPagination(studentId, page, size, courseId);
+        PageResult<GradeListItem> result = gradeService.getScopedGradePage(studentId, page, size, courseId, teacherScope(), hasRole("STUDENT"));
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 
@@ -105,6 +138,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "获取作业成绩", description = "获取指定作业的所有成绩")
     public ResponseEntity<ApiResponse<List<Grade>>> getGradesByAssignment(@PathVariable Long assignmentId) {
+        checkAssignment(assignmentId);
         List<Grade> grades = gradeService.getGradesByAssignment(assignmentId);
         return ResponseEntity.ok(ApiResponse.success(grades));
     }
@@ -116,6 +150,7 @@ public class GradeController extends BaseController {
             @PathVariable Long assignmentId,
             @Parameter(description = "页码", example = "1") @RequestParam(defaultValue = "1") Integer page,
             @Parameter(description = "每页大小", example = "10") @RequestParam(defaultValue = "10") Integer size) {
+        checkAssignment(assignmentId);
         PageResult<Grade> result = gradeService.getAssignmentGradesWithPagination(assignmentId, page, size);
         return ResponseEntity.ok(ApiResponse.success(result));
     }
@@ -129,6 +164,21 @@ public class GradeController extends BaseController {
         if (hasRole("STUDENT") && !getCurrentUserId().equals(studentId)) {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
+        if (hasRole("STUDENT")) {
+            var own = gradeService.getScopedGrades(studentId, null, true, null, assignmentId);
+            Grade visible = own.isEmpty() ? null : own.get(0);
+            if (visible == null) {
+                Grade state = gradeService.getStudentAssignmentGrade(studentId, assignmentId);
+                if (state != null && "returned".equals(state.getStatus())) {
+                    visible = new Grade();
+                    visible.setStatus("returned");
+                    visible.setResubmitUntil(state.getResubmitUntil());
+                    visible.setRegradeReason(state.getRegradeReason());
+                }
+            }
+            return ResponseEntity.ok(ApiResponse.success(visible));
+        }
+        checkAssignment(assignmentId);
         Grade grade = gradeService.getStudentAssignmentGrade(studentId, assignmentId);
         return ResponseEntity.ok(ApiResponse.success(grade));
     }
@@ -137,12 +187,13 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "批量评分", description = "批量为学生作业评分")
     public ResponseEntity<ApiResponse<Map<String, Object>>> batchGrading(@RequestBody List<Grade> grades) {
+        for (Grade grade : grades) prepareGrade(grade, grade == null ? null : grade.getId());
         Map<String, Object> result = gradeService.batchGrading(grades);
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 
     @GetMapping("/student/{studentId}/average")
-    @PreAuthorize("hasAnyRole('TEACHER', 'STUDENT', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'ADMIN')")
     @Operation(summary = "计算学生平均分", description = "计算指定学生的平均分")
     public ResponseEntity<ApiResponse<BigDecimal>> calculateStudentAverageScore(@PathVariable Long studentId) {
         if (hasRole("STUDENT") && !getCurrentUserId().equals(studentId)) {
@@ -161,6 +212,7 @@ public class GradeController extends BaseController {
         if (hasRole("STUDENT") && !getCurrentUserId().equals(studentId)) {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
+        checkCourse(courseId);
         BigDecimal average = gradeService.calculateStudentCourseAverageScore(studentId, courseId);
         return ResponseEntity.ok(ApiResponse.success(average));
     }
@@ -169,6 +221,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "计算作业平均分", description = "计算指定作业的平均分")
     public ResponseEntity<ApiResponse<BigDecimal>> calculateAssignmentAverageScore(@PathVariable Long assignmentId) {
+        checkAssignment(assignmentId);
         BigDecimal average = gradeService.calculateAssignmentAverageScore(assignmentId);
         return ResponseEntity.ok(ApiResponse.success(average));
     }
@@ -177,6 +230,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "获取成绩分布", description = "获取指定作业的成绩分布统计")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getGradeDistribution(@PathVariable Long assignmentId) {
+        checkAssignment(assignmentId);
         List<Map<String, Object>> distribution = gradeService.getGradeDistribution(assignmentId);
         return ResponseEntity.ok(ApiResponse.success(distribution));
     }
@@ -185,12 +239,13 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "获取课程成绩统计", description = "获取指定课程的成绩统计信息")
     public ResponseEntity<ApiResponse<GradeStatsResponse>> getCourseGradeStatistics(@PathVariable Long courseId) {
+        checkCourse(courseId);
         GradeStatsResponse stats = gradeService.getCourseGradeStatistics(courseId);
         return ResponseEntity.ok(ApiResponse.success(stats));
     }
 
     @GetMapping("/student/{studentId}/statistics")
-    @PreAuthorize("hasAnyRole('TEACHER', 'STUDENT', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'ADMIN')")
     @Operation(summary = "获取学生成绩统计", description = "获取指定学生的成绩统计信息")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getStudentGradeStatistics(@PathVariable Long studentId) {
         if (hasRole("STUDENT") && !getCurrentUserId().equals(studentId)) {
@@ -214,9 +269,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "发布成绩", description = "发布指定成绩")
     public ResponseEntity<ApiResponse<Void>> publishGrade(@PathVariable Long id) {
-        if (gradeService.canModifyGrade(id, getCurrentUserId())) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        checkGrade(id);
         gradeService.publishGrade(id);
         return ResponseEntity.ok(ApiResponse.success());
     }
@@ -260,6 +313,8 @@ public class GradeController extends BaseController {
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getGradeRanking(
             @Parameter(description = "课程ID", required = true) @RequestParam Long courseId,
             @Parameter(description = "作业ID") @RequestParam(required = false) Long assignmentId) {
+        checkCourse(courseId);
+        if (assignmentId != null) checkAssignment(assignmentId);
         List<Map<String, Object>> ranking = gradeService.getGradeRanking(courseId, assignmentId);
         return ResponseEntity.ok(ApiResponse.success(ranking));
     }
@@ -273,6 +328,7 @@ public class GradeController extends BaseController {
         if (hasRole("STUDENT") && !getCurrentUserId().equals(studentId)) {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
+        checkCourse(courseId);
         Map<String, Object> ranking = gradeService.getStudentRanking(studentId, courseId);
         return ResponseEntity.ok(ApiResponse.success(ranking));
     }
@@ -288,16 +344,9 @@ public class GradeController extends BaseController {
         Long studentId = exportRequest.get("studentId") != null ?
                 Long.valueOf(exportRequest.get("studentId").toString()) : null;
         String format = (String) exportRequest.getOrDefault("format", "excel");
-        Map<String, Object> result;
-        if (studentId != null) {
-            // 简单复用：当传入 studentId 时，服务层暂不区分，控制层自行调用 mapper 不合适，此处临时复用 export 接口含 studentId
-            // 为保持职责单一，仍调用 service.exportGrades，再由 service 内读取 studentId（如后续需要，可扩展 service 签名）。
-            // 目前不修改 service 签名，临时将 studentId 透传到 result 中，前端读取 data 再过滤即可。
-            result = gradeService.exportGrades(courseId, assignmentId, format);
-            result.put("studentId", studentId);
-        } else {
-            result = gradeService.exportGrades(courseId, assignmentId, format);
-        }
+        if (assignmentId != null) checkAssignment(assignmentId);
+        if (courseId != null || assignmentId == null) checkCourse(courseId);
+        Map<String, Object> result = gradeService.exportGrades(courseId, assignmentId, studentId, format);
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 
@@ -311,6 +360,7 @@ public class GradeController extends BaseController {
         if (hasRole("STUDENT") && !getCurrentUserId().equals(studentId)) {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
+        checkCourse(courseId);
         List<Map<String, Object>> trend = gradeService.getGradeTrend(studentId, courseId, days);
         return ResponseEntity.ok(ApiResponse.success(trend));
     }
@@ -321,9 +371,7 @@ public class GradeController extends BaseController {
     public ResponseEntity<ApiResponse<Void>> addGradeFeedback(
             @PathVariable Long id,
             @RequestBody Map<String, String> feedbackData) {
-        if (gradeService.canModifyGrade(id, getCurrentUserId())) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        checkGrade(id);
         String feedback = feedbackData.get("feedback");
         if (feedback == null || feedback.trim().isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
@@ -338,9 +386,7 @@ public class GradeController extends BaseController {
     public ResponseEntity<ApiResponse<Void>> regrade(
             @PathVariable Long id,
             @RequestBody Map<String, Object> regradeData) {
-        if (gradeService.canModifyGrade(id, getCurrentUserId())) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        checkGrade(id);
         BigDecimal newScore = regradeData.get("newScore") != null ?
                 new BigDecimal(regradeData.get("newScore").toString()) : null;
         String reason = (String) regradeData.get("reason");
@@ -355,6 +401,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "获取成绩历史", description = "获取指定成绩的历史记录")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getGradeHistory(@PathVariable Long id) {
+        checkGrade(id);
         List<Map<String, Object>> history = gradeService.getGradeHistory(id);
         return ResponseEntity.ok(ApiResponse.success(history));
     }
@@ -368,6 +415,7 @@ public class GradeController extends BaseController {
         if (hasRole("STUDENT") && !getCurrentUserId().equals(studentId)) {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
+        checkCourse(courseId);
         BigDecimal gpa = gradeService.calculateGPA(studentId, courseId);
         return ResponseEntity.ok(ApiResponse.success(gpa));
     }

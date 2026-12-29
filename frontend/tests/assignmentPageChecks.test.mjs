@@ -1,13 +1,17 @@
-// Node 24. Exercise the actual list loader with controlled responses, without a browser or network.
+// Node 22+. Exercise the actual list loader with controlled responses, without a browser or network.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { stripTypeScriptTypes } from 'node:module'
+import * as nodeModule from 'node:module'
 import { runInNewContext } from 'node:vm'
 import { setImmediate as tick } from 'node:timers/promises'
 
+// Node 22.9 supports --experimental-strip-types but lacks the programmatic API.
 const view = readFileSync(new URL('../src/features/student/views/AssignmentsView.vue', import.meta.url), 'utf8')
-const script = stripTypeScriptTypes(view.slice(view.indexOf('function mapToBackendStatus'), view.indexOf('function handlePageChange')))
+const source = view.slice(view.indexOf('function mapToBackendStatus'), view.indexOf('function handlePageChange'))
+const script = nodeModule.stripTypeScriptTypes
+  ? nodeModule.stripTypeScriptTypes(source)
+  : (await import('typescript')).default.transpile(source, { target: 'ES2022' })
 const page = (first, length) => Array.from({ length }, (_, i) => ({ id: first + i, status: 'published' }))
 
 function fixture(check) {

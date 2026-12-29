@@ -65,6 +65,27 @@ class StucoreSubmissionAttachments {
         fileOnDisk(jdbc, first, text.get("essay.txt"));
         fileOnDisk(jdbc, second, text.get("notes.txt"));
 
+        if ("true".equals(System.getenv("STUCORE_HTTP_ATTACHMENT_ROLLBACK"))) {
+            // A bad secondary attachment fails after insert. Neither the submission nor its count may survive.
+            for (var ids : List.of(List.of(first, second, second), List.of(first, Long.MAX_VALUE))) {
+                var bad = request(port, "/assignments/" + assignment + "/submit", STUDENT)
+                        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(
+                                JSON.writeValueAsString(Map.of("content", "not committed", "fileIds", ids)))).build();
+                var rejected = http.send(bad, HttpResponse.BodyHandlers.ofString());
+                eq(rejected.statusCode(), 400);
+                eq(JSON.readTree(rejected.body()).path("code").asInt(), ErrorCode.INVALID_PARAMETER.getCode());
+                StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 0);
+            }
+            var other = request(port, "/assignments/" + assignment + "/submit", 2002)
+                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(
+                            JSON.writeValueAsString(Map.of("content", "wrong owner", "fileIds", List.of(first))))).build();
+            var denied = http.send(other, HttpResponse.BodyHandlers.ofString());
+            eq(denied.statusCode(), 400);
+            eq(JSON.readTree(denied.body()).path("code").asInt(), ErrorCode.FILE_PERMISSION_DENIED.getCode());
+            StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 0);
+            System.out.println("PASS duplicate, missing secondary and other-owner attachments roll back before retry");
+        }
+
         var request = request(port, "/assignments/" + assignment + "/submit", STUDENT)
                 .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(
                         JSON.writeValueAsString(Map.of("content", "synthetic homework", "fileIds", List.of(first, second)))))

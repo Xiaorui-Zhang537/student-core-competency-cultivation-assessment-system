@@ -52,6 +52,9 @@ public class AiChatRequest {
      */
     private Double diffThreshold;
 
+    // Applies only to the teacher grading endpoints. Omission selects thinking mode.
+    private Boolean thinking;
+
     @Data
     @NoArgsConstructor
     @AllArgsConstructor

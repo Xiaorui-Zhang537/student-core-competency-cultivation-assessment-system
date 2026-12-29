@@ -18,11 +18,18 @@
           <div class="flex items-center gap-3 flex-wrap">
             <div class="flex items-center gap-2">
               <span class="text-xs text-gray-600 dark:text-gray-300">{{ t('teacher.ai.model.label') }}</span>
-              <glass-popover-select v-model="gradingModel" :options="gradingModelOptions" size="sm" />
+              <glass-popover-select v-if="gradingReady" v-model="gradingModel" :disabled="pending" :options="gradingModelOptions" size="sm" />
+              <label v-if="gradingReady" class="inline-flex items-center gap-1 whitespace-nowrap text-xs">
+                <input v-model="thinking" type="checkbox" :disabled="pending" />
+                {{ t('teacher.aiGrading.review.thinking') }}
+              </label>
+              <button v-else type="button" class="text-xs underline" :disabled="loadingModels" @click="loadModels">
+                {{ t(loadingModels ? 'teacher.aiGrading.review.loading' : 'teacher.aiGrading.review.unavailable') }}
+              </button>
             </div>
             <Button variant="success" class="whitespace-nowrap" @click="exportActiveAsText" :disabled="!activeItem || !activeItem.result"><arrow-down-tray-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.exportText') || '导出文本' }}</Button>
             <Button variant="purple" class="whitespace-nowrap" @click="goHistory"><clock-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.history') || '历史记录' }}</Button>
-            <Button variant="primary" class="whitespace-nowrap" :disabled="pending || files.length===0" @click="startGrading"><play-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.start') }}</Button>
+            <Button variant="primary" class="whitespace-nowrap" :disabled="!gradingReady || pending || files.length===0" @click="startGrading"><play-icon class="w-4 h-4 mr-2" />{{ t('teacher.aiGrading.start') }}</Button>
           </div>
         </template>
       </page-header>
@@ -54,7 +61,7 @@
                   <div class="text-xs text-gray-600 dark:text-gray-300">{{ renderStatus(f) }}</div>
                 </div>
                 <div class="flex items-center gap-2">
-                  <Button size="sm" variant="ghost" class="whitespace-nowrap" @click.stop="retryOne(f)" v-if="f.error"><arrow-path-icon class="w-4 h-4 mr-1" />{{ t('teacher.aiGrading.retry') }}</Button>
+                  <Button size="sm" variant="ghost" class="whitespace-nowrap" :disabled="pending || !gradingReady" @click.stop="retryOne(f)" v-if="f.error"><arrow-path-icon class="w-4 h-4 mr-1" />{{ t('teacher.aiGrading.retry') }}</Button>
                   <Button size="sm" variant="danger" class="whitespace-nowrap" @click.stop="removeOne(f)"><trash-icon class="w-4 h-4 mr-1" />{{ t('teacher.aiGrading.remove') }}</Button>
                 </div>
               </li>
@@ -63,17 +70,22 @@
         </div>
         <div class="lg:col-span-2">
           <card v-if="activeItem" padding="md" tint="primary" class="rounded-2xl glass-interactive" v-glass="{ strength: 'thick', interactive: true }">
-            <h3 class="font-medium mb-3">{{ activeItem.name || activeItem.fileName }}</h3>
+            <h3 class="font-medium mb-3">{{ activeItem.name }}</h3>
             <div v-if="activeItem.status==='error'" class="p-3 rounded bg-red-50 text-red-700 text-sm">
               <div class="font-semibold mb-1">{{ t('common.error') || '错误' }}</div>
               <div>{{ activeItem.error || 'Invalid JSON returned by model' }}</div>
             </div>
-            <div v-else-if="isJson(activeItem.result)">
+            <div v-if="isJson(activeItem.result)">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div class="sm:col-span-2">
                   <card padding="sm" tint="secondary" class="rounded-xl">
                   <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.overall') }}</h4>
                   <div>
+                    <GradingConfidence :ensemble="activeItem.result?.meta?.ensemble" :usage="activeItem.result?.usage" />
+                    <button type="button" class="mb-2 text-sm font-medium underline disabled:opacity-50"
+                      :disabled="pending || !gradingReady" @click="gradeFiles([activeItem], 2)">
+                      {{ t('teacher.aiGrading.review.rescoreButton') }}
+                    </button>
                     <div class="text-sm mb-2 flex items-center gap-3" v-if="getOverall(activeItem.result)?.final_score != null">
                       <span>{{ t('teacher.aiGrading.render.final_score') }}: {{ overallScore(activeItem.result) }}</span>
                       <div class="h-2 w-64 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
@@ -189,13 +201,14 @@
 </template>
 
 <script setup lang="ts">
+import { useGradingModels } from '../composables/useGradingModels'
+import GradingConfidence from '../components/grading/GradingConfidence.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from '@/components/ui/Button.vue'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import FileUpload from '@/components/forms/FileUpload.vue'
 import { aiGradingApi } from '@/api/aiGrading.api'
-import { aiApi } from '@/api/ai.api'
 import { fileApi } from '@/api/file.api'
 import GlassPopoverSelect from '@/components/ui/filters/GlassPopoverSelect.vue'
 import GlassTextarea from '@/components/ui/inputs/GlassTextarea.vue'
@@ -269,16 +282,18 @@ const renderStatus = (f: GradingItem) => { if (f.error) return t('teacher.aiGrad
 
 const startGrading = async () => { await gradeFiles(files.value) }
 
-async function gradeFiles(items: GradingItem[]) {
-  if (!items.length) return
+async function gradeFiles(items: GradingItem[], samples = 1) {
+  if (!items.length || pending.value || !gradingReady.value) return
+  const settings = gradingSettings()
   pending.value = true
   try {
-    // 标记中
-    items.forEach(i => { if (!i.result) i.status = 'grading' })
+    // Keep the previous report visible until the requested reassessment succeeds.
+    const selected = items.filter(i => samples > 1 || !i.result || i.status === 'error')
+    selected.forEach(i => { i.status = 'grading'; i.error = undefined })
 
     // 分离：文件与纯文本
-    const fileItems = items.filter(i => i.id && !i.text)
-    const textItems = items.filter(i => i.text && (!i.result))
+    const fileItems = selected.filter(i => i.id && !i.text)
+    const textItems = selected.filter(i => i.text)
 
     // 文件逐个批改：每个文件完成后立即更新状态，避免批量等待时页面看起来没有推进。
     if (fileItems.length) {
@@ -286,7 +301,7 @@ async function gradeFiles(items: GradingItem[]) {
         try {
           it.status = 'grading'
           it.error = undefined
-          const resp: any = await aiGradingApi.gradeFiles({ fileIds: [Number(it.id)], model: gradingModel.value, jsonOnly: true, useGradingPrompt: true })
+          const resp: any = await aiGradingApi.gradeFiles({ fileIds: [Number(it.id)], ...settings, samples, jsonOnly: true, useGradingPrompt: true })
           const results = (resp?.data?.results || resp?.results || []) as any[]
           const first = Array.isArray(results) ? results[0] : null
           const err = extractGradingError(first)
@@ -307,7 +322,7 @@ async function gradeFiles(items: GradingItem[]) {
     // 逐个：纯文本走 /ai/grade/essay
     for (const tItem of textItems) {
       try {
-        const payload = { messages: [{ role: 'user', content: String(tItem.text || '') }], model: gradingModel.value, jsonOnly: true, useGradingPrompt: true }
+        const payload = { messages: [{ role: 'user', content: String(tItem.text || '') }], ...settings, samples, jsonOnly: true, useGradingPrompt: true }
         const resp: any = await aiGradingApi.gradeEssay(payload as any)
         const result = resp?.data ?? resp
         const err = extractGradingError(result)
@@ -315,16 +330,8 @@ async function gradeFiles(items: GradingItem[]) {
         tItem.result = normalizeAssessment(result)
         tItem.status = 'done'
       } catch (e: any) {
-        // Fallback：仅当非 JSON 接口仍能返回可解析报告时使用；否则显示明确错误。
-        try {
-          const chat: any = await aiApi.chat({ messages: [{ role: 'user', content: String(tItem.text || '') }], model: gradingModel.value, jsonOnly: false, useGradingPrompt: true })
-          const answer = chat?.answer || chat?.data?.answer || ''
-          tItem.result = normalizeAssessment(safeJsonParse(String(answer)))
-          tItem.status = 'done'
-        } catch (ee: any) {
-          tItem.status = 'error'
-          tItem.error = e?.message || ee?.message || 'Failed'
-        }
+        tItem.status = 'error'
+        tItem.error = e?.message || 'Failed'
       }
     }
   } catch (e: any) { items.forEach(i => { i.status = 'error'; i.error = e?.message || 'Failed' }) } finally { pending.value = false }
@@ -460,7 +467,7 @@ function exportActiveAsText() {
     if (!sec) return
     for (const [k, v] of Object.entries(sec)) {
       const s = v as any
-      lines.push(`${title} - ${String(k)}: ${Number(s?.score ?? 0)}/5`)
+      lines.push(`${title} - ${String(k)}: ${(s?.score ?? '—')}/5`)
       const ev = Array.isArray(s?.evidence) ? s.evidence : []
       if (ev.length) {
         const e0 = ev[0] as any
@@ -551,7 +558,7 @@ function dimensionBars(obj: any): Array<{ key: string; label: string; value: num
       { key: 'attitude', label: t('teacher.aiGrading.render.attitude_development') as string, value: Number(dm.attitude ?? 0) },
       { key: 'ability', label: t('teacher.aiGrading.render.ability_growth') as string, value: Number(dm.ability ?? 0) },
       { key: 'strategy', label: t('teacher.aiGrading.render.strategy_optimization') as string, value: Number(dm.strategy ?? 0) }
-    ]
+    ].filter(row => dm[row.key] != null)
   } catch { return null }
 }
 
@@ -604,12 +611,8 @@ function escapeHtml(s: string) {
 // Load courses and assignments options
 const courseOptions = ref<{label: string; value: string}[]>([])
 const assignmentOptions = ref<{label: string; value: string}[]>([])
-const gradingModel = ref('volc/doubao-seed-2.0-pro')
-const gradingModelOptions = [
-  { label: 'Doubao Seed 2.0 Pro', value: 'volc/doubao-seed-2.0-pro' },
-  { label: 'Gemini 2.5 Pro', value: 'google/gemini-2.5-pro' },
-  { label: 'GLM-4.6', value: 'glm-4.6' }
-]
+const { gradingModel, gradingModelOptions, thinking, loadingModels, ready: gradingReady,
+  loadModels, gradingSettings } = useGradingModels()
 onMounted(async () => {
   try {
     const q = router.currentRoute.value.query as any
@@ -733,6 +736,7 @@ watch(() => picker.value.studentId, async (sid) => {
 
 // 将模型输出规范化为固定 schema（若缺失则补空）
 function normalizeAssessment(obj: any) {
+  if (obj?.meta?.ensemble?.version === 'evidence-agreement-v2') return obj
   try {
     if (obj == null) return obj
     if (typeof obj === 'string') return obj
@@ -1365,19 +1369,6 @@ function parseEvidenceString(s: string): any[] {
   return []
 }
 
-// 前端宽松 JSON 解析：清理代码块/截取花括号/去尾逗号
-function safeJsonParse(raw: string): any {
-  let s = String(raw || '')
-  s = s.replace(/^\uFEFF/, '').trim()
-  const fence = /```(?:json)?\s*([\s\S]*?)```/i
-  const m = s.match(fence)
-  if (m && m[1]) s = m[1].trim()
-  const first = s.indexOf('{')
-  const last = s.lastIndexOf('}')
-  if (first >= 0 && last > first) s = s.substring(first, last + 1)
-  s = s.replace(/,\s*}/g, '}').replace(/,\s*]/g, ']')
-  return JSON.parse(s)
-}
 </script>
 
 <style scoped>

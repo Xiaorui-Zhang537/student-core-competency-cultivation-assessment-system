@@ -43,6 +43,8 @@ export const teacherApi = {
   },
 
   // Ability radar & weights
+  saveAbilityWeights: (courseId: string, weights: Record<string, number>) =>
+    api.put('/teachers/ability/weights', { courseId, weights }),
   getAbilityRadar: (params: { courseId: string; classId?: string; studentId?: string; startDate?: string; endDate?: string }): Promise<any> => {
     return api.get('/teachers/ability/radar', { params });
   },

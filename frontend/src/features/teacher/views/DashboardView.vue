@@ -81,7 +81,6 @@ import { useTeacherStore } from '@/stores/teacher'
 import { useCourseStore } from '@/stores/course'
 import type { Course } from '@/types/course'
 import { useAuthStore } from '@/stores/auth' // 1. 导入 useAuthStore
-import type * as echarts from 'echarts'
 import { resolveEChartsTheme, glassTooltipCss, resolveThemePalette } from '@/charts/echartsTheme'
 import { getEChartsThemedTokens } from '@/utils/theme'
 import { getOrInitChart, bindHideTipOnGlobalOut, bindTooltipVisibility, bindThemeChangeEvents } from '@/charts/echartsHelpers'
@@ -104,7 +103,7 @@ const { t, n, locale } = useI18n()
 
 const selectedCourseId = ref<string | null>(null)
 const chartRef = ref<HTMLElement | null>(null)
-let chart: echarts.ECharts | null = null
+let chart: ReturnType<typeof getOrInitChart> | null = null
 let resizeBound = false
 let darkObserver: { disconnect: () => void } | null = null
 let reRenderFrame: number | null = null

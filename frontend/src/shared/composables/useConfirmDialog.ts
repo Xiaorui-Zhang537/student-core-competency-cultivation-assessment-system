@@ -1,3 +1,4 @@
+import type Button from '@/components/ui/Button.vue'
 /**
  * 轻量确认弹窗：Promise<boolean> 风格
  * - 由页面渲染 `ConfirmDialog.vue`（统一玻璃风格）
@@ -9,7 +10,7 @@ export interface ConfirmDialogOptions {
   message: string
   confirmText?: string
   cancelText?: string
-  confirmVariant?: string
+  confirmVariant?: InstanceType<typeof Button>['$props']['variant']
 }
 
 export function useConfirmDialog(defaults: Partial<ConfirmDialogOptions> = {}) {

@@ -46,7 +46,7 @@
             v-if="props.showHandlebar"
             class="pointer-events-auto absolute -right-2.5 top-1/2 z-30 flex size-5 -translate-y-1/2 cursor-grab items-center justify-center rounded-md bg-white shadow-[0px_-1px_0px_0px_#FFFFFF40]"
           >
-            <icon name="heroicons:ellipsis-vertical" class="size-4 text-black" />
+            <Icon icon="heroicons:ellipsis-vertical" class="size-4 text-black" />
           </div>
         </slot>
       </div>

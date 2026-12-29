@@ -168,10 +168,17 @@
           <!-- AI 批改弹窗（选择附件或文本 + 模型 + 进度） -->
            <glass-modal v-if="aiModalOpen" :title="t('teacher.aiGrading.picker.title') as string" size="md" heightVariant="tall" @close="aiModalOpen=false">
             <div class="space-y-3">
-            <div class="flex items-center gap-3 flex-wrap md:flex-nowrap">
+            <div class="flex items-center gap-3 flex-wrap">
               <div class="flex items-center gap-2">
                 <span class="text-xs text-gray-600 dark:text-gray-300 whitespace-nowrap">{{ t('teacher.ai.model.label') || '模型' }}</span>
-                  <glass-popover-select v-model="gradingModel" :options="gradingModelOptions" size="sm" />
+                  <glass-popover-select v-if="gradingReady" v-model="gradingModel" :disabled="aiLoading" :options="gradingModelOptions" size="sm" />
+              <label v-if="gradingReady" class="inline-flex items-center gap-1 whitespace-nowrap text-xs">
+                <input v-model="thinking" type="checkbox" :disabled="aiLoading" />
+                {{ t('teacher.aiGrading.review.thinking') }}
+              </label>
+              <button v-else type="button" class="text-xs underline" :disabled="loadingModels" @click="loadModels">
+                {{ t(loadingModels ? 'teacher.aiGrading.review.loading' : 'teacher.aiGrading.review.unavailable') }}
+              </button>
                 </div>
                 <segmented-pills
                   class="ml-2"
@@ -240,6 +247,9 @@
                         </div>
                         <div class="flex items-center gap-3 flex-shrink-0">
                           <template v-if="r.ok && r.finalScore05!=null">
+                            <span v-if="r.confidencePercent != null">
+                              {{ t('teacher.aiGrading.review.singleIndex') }} {{ r.confidencePercent }}%
+                            </span>
                             <div class="flex items-center gap-2">
                               <badge size="sm" variant="warning">
                                 {{ (t('teacher.aiGrading.stable.score05Label') || '小分') }}: {{ Number(r.finalScore05).toFixed(1) }}/5
@@ -335,14 +345,8 @@
                           <span class="font-semibold">{{ t('teacher.aiGrading.stable.chosenPair') || '采用' }}:</span>
                           {{ aiStable.final.meta.ensemble.chosenPair.join('-') }}
                         </span>
-                        <span v-if="aiStable.final.meta.ensemble.confidence!=null">
-                          <span class="font-semibold">{{ t('teacher.aiGrading.stable.confidence') || '置信度' }}:</span>
-                          {{ Number(aiStable.final.meta.ensemble.confidence).toFixed(2) }}
-                          <span class="text-gray-500 dark:text-gray-400">
-                            {{ (t('teacher.aiGrading.stable.confidenceHint') as any) || '（越接近 1 越稳定）' }}
-                          </span>
-                        </span>
                       </div>
+                      <GradingConfidence :ensemble="aiStable.final.meta.ensemble" :usage="aiStable.final?.usage" />
 
                       <div class="mt-1 text-[11px] text-gray-600 dark:text-gray-300">
                         {{ stableEnsembleExplain }}
@@ -472,6 +476,10 @@
                 <p v-if="errors.grade" class="mt-1 text-sm text-red-600">{{ errors.grade }}</p>
               </div>
 
+              <LiteracyReview v-if="submission.id && String(submission.content || '').trim()"
+                :key="submission.id" :submission-id="submission.id" :source="submission.content"
+                :submission-count="submission.submissionCount" :model="gradingModel" :thinking="thinking" />
+
               <!-- 反馈内容 -->
               <div>
                 <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
@@ -570,6 +578,7 @@
           <card padding="sm" tint="secondary">
             <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.overall') }}</h4>
             <div>
+              <GradingConfidence :ensemble="aiDetailParsed?.meta?.ensemble" :usage="aiDetailParsed?.usage" />
               <div class="text-sm mb-2 flex items-center gap-3" v-if="getOverall(aiDetailParsed)?.final_score != null">
                 <span>{{ t('teacher.aiGrading.render.final_score') }}: {{ overallScore(aiDetailParsed) }}</span>
                   <div class="h-2 w-64 rounded-md overflow-hidden border border-gray-300/70 dark:border-white/10 bg-gray-200/60 dark:bg-white/10 shadow-inner">
@@ -734,6 +743,9 @@
 </template>
 
 <script setup lang="ts">
+import LiteracyReview from '../components/grading/LiteracyReview.vue'
+import { useGradingModels } from '../composables/useGradingModels'
+import GradingConfidence from '../components/grading/GradingConfidence.vue'
 import { ref, reactive, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUIStore } from '@/stores/ui'
@@ -825,7 +837,7 @@ const lastAiHistoryId = ref<any>(null)
 const aiHistory = ref<any[]>([])
 
 // AI 稳定化取样（逐次展示）
-type AiStableRun = { index: number; ok: boolean; finalScore05?: number; finalScore?: number; error?: string }
+type AiStableRun = { index: number; ok: boolean; finalScore05?: number; finalScore?: number; confidencePercent?: number; error?: string }
 const aiStable = reactive({
   status: 'idle' as 'idle' | 'running' | 'done' | 'error',
   meta: { samplesRequested: 2, diffThreshold: 0.8 },
@@ -891,6 +903,7 @@ const stableFinalScore05 = computed(() => {
 })
 
 const stableEnsembleExplain = computed(() => {
+  if (aiStable.final?.meta?.ensemble?.method === 'single') return t('teacher.aiGrading.review.SINGLE')
   try {
     const ens = (aiStable.final as any)?.meta?.ensemble
     const method = String(ens?.method || '').toLowerCase()
@@ -920,7 +933,7 @@ function hydrateStableFromEnsemble(result: any) {
         const s05 = Number(r?.finalScore)
         if (!Number.isFinite(idx) || idx <= 0) return null
         if (!Number.isFinite(s05)) return { index: idx, ok: false, error: 'INVALID_JSON' }
-        return { index: idx, ok: true, finalScore05: s05, finalScore: score05ToFull(s05) }
+        return { index: idx, ok: true, finalScore05: s05, finalScore: score05ToFull(s05), confidencePercent: r.confidencePercent }
       })
       .filter(Boolean) as any
     if (mapped.length) {
@@ -1030,7 +1043,7 @@ function dimensionBars(obj: any): Array<{ key: string; label: string; value: num
       { key: 'attitude', label: t('teacher.aiGrading.render.attitude_development') as string, value: Number(dm.attitude ?? 0) },
       { key: 'ability', label: t('teacher.aiGrading.render.ability_growth') as string, value: Number(dm.ability ?? 0) },
       { key: 'strategy', label: t('teacher.aiGrading.render.strategy_optimization') as string, value: Number(dm.strategy ?? 0) }
-    ]
+    ].filter(row => dm[row.key] != null)
   } catch { return null }
 }
 function renderCriterion(block: any, barKind?: 'dimension' | 'dimension_moral' | 'dimension_attitude' | 'dimension_ability' | 'dimension_strategy') {
@@ -1230,7 +1243,7 @@ const loadSubmission = async () => {
               sg.resubmitUntil || sg.resubmit_until
             )
           } else if (gStatus === 'published') {
-            submission.status = 'graded'
+            if (gradeForm.publishImmediately) submission.status = 'graded'
           } else if (!submissionId) {
             submission.status = 'unsubmitted'
           }
@@ -1289,7 +1302,7 @@ async function loadLatestAiReportForStudent() {
       submissionId: submission.id || undefined
     })
     const rep = resp?.data || resp
-    if (!rep) return
+    if (!currentReport(rep)) return
     // 统一以"报告中完整规范化JSON"为准，全面解析维度、最终分与Key Suggestions
     const total = Number(assignment.totalScore || 100)
     const raw = String(rep.trendsAnalysis || rep.trends_analysis || rep.normalizedJson || rep.rawJson || rep.raw_json || '')
@@ -1645,12 +1658,8 @@ const previewSingleFile = async () => {
 }
 
 // ---- AI 弹窗逻辑 ----
-const gradingModel = ref('volc/doubao-seed-2.0-pro')
-const gradingModelOptions = [
-  { label: 'Doubao Seed 2.0 Pro', value: 'volc/doubao-seed-2.0-pro' },
-  { label: 'Gemini 2.5 Pro', value: 'google/gemini-2.5-pro' },
-  { label: 'GLM-4.6', value: 'glm-4.6' }
-]
+const { gradingModel, gradingModelOptions, thinking, loadingModels, ready: gradingReady,
+  loadModels, gradingSettings } = useGradingModels()
 const aiSource = ref<'text'|'files'>('text')
 const aiPicker = reactive({ previewText: '', files: [] as any[], selectedFileIds: [] as number[] })
 const aiProgress = reactive<{ items: Array<{ id: number|string; name: string; status: 'pending'|'extracting'|'grading'|'done'|'error'; result?: any; error?: string }> }>({ items: [] })
@@ -1682,6 +1691,7 @@ function openAiModal() {
 }
 
 const canStartAi = computed(() => {
+  if (!gradingReady.value || aiLoading.value) return false
   return aiSource.value === 'text' ? !!aiPicker.previewText : (Array.isArray(aiPicker.selectedFileIds) && aiPicker.selectedFileIds.length > 0)
 })
 
@@ -1702,6 +1712,7 @@ const canPreviewSubmission = computed(() => {
 
 async function startAiGradingFromModal() {
   if (!canStartAi.value) return
+  const settings = gradingSettings()
   aiLoading.value = true
   aiProgress.items = []
   // 新一次开始前，终止旧 SSE，并清空取样展示
@@ -1722,7 +1733,7 @@ async function startAiGradingFromModal() {
 
         const payload: any = {
           messages: [{ role: 'user', content: String(aiPicker.previewText) }],
-          model: gradingModel.value,
+          ...settings,
           jsonOnly: true,
           useGradingPrompt: true,
           samples: 2,
@@ -1754,7 +1765,7 @@ async function startAiGradingFromModal() {
           const ok = !!run?.ok
           const s05 = run?.finalScore05
           const item: AiStableRun = ok && s05 != null
-            ? { index: idx, ok: true, finalScore05: Number(s05), finalScore: score05ToFull(Number(s05)) }
+            ? { index: idx, ok: true, finalScore05: Number(s05), finalScore: score05ToFull(Number(s05)), confidencePercent: run?.confidencePercent }
             : { index: idx, ok: false, error: String(run?.message || run?.error || 'INVALID_JSON') + (run?.raw ? `：${String(run.raw).slice(0, 220)}` : '') }
           const at = aiStable.runs.findIndex(r => Number(r.index) === idx)
           if (at >= 0) aiStable.runs.splice(at, 1, item)
@@ -1930,7 +1941,7 @@ async function startAiGradingFromModal() {
           target.status = 'grading'
           target.error = undefined
           try {
-            const resp: any = await aiGradingApi.gradeFiles({ fileIds: [Number(id)] as number[], model: gradingModel.value, jsonOnly: true, useGradingPrompt: true, samples: 2, diffThreshold: 0.8 })
+            const resp: any = await aiGradingApi.gradeFiles({ fileIds: [Number(id)] as number[], ...settings, jsonOnly: true, useGradingPrompt: true, samples: 2, diffThreshold: 0.8 })
             const results = (resp?.data?.results || resp?.results || []) as any[]
             const r = Array.isArray(results) ? results[0] : null
             const rowError = extractGradingError(r)
@@ -2023,26 +2034,19 @@ async function startAiGradingFromModal() {
       } catch {}
     }
 
-    // 关键：即使老师不提交成绩，也要把本次 AI 取样分数与最终分数入库（ability_reports）
-    // 以后重新进入该页面，可通过 abilityApi.getTeacherLatestReportOfStudent 恢复“AI评分建议 + 取样结果”
-    try {
-      if (submission.studentId && assignment.id && lastAiNormalized.value) {
-        const normalizedJson = (() => {
-          try { return JSON.stringify(firstOk?.result ?? lastAiNormalized.value) } catch { return '' }
-        })()
-        if (normalizedJson) {
-          await abilityApi.createReportFromAi({
-            studentId: String(submission.studentId),
-            normalizedJson,
-            title: `AI批改-${String(assignment.title || assignment.id || '')}`,
-            courseId: assignment.courseId || undefined,
-            assignmentId: assignment.id || undefined,
-            submissionId: submission.id || undefined,
-            aiHistoryId: (lastAiHistoryId.value || (firstOk as any)?.historyId || undefined) as any
-          })
-        }
-      }
-    } catch { /* ignore */ }
+    // 先保存本次报告。发布成绩只触发后端的一次四维写入。
+    if (submission.studentId && submission.id && assignment.id && lastAiNormalized.value) {
+      const report = { ...firstOk.result, overall: getOverall(lastAiNormalized.value) }
+      await abilityApi.createReportFromAi({
+        studentId: String(submission.studentId),
+        normalizedJson: JSON.stringify(report),
+        title: 'AI批改-' + String(assignment.title || assignment.id),
+        courseId: assignment.courseId || undefined,
+        assignmentId: assignment.id,
+        submissionId: submission.id,
+        aiHistoryId: lastAiHistoryId.value || undefined
+      })
+    }
 
     uiStore.showNotification({ type: 'success', title: t('teacher.grading.ai.title'), message: t('teacher.grading.notify.aiApplied') })
   } catch (e: any) {
@@ -2057,6 +2061,12 @@ async function startAiGradingFromModal() {
 }
 
 // 跳转到AI历史并打开本次报告（基于最近历史ID或最新一条）
+function currentReport(report: any): boolean {
+  if (!submission.id || !report || String(report.submissionId) !== String(submission.id)
+    || String(report.assignmentId) !== String(assignment.id) || String(report.studentId) !== String(submission.studentId)) return false
+  return !submission.submittedAt || Date.parse(report.createdAt) >= Date.parse(submission.submittedAt)
+}
+
 async function viewAiDetail() {
   // 优先展示本次新生成；若无，则回退读取最近一次已保存的 ability_report
   try {
@@ -2070,6 +2080,7 @@ async function viewAiDetail() {
         submissionId: submission.id || undefined
       })
       const rep = resp?.data || resp
+      if (!currentReport(rep)) return
       const raw = String(
         rep?.normalizedJson ||
         rep?.normalized_json ||
@@ -2102,7 +2113,7 @@ function exportAiDetailAsText() {
     if (!sec) return
     for (const [k, v] of Object.entries(sec)) {
       const s = v as any
-      lines.push(`${title} - ${String(k)}: ${Number(s?.score ?? 0)}/5`)
+      lines.push(`${title} - ${String(k)}: ${(s?.score ?? '—')}/5`)
       const ev = Array.isArray(s?.evidence) ? s.evidence : []
       if (ev.length) {
         const quotes = ev.map((e: any) => String(e?.quote || '')).filter((q: string) => q.trim())
@@ -2253,121 +2264,24 @@ const submitGrade = async () => {
       feedback: gradeForm.feedback || '',
       strengths: gradeForm.strengths || '',
       improvements: gradeForm.improvements || '',
-      publishImmediately: !!gradeForm.publishImmediately,
-      status: (gradeForm.publishImmediately ? 'published' : 'draft') as 'published' | 'draft'
+      status: 'draft'
     }
     if (submission.id) payload.submissionId = String(submission.id)
     const gr = await gradeApi.gradeSubmission(payload)
     const gradeId = (gr as any)?.id
-    if (gradeForm.publishImmediately && gradeId) {
+    if (gradeForm.publishImmediately) {
+      if (!gradeId) throw new Error('Missing grade ID')
       // 仅调用发布接口，通知改为由后端自动触发
       await gradeApi.publishGrade(String(gradeId))
-      try {
-        // 随提交评分：优先使用本次会话的 AI 结果；否则回退读取最近AI报告
-        if (lastAiNormalized.value) {
-          const ov: any = getOverall(lastAiNormalized.value)
-          const dm: any = (ov && ov.dimension_averages) ? ov.dimension_averages : {}
-        const dimResp: any = await abilityApi.getAbilityDimensions()
-        const dims: any[] = Array.isArray(dimResp?.data) ? dimResp.data : (Array.isArray(dimResp) ? dimResp : [])
-          const codeToId = new Map<string, any>()
-          for (const d of dims) {
-            const code = String((d?.code || '').toString() || '')
-            if (code && d?.id != null) codeToId.set(code, d.id)
-          }
-          const pairs: Array<{ code: string; value: number }> = [
-            { code: 'LEARNING_ABILITY', value: Number(dm.ability || 0) },
-            { code: 'LEARNING_ATTITUDE', value: Number(dm.attitude || 0) },
-            { code: 'LEARNING_METHOD', value: Number(dm.strategy || 0) },
-            { code: 'MORAL_COGNITION', value: Number(dm.moral_reasoning || 0) }
-          ]
-          const evidence = String(ov?.holistic_feedback || '')
-          await Promise.all(pairs.map(p => {
-            const did = codeToId.get(p.code); if (!did) return Promise.resolve()
-            const score5 = Math.max(0, Math.min(5, Math.round((Number(p.value || 0)) * 10) / 10))
-            // 归档口径：与后端统计口径对齐，relatedId 使用 assignmentId 以便通过 assignments 关联 courseId
-            return abilityApi.recordTeacherAssessment({ studentId: submission.studentId, dimensionId: did, score: score5, assessmentType: 'assignment', relatedId: assignment.id, evidence }) as any
-          }))
-          // 提交评分后：保存完整归一化报告到 ability_reports（学生端可见）
-          await abilityApi.createReportFromAi({
-            studentId: submission.studentId,
-            normalizedJson: JSON.stringify(lastAiNormalized.value),
-            title: `${assignment.title || '作业'} · AI批改报告`,
-            courseId: assignment.courseId || undefined,
-            assignmentId: assignment.id || undefined,
-            submissionId: submission.id || undefined,
-            aiHistoryId: lastAiHistoryId.value || undefined
-          } as any)
-        } else {
-          // 回退：拉取最近AI报告解析四维并写入
-          try {
-            const repResp: any = await abilityApi.getTeacherLatestReportOfStudent({
-              studentId: String(submission.studentId),
-              courseId: assignment.courseId || undefined,
-              assignmentId: assignment.id || undefined,
-              submissionId: submission.id || undefined
-            })
-            const rep = repResp?.data || repResp
-            // 从 trendsAnalysis / normalizedJson 读取完整规范化 JSON
-            const raw = String(
-              rep?.normalizedJson || rep?.normalized_json ||
-              rep?.trendsAnalysis || rep?.trends_analysis ||
-              rep?.rawJson || rep?.raw_json || ''
-            )
-            if (raw) {
-              let obj: any = null
-              try { obj = JSON.parse(raw) } catch { obj = null }
-              if (obj) {
-                const ov: any = getOverall(obj)
-                const dm: any = (ov && ov.dimension_averages) ? ov.dimension_averages : {}
-                const dimResp: any = await abilityApi.getAbilityDimensions()
-                const dims: any[] = Array.isArray(dimResp?.data) ? dimResp.data : (Array.isArray(dimResp) ? dimResp : [])
-                const codeToId = new Map<string, any>()
-                for (const d of dims) {
-                  const code = String((d?.code || '').toString() || '')
-                  if (code && d?.id != null) codeToId.set(code, d.id)
-                }
-                const pairs: Array<{ code: string; value: number }> = [
-                  { code: 'LEARNING_ABILITY', value: Number(dm.ability || 0) },
-                  { code: 'LEARNING_ATTITUDE', value: Number(dm.attitude || 0) },
-                  { code: 'LEARNING_METHOD', value: Number(dm.strategy || 0) },
-                  { code: 'MORAL_COGNITION', value: Number(dm.moral_reasoning || 0) }
-                ]
-                const evidence = String(ov?.holistic_feedback || '')
-                await Promise.all(pairs.map(p => {
-                  const did = codeToId.get(p.code); if (!did) return Promise.resolve()
-                  const score5 = Math.max(0, Math.min(5, Math.round((Number(p.value || 0)) * 10) / 10))
-                  return abilityApi.recordTeacherAssessment({ studentId: submission.studentId, dimensionId: did, score: score5, assessmentType: 'assignment', relatedId: assignment.id, evidence }) as any
-                }))
-              }
-            }
-          } catch {}
-        }
-        // 无论是否有AI结果，都将学业成绩写入第五维（ACADEMIC_GRADE）
-        const dimResp2: any = await abilityApi.getAbilityDimensions()
-        const dims2: any[] = Array.isArray(dimResp2?.data) ? dimResp2.data : (Array.isArray(dimResp2) ? dimResp2 : [])
-        const target = (dims2 || []).find((d: any) => String(d?.code || '') === 'ACADEMIC_GRADE')
-        if (target && target.id != null) {
-          const pct = Number(assignment.totalScore || 0) > 0 ? (Number(payload.score) / Number(assignment.totalScore)) * 100 : 0
-          const score5 = Math.max(0, Math.min(5, Math.round((pct / 20) * 10) / 10))
-          await abilityApi.recordTeacherAssessment({
-            studentId: submission.studentId,
-            dimensionId: target.id,
-            score: score5,
-            assessmentType: 'assignment',
-            relatedId: assignment.id,
-            evidence: String(payload.feedback || '')
-          })
-        }
-      } catch {}
     }
-    
+
     uiStore.showNotification({
       type: 'success',
       title: t('teacher.grading.notify.submitSuccess'),
       message: gradeForm.publishImmediately ? t('teacher.grading.notify.submitPublished') : t('teacher.grading.notify.submitSaved')
     })
     // 本页 UI 状态更新：将状态改为 graded，副标题与徽章即时反映
-    submission.status = 'graded'
+    if (gradeForm.publishImmediately) submission.status = 'graded'
     // 跳转回该作业的提交列表，便于继续批改
     router.push(`/teacher/assignments/${assignment.id}/submissions`)
   } catch (error) {
@@ -2486,7 +2400,8 @@ const exportSubmission = async () => {
 
 // 生成 AI 建议：优先使用附件，否则使用文本内容
 async function generateAiSuggestion() {
-  if (!submission.id) return
+  if (!submission.id || !gradingReady.value) return
+  const settings = gradingSettings()
   aiLoading.value = true
   try {
     // 1) 取附件ID（purpose=submission）
@@ -2502,7 +2417,7 @@ async function generateAiSuggestion() {
     if (fileIds.length > 0) {
       let lastErr = ''
       for (const fid of fileIds) {
-        const resp: any = await aiGradingApi.gradeFiles({ fileIds: [fid], model: gradingModel.value, jsonOnly: true, useGradingPrompt: true })
+        const resp: any = await aiGradingApi.gradeFiles({ fileIds: [fid], ...settings, jsonOnly: true, useGradingPrompt: true })
         const results = (resp?.data?.results || resp?.results || []) as any[]
         const ok = results.find(r => !r?.error) || results[0]
         const err = extractGradingError(ok)
@@ -2516,7 +2431,7 @@ async function generateAiSuggestion() {
       }
       if (!normalized && lastErr) throw new Error(lastErr)
     } else if (String(submission.content || '').trim()) {
-      const payload = { messages: [{ role: 'user', content: String(submission.content) }], model: gradingModel.value, jsonOnly: true, useGradingPrompt: true }
+      const payload = { messages: [{ role: 'user', content: String(submission.content) }], ...settings, jsonOnly: true, useGradingPrompt: true }
       const resp: any = await aiGradingApi.gradeEssay(payload as any)
       const raw = resp?.data ?? resp
       const err = extractGradingError(raw)
@@ -2576,6 +2491,7 @@ async function generateAiSuggestion() {
 // 注意：全局仅保留一处 getOverall 定义，避免重复
 
 function normalizeAssessment(obj: any) {
+  if (obj?.meta?.ensemble?.version === 'evidence-agreement-v2') return obj
   try {
     if (!obj || typeof obj !== 'object') return obj
     if ((obj as any).overall || (obj as any).final_score || (obj as any).dimension_averages) return obj

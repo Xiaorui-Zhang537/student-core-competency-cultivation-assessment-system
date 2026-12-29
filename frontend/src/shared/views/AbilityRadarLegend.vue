@@ -49,7 +49,7 @@ const NAME_ZH_TO_CODE: Record<string, string> = {
   '学习态度': 'LEARNING_ATTITUDE',
   '学习能力': 'LEARNING_ABILITY',
   '学习方法': 'LEARNING_METHOD',
-  '学习成绩': 'ACADEMIC_GRADE'
+  'AI 素养': 'AI_LITERACY'
 }
 
 const normalizedDimensions = computed(() => {

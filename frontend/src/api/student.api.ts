@@ -1,6 +1,8 @@
 import { api } from './config';
 import type { PaginatedResponse } from '@/types/api';
-import type { StudentDashboardData, StudentCourse, StudentLesson, StudentSubmission } from '@/types/student';
+import type { StudentDashboardData, StudentCourse } from '@/types/student';
+import type { StudentLesson } from '@/types/lesson';
+import type { Submission as StudentSubmission } from '@/types/submission';
 // 临时类型以便前端联调，不影响现有类型定义
 type StudentAnalysis = {
   kpi: { avgScore: number; completionRate: number; studyHours: number; activeDays: number };

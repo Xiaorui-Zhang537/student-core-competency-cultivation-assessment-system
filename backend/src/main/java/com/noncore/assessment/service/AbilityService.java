@@ -166,7 +166,9 @@ public interface AbilityService {
      * @param reportId 报告ID
      * @return 能力报告
      */
-    AbilityReport getAbilityReportById(Long reportId);
+    AbilityReport getVisibleReport(Long studentId, Long reportId);
+    AbilityReport getStudentReportByContext(Long studentId, Long courseId, Long assignmentId, Long submissionId);
+    void requireTeacherContext(Long teacherId, Long studentId, Long courseId, Long assignmentId, Long submissionId);
 
     /**
      * 获取学生最新的能力报告

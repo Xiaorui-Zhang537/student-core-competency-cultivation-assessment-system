@@ -91,7 +91,7 @@ public class AbilityController extends BaseController {
 
     // ===== 学生端五维雷达（与教师端一致的5维，来源相同计算逻辑） =====
     @GetMapping("/student/radar")
-    @Operation(summary = "学生五维能力雷达（学生 vs 班级/课程均值）", description = "courseId 必填；可选 classId、startDate、endDate；若缺失则按最近30天")
+    @Operation(summary = "学生五维能力雷达（学生 vs 班级/课程均值）", description = "courseId 必填；可选 classId、startDate、endDate；默认包含全课程已发布数据")
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<ApiResponse<AbilityRadarResponse>> getStudentRadar(
             @RequestParam Long courseId,
@@ -242,7 +242,7 @@ public class AbilityController extends BaseController {
     }
 
     /**
-     * 学生：按上下文获取最新AI能力报告（与教师端策略一致，优先 submissionId -> assignmentId -> courseId）
+     * 学生：按上下文获取最新AI能力报告（只返回已发布且匹配所有给定条件的报告）
      */
     @GetMapping("/student/report/latest-by-context")
     @Operation(summary = "学生按上下文获取最新AI能力报告", description = "用于学生端按当前作业/提交上下文查看完整AI报告")
@@ -253,7 +253,7 @@ public class AbilityController extends BaseController {
             @Parameter(description = "提交ID") @RequestParam(required = false) Long submissionId
     ) {
         Long studentId = getCurrentUserId();
-        AbilityReport latestReport = abilityService.getLatestAbilityReportByContext(studentId, courseId, assignmentId, submissionId);
+        AbilityReport latestReport = abilityService.getStudentReportByContext(studentId, courseId, assignmentId, submissionId);
         // 行为记录：查看反馈（能力报告）
         try {
             java.util.Map<String, Object> meta = new java.util.HashMap<>();
@@ -287,6 +287,7 @@ public class AbilityController extends BaseController {
             @Parameter(description = "课程ID") @RequestParam(required = false) Long courseId,
             @Parameter(description = "作业ID") @RequestParam(required = false) Long assignmentId,
             @Parameter(description = "提交ID") @RequestParam(required = false) Long submissionId) {
+        abilityService.requireTeacherContext(getCurrentUserId(), studentId, courseId, assignmentId, submissionId);
         AbilityReport latestReport = abilityService.getLatestAbilityReportByContext(studentId, courseId, assignmentId, submissionId);
         return ResponseEntity.ok(ApiResponse.success(latestReport));
     }
@@ -298,7 +299,7 @@ public class AbilityController extends BaseController {
     @Operation(summary = "获取指定能力报告", description = "根据报告ID获取详细的能力分析报告")
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<ApiResponse<AbilityReport>> getAbilityReport(@Parameter(description = "报告ID") @PathVariable Long reportId) {
-        AbilityReport report = abilityService.getAbilityReportById(reportId);
+        AbilityReport report = abilityService.getVisibleReport(getCurrentUserId(), reportId);
         if (report.getStudentId() != null && !report.getStudentId().equals(getCurrentUserId())) {
             throw new BusinessException(ErrorCode.UNAUTHORIZED_OPERATION, "无权查看该报告");
         }
@@ -339,6 +340,7 @@ public class AbilityController extends BaseController {
             @Parameter(description = "提交ID") @RequestParam(required = false) Long submissionId,
             @Parameter(description = "AI批改历史ID") @RequestParam(required = false) Long aiHistoryId
     ) {
+        abilityService.requireTeacherContext(getCurrentUserId(), studentId, courseId, assignmentId, submissionId);
         AbilityReport report = abilityService.createReportFromAi(studentId, normalizedJson, title, courseId, assignmentId, submissionId, aiHistoryId);
         return ResponseEntity.ok(ApiResponse.success(report));
     }
@@ -355,6 +357,7 @@ public class AbilityController extends BaseController {
         Long assignmentId = body.get("assignmentId") == null ? null : Long.valueOf(String.valueOf(body.get("assignmentId")));
         Long submissionId = body.get("submissionId") == null ? null : Long.valueOf(String.valueOf(body.get("submissionId")));
         Long aiHistoryId = body.get("aiHistoryId") == null ? null : Long.valueOf(String.valueOf(body.get("aiHistoryId")));
+        abilityService.requireTeacherContext(getCurrentUserId(), studentId, courseId, assignmentId, submissionId);
         AbilityReport report = abilityService.createReportFromAi(studentId, normalizedJson, title, courseId, assignmentId, submissionId, aiHistoryId);
         return ResponseEntity.ok(ApiResponse.success(report));
     }

@@ -115,7 +115,7 @@ public class StucoreGradePageBaseline {
         }
         var sql = new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(cfg));
         var impl = new GradeServiceImpl(sql.getMapper(GradeMapper.class), sql.getMapper(AssignmentMapper.class),
-                null, null, sql.getMapper(UserMapper.class), null, null, null, null, null);
+                null, null, sql.getMapper(UserMapper.class), null);
         var proxy = new ProxyFactory(impl);
         proxy.addAdvice(new TransactionInterceptor(new DataSourceTransactionManager(db),
                 new AnnotationTransactionAttributeSource()));
@@ -188,9 +188,14 @@ public class StucoreGradePageBaseline {
         }
     }
 
+    // The same fixture also checks archived JARs whose mappers only supported single-record lookups.
+    private static final boolean BATCHED = Arrays.stream(AssignmentMapper.class.getMethods())
+            .anyMatch(method -> method.getName().equals("selectStudentGradeAssignments"));
+
     record Form(String name, long student, Long course, int page, int size, int total, int count,
                 IntToLongFunction id, int assignmentReads, int teacherReads) {
-        List<Integer> sql() { return List.of(1, count == 0 ? 0 : 1, assignmentReads, teacherReads); }
+        private int reads(int distinctIds) { return BATCHED ? (distinctIds + 499) / 500 : distinctIds; }
+        List<Integer> sql() { return List.of(1, count == 0 ? 0 : 1, reads(assignmentReads), reads(teacherReads)); }
     }
     private static PageResult<GradeListItem> verify(GradeService service, Reads reads, Form f) {
         reads.reset();

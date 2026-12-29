@@ -342,6 +342,8 @@ function displayUserName(u: any): string { return resolveUserDisplayName(u) || S
 const recentList = computed(() => {
   const base = (chat.recentConversations || []).map((n: any, idx: number) => ({
     _k: idx,
+    id: n.id,
+    notificationId: n.notificationId,
     peerId: String(n.peerId || ''),
     courseId: n.courseId || '',
     displayName: n.peerName || '',

@@ -83,7 +83,7 @@ export async function exportNodeAsPng(node: HTMLElement, fileBase: string) {
     scale: 2,
     useCORS: true,
     logging: false,
-    onclone: (doc) => {
+    onclone: (doc: Document) => {
       try {
         const style = doc.createElement('style')
         style.setAttribute('data-export-fallback', 'oklch')
@@ -136,7 +136,7 @@ export async function exportNodeAsPdf(node: HTMLElement, fileBase: string) {
     scale: 2,
     useCORS: true,
     logging: false,
-    onclone: (doc) => {
+    onclone: (doc: Document) => {
       try {
         const style = doc.createElement('style')
         style.setAttribute('data-export-fallback', 'oklch')
@@ -188,7 +188,7 @@ export async function exportNodeAsPdfBlob(node: HTMLElement): Promise<Blob> {
     scale: 2,
     useCORS: true,
     logging: false,
-    onclone: (doc) => {
+    onclone: (doc: Document) => {
       try {
         const style = doc.createElement('style')
         style.setAttribute('data-export-fallback', 'oklch')

@@ -20,6 +20,8 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.function.Function;
+import com.noncore.assessment.entity.User;
 
 import static com.noncore.assessment.entity.Grade.getString;
 import com.noncore.assessment.dto.response.GradeStatsResponse;
@@ -183,23 +185,60 @@ public class GradeServiceImpl implements GradeService {
 
     @Override
     public PageResult<GradeListItem> getStudentGradesWithPagination(Long studentId, Integer page, Integer size, Long courseId) {
+        return getScopedGradePage(studentId, page, size, courseId, null, false);
+    }
+
+    @Override
+    public void requireGradeContext(Long assignmentId, Long teacherId, Long studentId, Long submissionId) {
+        if (assignmentId == null || gradeMapper.countGradeContext(assignmentId, teacherId, studentId, submissionId) != 1) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
+    }
+
+    @Override
+    public void requireTeacherCourse(Long teacherId, Long courseId) {
+        if (teacherId == null || courseId == null || gradeMapper.countTeacherCourse(teacherId, courseId) != 1) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
+    }
+
+    @Override
+    public List<Grade> getScopedGrades(Long studentId, Long teacherId, boolean publishedOnly, Long gradeId, Long assignmentId) {
+        return gradeMapper.selectScopedGrades(studentId, teacherId, publishedOnly, gradeId, assignmentId);
+    }
+
+    // Keep the IN list bounded even for the large page used by the teacher export view.
+    private static <T> Map<Long, T> loadGradeMetadata(List<Long> ids, Function<List<Long>, List<T>> fetch,
+                                                       Function<T, Long> key) {
+        Map<Long, T> rows = new HashMap<>();
+        final int batchSize = 500;
+        for (int start = 0; start < ids.size(); start += batchSize) {
+            var batch = ids.subList(start, Math.min(start + batchSize, ids.size()));
+            for (T row : fetch.apply(batch)) rows.put(key.apply(row), row);
+        }
+        return rows;
+    }
+
+    @Override
+    public PageResult<GradeListItem> getScopedGradePage(Long studentId, Integer page, Integer size, Long courseId,
+                                                       Long teacherId, boolean publishedOnly) {
         logger.info("分页获取学生成绩，学生ID: {}, 页码: {}, 每页大小: {}, 课程ID: {}", studentId, page, size, courseId);
         PageHelper.startPage(page, size);
-        // 分页后逐条补充显示字段，保留原事务中的读取顺序。
-        List<Grade> base = gradeMapper.selectByStudentIdFiltered(studentId, courseId);
+        // 先按权限分页，再批量补全本页信息。最终顺序由成绩查询决定。
+        List<Grade> base = gradeMapper.selectByStudentIdFiltered(studentId, teacherId, publishedOnly, courseId);
         PageInfo<Grade> pageInfo = new PageInfo<>(base);
-        List<GradeListItem> view = new java.util.ArrayList<>();
-        for (Grade g : pageInfo.getList()) {
-            Assignment a = g.getAssignmentId() == null ? null : assignmentMapper.selectStudentGradeAssignment(g.getAssignmentId());
+        var assignmentIds = base.stream().map(Grade::getAssignmentId).filter(Objects::nonNull).distinct().toList();
+        var assignments = loadGradeMetadata(assignmentIds, assignmentMapper::selectStudentGradeAssignments, Assignment::getId);
+        var teacherIds = assignments.values().stream().map(Assignment::getTeacherId).filter(Objects::nonNull).distinct().toList();
+        var teachers = loadGradeMetadata(teacherIds, userMapper::selectStudentGradeTeachers, User::getId);
+        List<GradeListItem> view = new ArrayList<>(base.size());
+        for (Grade g : base) {
+            Assignment a = assignments.get(g.getAssignmentId());
             String courseTitle = a == null ? null : a.getCourseName();
             Long courseIdVal = a == null ? null : a.getCourseId();
-            String teacherName = null;
-            if (a != null && a.getTeacherId() != null) {
-                com.noncore.assessment.entity.User teacher = userMapper.selectStudentGradeTeacher(a.getTeacherId());
-                if (teacher != null) {
-                    teacherName = teacher.getNickname() != null ? teacher.getNickname() : (teacher.getUsername());
-                }
-            }
+            User teacher = a == null ? null : teachers.get(a.getTeacherId());
+            String teacherName = teacher == null ? null :
+                    (teacher.getNickname() != null ? teacher.getNickname() : teacher.getUsername());
             view.add(GradeListItem.builder()
                     .id(g.getId())
                     .submissionId(g.getSubmissionId())
@@ -327,7 +366,7 @@ public class GradeServiceImpl implements GradeService {
         Map<String, Object> stats = new HashMap<>();
         
         // 获取学生所有成绩
-        List<Grade> grades = gradeMapper.selectByStudentId(studentId);
+        List<Grade> grades = gradeMapper.selectScopedGrades(studentId, null, true, null, null);
         
         if (grades.isEmpty()) {
             stats.put("totalGrades", 0);
@@ -505,10 +544,10 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public Map<String, Object> exportGrades(Long courseId, Long assignmentId, String format) {
+    public Map<String, Object> exportGrades(Long courseId, Long assignmentId, Long studentId, String format) {
         logger.info("Exporting grades for courseId: {}, assignmentId: {}, format: {}", courseId, assignmentId, format);
         
-        List<Map<String, Object>> gradesData = gradeMapper.selectGradesForExport(courseId, assignmentId, null);
+        List<Map<String, Object>> gradesData = gradeMapper.selectGradesForExport(courseId, assignmentId, studentId);
         
         // In a real application, you would convert this data to the specified format (e.g., CSV, PDF)
         // For this simplified version, we'll just return the data.
@@ -649,7 +688,7 @@ public class GradeServiceImpl implements GradeService {
         int count = 0;
         
         for (Grade grade : grades) {
-            if (grade.getScore() != null) {
+            if ("published".equals(grade.getStatus()) && grade.getScore() != null) {
                 BigDecimal gpaPoint = convertScoreToGPA(grade.getScore());
                 totalPoints = totalPoints.add(gpaPoint);
                 count++;

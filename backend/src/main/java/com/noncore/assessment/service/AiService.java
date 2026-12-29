@@ -1,6 +1,7 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.dto.request.AiChatRequest;
+import com.noncore.assessment.service.ai.GradingUsage;
 
 public interface AiService {
     /**
@@ -15,5 +16,7 @@ public interface AiService {
      * 与 generateAnswer 类似，但强制模型以 JSON 对象输出（用于作文批改）。
      */
     String generateAnswerJsonOnly(AiChatRequest request, Long teacherId);
+
+    String gradeWriting(AiChatRequest request, GradingUsage usage);
 }
 

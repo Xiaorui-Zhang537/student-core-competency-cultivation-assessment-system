@@ -29,10 +29,9 @@ class StucoreManualGrading {
     static GradeService service(GradeMapper grades, AssignmentMapper assignments, SubmissionService submissions,
                                 DataSourceTransactionManager tx) {
         // No model, ability writes or notification delivery: only manual grading is part of this fixture.
-        var abilities = stub(AbilityService.class, "getLatestAbilityReportByContext", null);
         var notifications = stub(NotificationService.class, "sendGradeNotification", Map.of());
         var service = new GradeServiceImpl(grades, assignments, submissions, notifications, null,
-                abilities, null, null, null, JSON);
+                null);
         var proxy = new ProxyFactory(service);
         proxy.addAdvice(new TransactionInterceptor(tx, new AnnotationTransactionAttributeSource()));
         return (GradeService) proxy.getProxy();
@@ -89,6 +88,11 @@ class StucoreManualGrading {
             eq(draft.path("score").asInt(), 73);
             eq(draft.path("feedback").asText(), "Draft feedback");
             eq(draft.path("status").asText(), "draft");
+            var hidden = call(client, port, STUDENT, "/submissions/" + submissionId + "/grade", null);
+            eq(field(hidden, "score").isValueNode(), false);
+            eq(field(hidden, "feedback").isValueNode(), false);
+            var own = call(client, port, STUDENT, "/grades/student/" + STUDENT + "/assignment/" + assignment, null);
+            eq(own.isMissingNode() || own.isNull(), true);
             var revision = call(client, port, TEACHER, "/grades",
                     payload(assignment, submissionId, score, feedback, strengths, improvements, saveStatus));
             eq(revision.path("id").asLong(), gradeId);

@@ -18,6 +18,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import com.noncore.assessment.service.ability.CompetencyProfile;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
@@ -124,6 +125,9 @@ public class AbilityServiceImpl implements AbilityService {
 
         // 计算综合得分
         BigDecimal overallScore = calculateWeightedOverallScore(dimensionScores);
+        if (overallScore == null) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "该时段尚无可评能力记录，暂不能生成报告");
+        }
         report.setOverallScore(overallScore);
 
         // 生成趋势分析
@@ -169,7 +173,7 @@ public class AbilityServiceImpl implements AbilityService {
         assessment.setStudentId(studentId);
         assessment.setDimensionId(dimensionId);
         assessment.setScore(score);
-        // 量纲修正：若前端传入 0-5 刻度（AI 四维与学习成绩均按照 0-5 写入），则将满分记为 5；
+        // 旧四维按 0–5 刻度写入。
         // 其他场景保持 100。
         double s = score == null ? 0.0 : score.doubleValue();
         assessment.setMaxScore(BigDecimal.valueOf(s <= 5.0 ? 5 : 100));
@@ -243,10 +247,10 @@ public class AbilityServiceImpl implements AbilityService {
     }
 
     @Override
-    public AbilityReport getAbilityReportById(Long reportId) {
+    public AbilityReport getVisibleReport(Long studentId, Long reportId) {
         logger.info("获取能力报告详情，报告ID: {}", reportId);
 
-        AbilityReport report = abilityReportMapper.selectReportById(reportId);
+        AbilityReport report = abilityReportMapper.selectVisibleReport(studentId, reportId);
         if (report == null) {
             throw new BusinessException(ErrorCode.DATA_NOT_FOUND, "能力报告不存在");
         }
@@ -301,68 +305,32 @@ public class AbilityServiceImpl implements AbilityService {
     }
 
     @Override
+    public void requireTeacherContext(Long teacherId, Long studentId, Long courseId, Long assignmentId, Long submissionId) {
+        if (studentId == null || teacherId == null
+                || abilityReportMapper.countTeacherContexts(teacherId, studentId, courseId, assignmentId, submissionId) == 0) {
+            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        }
+    }
+
+    @Override
+    public AbilityReport getStudentReportByContext(Long studentId, Long courseId, Long assignmentId, Long submissionId) {
+        return latestReport(studentId, courseId, assignmentId, submissionId, true);
+    }
+
+    @Override
     public AbilityReport getLatestAbilityReportByContext(Long studentId, Long courseId, Long assignmentId, Long submissionId) {
-        if (studentId == null) {
-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "学生ID不能为空");
-        }
+        return latestReport(studentId, courseId, assignmentId, submissionId, false);
+    }
 
-        logger.debug("按上下文查询最新AI报告，studentId={}, courseId={}, assignmentId={}, submissionId={}",
-                studentId, courseId, assignmentId, submissionId);
-
-        try {
-            // 1) 提交级精确命中
-            if (submissionId != null) {
-                Map<String, Object> bySubmission = new java.util.HashMap<>();
-                bySubmission.put("studentId", studentId);
-                bySubmission.put("submissionId", submissionId);
-                AbilityReport r = abilityReportMapper.selectLatestReportByContext(bySubmission);
-                if (r != null) {
-                    logger.debug("命中提交上下文AI报告，reportId={}", r.getId());
-                    return r;
-                }
-            }
-
-            // 2) 作业级回退（兼容教师端仅关联 assignmentId 的历史数据）
-            if (assignmentId != null) {
-                Map<String, Object> byAssignment = new java.util.HashMap<>();
-                byAssignment.put("studentId", studentId);
-                byAssignment.put("assignmentId", assignmentId);
-                AbilityReport r = abilityReportMapper.selectLatestReportByContext(byAssignment);
-                if (r != null) {
-                    logger.debug("命中作业上下文AI报告，reportId={}", r.getId());
-                    return r;
-                }
-            }
-
-            // 3) 课程级回退
-            if (courseId != null) {
-                Map<String, Object> byCourse = new java.util.HashMap<>();
-                byCourse.put("studentId", studentId);
-                byCourse.put("courseId", courseId);
-                AbilityReport r = abilityReportMapper.selectLatestReportByContext(byCourse);
-                if (r != null) {
-                    logger.debug("命中课程上下文AI报告，reportId={}", r.getId());
-                    return r;
-                }
-            }
-
-            // 4) 无上下文参数时，回退学生最新AI报告（避免跨课程错配）
-            if (submissionId == null && assignmentId == null && courseId == null) {
-                Map<String, Object> anyAi = new java.util.HashMap<>();
-                anyAi.put("studentId", studentId);
-                AbilityReport r = abilityReportMapper.selectLatestReportByContext(anyAi);
-                if (r != null) {
-                    logger.debug("命中学生最新AI报告（无上下文），reportId={}", r.getId());
-                    return r;
-                }
-            }
-        } catch (Exception ex) {
-            logger.warn("按上下文查询AI报告异常，studentId={}, courseId={}, assignmentId={}, submissionId={}",
-                    studentId, courseId, assignmentId, submissionId, ex);
-        }
-        logger.debug("未命中上下文AI报告，studentId={}, courseId={}, assignmentId={}, submissionId={}",
-                studentId, courseId, assignmentId, submissionId);
-        return null;
+    private AbilityReport latestReport(Long studentId, Long courseId, Long assignmentId, Long submissionId, boolean studentView) {
+        if (studentId == null) throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+        var context = new HashMap<String, Object>();
+        context.put("studentId", studentId);
+        context.put("courseId", courseId);
+        context.put("assignmentId", assignmentId);
+        context.put("submissionId", submissionId);
+        context.put("studentView", studentView);
+        return abilityReportMapper.selectLatestReportByContext(context);
     }
 
     @Override
@@ -1022,24 +990,16 @@ public class AbilityServiceImpl implements AbilityService {
      * 计算综合能力分数
      */
     private BigDecimal calculateOverallScore(List<StudentAbility> abilities) {
-        if (abilities == null || abilities.isEmpty()) {
-            return BigDecimal.ZERO;
-        }
-
-        BigDecimal totalWeightedScore = BigDecimal.ZERO;
-        BigDecimal totalWeight = BigDecimal.ZERO;
-
+        if (abilities == null) return null;
+        var scores = new HashMap<String, BigDecimal>();
         for (StudentAbility ability : abilities) {
-            if (ability.getCurrentScore() != null) {
-                // 这里需要从维度信息获取权重，暂时使用1.0
-                BigDecimal weight = BigDecimal.ONE;
-                totalWeightedScore = totalWeightedScore.add(ability.getCurrentScore().multiply(weight));
-                totalWeight = totalWeight.add(weight);
-            }
+            if (ability.getAssessmentCount() == null || ability.getAssessmentCount() == 0 || ability.getCurrentScore() == null) continue;
+            if (ability.getDimensionName() == null || !CompetencyProfile.NAMES.subList(0, 4).contains(ability.getDimensionName())) continue;
+            var score = ability.getCurrentScore();
+            scores.put(ability.getDimensionName(), score.compareTo(BigDecimal.valueOf(5)) <= 0
+                    ? score.multiply(BigDecimal.valueOf(20)) : score);
         }
-
-        return totalWeight.compareTo(BigDecimal.ZERO) > 0 ?
-            totalWeightedScore.divide(totalWeight, 2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO;
+        return calculateWeightedOverallScore(scores);
     }
 
     /**
@@ -1087,7 +1047,11 @@ public class AbilityServiceImpl implements AbilityService {
         
         for (AbilityAssessment assessment : assessments) {
             String dimensionName = assessment.getDimensionName(); // 需要在Mapper中关联查询
-            if (dimensionName != null) {
+            if (dimensionName != null && CompetencyProfile.NAMES.subList(0, 4).contains(dimensionName)
+                    && ("completed".equals(assessment.getStatus()) || "reviewed".equals(assessment.getStatus()))
+                    && assessment.getScore() != null && assessment.getMaxScore() != null
+                    && assessment.getMaxScore().signum() > 0 && assessment.getScore().signum() >= 0
+                    && assessment.getScore().compareTo(assessment.getMaxScore()) <= 0) {
                 dimensionScoreMap.computeIfAbsent(dimensionName, k -> new ArrayList<>())
                     .add(assessment.getPercentage());
             }
@@ -1108,14 +1072,11 @@ public class AbilityServiceImpl implements AbilityService {
      * 计算加权综合得分
      */
     private BigDecimal calculateWeightedOverallScore(Map<String, BigDecimal> dimensionScores) {
-        if (dimensionScores.isEmpty()) {
-            return BigDecimal.ZERO;
-        }
-        
-        BigDecimal total = dimensionScores.values().stream()
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-        
-        return total.divide(BigDecimal.valueOf(dimensionScores.size()), 2, java.math.RoundingMode.HALF_UP);
+        // Cross-course legacy summaries are provisional. Course profiles use reviewed evidence.
+        var values = CompetencyProfile.NAMES.stream().map(dimensionScores::get)
+                .map(value -> value == null ? null : value.doubleValue()).toList();
+        var score = CompetencyProfile.calculate(values, CompetencyProfile.equalWeights()).provisional();
+        return score == null ? null : BigDecimal.valueOf(score);
     }
 
     /**
@@ -1128,7 +1089,7 @@ public class AbilityServiceImpl implements AbilityService {
             return "暂无足够数据进行趋势分析";
         }
         
-        return String.format("在报告周期内共完成 %d 次能力评估，整体呈现稳步提升的趋势", totalAssessments);
+        return String.format("在报告周期内共完成 %d 次能力评估，请对照同一量规下的历次得分与原文查看变化", totalAssessments);
     }
 
     /**

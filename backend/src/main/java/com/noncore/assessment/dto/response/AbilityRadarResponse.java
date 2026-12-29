@@ -13,12 +13,22 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 public class AbilityRadarResponse {
+    private String profileVersion;
+    private List<String> dimensionCodes;
     private List<String> dimensions; // 固定顺序的5维
     private List<Double> studentScores; // 0-100
     private List<Double> classAvgScores; // 0-100
     private List<Double> deltas; // student - classAvg
     private Map<String, Double> weights;
 
+    private Double academicGrade;
+    private Double classAcademicGrade;
+    private Double provisionalComposite;
+    private Double coverage;
+    private Integer assessedStudents;
+    private Integer enrolledStudents;
+    private List<Integer> dimensionCounts;
+    private com.noncore.assessment.service.ability.LiteracyRubric.Evidence literacy;
     private Double studentComposite;
     private Double classComposite;
     private Double compositeDelta;
@@ -33,6 +43,14 @@ public class AbilityRadarResponse {
     public static class PreviousPeriod {
         private List<Double> studentScores;
         private List<Double> classAvgScores;
+        private Double academicGrade;
+        private Double classAcademicGrade;
+        private Double provisionalComposite;
+        private Double coverage;
+        private Integer assessedStudents;
+        private Integer enrolledStudents;
+        private List<Integer> dimensionCounts;
+        private com.noncore.assessment.service.ability.LiteracyRubric.Evidence literacy;
         private Double studentComposite;
         private Double classComposite;
     }

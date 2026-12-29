@@ -16,6 +16,7 @@ import com.noncore.assessment.service.FileStorageService;
 import com.noncore.assessment.service.AiModelRegistryService;
 import com.noncore.assessment.service.file.DocumentTextExtractor;
 import com.noncore.assessment.service.llm.LlmClient;
+import com.noncore.assessment.service.ai.GradingUsage;
 import com.noncore.assessment.service.llm.PromptBuilder;
 import com.noncore.assessment.config.AiConfigProperties;
 import com.noncore.assessment.service.llm.PromptLoader;
@@ -238,6 +239,27 @@ public class AiServiceImpl implements AiService {
             return deepseekClient.createChatCompletionJsonOnly(payloadMessages, upstreamModel, false, baseUrl, apiKey, !useVolc);
         }
         return deepseekClient.createChatCompletionRaw(payloadMessages, upstreamModel, false, baseUrl, apiKey);
+    }
+
+    @Override
+    public String gradeWriting(AiChatRequest request, GradingUsage usage) {
+        // File grading has already extracted the text with the teacher's permissions.
+        if (!CollectionUtils.isEmpty(request.getAttachmentFileIds())) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "附件请使用文件批改接口");
+        }
+        if (request.getMessages().size() != 1 || !"user".equals(request.getMessages().get(0).getRole())) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "批改仅接受一篇正文");
+        }
+        String text = request.getMessages().get(0).getContent();
+        if (text == null || text.isBlank()) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "作文不能为空");
+        }
+        String prompt = promptLoader.loadSystemPrompt(aiConfigProperties.getSystemPromptPath());
+        if (prompt == null || prompt.isBlank()) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "批改量规不可用");
+        }
+        return deepseekClient.gradeWriting(List.of(Map.of("role", "system", "content", prompt),
+                Map.of("role", "user", "content", text)), usage);
     }
 
     @Override

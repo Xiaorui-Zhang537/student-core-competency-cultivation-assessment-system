@@ -538,7 +538,7 @@ function onMenuReset(u: AdminUserListItem) {
 // Create modal
 const showCreate = ref(false)
 const createLoading = ref(false)
-const form = reactive<AdminUserCreateRequest>({
+const form = reactive<AdminUserCreateRequest & { status: 'active' | 'disabled' }>({
   username: '',
   email: '',
   password: '',

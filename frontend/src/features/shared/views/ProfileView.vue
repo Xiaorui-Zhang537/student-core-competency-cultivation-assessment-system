@@ -335,7 +335,7 @@ const uploadHeaders = { Authorization: localStorage.getItem('token') ? `Bearer $
 // 头像展示统一由 UserAvatar 处理
 const defaultAvatars = DEFAULT_AVATARS as string[]
 
-const profileForm = reactive<UpdateProfileRequest>({
+const profileForm = reactive<UpdateProfileRequest & { gender: string }>({
   nickname: '',
   avatar: '',
   gender: '',

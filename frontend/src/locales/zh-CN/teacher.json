@@ -292,6 +292,38 @@
 				"label": "进度"
 			}
 			,
+			"review": {
+				"thinking": "深度思考",
+				"standard": "普通模式",
+				"loading": "正在加载模型",
+				"unavailable": "暂无可用批改模型，点击重试",
+				"cost": "估算",
+				"unknownCost": "待核账",
+				"costHint": "按内地在线文本刊例价估算，未扣减优惠。推理量已计入输出。模式为请求设置。",
+				"tokens": "输入 / 输出 token",
+				"reasoning": "其中推理",
+				"title": "评分置信参考",
+				"MANUAL": "优先人工核查",
+				"RESCORE": "建议复评",
+				"ROUTINE": "常规审核",
+				"evidence": "引文可追溯",
+				"agreement": "有据且同分",
+				"pending": "待复评",
+				"hint": "查看计算依据 · 非评分正确率",
+				"formula": "每项最多计两次。所选每轮均有引文，且引文至少 8 个字符、均可在原文定位，计一次。满足前项且两轮同分，再计一次。通过次数除以全部检查次数，四舍五入显示。单轮最高 50%。引文匹配不代表论证成立。",
+				"sample": "轮次",
+				"singleIndex": "单轮仅检查引文",
+				"TRUNCATED": "原文有截断，请核对完整内容。",
+				"MISSING": "部分子项缺分，请核实材料和评分依据。",
+				"CONFLICT": "子项分歧达 2 分或以上。",
+				"TIED": "多组评分差距并列最小。",
+				"GAP": "最接近的两轮仍超出分差阈值。",
+				"FAILED": "有评分轮次未成功。",
+				"SINGLE": "仅有一轮有效评分，尚未检查一致性。",
+				"QUOTE": "部分引文缺失、过短或无法定位。",
+				"LOW": "通过比例低于 80%。",
+				"rescoreButton": "重新评阅（2–3 轮）"
+			},
 			"stable": {
 				"title": "取样结果",
 				"scaleExplain": "说明：小分(0-5)来自模型输出；大分({total}分制)=小分/5×{total}。",
@@ -594,13 +626,15 @@
                 "LEARNING_ATTITUDE": "学习态度",
                 "LEARNING_ABILITY": "学习能力",
                 "LEARNING_METHOD": "学习方法",
+                "AI_LITERACY": "AI 素养",
                 "ACADEMIC_GRADE": "学习成绩"
               }
             },
 			"tables": {
 				"studentRanking": "学生表现排行",
 				"noRanking": "暂无学生排行数据",
-				"radarAreaValue": "面积 {value}",
+				"weightCoverage": "权重覆盖",
+				"radarAreaValue": "五维分 {value}",
 				"averageGradeShort": "成绩 {value}",
 				"pickStudent": "选为分析对象",
 				"pickStudentActive": "已选为分析对象"
@@ -717,7 +751,7 @@
 					"inactive": "不活跃"
 				},
 				"sort": {
-					"radar": "按雷达面积排序",
+					"radar": "按正式五维分排序",
 					"name": "按姓名排序",
 					"progress": "按进度排序",
 					"grade": "按成绩排序",
@@ -794,7 +828,7 @@
 				"removeSuccessMsg": "学生已从课程中移除",
 				"removeFail": "移除失败",
 				"removeFailMsg": "移除学生时发生错误",
-				"radarAreaLabel": "面积·{value}"
+				"radarAreaLabel": "五维分 · {value}"
 			},
 			"radar": {
 				"classification": {

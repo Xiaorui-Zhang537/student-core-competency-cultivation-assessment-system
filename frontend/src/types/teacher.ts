@@ -57,8 +57,8 @@ export interface CourseStudentPerformanceItem {
   lastActiveAt?: string;
   joinedAt?: string;
   dimensionScores?: Record<string, number>;
-  radarArea?: number;
-  radarClassification?: string;
+  competencyScore?: number;
+  coverage?: number;
 }
 
 export type CourseStudentOption = Pick<CourseStudentPerformanceItem, 'studentId' | 'studentName'>;

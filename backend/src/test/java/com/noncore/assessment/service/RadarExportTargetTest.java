@@ -1,6 +1,6 @@
 package com.noncore.assessment.service;
 
-import com.noncore.assessment.controller.AbilityAnalyticsController;
+import com.noncore.assessment.controller.CompetencyAnalyticsController;
 import com.noncore.assessment.dto.request.AbilityCompareQuery;
 import com.noncore.assessment.dto.request.AbilityRadarQuery;
 import com.noncore.assessment.dto.response.AbilityCompareResponse;
@@ -103,9 +103,16 @@ class RadarExportTargetTest {
         var query = new AbilityRadarQuery();
         query.setCourseId(7L);
         query.setStudentId(20L);
-        assertEquals(3, new String(controller.exportRadarCsv(query, "All").getBody(), StandardCharsets.UTF_8)
-                .lines().count());
-        assertEquals(List.of(21L, 20L), calls);
+        var compare = new AbilityCompareQuery();
+        compare.setCourseId(7L);
+        for (var csv : List.of(controller.exportRadarCsv(query, "All"), controller.exportCompareCsv(compare, "all"))) {
+            var lines = new String(csv.getBody(), StandardCharsets.UTF_8).lines().toList();
+            assertEquals(3, lines.size());
+            assertTrue(lines.get(0).contains("AI_LITERACY"));
+            assertTrue(lines.get(1).startsWith("21,"));
+            assertTrue(lines.get(2).startsWith("20,"));
+        }
+        assertEquals(List.of(7L, 7L), calls);
     }
 
     @Test
@@ -159,11 +166,21 @@ class RadarExportTargetTest {
         });
     }
 
-    private static AbilityAnalyticsService radarService(List<Long> calls) {
-        List<String> dims = List.of("道德认知", "学习态度", "学习能力", "学习方法", "学习成绩");
+    private static CompetencyAnalyticsService radarService(List<Long> calls) {
+        List<String> dims = List.of("道德认知", "学习态度", "学习能力", "学习方法", "AI 素养");
         var scores = List.of(10.0, 20.0, 30.0, 40.0, 50.0);
         var series = AbilityCompareResponse.Series.builder().studentScores(scores).classAvgScores(scores).build();
-        return stub(AbilityAnalyticsService.class, (name, args) -> switch (name) {
+        return stub(CompetencyAnalyticsService.class, (name, args) -> switch (name) {
+            case "getExportRadars" -> {
+                calls.add(((AbilityRadarQuery) args[0]).getCourseId());
+                var row = AbilityRadarResponse.builder().dimensions(dims).studentScores(scores).classAvgScores(scores).build();
+                yield java.util.Map.of(20L, row, 21L, row);
+            }
+            case "getExportComparisons" -> {
+                calls.add(((AbilityCompareQuery) args[0]).getCourseId());
+                var row = AbilityCompareResponse.builder().dimensions(dims).seriesA(series).seriesB(series).build();
+                yield java.util.Map.of(20L, row, 21L, row);
+            }
             case "getRadar" -> {
                 calls.add(((AbilityRadarQuery) args[0]).getStudentId());
                 yield AbilityRadarResponse.builder().dimensions(dims).studentScores(scores).classAvgScores(scores).build();
@@ -177,9 +194,9 @@ class RadarExportTargetTest {
         });
     }
 
-    private static AbilityAnalyticsController controller(Long caller, AnalyticsQueryService analytics,
-                                                        AbilityAnalyticsService radar) {
-        return new AbilityAnalyticsController(radar, analytics, null) {
+    private static CompetencyAnalyticsController controller(Long caller, AnalyticsQueryService analytics,
+                                                        CompetencyAnalyticsService radar) {
+        return new CompetencyAnalyticsController(radar, analytics, null) {
             @Override
             protected Long getCurrentUserId() {
                 return caller;

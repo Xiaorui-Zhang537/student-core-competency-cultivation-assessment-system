@@ -101,9 +101,9 @@ public class TeacherController extends BaseController {
         StringBuilder sb = new StringBuilder();
         // 维度列（分数 + ABCD 评级） + 雷达面积/总评级
         final java.util.List<String> dimCodes = java.util.List.of(
-                "MORAL_COGNITION", "LEARNING_ATTITUDE", "LEARNING_ABILITY", "LEARNING_METHOD", "ACADEMIC_GRADE"
+                "MORAL_COGNITION", "LEARNING_ATTITUDE", "LEARNING_ABILITY", "LEARNING_METHOD", "AI_LITERACY"
         );
-        sb.append("studentId,studentName,studentNo,progress,averageGrade,activityLevel,studyTimePerWeek,completedLessons,totalLessons,lastActiveAt,radarArea,radarClassification");
+        sb.append("studentId,studentName,studentNo,progress,averageGrade,activityLevel,studyTimePerWeek,completedLessons,totalLessons,lastActiveAt,competencyScore,coverage");
         for (String code : dimCodes) {
             sb.append(',').append(code).append("_score");
             sb.append(',').append(code).append("_rating");
@@ -122,8 +122,8 @@ public class TeacherController extends BaseController {
                   .append(',').append(com.noncore.assessment.util.CsvUtils.nullToEmpty(i.getCompletedLessons()))
                   .append(',').append(com.noncore.assessment.util.CsvUtils.nullToEmpty(i.getTotalLessons()))
                   .append(',').append(com.noncore.assessment.util.CsvUtils.escape(i.getLastActiveAt()))
-                  .append(',').append(com.noncore.assessment.util.CsvUtils.nullToEmpty(i.getRadarArea()))
-                  .append(',').append(com.noncore.assessment.util.CsvUtils.escape(i.getRadarClassification()))
+                  .append(',').append(com.noncore.assessment.util.CsvUtils.nullToEmpty(i.getCompetencyScore()))
+                  .append(',').append(com.noncore.assessment.util.CsvUtils.nullToEmpty(i.getCoverage()))
                   ;
                 for (String code : dimCodes) {
                     Double v = ds.get(code);

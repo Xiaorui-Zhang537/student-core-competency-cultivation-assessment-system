@@ -174,5 +174,39 @@
         ORDER BY ad.sort_order, ad.id
     </select>
 
+    <!-- Keep enrolled students with no observations in the denominator. -->
+    <select id="selectProfileRows" resultType="map">
+        WITH published AS (
+            SELECT g.*, ROW_NUMBER() OVER (PARTITION BY g.student_id,g.assignment_id
+                ORDER BY g.published_at DESC,g.id DESC) AS rn
+            FROM grades g JOIN assignments a ON a.id=g.assignment_id
+            WHERE a.course_id=#{courseId} AND g.status='published' AND g.deleted=0
+            <if test="assignmentIds != null and assignmentIds.size > 0">
+                AND g.assignment_id IN
+                <foreach collection="assignmentIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+            </if>
+        )
+        SELECT e.student_id AS studentId, g.assignment_id AS assignmentId,
+               CASE WHEN g.submission_id IS NULL OR s.id IS NOT NULL
+                    THEN 100.0*g.score/NULLIF(g.max_score,0) END AS gradePercent,
+               d.code AS code, aa.score AS score, aa.max_score AS maxScore,
+               r.a_score AS itemA, r.b_score AS itemB, r.c_score AS itemC,
+               r.d_score AS itemD, r.e_score AS itemE
+        FROM enrollments e
+        LEFT JOIN published g ON g.student_id=e.student_id AND g.rn=1
+            <if test="start != null"> AND COALESCE(g.published_at,g.created_at) &gt;= #{start}</if>
+            <if test="end != null"> AND COALESCE(g.published_at,g.created_at) &lt;= #{end}</if>
+        LEFT JOIN submissions s ON s.id=g.submission_id AND s.student_id=g.student_id
+             AND s.assignment_id=g.assignment_id AND s.status='graded'
+             AND (s.submitted_at IS NULL OR s.submitted_at &lt;= COALESCE(g.published_at,g.created_at))
+        LEFT JOIN ai_literacy_reviews r ON r.submission_id=s.id AND r.revision=s.submission_count
+             AND r.source_digest=SHA2(s.content,256) AND r.rubric='writing-ai-v1'
+        LEFT JOIN ability_assessments aa ON aa.related_id=g.assignment_id AND aa.student_id=e.student_id
+             AND aa.assessment_type='assignment' AND aa.deleted=0 AND aa.status IN ('completed','reviewed')
+             AND (g.submission_id IS NULL OR (s.id IS NOT NULL AND (s.submitted_at IS NULL OR aa.assessed_at &gt;= s.submitted_at)))
+        LEFT JOIN ability_dimensions d ON d.id=aa.dimension_id
+        WHERE e.course_id=#{courseId} AND e.status IN ('active','completed')
+        ORDER BY aa.assessed_at DESC, aa.id DESC
+    </select>
 </mapper>
 

@@ -8,6 +8,10 @@ import com.zaxxer.hikari.HikariDataSource;
 
 import com.noncore.assessment.dto.request.SubmissionRequest;
 import com.noncore.assessment.entity.Submission;
+import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.service.CourseService;
+import com.noncore.assessment.service.NotificationService;
+import java.lang.reflect.Proxy;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.mapper.FileRecordMapper;
@@ -201,7 +205,23 @@ class StucoreSubmissionJdbc {
                     throw new AssertionError(method.getName());
                 }) : null;
         var assignments = session.getMapper(AssignmentMapper.class);
-        var service = new SubmissionServiceImpl(submissions, assignments, files, grades, noReports, null, null);
+        CourseService courses = (CourseService) Proxy.newProxyInstance(CourseService.class.getClassLoader(),
+                new Class<?>[]{CourseService.class}, (proxy, method, args) -> {
+                    eq(method.getName(), "getCourseById");
+                    eq(args[0], 7L);
+                    var course = new Course();
+                    course.setTeacherId(9L);
+                    return course;
+                });
+        NotificationService notifications = (NotificationService) Proxy.newProxyInstance(
+                NotificationService.class.getClassLoader(), new Class<?>[]{NotificationService.class}, (proxy, method, args) -> {
+                    eq(method.getName(), "sendNotification");
+                    eq(args[0], 9L);
+                    eq(args[4], "assignment");
+                    eq(args[7], "assignment");
+                    return null;
+                });
+        var service = new SubmissionServiceImpl(submissions, assignments, files, grades, noReports, notifications, courses);
         return new Harness(service, manager, submissions, grades, files, assignments);
     }
 

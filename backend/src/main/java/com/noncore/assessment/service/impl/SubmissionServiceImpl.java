@@ -73,86 +73,17 @@ public class SubmissionServiceImpl implements SubmissionService {
     public Submission submitAssignment(Long assignmentId, Long studentId, String content, MultipartFile file) {
         logger.info("学生提交作业，作业ID: {}, 学生ID: {}", assignmentId, studentId);
 
-        // 检查作业是否存在和可提交
-        Assignment assignment = assignmentMapper.selectAssignmentById(assignmentId);
-        if (assignment == null) {
-            throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
-        }
-
-        if (!"published".equals(assignment.getStatus())) {
-            throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_PUBLISHED);
-        }
-
-        // 截止时间：考虑“打回重做”的个性化重交截止
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime effectiveDeadline = assignment.getDueDate();
-        try {
-            Grade sg = gradeMapper.selectByStudentAndAssignment(studentId, assignmentId);
-            if (sg != null && "returned".equalsIgnoreCase(String.valueOf(sg.getStatus())) && sg.getResubmitUntil() != null) {
-                effectiveDeadline = sg.getResubmitUntil();
-            }
-        } catch (Exception ignored) {}
-        // 规则：只要在截止时间之前都可以重复提交；若无截止时间（如课程作业），视为永不过期
-        boolean isLate = false;
-        if (effectiveDeadline != null) {
-            isLate = now.isAfter(effectiveDeadline);
-            if (isLate && !assignment.getAllowLate()) {
-                throw new BusinessException(ErrorCode.ASSIGNMENT_EXPIRED);
-            }
-        }
-
-        // 检查是否已提交
-        Submission existingSubmission = submissionMapper.selectByAssignmentAndStudent(assignmentId, studentId);
-        boolean draftPromotion = existingSubmission != null && isUnsubmittedDraft(existingSubmission);
-        
-        Submission submission;
-        boolean isNewSubmission = false;
-        if (existingSubmission != null) {
-            // 更新现有提交
-            submission = existingSubmission;
-            submission.setContent(content);
-            int currentCount = submission.getSubmissionCount() == null ? 0 : submission.getSubmissionCount();
-            submission.setSubmissionCount(currentCount + 1);
-            submission.setStatus("submitted");  // 重新提交后状态变为已提交
-            submission.setSubmittedAt(LocalDateTime.now());
-            submission.setIsLate(isLate);
-            submission.setUpdatedAt(LocalDateTime.now());
-        } else {
-            // 创建新提交
-            isNewSubmission = true;
-            submission = new Submission();
-            submission.setAssignmentId(assignmentId);
-            submission.setStudentId(studentId);
-            submission.setContent(content);
-            submission.setStatus("submitted");
-            submission.setSubmittedAt(LocalDateTime.now());
-            submission.setIsLate(isLate);
-            submission.setSubmissionCount(1);
-            submission.setCreatedAt(LocalDateTime.now());
-            submission.setUpdatedAt(LocalDateTime.now());
-        }
-
-        Long uploadedFileId = null;
-        // 处理文件上传
+        PreparedWork prepared = prepareSubmission(assignmentId, studentId, content);
+        Assignment assignment = prepared.assignment();
+        Submission submission = prepared.submission();
+        FileRecord upload = null;
         if (file != null && !file.isEmpty()) {
-            if (fileStorageService != null) {
-                FileRecord fileRecord = fileStorageService.uploadFile(file, studentId, "submission", assignmentId);
-                submission.setFileName(fileRecord.getOriginalName());
-                submission.setFilePath(fileRecord.getFilePath());
-                uploadedFileId = fileRecord.getId();
-            } else {
-                logger.warn("文件存储服务不可用，跳过文件上传");
+            upload = fileStorageService.uploadFile(file, studentId, "submission", assignmentId);
+            if (upload == null || upload.getId() == null) {
+                throw new BusinessException(ErrorCode.OPERATION_FAILED, "附件未保存，作业提交已取消");
             }
         }
-
-        // 保存提交记录
-        persistSubmission(submission, isNewSubmission, draftPromotion, uploadedFileId != null);
-        if (uploadedFileId != null) {
-            // 教师端通过提交 ID 查询附件；表单直传与 JSON 预上传采用同一个关联规则。
-            fileStorageService.relinkFilesTo(List.of(uploadedFileId), "submission", submission.getId(), studentId);
-        }
-
-        logger.info("作业提交成功，提交ID: {}", submission.getId());
+        saveSubmission(prepared, upload, upload == null ? List.of() : List.of(upload.getId()));
 
         // 通知课程教师：学生提交了作业
         try {
@@ -180,100 +111,65 @@ public class SubmissionServiceImpl implements SubmissionService {
     public Submission submitAssignment(Long assignmentId, Long studentId, SubmissionRequest request) {
         logger.info("学生提交作业(JSON)，作业ID: {}, 学生ID: {}", assignmentId, studentId);
 
-        // 参数解构
-        String content = request != null ? request.getContent() : null;
-        Long fileId = null;
-        if (request != null && request.getFileIds() != null && !request.getFileIds().isEmpty()) {
-            fileId = request.getFileIds().get(0);
+        var prepared = prepareSubmission(assignmentId, studentId, request == null ? null : request.getContent());
+        List<Long> ids = request == null || request.getFileIds() == null ? List.of() : request.getFileIds();
+        if (ids.stream().anyMatch(id -> id == null || id <= 0) || ids.stream().distinct().count() != ids.size()) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "附件编号无效或重复");
         }
+        FileRecord primary = ids.isEmpty() ? null : fileStorageService.getFileInfo(ids.get(0));
+        if (!ids.isEmpty() && (primary == null || !studentId.equals(primary.getUploaderId()))) {
+            throw new BusinessException(ErrorCode.FILE_PERMISSION_DENIED);
+        }
+        saveSubmission(prepared, primary, ids);
+        return prepared.submission();
+    }
 
-        // 检查作业是否存在和可提交
+    private record PreparedWork(Assignment assignment, Submission submission, boolean fresh, boolean promoteDraft) {}
+
+    // JSON 与表单按相同的截止时间、草稿转换规则和提交次数处理。
+    private PreparedWork prepareSubmission(Long assignmentId, Long studentId, String content) {
         Assignment assignment = assignmentMapper.selectAssignmentById(assignmentId);
-        if (assignment == null) {
-            throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
-        }
+        if (assignment == null) throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
         if (!"published".equals(assignment.getStatus())) {
             throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_PUBLISHED);
         }
-        // 截止时间：考虑“打回重做”的个性化重交截止
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime effectiveDeadline = assignment.getDueDate();
-        try {
-            Grade sg = gradeMapper.selectByStudentAndAssignment(studentId, assignmentId);
-            if (sg != null && "returned".equalsIgnoreCase(String.valueOf(sg.getStatus())) && sg.getResubmitUntil() != null) {
-                effectiveDeadline = sg.getResubmitUntil();
-            }
-        } catch (Exception ignored) {}
-        // 规则：只要在截止时间之前都可以重复提交；若无截止时间（如课程作业），视为永不过期
-        boolean isLate = false;
-        if (effectiveDeadline != null) {
-            isLate = now.isAfter(effectiveDeadline);
-            if (isLate && !assignment.getAllowLate()) {
-                throw new BusinessException(ErrorCode.ASSIGNMENT_EXPIRED);
-            }
+        LocalDateTime deadline = assignment.getDueDate();
+        Grade grade = gradeMapper.selectByStudentAndAssignment(studentId, assignmentId);
+        if (grade != null && "returned".equalsIgnoreCase(grade.getStatus()) && grade.getResubmitUntil() != null) {
+            deadline = grade.getResubmitUntil();
         }
+        boolean late = deadline != null && now.isAfter(deadline);
+        if (late && !Boolean.TRUE.equals(assignment.getAllowLate())) throw new BusinessException(ErrorCode.ASSIGNMENT_EXPIRED);
 
-        // 查是否已有提交
-        Submission existingSubmission = submissionMapper.selectByAssignmentAndStudent(assignmentId, studentId);
-        boolean draftPromotion = existingSubmission != null && isUnsubmittedDraft(existingSubmission);
-
-        Submission submission;
-        boolean isNewSubmission = false;
-        if (existingSubmission != null) {
-            submission = existingSubmission;
-            submission.setContent(content);
-            int currentCount = submission.getSubmissionCount() == null ? 0 : submission.getSubmissionCount();
-            submission.setSubmissionCount(currentCount + 1);
-            submission.setStatus("submitted");
-            submission.setSubmittedAt(LocalDateTime.now());
-            submission.setIsLate(isLate);
-            submission.setUpdatedAt(LocalDateTime.now());
-        } else {
-            isNewSubmission = true;
-            submission = new Submission();
-            submission.setAssignmentId(assignmentId);
-            submission.setStudentId(studentId);
-            submission.setContent(content);
-            submission.setStatus("submitted");
-            submission.setSubmittedAt(LocalDateTime.now());
-            submission.setIsLate(isLate);
-            submission.setSubmissionCount(1);
-            submission.setCreatedAt(LocalDateTime.now());
-            submission.setUpdatedAt(LocalDateTime.now());
+        Submission work = submissionMapper.selectByAssignmentAndStudent(assignmentId, studentId);
+        boolean fresh = work == null;
+        boolean draft = !fresh && isUnsubmittedDraft(work);
+        if (fresh) {
+            work = new Submission();
+            work.setAssignmentId(assignmentId);
+            work.setStudentId(studentId);
+            work.setCreatedAt(now);
         }
+        work.setContent(content);
+        work.setStatus("submitted");
+        work.setSubmittedAt(now);
+        work.setUpdatedAt(now);
+        work.setIsLate(late);
+        work.setSubmissionCount(fresh || work.getSubmissionCount() == null ? 1 : work.getSubmissionCount() + 1);
+        return new PreparedWork(assignment, work, fresh, draft);
+    }
 
-        boolean attachmentUpdated = false;
-        // 若传入 fileIds，从文件记录表读取首个文件信息回填名称与路径（保持最小改动兼容现有Submission字段）
-        if (fileId != null) {
-            try {
-                // 直接通过 mapper 读取，避免强耦合 service
-                FileRecord fileRecord = null;
-                // 轻量查询：通过 FileStorageService 暂无直接方法，改为简单复用私有查询逻辑由 mapper 完成
-                // 由于当前类未持有 FileRecordMapper，引入更改较大，采用委托 fileStorageService.getFileInfo
-                fileRecord = fileStorageService.getFileInfo(fileId);
-                if (fileRecord != null) {
-                    submission.setFileName(fileRecord.getOriginalName());
-                    submission.setFilePath(fileRecord.getFilePath());
-                    attachmentUpdated = true;
-                }
-            } catch (Exception e) {
-                logger.warn("回填文件信息失败，fileId={}", fileId, e);
-            }
+    private void saveSubmission(PreparedWork prepared, FileRecord primary, List<Long> ids) {
+        Submission work = prepared.submission();
+        if (primary != null) {
+            work.setFileName(primary.getOriginalName());
+            work.setFilePath(primary.getFilePath());
         }
-
-        persistSubmission(submission, isNewSubmission, draftPromotion, attachmentUpdated);
-
-        // 将预上传的所有文件重绑到具体的 submissionId，目的为 submission
-        if (request != null && request.getFileIds() != null && !request.getFileIds().isEmpty()) {
-            try {
-                fileStorageService.relinkFilesTo(request.getFileIds(), "submission", submission.getId(), studentId);
-            } catch (Exception e) {
-                logger.warn("重绑定提交文件失败 submissionId={}, fileIds={}", submission.getId(), request.getFileIds(), e);
-            }
-        }
-
-        logger.info("作业提交成功(JSON)，提交ID: {}", submission.getId());
-        return submission;
+        persistSubmission(work, prepared.fresh(), prepared.promoteDraft(), primary != null);
+        // 重绑会校验每个上传人。失败必须回滚提交、作业计数和附件关联。
+        if (!ids.isEmpty()) fileStorageService.relinkFilesTo(ids, "submission", work.getId(), work.getStudentId());
+        logger.info("作业提交成功，提交ID: {}", work.getId());
     }
 
     private boolean isUnsubmittedDraft(Submission submission) {
@@ -407,9 +303,25 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
+    public void requireAssignmentTeacher(Long assignmentId, Long teacherId) {
+        Assignment assignment = assignmentMapper.selectAssignmentById(assignmentId);
+        if (teacherId == null || assignment == null || !teacherId.equals(assignment.getTeacherId())) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
+    }
+
+    @Override
+    public Map<String, Object> getOwnSubmissionGrade(Long submissionId, Long studentId) {
+        return gradeDetails(submissionMapper.selectOwnSubmissionGrade(submissionId, studentId));
+    }
+
+    @Override
     public Map<String, Object> getSubmissionGrade(Long submissionId) {
         logger.info("获取提交成绩详情，提交ID: {}", submissionId);
-        Map<String, Object> grade = submissionMapper.selectSubmissionGrade(submissionId);
+        return gradeDetails(submissionMapper.selectSubmissionGrade(submissionId));
+    }
+
+    private Map<String, Object> gradeDetails(Map<String, Object> grade) {
         if (grade == null) {
             throw new BusinessException(ErrorCode.GRADE_NOT_FOUND);
         }
@@ -485,34 +397,13 @@ public class SubmissionServiceImpl implements SubmissionService {
             logger.warn("获取成绩实体失败，继续导出提交内容。submissionId={}", submissionId, e);
         }
 
-        // AI 报告（若有）：优先 submissionId 上下文，其次 assignmentId/课程
+        // 只导出当前提交的报告，避免重交后回填旧作业。
         AbilityReport aiReport = null;
         try {
-            Long studentId = submission.getStudentId();
-            Long assignmentId = submission.getAssignmentId();
-            Long courseId = null;
-            try {
-                Assignment a = assignmentMapper.selectAssignmentById(assignmentId);
-                courseId = a != null ? a.getCourseId() : null;
-            } catch (Exception ignored) {}
-            if (studentId != null) {
-                java.util.Map<String, Object> params = new java.util.HashMap<>();
-                params.put("studentId", studentId);
-                // 1) submissionId
-                params.put("submissionId", submissionId);
-                aiReport = abilityReportMapper.selectLatestReportByContext(params);
-                // 2) assignmentId
-                if (aiReport == null) {
-                    params.remove("submissionId");
-                    if (assignmentId != null) params.put("assignmentId", assignmentId);
-                    aiReport = abilityReportMapper.selectLatestReportByContext(params);
-                }
-                // 3) courseId
-                if (aiReport == null) {
-                    params.remove("assignmentId");
-                    if (courseId != null) params.put("courseId", courseId);
-                    aiReport = abilityReportMapper.selectLatestReportByContext(params);
-                }
+            if (submission.getStudentId() != null && submission.getAssignmentId() != null) {
+                aiReport = abilityReportMapper.selectLatestReportByContext(Map.of(
+                        "studentId", submission.getStudentId(), "assignmentId", submission.getAssignmentId(),
+                        "submissionId", submissionId));
             }
         } catch (Exception e) {
             logger.warn("获取AI报告失败，继续仅导出提交/附件/评分。submissionId={}", submissionId, e);
