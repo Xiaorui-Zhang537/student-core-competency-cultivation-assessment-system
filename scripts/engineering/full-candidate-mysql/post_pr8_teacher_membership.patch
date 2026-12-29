@@ -1,0 +1,275 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/TeacherStudentMembershipMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/TeacherStudentMembershipMapper.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..4068c2db7ef5fa7ddbcc11a3a8b40a35392fe7d1
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/TeacherStudentMembershipMapper.java
+@@ -0,0 +1,19 @@
++package com.noncore.assessment.mapper;
++
++import com.noncore.assessment.mapper.projection.StudentCourseMembership;
++import org.apache.ibatis.annotations.Mapper;
++import org.apache.ibatis.annotations.Param;
++import org.apache.ibatis.annotations.Select;
++
++import java.util.List;
++
++@Mapper
++public interface TeacherStudentMembershipMapper {
++    @Select("""
++        SELECT c.id, c.teacher_id AS teacherId
++        FROM courses c JOIN enrollments e ON c.id = e.course_id
++        WHERE e.student_id = #{studentId} AND c.deleted = FALSE
++        ORDER BY e.enrolled_at DESC
++        """)
++    List<StudentCourseMembership> selectMemberships(@Param("studentId") Long studentId);
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentCourseMembership.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentCourseMembership.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..200859ba6240b0ebf92e5aea7359970aad8b797f
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentCourseMembership.java
+@@ -0,0 +1,5 @@
++package com.noncore.assessment.mapper.projection;
++
++/** Course identity and owner for checks that do not consume course content. */
++public record StudentCourseMembership(Long id, Long teacherId) {
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+index 945cf135fededd522a51cdc6c09edcf0afa036e8..16c349f39678bb3efc5d9ef41ca92daeadb5fa00 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+@@ -14,6 +14,8 @@ import com.noncore.assessment.mapper.CourseMapper;
+ import com.noncore.assessment.mapper.EnrollmentMapper;
+ import com.noncore.assessment.mapper.GradeMapper;
+ import com.noncore.assessment.mapper.TeacherProfileRankMapper;
++import com.noncore.assessment.mapper.TeacherStudentMembershipMapper;
++import com.noncore.assessment.mapper.projection.StudentCourseMembership;
+ import com.noncore.assessment.mapper.projection.CourseStudentAverage;
+ import com.noncore.assessment.mapper.projection.CourseRosterUser;
+ import com.noncore.assessment.mapper.SubmissionMapper;
+@@ -45,6 +47,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+     private final UserMapper userMapper;
+     private final GradeMapper gradeMapper;
+     private final TeacherProfileRankMapper profileRankMapper;
++    private final TeacherStudentMembershipMapper membershipMapper;
+     private final CourseMapper courseMapper;
+     private final EnrollmentMapper enrollmentMapper;
+     private final LessonProgressMapper lessonProgressMapper;
+@@ -64,10 +67,12 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+                                      com.noncore.assessment.service.AiConversationService aiConversationService,
+                                      com.noncore.assessment.service.CommunityService communityService,
+                                      AbilityAnalyticsService abilityAnalyticsService,
+-                                     TeacherProfileRankMapper profileRankMapper) {
++                                     TeacherProfileRankMapper profileRankMapper,
++                                     TeacherStudentMembershipMapper membershipMapper) {
+         this.userMapper = userMapper;
+         this.gradeMapper = gradeMapper;
+         this.profileRankMapper = profileRankMapper;
++        this.membershipMapper = membershipMapper;
+         this.courseMapper = courseMapper;
+         this.enrollmentMapper = enrollmentMapper;
+         this.lessonProgressMapper = lessonProgressMapper;
+@@ -78,6 +83,14 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+         this.abilityAnalyticsService = abilityAnalyticsService;
+     }
+ 
++    private int requireMembershipAndCount(Long teacherId, Long studentId) {
++        List<StudentCourseMembership> courses = membershipMapper.selectMemberships(studentId);
++        if (courses == null || courses.stream().noneMatch(c -> Objects.equals(c.teacherId(), teacherId))) {
++            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
++        }
++        return courses.size();
++    }
++
+     @Override
+     public TeacherStudentProfileResponse getStudentProfile(Long teacherId, Long studentId) {
+         User user = userMapper.selectUserById(studentId);
+@@ -85,13 +98,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+         }
+         // 仅允许查看与当前教师存在课程交集的学生
+-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
+-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> Objects.equals(c.getTeacherId(), teacherId));
+-        if (!hasIntersection) {
+-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+-        }
+-
+-        int courseCount = courses != null ? courses.size() : 0;
++        int courseCount = requireMembershipAndCount(teacherId, studentId);
+         BigDecimal avg = gradeMapper.calculateAverageScore(studentId);
+ 
+         // 计算总体完成率（可通过 LessonProgressMapper 的整体进度方法）
+@@ -292,11 +299,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+     @Override
+     public TeacherStudentActivityResponse getStudentActivity(Long teacherId, Long studentId, Integer days, Integer limit) {
+         // 权限校验：必须存在课程交集
+-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
+-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> java.util.Objects.equals(c.getTeacherId(), teacherId));
+-        if (!hasIntersection) {
+-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+-        }
++        requireMembershipAndCount(teacherId, studentId);
+ 
+         int safeDays = days == null || days < 1 ? 7 : Math.min(days, 365);
+         int safeLimit = limit == null || limit < 1 ? 5 : Math.min(limit, 20);
+@@ -472,11 +475,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+     @Override
+     public com.noncore.assessment.dto.response.TeacherStudentAlertsResponse getStudentAlerts(Long teacherId, Long studentId) {
+         // 权限校验
+-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
+-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> java.util.Objects.equals(c.getTeacherId(), teacherId));
+-        if (!hasIntersection) {
+-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+-        }
++        requireMembershipAndCount(teacherId, studentId);
+ 
+         java.util.List<TeacherStudentAlertsResponse.AlertItem> alerts = new java.util.ArrayList<>();
+ 
+diff --git a/backend/src/test/java/com/noncore/assessment/service/StudyDurationMinutesTest.java b/backend/src/test/java/com/noncore/assessment/service/StudyDurationMinutesTest.java
+index e524b2b82063c53e0646a16dcf66d88627c04209..8fff288f979581cc99d2ba5c55ced4d8e4360c1c 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/StudyDurationMinutesTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/StudyDurationMinutesTest.java
+@@ -1,7 +1,7 @@
+ package com.noncore.assessment.service;
+ 
+ import com.noncore.assessment.controller.StudentController;
+-import com.noncore.assessment.entity.Course;
++import com.noncore.assessment.mapper.projection.StudentCourseMembership;
+ import com.noncore.assessment.mapper.*;
+ import com.noncore.assessment.service.impl.LessonServiceImpl;
+ import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
+@@ -51,8 +51,6 @@ class StudyDurationMinutesTest {
+ 
+     @Test
+     void teacherActivityReportsWholeWeeklyMinutes() {
+-        var course = Course.builder().teacherId(9L).build();
+-        var courseMapper = stub(CourseMapper.class, (m, a) -> List.of(course));
+         var enrollments = stub(EnrollmentMapper.class, (m, a) -> null);
+         var progress = stub(LessonProgressMapper.class, (m, a) -> switch (m) {
+             case "calculateWeeklyStudyTime" -> {
+@@ -62,10 +60,13 @@ class StudyDurationMinutesTest {
+             case "selectTeacherRecentLessons" -> List.of();
+             default -> throw new AssertionError(m);
+         });
+-        var service = new TeacherStudentServiceImpl(null, enrollments, null, courseMapper, progress,
++        var service = new TeacherStudentServiceImpl(null, enrollments, null, null, progress,
+                 null, stub(SubmissionMapper.class, (m, a) -> List.of()),
+                 stub(AiConversationService.class, (m, a) -> null),
+-                stub(CommunityService.class, (m, a) -> null), null, null);
++                stub(CommunityService.class, (m, a) -> null), null, null, id -> {
++                    assertEquals(7L,id);
++                    return List.of(new StudentCourseMembership(11L,9L));
++                });
+         var data = service.getStudentActivity(9L, 7L, 30, 5);
+         assertEquals(59L, data.getWeeklyStudyMinutes());
+         assertTrue(data.getRecentEvents().isEmpty());
+diff --git a/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java b/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java
+index 3e42f6c61928a06ab62812f57c55143974619aa4..2a03e9b66e0497376a1d33e1c0ea6606e3390efe 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java
+@@ -50,7 +50,7 @@ class TeacherCourseRosterTest {
+                     assertEquals(7L, args[0]);
+                     return course;
+                 }),
+-                null, null, null, null, null, null, null);
++                null, null, null, null, null, null, null, null);
+     }
+ 
+     private static <T> T mapper(Class<T> type, String allowedMethod, Function<Object[], Object> apply) {
+diff --git a/backend/src/test/java/com/noncore/assessment/service/TeacherProfileRankReadTest.java b/backend/src/test/java/com/noncore/assessment/service/TeacherProfileRankReadTest.java
+index d9bdedf9bc1e0a1d137e51eb064e8db42cc55a35..27a94887f688c22b6fdc378366d250e263daf9d4 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/TeacherProfileRankReadTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/TeacherProfileRankReadTest.java
+@@ -1,6 +1,6 @@
+ package com.noncore.assessment.service;
+ 
+-import com.noncore.assessment.entity.Course;
++import com.noncore.assessment.mapper.projection.StudentCourseMembership;
+ import com.noncore.assessment.entity.User;
+ import com.noncore.assessment.mapper.*;
+ import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
+@@ -60,15 +60,12 @@ class TeacherProfileRankReadTest {
+                             assertEquals("calculateAverageScore", m);
+                             return new BigDecimal("80.01");
+                         }),
+-                        stub(CourseMapper.class, m -> {
+-                            assertEquals("findCoursesByStudentId",m);
+-                            return List.of(Course.builder().teacherId(9L).build());
+-                        }), stub(LessonProgressMapper.class, m -> null),null,null,null,null,null,
++                        null, stub(LessonProgressMapper.class, m -> null),null,null,null,null,null,
+                         (teacher, target) -> {
+                             // 独立连接在档案平均分读取之后发布新成绩，第二次读取不能复用旧均分。
+                             sql.update("UPDATE grades SET score=90 WHERE student_id=11");
+                             return mapper.selectAverages(teacher,target);
+-                        });
++                        }, id -> List.of(new StudentCourseMembership(1L,9L)));
+                 var profile = service.getStudentProfile(9L,11L);
+                 assertEquals(80.01,profile.getAverageScore());
+                 assertEquals(3,profile.getRank());
+diff --git a/backend/src/test/java/com/noncore/assessment/service/TeacherStudentMembershipReadTest.java b/backend/src/test/java/com/noncore/assessment/service/TeacherStudentMembershipReadTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..391e59bbebcff86acb553e936c5a0bdb32932e61
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/service/TeacherStudentMembershipReadTest.java
+@@ -0,0 +1,61 @@
++package com.noncore.assessment.service;
++
++import com.noncore.assessment.mapper.CourseMapper;
++import com.noncore.assessment.mapper.TeacherStudentMembershipMapper;
++import com.noncore.assessment.mapper.projection.StudentCourseMembership;
++import org.junit.jupiter.api.Test;
++import org.mybatis.spring.SqlSessionFactoryBean;
++import org.mybatis.spring.SqlSessionTemplate;
++import org.springframework.core.io.ClassPathResource;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
++
++import java.util.List;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class TeacherStudentMembershipReadTest {
++    @Test
++    void twoIdentityColumnsMatchFullEnrollmentRowsIncludingDuplicatesAndNullOwner() throws Exception {
++        var db = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
++        try {
++            var sql = new JdbcTemplate(db);
++            sql.execute("CREATE TABLE courses(id BIGINT PRIMARY KEY,title VARCHAR,teacher_id BIGINT,deleted BOOLEAN,content VARCHAR)");
++            sql.execute("CREATE TABLE enrollments(student_id BIGINT,course_id BIGINT,enrolled_at INT,status VARCHAR)");
++            sql.update("INSERT INTO courses VALUES (1,'Archived',9,FALSE,'wide'),(2,'Null owner',NULL,FALSE,NULL),"
++                    + "(3,'Deleted',9,TRUE,'wide'),(4,'Null-deleted',9,NULL,'wide'),(5,'Other student',10,FALSE,'wide')");
++            sql.update("""
++                INSERT INTO enrollments VALUES (42,1,30,'dropped'),(42,2,20,NULL),(42,1,10,'completed'),
++                (42,3,50,'active'),(42,4,45,'active'),(43,5,60,'active')
++                """);
++            var f = new SqlSessionFactoryBean();
++            f.setDataSource(db);
++            f.setMapperLocations(new ClassPathResource("mapper/CourseMapper.xml"));
++            var sf = f.getObject();
++            var cfg = sf.getConfiguration();
++            cfg.addMapper(TeacherStudentMembershipMapper.class);
++            var session = new SqlSessionTemplate(sf);
++            var narrow = session.getMapper(TeacherStudentMembershipMapper.class);
++            var full = session.getMapper(CourseMapper.class);
++            for (long student : List.of(42L,43L,44L)) {
++                assertEquals(full.findCoursesByStudentId(student).stream()
++                        .map(c -> new StudentCourseMembership(c.getId(),c.getTeacherId())).toList(),
++                        narrow.selectMemberships(student));
++            }
++            assertEquals(List.of(new StudentCourseMembership(1L,9L), new StudentCourseMembership(2L,null),
++                    new StudentCourseMembership(1L,9L)),narrow.selectMemberships(42L));
++            var statement = cfg.getMappedStatement(TeacherStudentMembershipMapper.class.getName()+".selectMemberships");
++            try (var c=db.getConnection(); var p=c.prepareStatement(statement.getBoundSql(42L).getSql())) {
++                p.setLong(1,42L);
++                try (var rs=p.executeQuery()) {
++                    assertEquals(2,rs.getMetaData().getColumnCount());
++                    assertEquals("id",rs.getMetaData().getColumnLabel(1).toLowerCase(java.util.Locale.ROOT));
++                    assertEquals("teacherid",rs.getMetaData().getColumnLabel(2).toLowerCase(java.util.Locale.ROOT));
++                }
++            }
++        } finally {
++            db.shutdown();
++        }
++    }
++}
