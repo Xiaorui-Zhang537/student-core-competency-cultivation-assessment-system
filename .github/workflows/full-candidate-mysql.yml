@@ -1,4 +1,5 @@
 name: Full candidate MySQL acceptance (isolated)
+# Historical 0cc40392 replay only: recognize compare-reuse fingerprint, retain every radar assertion.
 # Pin the post-handoff Help article search-order candidate.
 # Re-run the identical candidate with the FK-valid admin ticket fixture (2026-12-26).
 
