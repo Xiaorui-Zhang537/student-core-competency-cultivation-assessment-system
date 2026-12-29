@@ -39,9 +39,10 @@ try {
     '    return range.getClientRects().length !== 1;',
     '  });',
     '});',
-    'document.body.textContent = "checked=" + cards.length + " failed=" + failures.map(c => c.clientWidth).join(",");'
+    'document.body.dataset.result = "checked=" + cards.length + " failed=" + failures.map(c => c.clientWidth).join(",");'
   ].join('\n'))
   const result = await build({
+    define: { 'process.env.NODE_ENV': JSON.stringify('production') },
     configFile: false, plugins: [vue()], resolve: { alias: { '@': resolve('src') } },
     build: { write: false, lib: { entry, name: 'FooterTest', formats: ['iife'] } }
   })
@@ -50,11 +51,13 @@ try {
   if (!css) throw Error('Run the production build first')
   const html = resolve(dir, 'layout.html')
   writeFileSync(html, '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../dist' + css +
-    '"><body data-theme="retro"><div id="root"></div><script>' + js + '</script></body>')
+    '"><body data-theme="retro"><div id="root"></div><script>' +
+    'window.onerror = message => { document.body.dataset.result = message };' + js + '</script></body>')
   const dom = execFileSync(process.env.CHROME_BIN || 'google-chrome',
     ['--headless', '--disable-gpu', '--user-data-dir=' + resolve(dir, 'profile'), '--dump-dom', pathToFileURL(html).href],
     { encoding: 'utf8', timeout: 45000 })
-  if (!dom.includes('checked=24 failed=</body>')) throw Error('Course footer layout failed: ' + dom.slice(-150))
+  const outcome = dom.match(/data-result="([^"]*)"/)?.[1]
+  if (outcome !== 'checked=24 failed=') throw Error('Course footer layout failed: ' + outcome)
   console.log('PASS 24 course footer layouts')
 } finally {
   rmSync(dir, { recursive: true, force: true })
