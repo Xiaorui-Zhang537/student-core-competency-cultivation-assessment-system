@@ -50,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onBeforeUnmount, type CSSProperties } from 'vue'
+import { computed, ref, watch, type CSSProperties } from 'vue'
 import Button from '@/components/ui/Button.vue'
 
 interface Option { label: string; value: string | number; disabled?: boolean }
@@ -173,17 +173,18 @@ const checkboxBoxStyle = (val: string | number): CSSProperties => {
   }
 }
 
-onMounted(() => {
+// Only an open menu needs global dismissal and position updates.
+watch(open, (isOpen, _, onCleanup) => {
+  if (!isOpen) return
   window.addEventListener('resize', onWindow, { passive: true })
   window.addEventListener('scroll', onWindow, { passive: true })
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onKeydown)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', onWindow)
-  window.removeEventListener('scroll', onWindow)
-  document.removeEventListener('click', onDocClick)
-  document.removeEventListener('keydown', onKeydown)
-})
+  onCleanup(() => {
+    window.removeEventListener('resize', onWindow)
+    window.removeEventListener('scroll', onWindow)
+    document.removeEventListener('click', onDocClick)
+    document.removeEventListener('keydown', onKeydown)
+  })
+}, { flush: 'sync' })
 </script>
