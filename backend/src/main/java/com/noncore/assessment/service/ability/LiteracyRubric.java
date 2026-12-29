@@ -52,22 +52,39 @@ public final class LiteracyRubric {
 
     /** Each assignment contributes at most once. A genuine zero is evidence. */
     public static Evidence aggregate(Map<Long, Map<String, Integer>> tasks) {
-        int count = (int) tasks.values().stream().filter(task -> !task.isEmpty()).count();
-        List<String> covered = new ArrayList<>();
-        double total = 0;
-        for (int i = 0; i < CODES.size(); i++) {
-            String code = CODES.get(i);
-            var mean = tasks.values().stream().map(task -> task.get(code)).filter(Objects::nonNull)
-                    .mapToInt(value -> {
-                        if (value < 0 || value > 4) throw new IllegalArgumentException("Invalid AI literacy score");
-                        return value;
-                    }).average();
-            if (mean.isPresent()) {
-                covered.add(code);
-                total += mean.getAsDouble() * WEIGHTS.get(i) / 4.0;
+        var evidence = new Accumulator();
+        tasks.values().forEach(evidence::add);
+        return evidence.finish();
+    }
+
+    /** Input is already grouped by assignment. Missing criteria have separate denominators. */
+    static final class Accumulator {
+        private final long[] sums = new long[CODES.size()];
+        private final int[] counts = new int[CODES.size()];
+        private int tasks;
+
+        void add(Map<String, Integer> task) {
+            if (task.isEmpty()) return;
+            tasks++;
+            for (int i = 0; i < CODES.size(); i++) {
+                Integer value = task.get(CODES.get(i));
+                if (value == null) continue;
+                if (value < 0 || value > 4) throw new IllegalArgumentException("Invalid AI literacy score");
+                sums[i] += value;
+                counts[i]++;
             }
         }
-        return new Evidence(count, List.copyOf(covered), count >= 2 && covered.size() == 5
-                ? CompetencyProfile.round(total) : null);
+
+        Evidence finish() {
+            var covered = new ArrayList<String>(CODES.size());
+            double total = 0;
+            for (int i = 0; i < CODES.size(); i++) {
+                if (counts[i] == 0) continue;
+                covered.add(CODES.get(i));
+                total += (double) sums[i] / counts[i] * WEIGHTS.get(i) / 4.0;
+            }
+            return new Evidence(tasks, List.copyOf(covered), tasks >= 2 && covered.size() == CODES.size()
+                    ? CompetencyProfile.round(total) : null);
+        }
     }
 }
