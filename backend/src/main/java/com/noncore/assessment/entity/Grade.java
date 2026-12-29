@@ -1,6 +1,7 @@
 package com.noncore.assessment.entity;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -37,6 +38,10 @@ public class Grade {
 
     @Schema(description = "提交ID", example = "1")
     private Long submissionId;
+
+    /** 只允许复核服务写入。0 代表确认尚未提交，null 代表未核实。 */
+    @JsonIgnore
+    private Integer reviewedSubmissionCount;
 
     @Schema(description = "评分人ID", example = "1")
     private Long graderId;

@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.noncore.assessment.service.ReviewMapperProbe">
+    <resultMap id="GradeResultMap" type="com.noncore.assessment.entity.Grade">
+        <id column="id" property="id"/>
+        <result column="student_id" property="studentId"/>
+        <result column="assignment_id" property="assignmentId"/>
+        <result column="submission_id" property="submissionId"/>
+        <result column="reviewed_submission_count" property="reviewedSubmissionCount"/>
+        <result column="grader_id" property="graderId"/>
+        <result column="score" property="score"/>
+        <result column="max_score" property="maxScore"/>
+        <result column="percentage" property="percentage"/>
+        <result column="grade_level" property="gradeLevel"/>
+        <result column="feedback" property="feedback"/>
+        <result column="status" property="status"/>
+        <result column="strengths" property="strengths"/>
+        <result column="improvements" property="improvements"/>
+        <result column="allow_resubmit" property="allowResubmit"/>
+        <result column="resubmit_until" property="resubmitUntil"/>
+        <result column="rubric_json" property="rubricJson"/>
+        <result column="regrade_reason" property="regradeReason"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+        <result column="published_at" property="publishedAt"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+    <sql id="Base_Column_List">
+        id, student_id, assignment_id, submission_id, grader_id, score, max_score, percentage,
+        grade_level, feedback, status, strengths, improvements, allow_resubmit, resubmit_until, rubric_json, regrade_reason,
+        created_at, updated_at, published_at, deleted
+    </sql>
+    <insert id="insertGrade" parameterType="com.noncore.assessment.entity.Grade" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO grades (
+            student_id, assignment_id, submission_id, grader_id, reviewed_submission_count,
+            score, max_score, percentage, grade_level,
+            feedback, status, strengths, improvements, allow_resubmit, resubmit_until, rubric_json, regrade_reason,
+            created_at, updated_at, published_at, deleted
+        ) VALUES (
+                     #{studentId}, #{assignmentId}, #{submissionId}, #{graderId}, #{reviewedSubmissionCount},
+                     #{score}, #{maxScore}, #{percentage}, #{gradeLevel},
+                     #{feedback}, #{status}, #{strengths}, #{improvements}, #{allowResubmit}, #{resubmitUntil}, #{rubricJson}, #{regradeReason},
+                     #{createdAt}, #{updatedAt}, #{publishedAt}, #{deleted}
+                 )
+    </insert>
+    <select id="selectGradeById" parameterType="long" resultMap="GradeResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM grades
+        WHERE id = #{id} AND deleted = false
+    </select>
+    <select id="lockReviewMaxScore" resultType="java.math.BigDecimal" useCache="false" flushCache="true">
+        SELECT COALESCE(a.max_score, 100)
+        FROM assignments a
+        JOIN courses c ON c.id = a.course_id AND c.teacher_id = a.teacher_id AND c.deleted = false
+        JOIN users u ON u.id = #{studentId} AND u.deleted = false
+        JOIN enrollments e ON e.course_id = a.course_id AND e.student_id = u.id
+        LEFT JOIN submissions s ON s.assignment_id = a.id AND s.student_id = u.id
+        WHERE a.id = #{assignmentId} AND a.teacher_id = #{teacherId} AND a.teacher_id &gt; 0 AND a.deleted = false
+          AND e.status IN ('active', 'completed', 'failed')
+          AND (
+            (s.id = #{submissionId} AND s.submission_count = #{submissionCount}
+             AND s.submitted_at IS NOT NULL AND s.status IN ('submitted', 'late', 'graded', 'returned'))
+            OR (#{submissionId} IS NULL AND #{submissionCount} IS NULL AND s.id IS NULL AND e.status = 'active')
+          )
+        LIMIT 1 FOR UPDATE
+    </select>
+    <select id="lockOwnedGradesForPublish" resultMap="GradeResultMap"
+            useCache="false" flushCache="true">
+        SELECT g.id, g.student_id, g.assignment_id, g.submission_id, g.status,
+               CASE WHEN e.student_id IS NOT NULL AND g.status IN ('draft', 'published')
+                         AND g.max_score = COALESCE(a.max_score, 100) AND g.max_score &gt; 0
+                         AND g.score BETWEEN 0 AND g.max_score
+                         AND (
+                             (g.submission_id = s.id AND g.reviewed_submission_count &gt; 0
+                              AND g.reviewed_submission_count = s.submission_count
+                              AND s.submitted_at IS NOT NULL
+                              AND s.status IN ('submitted', 'late', 'graded')
+                              AND (g.status = 'draft' OR s.status = 'graded'))
+                             OR (g.submission_id IS NULL AND g.reviewed_submission_count = 0 AND s.id IS NULL
+                                 AND e.status = 'active')
+                         )
+                    THEN g.reviewed_submission_count END AS reviewed_submission_count
+        FROM grades g
+        JOIN assignments a ON a.id = g.assignment_id
+        JOIN courses c ON c.id = a.course_id AND c.teacher_id = a.teacher_id AND c.deleted = false
+        JOIN users u ON u.id = g.student_id AND u.deleted = false
+        LEFT JOIN enrollments e ON e.course_id = a.course_id AND e.student_id = g.student_id
+             AND (e.status = 'active' OR (g.submission_id IS NOT NULL AND e.status IN ('completed','failed')))
+        LEFT JOIN submissions s ON s.assignment_id = g.assignment_id AND s.student_id = g.student_id
+        WHERE g.deleted = false AND a.deleted = false AND a.teacher_id &gt; 0
+          AND #{actorId} &gt; 0 AND (#{admin} = TRUE OR a.teacher_id = #{actorId})
+          AND g.id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+        ORDER BY g.id
+        <choose>
+            <when test="_databaseId == 'h2'">FOR UPDATE</when>
+            <otherwise>FOR UPDATE OF g, s FOR SHARE OF a, c, u, e</otherwise>
+        </choose>
+    </select>
+    <update id="updateGrade" parameterType="com.noncore.assessment.entity.Grade">
+        UPDATE grades
+        <set>
+            reviewed_submission_count = #{reviewedSubmissionCount},
+            <if test="score != null">score = #{score},</if>
+            <if test="maxScore != null">max_score = #{maxScore},</if>
+            <if test="percentage != null">percentage = #{percentage},</if>
+            <if test="gradeLevel != null">grade_level = #{gradeLevel},</if>
+            <if test="feedback != null">feedback = #{feedback},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="strengths != null">strengths = #{strengths},</if>
+            <if test="improvements != null">improvements = #{improvements},</if>
+            <if test="allowResubmit != null">allow_resubmit = #{allowResubmit},</if>
+            <if test="resubmitUntil != null">resubmit_until = #{resubmitUntil},</if>
+            <if test="rubricJson != null">rubric_json = #{rubricJson},</if>
+            <if test="regradeReason != null">regrade_reason = #{regradeReason},</if>
+            <if test="submissionId != null">submission_id = #{submissionId},</if>
+            <if test="graderId != null">grader_id = #{graderId},</if>
+            <choose>
+                <when test="status == 'draft'">published_at = NULL,</when>
+                <when test="publishedAt != null">published_at = #{publishedAt},</when>
+            </choose>
+            updated_at = #{updatedAt}
+        </set>
+        WHERE id = #{id} AND deleted = false
+    </update>
+    <select id="lockGradeForChange" resultMap="GradeResultMap" useCache="false" flushCache="true">
+        SELECT id, assignment_id, student_id, submission_id, reviewed_submission_count,
+               score, max_score, status, feedback
+        FROM grades
+        WHERE student_id = #{studentId} AND assignment_id = #{assignmentId} AND deleted = false
+        FOR UPDATE
+    </select>
+    <update id="publishReviewedDraft">
+        UPDATE grades
+        SET status = 'published', published_at = #{publishedAt}, updated_at = #{publishedAt}
+        WHERE id = #{id} AND deleted = false AND status = 'draft'
+          AND reviewed_submission_count = #{reviewedCount}
+    </update>
+    <update id="regradeReviewed">
+        UPDATE grades
+        SET score = #{grade.score}, percentage = #{grade.percentage}, grade_level = #{grade.gradeLevel},
+            regrade_reason = COALESCE(#{grade.regradeReason}, regrade_reason), updated_at = #{grade.updatedAt}
+        WHERE id = #{grade.id} AND deleted = false
+          AND student_id = #{grade.studentId} AND assignment_id = #{grade.assignmentId}
+          AND (submission_id = #{grade.submissionId} OR (submission_id IS NULL AND #{grade.submissionId} IS NULL))
+          AND reviewed_submission_count = #{grade.reviewedSubmissionCount}
+          AND status IN ('draft', 'published') AND status = #{grade.status}
+          AND score = #{expectedScore} AND max_score = #{grade.maxScore}
+    </update>
+</mapper>
