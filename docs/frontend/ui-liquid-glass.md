@@ -17,8 +17,8 @@
 
 `effect` 用于选择材质模式：
 
-- **`refract`（默认）**：折射/位移模式。通过 `backdrop-filter: url(#displacementFilter)` + `feDisplacementMap` 产生“液态折射”。
-- **`occlusionBlur`**：遮蔽+模糊模式。**不做位移扭曲**，改为使用 token 化的 `blur/saturate/contrast`，更接近苹果官网玻璃。
+- **`refract`（默认）**：折射/位移模式。每个实例引用自己的 SVG 位移滤镜（`feDisplacementMap`），滤镜尺寸随该实例的容器变化。
+- **`occlusionBlur`**：遮蔽+模糊模式。**不创建位移滤镜，也不监听容器尺寸**，只使用 token 化的 `blur/saturate/contrast`，更接近苹果官网玻璃。
 
 推荐：
 

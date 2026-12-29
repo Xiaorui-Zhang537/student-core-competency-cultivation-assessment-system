@@ -10,6 +10,10 @@ import java.time.LocalDateTime;
 public interface AiConversationService {
     AiConversation createConversation(Long userId, String title, String model, String provider);
     PageResult<AiConversation> listConversations(Long userId, String q, Boolean pinned, Boolean archived, Integer page, Integer size);
+    /** 活动流沿用会话列表的第一页顺序（含置顶），但不需要总条数。 */
+    AiConversation findFirstConversationForActivity(Long userId);
+    /** 已校验所有权的消息第一页；活动摘要只使用这 100 条，不需要总条数。 */
+    List<AiMessage> listFirstMessagesForActivity(Long userId, Long conversationId);
     AiConversation getConversation(Long userId, Long conversationId);
     void updateConversationModel(Long userId, Long conversationId, String model);
     void updateConversation(Long userId, Long conversationId, String title, Boolean pinned, Boolean archived);

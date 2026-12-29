@@ -276,9 +276,13 @@ Query：同 `/course-lesson-notes.csv`
 
 Query：`courseId`、`studentId`（均必填）
 
+三个 CSV 分别是作业成绩、能力报告和课堂笔记原文；它们和 `summary.json` 均含 `studentId`，可关联到指定学生。
+
 ### GET `/api/admin/exports/course-data.zip` 导出课程全量数据（ZIP）
 
 Query：`courseId`（必填）
+
+课程学生汇总、作业成绩、能力报告和课堂笔记原文四个 CSV 均含 `studentId`、`studentName`（显示名称）、`studentNo`（学号）列。
 
 ## 11. AI 问答审计（Admin AI Audit）
 

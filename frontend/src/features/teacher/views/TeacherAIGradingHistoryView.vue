@@ -87,7 +87,9 @@
       @cancel="confirmDialog.onCancel"
     />
 
-    <glass-modal v-if="detail" :title="detail.fileName || '记录'" size="xl" :hideScrollbar="true" heightVariant="max" @close="closeDetail">
+    <!-- Keep the report above the navigation dock, outside the route stacking context. -->
+    <dialog v-if="detail" ref="reportDialog" class="history-report" :aria-label="detail.fileName || '记录'" @cancel.prevent="closeDetail">
+    <glass-modal :title="detail.fileName || '记录'" size="xl" :hideScrollbar="true" heightVariant="max" @close="closeDetail">
       <div v-if="parsed" ref="detailRef" data-export-root="1" class="space-y-4">
         <card padding="sm" tint="secondary">
           <h4 class="font-semibold mb-2">{{ t('teacher.aiGrading.render.overall') }}</h4>
@@ -137,12 +139,13 @@
         <Button size="sm" variant="secondary" @click="closeDetail"><x-mark-icon class="w-4 h-4 mr-1" />{{ t('teacher.aiGrading.picker.close') || '关闭' }}</Button>
       </template>
     </glass-modal>
+    </dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue'
-import { exportNodeAsPng, exportNodeAsPdf, applyExportGradientsInline } from '@/shared/utils/exporters'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
+import { exportNodeAsPng, exportNodeAsPdf } from '@/shared/utils/exporters'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import Button from '@/components/ui/Button.vue'
@@ -173,6 +176,10 @@ const items = ref<any[]>([])
 // 仅保留当前列表的展示分数；详情、导出和删除仍使用原记录。
 const displayRows = computed(() => items.value.map(it => ({ it, score: historyListScore(it) })))
 const detail = ref<any|null>(null)
+const reportDialog = ref<HTMLDialogElement | null>(null)
+watch(reportDialog, dialog => {
+  if (dialog && !dialog.open) dialog.showModal()
+}, { flush: 'post' })
 const deleting = ref(false)
 const detailRef = ref<HTMLElement | null>(null)
 
@@ -215,6 +222,7 @@ async function onPageSizeChange(s: number) {
 let detailIntent = 0
 function closeDetail() {
   ++detailIntent
+  reportDialog.value?.close()
   detail.value = null
 }
 const openDetail = async (it: any) => {
@@ -323,7 +331,6 @@ function exportDetailAsText() {
 
 async function exportDetailAsPng() {
   if (!detailRef.value) return
-  applyExportGradientsInline(detailRef.value)
   const fileBase = (detail.value?.fileName || 'grading').toString().replace(/\s+/g, '_')
   await exportNodeAsPng(detailRef.value, fileBase)
 }
@@ -347,11 +354,11 @@ async function exportDetailAsPdf() {
   wrapper.appendChild(cloned)
   document.body.appendChild(wrapper)
 
-  // 2) 用 html2canvas 渲染整块内容（高分辨率）
-  applyExportGradientsInline(cloned)
-  const pdfBase = (detail.value?.fileName || 'grading').toString().replace(/\s+/g, '_')
-  await exportNodeAsPdf(cloned, pdfBase)
-  document.body.removeChild(wrapper)
+  try {
+    await exportNodeAsPdf(cloned, fileBase)
+  } finally {
+    wrapper.remove()
+  }
 }
 
 // 解析/归一化/渲染函数（与批改页一致的精简版）
@@ -741,6 +748,16 @@ onMounted(async () => {
 </script>
 
 <style scoped lang="postcss">
+/* The native dialog owns focus and input; GlassModal still owns the visual backdrop. */
+.history-report {
+  position: fixed; inset: 0; margin: 0; width: 100%; height: 100%;
+  max-width: none; max-height: none; padding: 0; border: 0; color: inherit; background: transparent;
+}
+.history-report::backdrop { background: transparent; }
+.history-report :deep(.modal-header),
+.history-report :deep(.modal-footer-glass) { flex-shrink: 0; }
+.history-report :deep(.modal-footer-glass) { flex-wrap: wrap; }
+.history-report :deep(button:focus-visible) { outline: 2px solid currentColor; outline-offset: 2px; }
 .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .page-size-select :deep(.input) { height: 28px; padding-top: 0; padding-bottom: 0; }

@@ -28,10 +28,7 @@ public interface AdminPeopleMapper {
                                                                                                                       @Param("courseId") Long courseId,
                                                                                                                       @Param("limit") Integer limit);
 
-    Long countCoursesByTeacher(@Param("teacherId") Long teacherId);
+    record TeacherCounts(long courses, long assignments, long activeEnrollments) {}
 
-    Long countAssignmentsByTeacher(@Param("teacherId") Long teacherId);
-
-    Long countActiveEnrollmentsForTeacher(@Param("teacherId") Long teacherId);
+    TeacherCounts getTeacherCounts(@Param("teacherId") Long teacherId);
 }
-

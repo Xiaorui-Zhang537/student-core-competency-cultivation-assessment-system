@@ -77,7 +77,7 @@
         </template>
 
         <template #body>
-          <tr v-for="s in students" :key="String(s.studentId)" class="hover:bg-white/10 transition-colors duration-150">
+          <tr v-for="{ student: s, dimensions } in rosterRows" :key="String(s.studentId)" class="hover:bg-white/10 transition-colors duration-150">
             <td class="px-6 py-3 text-center font-mono text-xs">{{ s.studentId }}</td>
             <td class="px-6 py-3">
               <div class="flex items-center gap-3">
@@ -119,9 +119,9 @@
                     {{ formatRadarArea((s as any).radarArea) }}
                   </span>
                 </div>
-                <div v-if="radarDimensionEntries((s as any)).length" class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-400 text-left max-w-[210px]">
+                <div v-if="dimensions.length" class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-gray-600 dark:text-gray-400 text-left max-w-[210px]">
                   <div
-                    v-for="([code, value], didx) in radarDimensionEntries((s as any))"
+                    v-for="([code, value], didx) in dimensions"
                     :key="`${String(s.studentId)}-${String(code)}-${didx}`"
                     class="inline-flex items-center justify-between gap-2"
                   >
@@ -285,6 +285,11 @@ function radarDimensionEntries(s: any): Array<[string, number]> {
   if (!obj || typeof obj !== 'object') return []
   return Object.entries(obj).filter(([k]) => !!k) as Array<[string, number]>
 }
+
+// Keep parsing/normalization tied to roster data, not table rerenders.
+const rosterRows = computed(() => students.value.map(student => ({
+  student, dimensions: radarDimensionEntries(student)
+})))
 
 async function reload() {
   const version = ++rosterVersion

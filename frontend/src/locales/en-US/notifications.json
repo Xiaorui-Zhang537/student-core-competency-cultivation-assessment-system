@@ -2,6 +2,7 @@
   "notifications": {
     "title": "Notifications",
     "subtitle": "View and manage system notifications",
+    "listLoadFailed": "Could not load the requested notification page.",
     "actions": {
       "markAll": "Mark all as read",
       "refresh": "Refresh",
@@ -13,6 +14,7 @@
       "viewAll": "View All"
     },
     "detail": {
+      "loadFailed": "Could not load this notification.",
       "title": "Notification Detail",
       "from": "From",
       "assignment": "Assignment",

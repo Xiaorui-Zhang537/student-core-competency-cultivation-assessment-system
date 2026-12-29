@@ -307,15 +307,15 @@ public class AssignmentServiceImpl implements AssignmentService {
         List<Map<String, Object>> stats = assignmentMapper.getAssignmentStatistics(teacherId, courseId);
         
         Map<String, Object> result = new HashMap<>();
-        int totalAssignments = 0;
-        int totalSubmissions = 0;
-        int publishedAssignments = 0;
-        int draftAssignments = 0;
+        long totalAssignments = 0;
+        long totalSubmissions = 0;
+        long publishedAssignments = 0;
+        long draftAssignments = 0;
 
         for (Map<String, Object> stat : stats) {
             String status = (String) stat.get("status");
-            Integer count = (Integer) stat.get("count");
-            Integer submissions = (Integer) stat.get("total_submissions");
+            long count = ((Number) stat.get("count")).longValue();
+            Number submissions = (Number) stat.get("total_submissions");
 
             totalAssignments += count;
             if ("published".equals(status)) {
@@ -324,7 +324,7 @@ public class AssignmentServiceImpl implements AssignmentService {
                 draftAssignments = count;
             }
             if (submissions != null) {
-                totalSubmissions += submissions;
+                totalSubmissions += submissions.longValue();
             }
         }
 

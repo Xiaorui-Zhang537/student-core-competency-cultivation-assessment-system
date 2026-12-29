@@ -156,6 +156,9 @@ public interface CommunityService {
      */
     PageResult<Post> getUserPosts(Long userId, int page, int size);
 
+    /** 最近一条已发布帖子；活动摘要不需要分页总数。 */
+    Post getLatestPublishedUserPost(Long userId);
+
     /**
      * 搜索标签
      *
@@ -169,4 +172,7 @@ public interface CommunityService {
      * 分页获取用户的评论列表（按时间排序）
      */
     PageResult<PostComment> getUserComments(Long userId, int page, int size);
+
+    /** 最近一条未删除评论，沿用用户评论列表的状态范围。 */
+    PostComment getLatestUserComment(Long userId);
 } 

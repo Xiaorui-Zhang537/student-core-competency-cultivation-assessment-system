@@ -99,15 +99,5 @@ export const useCourseStore = defineStore('course', {
             uiStore.setLoading(false)
         }
     },
-
-    async enrollInCourse(courseId: string, enrollKey?: string) {
-        const uiStore = useUIStore();
-        await handleApiCall(() => courseApi.enrollInCourse(courseId, enrollKey), uiStore, '课程报名失败', { successMessage: '报名成功！' });
-    },
-
-    async unenrollFromCourse(courseId: string) {
-        const uiStore = useUIStore();
-        await handleApiCall(() => courseApi.unenrollFromCourse(courseId), uiStore, '退课失败', { successMessage: '已退课' });
-    }
   },
 });

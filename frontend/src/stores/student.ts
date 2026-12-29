@@ -28,6 +28,8 @@ export const useStudentStore = defineStore('student', () => {
   const hasDashboardSnapshot = ref(false);
   const dashboardReadFailed = ref(false);
   const myCourses = ref<StudentCourse[]>([]);
+  const myCoursesComplete = ref(false);
+  const myCoursesPage = ref<{ page: number; pages: number } | null>(null);
   const myCoursesReadFailed = ref(false);
   const loading = computed(() => uiStore.loading);
   let dashboardLoadVersion = 0;
@@ -117,34 +119,56 @@ export const useStudentStore = defineStore('student', () => {
     }
   };
 
-  const fetchMyCourses = async (params?: { page?: number; size?: number; q?: string }) => {
+  const fetchMyCourses = async (params?: { page?: number; size?: number; q?: string }, isActive?: () => boolean, requirePage = false) => {
     const loadVersion = ++myCoursesLoadVersion;
     // 仅在 q 为非空字符串时传递，避免后端将空串当作过滤条件
     const p: { page?: number; size?: number; q?: string } = { page: params?.page, size: params?.size }
     if (params?.q && params.q.trim().length > 0) p.q = params.q.trim()
 
-    const response = await handleApiCall(
-      () => studentApi.getMyCourses(p),
-      uiStore,
-      '获取我的课程失败'
-    );
-    if (loadVersion !== myCoursesLoadVersion) return;
-    myCoursesReadFailed.value = response === null;
-    if (response) {
-      const items = (response as any)?.items ?? (Array.isArray(response) ? response : []);
-      myCourses.value = (items || []).map((c: any) => ({
-        id: String(c.id),
-        title: c.title || '',
-        description: c.description || '',
-        teacherName: c.teacherName || '',
-        category: c.category || '',
-        difficulty: c.difficulty ?? null,
-        // 优先教师端上传封面（coverImage 为文件ID），否则退到外链/后台提供的 URL
-        coverImageUrl: c.coverImage || c.coverImageUrl || '',
-        progress: Number(c.progress ?? 0),
-        enrolledAt: c.enrolledAt || ''
-      })) as any;
+    const read = () => studentApi.getMyCourses(p);
+    // Membership refresh has its own inline recovery. Don't emit a global error
+    // or replace a different view's snapshot when its response arrives late.
+    const response = isActive
+      ? await read().catch(() => null)
+      : await handleApiCall(read, uiStore, '获取我的课程失败');
+    if (loadVersion !== myCoursesLoadVersion || (isActive && !isActive())) return false;
+    const items = Array.isArray(response) ? response : response?.items;
+    if (!Array.isArray(items) || !items.every(c => c && c.id != null)) {
+      // Post-write reads lock until confirmed. A failed page turn does not
+      // invalidate known membership on the still-displayed, previously accepted page.
+      if (!requirePage) myCoursesReadFailed.value = true;
+      return false;
     }
+    // Older responses without pagination metadata are displayable on initial load,
+    // but must never be installed as the result of a specific page turn.
+    const size = p.size ?? 12;
+    const requested = p.page ?? 1;
+    const page = response && !Array.isArray(response) ? response : null;
+    const pages = page && Number.isSafeInteger(page.total) && page.total >= 0
+      ? Math.max(1, Math.ceil(page.total / size)) : 0;
+    const meta = page && !p.q && pages && page.size === size &&
+      page.page === Math.min(requested, pages) &&
+      items.length === Math.min(size, Math.max(0, page.total - (page.page - 1) * size))
+      ? { page: page.page, pages } : null;
+    if (requirePage && !meta) return false;
+    myCoursesPage.value = meta;
+    // Absence is evidence only for an unfiltered, complete first page.
+    myCoursesComplete.value = !Array.isArray(response) && !!response && !p.q &&
+      (p.page ?? 1) === 1 && response.page === 1 && response.total === items.length;
+    myCoursesReadFailed.value = false;
+    myCourses.value = items.map((c: any) => ({
+      id: String(c.id),
+      title: c.title || '',
+      description: c.description || '',
+      teacherName: c.teacherName || '',
+      category: c.category || '',
+      difficulty: c.difficulty ?? null,
+      // 优先教师端上传封面（coverImage 为文件ID），否则退到外链/后台提供的 URL
+      coverImageUrl: c.coverImage || c.coverImageUrl || '',
+      progress: Number(c.progress ?? 0),
+      enrolledAt: c.enrolledAt || ''
+    })) as any;
+    return true;
   };
 
   return {
@@ -153,6 +177,8 @@ export const useStudentStore = defineStore('student', () => {
     dashboardReadFailed,
     myCourses,
     myCoursesReadFailed,
+    myCoursesComplete,
+    myCoursesPage,
     loading,
     fetchDashboardData,
     fetchMyCourses,

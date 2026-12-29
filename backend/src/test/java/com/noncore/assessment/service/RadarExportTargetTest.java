@@ -9,6 +9,7 @@ import com.noncore.assessment.dto.response.CourseStudentPerformanceItem;
 import com.noncore.assessment.dto.response.CourseStudentPerformanceResponse;
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.entity.User;
+import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.CourseMapper;
@@ -31,15 +32,10 @@ class RadarExportTargetTest {
 
     @Test
     void singleCsvUsesExactRosterIdentityAndComputesOnlyThatStudentForBothExports() {
-        var first = user(20L, "active-fixture", "学号-A");
-        var completed = user(21L, "completed-fixture", "学号-B");
-        for (var student : List.of(first, completed)) {
-            student.setFirstName("同名");
-            student.setLastName("测试");
-            student.setNickname("ignored");
-        }
+        var first = new CourseRosterUser(20L, "active-fixture", "ignored", null, "学号-A", "同名", "测试");
+        var completed = new CourseRosterUser(21L, "completed-fixture", "ignored", null, "学号-B", "同名", "测试");
 
-        // The unchanged roster mapper is responsible for active/completed visibility.
+        // The roster mapper is responsible for active/completed visibility.
         var radarCalls = new ArrayList<Long>();
         var radar = radarService(radarCalls);
         var service = new AnalyticsQueryServiceImpl(users(List.of(first, completed)), courses(),
@@ -86,6 +82,19 @@ class RadarExportTargetTest {
         assertEquals("fallback", admin.getStudentName());
         assertEquals("fallback", admin.getStudentNo());
         assertEquals("other-course", service.findRadarExportStudent(10L, 8L, 31L).orElseThrow().getStudentName());
+    }
+
+    @Test
+    void blankIdentityFieldsPreserveNicknameAndNumericFallbacks() {
+        var roster = List.of(new CourseRosterUser(20L, " ", "Alias", null, " ", null, " "),
+                             new CourseRosterUser(21L, " ", " ", null, null, null, null));
+        var service = new AnalyticsQueryServiceImpl(users(roster), courses(), null, null, null, null, null, null, null);
+        var nick = service.findRadarExportStudent(9L, 7L, 20L).orElseThrow();
+        assertEquals("Alias", nick.getStudentName());
+        assertEquals("20", nick.getStudentNo());
+        var unnamed = service.findRadarExportStudent(9L, 7L, 21L).orElseThrow();
+        assertEquals("#21", unnamed.getStudentName());
+        assertEquals("21", unnamed.getStudentNo());
     }
 
     @Test
@@ -143,14 +152,14 @@ class RadarExportTargetTest {
         });
     }
 
-    private static UserMapper users(List<User> roster) {
+    private static UserMapper users(List<CourseRosterUser> roster) {
         return stub(UserMapper.class, (name, args) -> switch (name) {
             case "selectUserById" -> {
                 var viewer = new User();
                 viewer.setRole(args[0].equals(101L) ? "admin" : "teacher");
                 yield viewer;
             }
-            case "selectStudentsByCourseId" -> {
+            case "selectAnalyticsCourseRosterUsers" -> {
                 if (args[0].equals(8L)) yield List.of(user(31L, "other-course", null));
                 assertEquals(7L, args[0]);
                 yield roster;
@@ -187,12 +196,8 @@ class RadarExportTargetTest {
         };
     }
 
-    private static User user(Long id, String username, String number) {
-        var user = new User();
-        user.setId(id);
-        user.setUsername(username);
-        user.setStudentNo(number);
-        return user;
+    private static CourseRosterUser user(Long id, String username, String number) {
+        return new CourseRosterUser(id, username, null, null, number, null, null);
     }
 
     private static <T> T stub(Class<T> type, BiFunction<String, Object[], Object> body) {

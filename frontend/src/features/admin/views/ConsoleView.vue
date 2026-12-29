@@ -4,6 +4,10 @@
 
     <div class="mt-4">
       <AdminKpiRow :items="kpis" />
+      <div v-if="reportCountFailed" role="alert" class="mt-2 flex items-center gap-2 text-sm">
+        <span>{{ t('admin.console.reportCountUnavailable') }}</span>
+        <Button size="sm" variant="outline" @click="retryReportCount">{{ t('common.retry') }}</Button>
+      </div>
     </div>
 
     <FilterBar tint="secondary" align="center" :dense="false" class="mt-4 mb-2 rounded-full h-19">
@@ -42,7 +46,7 @@
         <div class="xl:col-span-2 space-y-6">
           <AdminTrendsPanel
             :title="t('admin.console.trendsTitle') || '关键趋势'"
-            :subtitle="t('admin.console.trendsSubtitle', { days }) || `近 ${days} 天：活跃 / 新增 / 选课`"
+            :subtitle="t('admin.console.trendsSubtitle', { days: loadedDays }) || `近 ${loadedDays} 天：活跃 / 新增 / 选课`"
             tint="secondary"
             :series="trendSeries"
             :xAxisData="trendDays"
@@ -71,36 +75,43 @@
           <Card padding="md" tint="info">
             <div class="flex items-center justify-between gap-3 mb-3">
               <div class="text-sm font-medium">{{ t('admin.console.aiUsageTitle') || 'AI 使用排行（访问数）' }}</div>
-              <div class="text-xs text-subtle">{{ t('admin.console.aiUsageSubtitle', { days }) || `近 ${days} 天按消息数 Top 用户` }}</div>
+              <div class="text-xs text-subtle">{{ t('admin.console.aiUsageSubtitle', { days: loadedDays }) || `近 ${loadedDays} 天按消息数 Top 用户` }}</div>
             </div>
-            <div class="mt-1 space-y-3">
-              <div v-for="(item, idx) in aiUsageTopList" :key="item.userId" class="text-xs">
-                <div class="flex items-center justify-between gap-3 mb-1">
-                  <span class="truncate pr-3">#{{ idx + 1 }} {{ aiUsageDisplayName(item) }} ({{ item.role }})</span>
-                  <span class="font-semibold">{{ aiUsageDisplayCount(item) }}</span>
+            <div v-if="aiUsageLoading" role="status" class="text-sm text-subtle">{{ t('common.loading') }}</div>
+            <div v-else-if="!aiUsage" role="alert" class="flex items-center gap-2 text-sm">
+              <span>{{ t('admin.console.aiUsageUnavailable') }}</span>
+              <Button size="sm" variant="outline" @click="retryAiUsage">{{ t('common.retry') }}</Button>
+            </div>
+            <template v-else>
+              <div class="mt-1 space-y-3">
+                <div v-for="(item, idx) in aiUsageTopList" :key="item.userId" class="text-xs">
+                  <div class="flex items-center justify-between gap-3 mb-1">
+                    <span class="truncate pr-3">#{{ idx + 1 }} {{ aiUsageDisplayName(item) }} ({{ item.role }})</span>
+                    <span class="font-semibold">{{ aiUsageDisplayCount(item) }}</span>
+                  </div>
+                  <div class="h-2 rounded-full bg-white/10 overflow-hidden">
+                    <div
+                      class="h-full rounded-full transition-all"
+                      :style="{ width: `${aiUsageBarPercent(item)}%`, backgroundColor: 'var(--color-primary)', opacity: '0.85' }"
+                    />
+                  </div>
                 </div>
-                <div class="h-2 rounded-full bg-white/10 overflow-hidden">
-                  <div
-                    class="h-full rounded-full transition-all"
-                    :style="{ width: `${aiUsageBarPercent(item)}%`, backgroundColor: 'var(--color-primary)', opacity: '0.85' }"
-                  />
+              </div>
+              <div class="mt-3 grid grid-cols-3 gap-2 text-xs">
+                <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
+                  <div class="text-subtle">{{ t('admin.console.aiSummaryConversations') || '会话总数' }}</div>
+                  <div class="font-semibold">{{ aiUsageSummary.conversationCount }}</div>
+                </div>
+                <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
+                  <div class="text-subtle">{{ t('admin.console.aiSummaryMessages') || '消息总数' }}</div>
+                  <div class="font-semibold">{{ aiUsageSummary.messageCount }}</div>
+                </div>
+                <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
+                  <div class="text-subtle">{{ t('admin.console.aiSummaryActiveUsers') || '活跃用户' }}</div>
+                  <div class="font-semibold">{{ aiUsageSummary.activeUsers }}</div>
                 </div>
               </div>
-            </div>
-            <div class="mt-3 grid grid-cols-3 gap-2 text-xs">
-              <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
-                <div class="text-subtle">{{ t('admin.console.aiSummaryConversations') || '会话总数' }}</div>
-                <div class="font-semibold">{{ aiUsageSummary.conversationCount }}</div>
-              </div>
-              <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
-                <div class="text-subtle">{{ t('admin.console.aiSummaryMessages') || '消息总数' }}</div>
-                <div class="font-semibold">{{ aiUsageSummary.messageCount }}</div>
-              </div>
-              <div class="glass-thin rounded-xl p-2" v-glass="{ strength: 'thin', interactive: false }">
-                <div class="text-subtle">{{ t('admin.console.aiSummaryActiveUsers') || '活跃用户' }}</div>
-                <div class="font-semibold">{{ aiUsageSummary.activeUsers }}</div>
-              </div>
-            </div>
+            </template>
           </Card>
         </div>
 
@@ -118,11 +129,21 @@
             height="280px"
           />
           <AdminDistributionPanel
-            :title="t('admin.console.postStatusDist') || '帖子状态分布'"
+            v-if="showPostStatusPie"
+            :title="t('admin.console.postStatusDist')"
             tint="success"
             :data="postStatusPie"
             height="280px"
           />
+          <Card v-else padding="md" tint="success">
+            <div class="text-sm font-medium mb-3">{{ t('admin.console.postStatusDist') }}</div>
+            <div v-if="postCountsLoading" role="status" class="text-sm text-subtle">{{ t('common.loading') }}</div>
+            <div v-else-if="missingPostStatuses.length" role="alert" class="flex items-center gap-2 text-sm">
+              <span>{{ t('admin.console.postCountsUnavailable') }}</span>
+              <Button size="sm" variant="outline" @click="retryPostCounts">{{ t('common.retry') }}</Button>
+            </div>
+            <div v-else class="text-sm text-subtle">{{ t('admin.console.noPosts') }}</div>
+          </Card>
           <AdminDistributionPanel
             :title="t('admin.console.gradeLevelDist') || '成绩等级分布'"
             tint="warning"
@@ -136,7 +157,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import Card from '@/components/ui/Card.vue'
@@ -161,6 +182,8 @@ const { t } = useI18n()
 const counts = useAdminCounts()
 
 const days = ref(180)
+// 下拉框只选择下一次刷新的窗口；图表始终标注当前结果对应的天数。
+const loadedDays = ref(days.value)
 const dayOptions = computed(() => ([
   { label: t('admin.console.dayOptions.d7') || '7天', value: 7 },
   { label: t('admin.console.dayOptions.d30') || '30天', value: 30 },
@@ -176,8 +199,16 @@ const series = ref<any>(null)
 const abilityRadar = ref<AdminAbilityRadarOverviewResponse | null>(null)
 const aiUsage = ref<AdminAiUsageOverviewResponse | null>(null)
 
-const abilityReportsTotal = ref(0)
-const postTotals = ref<Record<string, number>>({ published: 0, draft: 0, deleted: 0 })
+const aiUsageLoading = ref(false)
+
+const abilityReportsTotal = ref<number | null>(null)
+const reportCountFailed = ref(false)
+let reloadVersion = 0
+const postStatuses = ['published', 'draft', 'deleted'] as const
+type PostStatus = typeof postStatuses[number]
+const postTotals = ref<Partial<Record<PostStatus, number>>>({})
+const postCountsLoading = ref(false)
+const missingPostStatuses = computed(() => postStatuses.filter(status => postTotals.value[status] === undefined))
 
 function toYmd(d: Date): string {
   const year = d.getFullYear()
@@ -208,7 +239,7 @@ function mapSeries(list: any[]): Map<string, number> {
   return m
 }
 
-const trendDays = computed(() => lastNDays(Number(days.value) || 180))
+const trendDays = computed(() => lastNDays(loadedDays.value))
 
 const trendSeries = computed(() => {
   const x = trendDays.value
@@ -226,7 +257,7 @@ const kpis = computed(() => ([
   { label: t('admin.kpi.totalUsers') || '用户总数', value: overview.value?.users?.total ?? 0, tint: 'info' as const, icon: UsersIcon },
   { label: t('admin.kpi.totalCourses') || '课程总数', value: overview.value?.courses?.total ?? 0, tint: 'accent' as const, icon: AcademicCapIcon },
   { label: t('admin.kpi.communityPosts') || '社区帖子', value: overview.value?.community?.posts ?? 0, tint: 'success' as const, icon: ShieldCheckIcon },
-  { label: t('admin.kpi.abilityReports') || '能力报告', value: abilityReportsTotal.value ?? 0, tint: 'warning' as const, icon: DocumentTextIcon },
+  { label: t('admin.kpi.abilityReports') || '能力报告', value: abilityReportsTotal.value ?? '—', tint: 'warning' as const, icon: DocumentTextIcon },
 ]))
 
 const userRolePie = computed(() => ([
@@ -241,11 +272,12 @@ const courseStatusPie = computed(() => ([
   { name: t('admin.courseStatus.archived') || 'archived', value: overview.value?.courses?.archived ?? 0 },
 ]))
 
-const postStatusPie = computed(() => ([
-  { name: t('admin.postStatus.published') || 'published', value: postTotals.value.published ?? 0 },
-  { name: t('admin.postStatus.draft') || 'draft', value: postTotals.value.draft ?? 0 },
-  { name: t('admin.postStatus.deleted') || 'deleted', value: postTotals.value.deleted ?? 0 },
-]))
+const postStatusPie = computed(() => missingPostStatuses.value.length ? [] : postStatuses.map(status => ({
+  name: t(`admin.postStatus.${status}`),
+  value: postTotals.value[status]!,
+})))
+
+const showPostStatusPie = computed(() => !postCountsLoading.value && postStatusPie.value.some(item => item.value > 0))
 
 const gradeLevelPie = computed(() => ([
   { name: t('admin.gradeLevel.A') || 'A', value: overview.value?.grades?.A ?? 0 },
@@ -333,38 +365,101 @@ const aiUsageSummary = computed(() => ({
   activeUsers: Number(aiUsage.value?.summary?.activeUsers || 0),
 }))
 
+async function loadAiUsage(version: number, windowDays: number) {
+  aiUsageLoading.value = true
+  aiUsage.value = null
+  try {
+    const result = await adminApi.getAiUsageOverview(windowDays, 20)
+    if (version !== reloadVersion) return
+    if (Array.isArray(result?.users) && result.users.every(row => row && typeof row === 'object') &&
+        result.summary && typeof result.summary === 'object' && !Array.isArray(result.summary)) {
+      aiUsage.value = result
+    }
+  } catch {
+    // 排行暂不可用；其他图表仍可显示。
+  } finally {
+    if (version === reloadVersion) aiUsageLoading.value = false
+  }
+}
+
+function retryAiUsage() {
+  if (!aiUsageLoading.value && !aiUsage.value && !loading.value && !error.value) {
+    void loadAiUsage(reloadVersion, loadedDays.value)
+  }
+}
+
+async function loadReportCount(version: number) {
+  reportCountFailed.value = false
+  try {
+    const page = await adminApi.pageAbilityReports({ page: 1, size: 1 })
+    if (version !== reloadVersion) return
+    // 只有接口明确返回了有效总数，才能把 0 当成「没有报告」。
+    const raw: unknown = page?.total
+    const total = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw
+    if (typeof total === 'number' && Number.isSafeInteger(total) && total >= 0) {
+      abilityReportsTotal.value = total
+      return
+    }
+  } catch {
+    if (version !== reloadVersion) return
+  }
+  reportCountFailed.value = true
+}
+
+function retryReportCount() {
+  if (reportCountFailed.value) void loadReportCount(reloadVersion)
+}
+
+async function loadPostCounts(version: number, statuses: readonly PostStatus[]) {
+  postCountsLoading.value = true
+  await Promise.all(statuses.map(async status => {
+    try {
+      const total = await counts.countPosts({ status, includeDeleted: true })
+      if (version === reloadVersion) postTotals.value[status] = total
+    } catch {
+      // 此状态保持未知；其他成功的统计仍可供局部重试复用。
+    }
+  }))
+  if (version === reloadVersion) postCountsLoading.value = false
+}
+
+function retryPostCounts() {
+  if (!postCountsLoading.value && missingPostStatuses.value.length) {
+    void loadPostCounts(reloadVersion, missingPostStatuses.value)
+  }
+}
+
 async function reload() {
+  const version = ++reloadVersion
+  postTotals.value = {}
+  abilityReportsTotal.value = null
+  reportCountFailed.value = false
   loading.value = true
   error.value = null
   try {
     const d = Number(days.value) || 180
-    const [ov, ser, radar, ai] = await Promise.all([
+    void loadAiUsage(version, d)
+    const [ov, ser, radar] = await Promise.all([
       adminApi.getDashboardOverview(d),
       adminApi.getAnalyticsSeriesOverview(d),
       adminApi.getAbilityRadarOverview(0),
-      adminApi.getAiUsageOverview(d, 20),
     ])
+    if (version !== reloadVersion) return
+    loadedDays.value = d
     overview.value = ov
     series.value = ser
     abilityRadar.value = radar
-    aiUsage.value = ai
 
-    try {
-      const res = await adminApi.pageAbilityReports({ page: 1, size: 1 })
-      abilityReportsTotal.value = Number((res as any)?.total || 0)
-    } catch {
-      abilityReportsTotal.value = 0
-    }
+    void loadReportCount(version)
 
-    const postStatuses = ['published', 'draft', 'deleted'] as const
-    const [published, draft, deleted] = await Promise.all(postStatuses.map(s => counts.countPosts({ status: s, includeDeleted: true })))
-    postTotals.value = { published, draft, deleted }
+    void loadPostCounts(version, postStatuses)
   } catch (e: any) {
-    error.value = e?.message || 'Failed to load'
+    if (version === reloadVersion) error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (version === reloadVersion) loading.value = false
   }
 }
 
+onBeforeUnmount(() => { ++reloadVersion })
 onMounted(reload)
 </script>

@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.mapper.projection.StudentCourseMembership;
 import com.noncore.assessment.mapper.projection.TeacherContactCourse;
 import com.noncore.assessment.mapper.projection.CourseRosterHeader;
 import org.apache.ibatis.annotations.Mapper;
@@ -174,6 +175,8 @@ public interface CourseMapper {
     List<com.noncore.assessment.dto.response.StudentDashboardResponse.RecentCourseDto> findRecentCoursesByStudent(@Param("studentId") Long studentId, @Param("limit") int limit);
 
     List<Course> findCoursesByStudentId(@Param("studentId") Long studentId);
+
+    List<StudentCourseMembership> selectStudentCourseMemberships(@Param("studentId") Long studentId);
 
     long countActiveByTeacher(@Param("teacherId") Long teacherId);
 

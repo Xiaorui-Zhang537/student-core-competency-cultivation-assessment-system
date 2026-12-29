@@ -225,6 +225,9 @@ public interface EnrollmentMapper {
     /** 查询课程在读（active）学生ID列表 */
     List<Long> findActiveStudentIdsByCourse(@Param("courseId") Long courseId);
 
+    /** 教师未删除课程中的在读学生，跨课程去重。 */
+    List<Long> selectActivePeerIdsByTeacher(@Param("teacherId") Long teacherId);
+
     /**
      * 分页查询学生的课程（含教师名、报名时间、进度），支持课程标题关键字
      */

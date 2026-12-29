@@ -38,7 +38,7 @@
  </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch, nextTick, type ComponentPublicInstance } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, nextTick, type ComponentPublicInstance, type CSSProperties } from 'vue'
 import LiquidGlass from '@/components/ui/LiquidGlass.vue'
 import GlassTooltip from '@/components/ui/GlassTooltip.vue'
 
@@ -65,7 +65,7 @@ const emit = defineEmits<{ (e:'update:modelValue', v:string): void; (e:'select',
 
 const dockRadius = 28
 
-const wrapStyle = computed(() => ({
+const wrapStyle = computed<CSSProperties>(() => ({
   position: 'fixed',
   left: '0',
   right: '0',

@@ -429,6 +429,7 @@
 </template>
 
 <script setup lang="ts">
+import { projectScoreTrend } from '../utils/scoreTrend'
 import { ref, onMounted, computed, watch, onUnmounted, nextTick, defineAsyncComponent } from 'vue'
 import { studentApi } from '@/api/student.api'
 import { useI18n } from 'vue-i18n'
@@ -439,7 +440,6 @@ import Card from '@/components/ui/Card.vue'
 import GlassPopoverSelect from '@/components/ui/filters/GlassPopoverSelect.vue'
 import GlassMultiSelect from '@/components/ui/filters/GlassMultiSelect.vue'
 import BehaviorRangeSelect from '@/components/ui/filters/BehaviorRangeSelect.vue'
-import { useCourseStore } from '@/stores/course'
 import { abilityApi } from '@/api/ability.api'
 import { useRoute, useRouter } from 'vue-router'
 import { useAIStore } from '@/stores/ai'
@@ -489,7 +489,6 @@ const kpi = ref<{ avgScore: number; completionRate: number; studyHours: number; 
 const trends = ref<{ score: Point[]; completion: Point[]; hours: Point[] }>({ score: [], completion: [], hours: [] })
 
 // 课程选择（仅本人已报名） + 雷达与维度评语
-const courseStore = useCourseStore()
 const enrolledCourses = ref<EnrolledCourseItem[]>([])
 const selectedCourseId = ref<string | null>(null)
 const radarIndicators = ref<{ name: string; max: number }[]>([])
@@ -1226,16 +1225,13 @@ async function exportRadarPng() {
 
 function exportRadarCsv() {
   if (!radarIndicators.value.length || !radarSeries.value.length) return
-  const studentSeries = radarSeries.value.find(s => /学生|Student/i.test(s.name)) || radarSeries.value[0]
-  const classSeries = radarSeries.value.find(s => /班级|Class/i.test(s.name))
-  const header = ['dimension','student','class']
-  const lines: string[] = []
-  lines.push(header.join(','))
-  for (let i = 0; i < radarIndicators.value.length; i++) {
-    const dim = `"${radarIndicators.value[i].name.replace(/"/g,'""')}"`
-    const s = studentSeries?.values?.[i] ?? ''
-    const c = classSeries?.values?.[i] ?? ''
-    lines.push([dim, s, c].join(','))
+  const series = radarSeries.value
+  const quote = (value: string) => `"${value.replace(/"/g, '""')}"`
+  // 普通雷达保留原列名；对比雷达按图例顺序输出实际存在的 A/B 序列。
+  const columns = compareEnabled.value ? series.map(s => quote(s.name)) : ['student', 'class']
+  const lines = [['dimension', ...columns].join(',')]
+  for (const [i, indicator] of radarIndicators.value.entries()) {
+    lines.push([quote(indicator.name), ...series.map(s => s.values[i] ?? '')].join(','))
   }
   const csv = lines.join('\n')
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -1301,26 +1297,7 @@ async function loadScoreTrend(version: number) {
     const unwrap = (r: any) => r?.data?.items?.items ?? r?.data?.items ?? r?.items ?? (Array.isArray(r) ? r : [])
     const list = unwrap(resp) as any[]
 
-    // 仅取已发布或有评分时间的记录
-    const filtered = (list || []).filter(g => g?.isPublished === true || g?.status === 'published' || !!g?.gradedAt)
-
-    // 每个作业仅保留最新一条成绩
-    const latestByAssignment = new Map<string, any>()
-    for (const g of filtered) {
-      const aid = String(g.assignmentId || g.assignment?.id || g.submissionId || '')
-      if (!aid) continue
-      const cur = latestByAssignment.get(aid)
-      const timeOf = (x: any) => new Date(x?.gradedAt || x?.updatedAt || x?.updated_at || x?.createdAt || 0).getTime()
-      if (!cur || timeOf(g) >= timeOf(cur)) latestByAssignment.set(aid, g)
-    }
-
-    const finals = Array.from(latestByAssignment.values())
-      .sort((a, b) => new Date(a?.gradedAt || a?.updatedAt || a?.updated_at || 0).getTime() - new Date(b?.gradedAt || b?.updatedAt || b?.updated_at || 0).getTime())
-
-    trends.value.score = finals.map(g => ({
-      x: String((g?.gradedAt || g?.updatedAt || g?.updated_at || '').toString().substring(0, 10)),
-      y: Number(g?.score ?? g?.percentage ?? 0) || 0
-    }))
+    trends.value.score = projectScoreTrend(list)
   } catch {
     if (version === courseSelectionVersion) trends.value.score = []
   }
@@ -1385,25 +1362,22 @@ onMounted(async () => {
   const loc = (locRaw === 'zh' ? 'zh-CN' : (locRaw === 'en' ? 'en-US' : (locRaw as 'zh-CN' | 'en-US')))
   await loadLocaleMessages(loc, ['student'])
   if (!viewActive) return
-  // 仅加载学生自己报名课程，同时预载能力目标所需字典和目标列表
-  await Promise.all([fetchEnrolledCourses(), loadGoalDimensions(), loadGoals()])
+  // 选课决定分析范围；目标列表和维度字典独立加载，不阻塞课程概览。
+  const enrollmentReady = fetchEnrolledCourses()
+  const goalsReady = Promise.all([loadGoalDimensions(), loadGoals()])
+  await enrollmentReady
   if (!viewActive) return
   if (!selectedCourseId.value) {
     selectedCourseId.value = enrolledCourses.value[0] ? String(enrolledCourses.value[0].id) : null
   }
-  // 仍可加载课程 store 的趋势配套数据
-  if (!courseStore.courses.length) {
-    try { await courseStore.fetchCourses({ page: 1, size: 100 }) } catch {}
-  }
-  if (!viewActive) return
   const version = courseSelectionVersion
   initialCourseVersion = version
-  await fetchCourseAssignments()
-  if (!viewActive) return
+  // 作业与成绩只影响作业列表和教师反馈，不阻塞独立的概览和雷达。
+  const assignmentsReady = fetchCourseAssignments()
   // 先不急于渲染，等待一次 tick 确保容器挂载
   await nextTick()
   if (!viewActive) return
-  await Promise.all([loadSummary(), loadRadar(), loadInsights()])
+  await Promise.all([goalsReady, assignmentsReady, loadSummary(), loadRadar(), loadInsights()])
   // 数据入位后再次稳态渲染（避免首次 loading 切换造成实例被销毁）
   await nextTick()
   if (!viewActive) return

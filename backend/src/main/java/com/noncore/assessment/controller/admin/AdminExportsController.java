@@ -16,6 +16,8 @@ import com.noncore.assessment.mapper.AiVoiceSessionMapper;
 import com.noncore.assessment.mapper.LessonProgressMapper;
 import com.noncore.assessment.mapper.TagMapper;
 import com.noncore.assessment.mapper.UserMapper;
+import com.noncore.assessment.mapper.projection.CourseExportIdentity;
+import com.noncore.assessment.mapper.projection.CourseStudentExportGrade;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.entity.Assignment;
@@ -64,6 +66,8 @@ import java.util.stream.Collectors;
 @Tag(name = "管理员-数据导出", description = "管理员数据导出（CSV）")
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminExportsController extends BaseController {
+
+    private static final int EXPORT_TAG_BATCH_SIZE = 500;
 
     private final AdminUserMapper adminUserMapper;
     private final AbilityReportMapper abilityReportMapper;
@@ -140,12 +144,18 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("keyword", keyword);
+        auditDetail.put("role", role);
+        auditDetail.put("status", status);
+        auditDetail.put("includeDeleted", includeDeleted);
+        auditDetail.put("rows", items == null ? 0 : items.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.users.csv",
                 "export",
                 null,
-                Map.of("keyword", keyword, "role", role, "status", status, "includeDeleted", includeDeleted, "rows", items == null ? 0 : items.size()),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
@@ -173,21 +183,24 @@ public class AdminExportsController extends BaseController {
 
         int rows = 0;
         if (posts != null) {
-            for (Post post : posts) {
-                List<com.noncore.assessment.entity.Tag> tags = tagMapper.selectByPostId(post.getId());
-                String tagText = tags == null ? "" : tags.stream()
-                        .map(com.noncore.assessment.entity.Tag::getName)
-                        .filter(java.util.Objects::nonNull)
-                        .collect(Collectors.joining("|"));
-                List<PostComment> postComments = commentsByPostId.getOrDefault(post.getId(), java.util.Collections.emptyList());
-                if (postComments.isEmpty()) {
-                    appendCommunityCsvRow(sb, post, tagText, null);
-                    rows++;
-                    continue;
-                }
-                for (PostComment comment : postComments) {
-                    appendCommunityCsvRow(sb, post, tagText, comment);
-                    rows++;
+            for (int start = 0; start < posts.size(); start += EXPORT_TAG_BATCH_SIZE) {
+                List<Post> batch = posts.subList(start, Math.min(start + EXPORT_TAG_BATCH_SIZE, posts.size()));
+                Map<Long, String> tagTextByPost = tagMapper.selectByPostIds(batch.stream().map(Post::getId).toList())
+                        .stream().filter(link -> link.getTag().getName() != null)
+                        .collect(Collectors.groupingBy(link -> link.getPostId(),
+                                Collectors.mapping(link -> link.getTag().getName(), Collectors.joining("|"))));
+                for (Post post : batch) {
+                    String tagText = tagTextByPost.getOrDefault(post.getId(), "");
+                    List<PostComment> postComments = commentsByPostId.getOrDefault(post.getId(), java.util.Collections.emptyList());
+                    if (postComments.isEmpty()) {
+                        appendCommunityCsvRow(sb, post, tagText, null);
+                        rows++;
+                        continue;
+                    }
+                    for (PostComment comment : postComments) {
+                        appendCommunityCsvRow(sb, post, tagText, comment);
+                        rows++;
+                    }
                 }
             }
         }
@@ -246,22 +259,22 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("studentId", studentId);
+        auditDetail.put("reportType", reportType);
+        auditDetail.put("isPublished", isPublished);
+        auditDetail.put("courseId", courseId);
+        auditDetail.put("assignmentId", assignmentId);
+        auditDetail.put("submissionId", submissionId);
+        auditDetail.put("start", start == null ? null : start.toString());
+        auditDetail.put("end", end == null ? null : end.toString());
+        auditDetail.put("rows", items == null ? 0 : items.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.abilityReports.csv",
                 "export",
                 null,
-                Map.of(
-                        "studentId", studentId,
-                        "reportType", reportType,
-                        "isPublished", isPublished,
-                        "courseId", courseId,
-                        "assignmentId", assignmentId,
-                        "submissionId", submissionId,
-                        "start", start == null ? null : start.toString(),
-                        "end", end == null ? null : end.toString(),
-                        "rows", items == null ? 0 : items.size()
-                ),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
@@ -345,12 +358,20 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("courseId", courseId);
+        auditDetail.put("search", search);
+        auditDetail.put("sortBy", sortBy);
+        auditDetail.put("activity", activity);
+        auditDetail.put("grade", grade);
+        auditDetail.put("progress", progress);
+        auditDetail.put("rows", rows == null ? 0 : rows.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.courseStudents.csv",
                 "export",
                 courseId,
-                Map.of("courseId", courseId, "search", search, "sortBy", sortBy, "activity", activity, "grade", grade, "progress", progress, "rows", rows == null ? 0 : rows.size()),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
@@ -390,12 +411,18 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("studentId", studentId);
+        auditDetail.put("q", q);
+        auditDetail.put("pinned", pinned);
+        auditDetail.put("archived", archived);
+        auditDetail.put("rows", rows == null ? 0 : rows.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.aiConversations.csv",
                 "export",
                 studentId,
-                Map.of("studentId", studentId, "q", q, "pinned", pinned, "archived", archived, "rows", rows == null ? 0 : rows.size()),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
@@ -434,12 +461,16 @@ public class AdminExportsController extends BaseController {
         }
 
         byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> auditDetail = new HashMap<>();
+        auditDetail.put("studentId", studentId);
+        auditDetail.put("q", q);
+        auditDetail.put("rows", rows == null ? 0 : rows.size());
         adminAuditLogService.record(
                 getCurrentUserId(),
                 "admin.export.voiceSessions.csv",
                 "export",
                 studentId,
-                Map.of("studentId", studentId, "q", q, "rows", rows == null ? 0 : rows.size()),
+                auditDetail,
                 httpRequest
         );
         HttpHeaders headers = new HttpHeaders();
@@ -461,24 +492,7 @@ public class AdminExportsController extends BaseController {
         String qq = (q == null || q.isBlank()) ? null : q.trim();
         List<AdminLessonNoteListItemResponse> rows = lessonProgressMapper.selectAdminCourseLessonNotes(courseId, studentId, lessonId, qq, 0, size);
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("courseId,lessonId,lessonTitle,chapterTitle,studentId,studentName,studentNo,updatedAt,notes\n");
-        if (rows != null) {
-            for (AdminLessonNoteListItemResponse it : rows) {
-                sb.append(CsvUtils.nullToEmpty(courseId)).append(',')
-                        .append(CsvUtils.nullToEmpty(it.getLessonId())).append(',')
-                        .append(CsvUtils.escape(it.getLessonTitle())).append(',')
-                        .append(CsvUtils.escape(it.getChapterTitle())).append(',')
-                        .append(CsvUtils.nullToEmpty(it.getStudentId())).append(',')
-                        .append(CsvUtils.escape(it.getStudentName())).append(',')
-                        .append(CsvUtils.escape(it.getStudentNo())).append(',')
-                        .append(CsvUtils.escape(it.getUpdatedAt() == null ? "" : it.getUpdatedAt().toString())).append(',')
-                        .append(CsvUtils.escape(it.getNotes()))
-                        .append('\n');
-            }
-        }
-
-        byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = courseLessonNotesCsv(courseId, rows);
         Map<String, Object> auditDetail = new HashMap<>();
         auditDetail.put("courseId", courseId);
         auditDetail.put("studentId", studentId);
@@ -512,23 +526,7 @@ public class AdminExportsController extends BaseController {
         String qq = (q == null || q.isBlank()) ? null : q.trim();
         List<AdminLessonNoteListItemResponse> rows = lessonProgressMapper.selectAdminCourseLessonNotes(courseId, studentId, lessonId, qq, 0, size);
 
-        StringBuilder sb = new StringBuilder();
-        sb.append("courseId,lessonId,lessonTitle,chapterTitle,studentId,studentName,studentNo,updatedAt,notes\n");
-        if (rows != null) {
-            for (AdminLessonNoteListItemResponse it : rows) {
-                sb.append(CsvUtils.nullToEmpty(courseId)).append(',')
-                        .append(CsvUtils.nullToEmpty(it.getLessonId())).append(',')
-                        .append(CsvUtils.escape(it.getLessonTitle())).append(',')
-                        .append(CsvUtils.escape(it.getChapterTitle())).append(',')
-                        .append(CsvUtils.nullToEmpty(it.getStudentId())).append(',')
-                        .append(CsvUtils.escape(it.getStudentName())).append(',')
-                        .append(CsvUtils.escape(it.getStudentNo())).append(',')
-                        .append(CsvUtils.escape(it.getUpdatedAt() == null ? "" : it.getUpdatedAt().toString())).append(',')
-                        .append(CsvUtils.escape(it.getNotes()))
-                        .append('\n');
-            }
-        }
-        byte[] csvBytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        byte[] csvBytes = courseLessonNotesCsv(courseId, rows);
 
         byte[] zipBytes;
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream(); ZipOutputStream zos = new ZipOutputStream(baos)) {
@@ -556,13 +554,33 @@ public class AdminExportsController extends BaseController {
         return ResponseEntity.ok().headers(headers).body(zipBytes);
     }
 
+    private static byte[] courseLessonNotesCsv(Long courseId, List<AdminLessonNoteListItemResponse> rows) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("courseId,lessonId,lessonTitle,chapterTitle,studentId,studentName,studentNo,updatedAt,notes\n");
+        if (rows != null) {
+            for (AdminLessonNoteListItemResponse it : rows) {
+                sb.append(CsvUtils.nullToEmpty(courseId)).append(',')
+                        .append(CsvUtils.nullToEmpty(it.getLessonId())).append(',')
+                        .append(CsvUtils.escape(it.getLessonTitle())).append(',')
+                        .append(CsvUtils.escape(it.getChapterTitle())).append(',')
+                        .append(CsvUtils.nullToEmpty(it.getStudentId())).append(',')
+                        .append(CsvUtils.escape(it.getStudentName())).append(',')
+                        .append(CsvUtils.escape(it.getStudentNo())).append(',')
+                        .append(CsvUtils.escape(it.getUpdatedAt() == null ? "" : it.getUpdatedAt().toString())).append(',')
+                        .append(CsvUtils.escape(it.getNotes()))
+                        .append('\n');
+            }
+        }
+        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
     /**
      * 导出：单学生在某课程下的全量学习数据（ZIP）。
      *
-     * <p>注意：按需求不包含个人敏感信息（如姓名/邮箱/学号等）。仅包含 studentId 与学习/成绩数据。</p>
+     * <p>三个 CSV 和 summary.json 均保留 studentId，可关联到该学生。</p>
      */
     @GetMapping("/course-student-data.zip")
-    @Operation(summary = "导出单学生课程全量数据（ZIP）", description = "包含作业成绩、能力报告、课堂笔记与聚合摘要（不含个人信息）")
+    @Operation(summary = "导出单学生课程全量数据（ZIP）", description = "作业成绩、能力报告、课堂笔记原文和摘要均带有该学生的 studentId。")
     public ResponseEntity<byte[]> exportCourseStudentDataZip(
             @RequestParam Long courseId,
             @RequestParam Long studentId,
@@ -575,7 +593,7 @@ public class AdminExportsController extends BaseController {
                 .filter(a -> a != null && a.getId() != null)
                 .collect(Collectors.toMap(Assignment::getId, a -> a.getTitle() == null ? "" : a.getTitle(), (a, b) -> a));
 
-        List<Grade> grades = gradeMapper.selectByStudentAndCourse(studentId, courseId);
+        List<CourseStudentExportGrade> grades = gradeMapper.selectCourseStudentExportGrades(studentId, courseId);
         List<AbilityReport> reports = abilityReportMapper.selectAdminReports(
                 null, studentId, null, null, courseId, null, null, null, null, 0, 50000
         );
@@ -613,20 +631,20 @@ public class AdminExportsController extends BaseController {
         StringBuilder gradesCsv = new StringBuilder();
         gradesCsv.append("courseId,studentId,assignmentId,assignmentTitle,submissionId,score,maxScore,percentage,gradeLevel,status,publishedAt,updatedAt\n");
         if (grades != null) {
-            for (Grade g : grades) {
-                Long aid = g.getAssignmentId();
+            for (CourseStudentExportGrade g : grades) {
+                Long aid = g.assignmentId();
                 gradesCsv.append(CsvUtils.nullToEmpty(courseId)).append(',')
                         .append(CsvUtils.nullToEmpty(studentId)).append(',')
                         .append(CsvUtils.nullToEmpty(aid)).append(',')
                         .append(CsvUtils.escape(assignmentTitleMap.getOrDefault(aid, ""))).append(',')
-                        .append(CsvUtils.nullToEmpty(g.getSubmissionId())).append(',')
-                        .append(CsvUtils.escape(g.getScore() == null ? "" : String.valueOf(g.getScore()))).append(',')
-                        .append(CsvUtils.escape(g.getMaxScore() == null ? "" : String.valueOf(g.getMaxScore()))).append(',')
-                        .append(CsvUtils.escape(g.getPercentage() == null ? "" : String.valueOf(g.getPercentage()))).append(',')
-                        .append(CsvUtils.escape(g.getGradeLevel())).append(',')
-                        .append(CsvUtils.escape(g.getStatus())).append(',')
-                        .append(CsvUtils.escape(g.getPublishedAt() == null ? "" : g.getPublishedAt().toString())).append(',')
-                        .append(CsvUtils.escape(g.getUpdatedAt() == null ? "" : g.getUpdatedAt().toString()))
+                        .append(CsvUtils.nullToEmpty(g.submissionId())).append(',')
+                        .append(CsvUtils.escape(g.score() == null ? "" : String.valueOf(g.score()))).append(',')
+                        .append(CsvUtils.escape(g.maxScore() == null ? "" : String.valueOf(g.maxScore()))).append(',')
+                        .append(CsvUtils.escape(g.percentage() == null ? "" : String.valueOf(g.percentage()))).append(',')
+                        .append(CsvUtils.escape(g.gradeLevel())).append(',')
+                        .append(CsvUtils.escape(g.status())).append(',')
+                        .append(CsvUtils.escape(g.publishedAt() == null ? "" : g.publishedAt().toString())).append(',')
+                        .append(CsvUtils.escape(g.updatedAt() == null ? "" : g.updatedAt().toString()))
                         .append('\n');
             }
         }
@@ -715,10 +733,10 @@ public class AdminExportsController extends BaseController {
     /**
      * 导出：某课程全体学生全量数据（ZIP）。
      *
-     * <p>注意：按需求不包含个人敏感信息（如姓名/邮箱/学号等）。</p>
+     * <p>四个 CSV 均有学生 ID、显示名称和学号列。</p>
      */
     @GetMapping("/course-data.zip")
-    @Operation(summary = "导出课程全量数据（ZIP）", description = "包含全体学生汇总、作业成绩宽表、课堂笔记宽表与能力报告（不含个人信息）")
+    @Operation(summary = "导出课程全量数据（ZIP）", description = "课程汇总、作业成绩、能力报告和课堂笔记原文共四个 CSV；每个表均含 studentId、studentName（显示名称）和 studentNo（学号）列。")
     public ResponseEntity<byte[]> exportCourseDataZip(
             @RequestParam Long courseId,
             HttpServletRequest httpRequest
@@ -776,13 +794,13 @@ public class AdminExportsController extends BaseController {
                 if (g != null && g.getStudentId() != null) studentIdSet.add(g.getStudentId());
             }
         }
-        Map<Long, User> usersById = new HashMap<>();
+        Map<Long, CourseExportIdentity> usersById = new HashMap<>();
         if (!studentIdSet.isEmpty()) {
             try {
-                List<User> users = userMapper.selectUsersByIds(new java.util.ArrayList<>(studentIdSet));
+                List<CourseExportIdentity> users = userMapper.selectCourseExportIdentities(new java.util.ArrayList<>(studentIdSet));
                 if (users != null) {
-                    for (User u : users) {
-                        if (u != null && u.getId() != null) usersById.put(u.getId(), u);
+                    for (CourseExportIdentity u : users) {
+                        if (u != null && u.id() != null) usersById.put(u.id(), u);
                     }
                 }
             } catch (Exception ignore) {}
@@ -830,13 +848,13 @@ public class AdminExportsController extends BaseController {
 
         for (Long sid : studentIdSet) {
             com.noncore.assessment.dto.response.CourseStudentPerformanceItem it = perfByStudentId.get(sid);
-            User user = usersById.get(sid);
+            CourseExportIdentity user = usersById.get(sid);
             String studentName = it != null && it.getStudentName() != null && !it.getStudentName().isBlank()
                     ? it.getStudentName()
-                    : (user == null ? "" : (user.getNickname() != null && !user.getNickname().isBlank() ? user.getNickname() : user.getUsername()));
+                    : (user == null ? "" : user.displayName());
             String studentNo = it != null && it.getStudentNo() != null && !it.getStudentNo().isBlank()
                     ? it.getStudentNo()
-                    : (user == null ? "" : user.getStudentNo());
+                    : (user == null ? "" : user.studentNo());
             Map<String, Double> dimMap = it == null ? java.util.Collections.emptyMap() :
                     (it.getDimensionScores() == null ? java.util.Collections.emptyMap() : it.getDimensionScores());
 
@@ -912,13 +930,13 @@ public class AdminExportsController extends BaseController {
                 if (g == null) continue;
                 Long sid = g.getStudentId();
                 com.noncore.assessment.dto.response.CourseStudentPerformanceItem it = perfByStudentId.get(sid);
-                User user = usersById.get(sid);
+                CourseExportIdentity user = usersById.get(sid);
                 String studentName = it != null && it.getStudentName() != null && !it.getStudentName().isBlank()
                         ? it.getStudentName()
-                        : (user == null ? "" : (user.getNickname() != null && !user.getNickname().isBlank() ? user.getNickname() : user.getUsername()));
+                        : (user == null ? "" : user.displayName());
                 String studentNo = it != null && it.getStudentNo() != null && !it.getStudentNo().isBlank()
                         ? it.getStudentNo()
-                        : (user == null ? "" : user.getStudentNo());
+                        : (user == null ? "" : user.studentNo());
                 Map<String, Double> dimMap = it == null ? java.util.Collections.emptyMap() :
                         (it.getDimensionScores() == null ? java.util.Collections.emptyMap() : it.getDimensionScores());
 
@@ -993,17 +1011,17 @@ public class AdminExportsController extends BaseController {
             for (AbilityReport r : reports) {
                 Long sid = r.getStudentId();
                 com.noncore.assessment.dto.response.CourseStudentPerformanceItem it = perfByStudentId.get(sid);
-                User user = usersById.get(sid);
+                CourseExportIdentity user = usersById.get(sid);
                 String studentName = (r.getStudentName() != null && !r.getStudentName().isBlank())
                         ? r.getStudentName()
                         : (it != null && it.getStudentName() != null && !it.getStudentName().isBlank()
                         ? it.getStudentName()
-                        : (user == null ? "" : (user.getNickname() != null && !user.getNickname().isBlank() ? user.getNickname() : user.getUsername())));
+                        : (user == null ? "" : user.displayName()));
                 String studentNo = (r.getStudentNumber() != null && !r.getStudentNumber().isBlank())
                         ? r.getStudentNumber()
                         : (it != null && it.getStudentNo() != null && !it.getStudentNo().isBlank()
                         ? it.getStudentNo()
-                        : (user == null ? "" : user.getStudentNo()));
+                        : (user == null ? "" : user.studentNo()));
 
                 Map<String, Double> reportDimRaw = parseDimensionScores(r.getDimensionScores());
                 Map<String, Double> perfDimRaw = (it != null && it.getDimensionScores() != null) ? it.getDimensionScores() : java.util.Collections.emptyMap();
@@ -1053,13 +1071,13 @@ public class AdminExportsController extends BaseController {
         notesCsv.append("courseId,studentId,studentName,studentNo,lessonId,lessonTitle,chapterTitle,updatedAt,notes\n");
         if (notesRows != null) {
             for (AdminLessonNoteListItemResponse it : notesRows) {
-                User user = usersById.get(it.getStudentId());
+                CourseExportIdentity user = usersById.get(it.getStudentId());
                 String studentName = (it.getStudentName() != null && !it.getStudentName().isBlank())
                         ? it.getStudentName()
-                        : (user == null ? "" : (user.getNickname() != null && !user.getNickname().isBlank() ? user.getNickname() : user.getUsername()));
+                        : (user == null ? "" : user.displayName());
                 String studentNo = (it.getStudentNo() != null && !it.getStudentNo().isBlank())
                         ? it.getStudentNo()
-                        : (user == null ? "" : user.getStudentNo());
+                        : (user == null ? "" : user.studentNo());
                 notesCsv.append(CsvUtils.nullToEmpty(courseId)).append(',')
                         .append(CsvUtils.nullToEmpty(it.getStudentId())).append(',')
                         .append(CsvUtils.escape(studentName)).append(',')

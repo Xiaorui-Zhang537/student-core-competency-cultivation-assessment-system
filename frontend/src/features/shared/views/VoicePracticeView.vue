@@ -215,6 +215,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { useUIStore } from '@/stores/ui'
 import PageHeader from '@/components/ui/PageHeader.vue'
 import Button from '@/components/ui/Button.vue'
 import GlassPopoverSelect from '@/components/ui/filters/GlassPopoverSelect.vue'
@@ -232,6 +233,7 @@ import { arrayBufferFromBase64, base64FromArrayBuffer, downsampleFloat32Buffer, 
 const { t } = useI18n()
 const router = useRouter()
 const auth = useAuthStore()
+const uiStore = useUIStore()
 
 const userRole = computed(() => auth.userRole)
 
@@ -595,12 +597,26 @@ const openRename = (s: VoiceSession) => {
   showRename.value = true
 }
 
+const updateSessionMetadata = async (...args: Parameters<typeof voicePracticeApi.updateSession>) => {
+  requireAccessToken()
+  try {
+    await voicePracticeApi.updateSession(...args)
+    return true
+  } catch {
+    uiStore.showNotification({
+      type: 'error',
+      title: t('common.error'),
+      message: t('shared.voicePractice.updateSessionError')
+    })
+    return false
+  }
+}
+
 const confirmRename = async () => {
   const sid = renameSessionId.value
   const title = renameTitle.value?.trim()
   if (!sid || !title) return
-  requireAccessToken()
-  await voicePracticeApi.updateSession(sid, { title })
+  if (!await updateSessionMetadata(sid, { title })) return
   showRename.value = false
   renameSessionId.value = null
   await loadSessions()
@@ -609,9 +625,8 @@ const confirmRename = async () => {
 const togglePin = async (s: VoiceSession) => {
   const sid = Number((s as any).id || (s as any).sessionId || 0)
   if (!sid) return
-  requireAccessToken()
-  const pinned = !(s as any).pinned
-  await voicePracticeApi.updateSession(sid, { pinned })
+  const pinned = !s.pinned
+  if (!await updateSessionMetadata(sid, { pinned })) return
   await loadSessions()
 }
 

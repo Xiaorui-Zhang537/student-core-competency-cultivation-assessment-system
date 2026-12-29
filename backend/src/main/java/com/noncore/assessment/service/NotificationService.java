@@ -61,7 +61,7 @@ public interface NotificationService {
      * @param size 每页大小
      * @return 通知列表分页结果
      */
-    PageResult<Notification> getUserNotifications(Long userId, String type, Integer page, Integer size);
+    PageResult<Notification> getUserNotifications(Long userId, String type, Boolean isRead, String priority, Integer page, Integer size);
 
     /**
      * 获取用户所有通知

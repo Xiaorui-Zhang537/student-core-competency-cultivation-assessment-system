@@ -49,10 +49,12 @@ public class NotificationController extends BaseController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<PageResult<Notification>>> getMyNotifications(
             @RequestParam(value = "type", required = false) String type,
+            @RequestParam(value = "isRead", required = false) Boolean isRead,
+            @RequestParam(value = "priority", required = false) String priority,
             @RequestParam(value = "page", defaultValue = "1") Integer page,
             @RequestParam(value = "size", defaultValue = "20") Integer size) {
         abilityService.syncGoalReminderNotifications(getCurrentUserId());
-        PageResult<Notification> notifications = notificationService.getUserNotifications(getCurrentUserId(), type, page, size);
+        PageResult<Notification> notifications = notificationService.getUserNotifications(getCurrentUserId(), type, isRead, priority, page, size);
         return ResponseEntity.ok(ApiResponse.success(notifications));
     }
 

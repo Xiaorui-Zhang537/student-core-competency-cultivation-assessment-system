@@ -250,7 +250,7 @@ import { adminApi, type AbilityReport } from '@/api/admin.api'
 import { assignmentApi } from '@/api/assignment.api'
 import { submissionApi } from '@/api/submission.api'
 import { downloadBlobAsFile } from '@/utils/download'
-import { exportNodeAsPdf, exportNodeAsPng, applyExportGradientsInline } from '@/shared/utils/exporters'
+import { exportNodeAsPdf, exportNodeAsPng } from '@/shared/utils/exporters'
 import { parseAbilityReport } from '@/shared/utils/abilityReportData'
 import { buildAbilityReportText } from '@/shared/utils/abilityReportExport'
 
@@ -469,6 +469,7 @@ function closeViewer() {
 
 async function exportPdf() {
   if (!exportRoot.value) return
+  const fileBase = (String(selectedReport.value?.title || `ability_report_${selectedReport.value?.id || 'report'}`)).replace(/\s+/g, '_')
   const node = exportRoot.value
   const cloned = node.cloneNode(true) as HTMLElement
   const wrapper = document.createElement('div')
@@ -479,17 +480,17 @@ async function exportPdf() {
   wrapper.style.background = '#ffffff'
   cloned.style.maxHeight = 'none'
   cloned.style.overflow = 'visible'
-  applyExportGradientsInline(cloned)
   wrapper.appendChild(cloned)
   document.body.appendChild(wrapper)
-  const fileBase = (String(selectedReport.value?.title || `ability_report_${selectedReport.value?.id || 'report'}`)).replace(/\s+/g, '_')
-  await exportNodeAsPdf(cloned, fileBase)
-  document.body.removeChild(wrapper)
+  try {
+    await exportNodeAsPdf(cloned, fileBase)
+  } finally {
+    wrapper.remove()
+  }
 }
 
 async function exportPng() {
   if (!exportRoot.value) return
-  applyExportGradientsInline(exportRoot.value)
   const fileBase = (String(selectedReport.value?.title || `ability_report_${selectedReport.value?.id || 'report'}`)).replace(/\s+/g, '_')
   await exportNodeAsPng(exportRoot.value, fileBase)
 }

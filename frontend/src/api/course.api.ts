@@ -3,6 +3,18 @@ import type { PaginatedResponse } from '@/types/api';
 import type { Course, CourseDetailed, CourseCreationRequest, CourseUpdateRequest } from '@/types/course';
 import type { User } from '@/types/auth';
 
+// Void acknowledgements may arrive unwrapped (null), or retain the envelope when
+// the server omits its null data field. A business refusal is never a receipt.
+async function confirmMembership(request: Promise<unknown>): Promise<void> {
+  const result = await request
+  if (result === null) return
+  if (typeof result === 'object' && !Array.isArray(result)) {
+    if ('code' in result && result.code === 200) return
+    if ('message' in result && typeof result.message === 'string') throw new Error(result.message)
+  }
+  throw new Error()
+}
+
 export const courseApi = {
   // CRUD operations
   getCourses: (params: { page?: number; size?: number; sort?: string; query?: string; status?: string; teacherId?: string; category?: string; difficulty?: string; }): Promise<PaginatedResponse<Course>> => {
@@ -25,14 +37,21 @@ export const courseApi = {
     return api.delete(`/courses/${id}`);
   },
 
+  // Self-scoped read. Missing data or a refusal must not be treated as "not enrolled".
+  getMyEnrollmentStatus: async (courseId: string): Promise<boolean> => {
+    const status = await api.get<unknown>(`/courses/${encodeURIComponent(courseId)}/enrollment-status`);
+    if (typeof status !== 'boolean') throw new Error('No enrollment status');
+    return status;
+  },
+
   // Enrollment management
   enrollInCourse: (courseId: number | string, enrollKey?: string): Promise<void> => {
-    const payload = enrollKey ? { enrollKey } : undefined as any
-    return api.post(`/courses/${courseId}/enroll`, payload);
+    const payload = enrollKey ? { enrollKey } : undefined
+    return confirmMembership(api.post(`/courses/${courseId}/enroll`, payload));
   },
 
   unenrollFromCourse: (courseId: number | string): Promise<void> => {
-    return api.delete(`/courses/${courseId}/enroll`);
+    return confirmMembership(api.delete(`/courses/${courseId}/enroll`));
   },
 
   // Publishing

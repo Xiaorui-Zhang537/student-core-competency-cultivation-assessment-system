@@ -4,9 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.dto.request.AbilityRadarQuery;
 import com.noncore.assessment.dto.response.AbilityRadarResponse;
 import com.noncore.assessment.dto.response.CourseStudentPerformanceItem;
-import com.noncore.assessment.entity.Assignment;
 import com.noncore.assessment.entity.Course;
-import com.noncore.assessment.entity.User;
+import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.mapper.projection.ReportGradeTotals;
 import com.noncore.assessment.service.impl.AnalyticsQueryServiceImpl;
@@ -29,12 +28,15 @@ class ReportGradeFallbackTest {
         course.setTeacherId(9L);
         var users = stub(UserMapper.class, (name, args) -> switch (name) {
             case "selectUserById" -> null;
-            case "selectStudentsByCourseId" -> List.of(student(1), student(2), student(3));
+            case "selectAnalyticsCourseRosterUsers" -> List.of(student(1), student(2), student(3));
             default -> throw new AssertionError(name);
         });
         var courses = stub(CourseMapper.class, (name, args) -> course);
-        var assignments = stub(AssignmentMapper.class, (name, args) -> LongStream.rangeClosed(1, 501)
-                .mapToObj(id -> { var a = new Assignment(); a.setId(id); return a; }).toList());
+        var assignments = stub(AssignmentMapper.class, (name, args) -> {
+            assertEquals("selectReportAssignmentIds", name);
+            assertEquals(7L, args[0]);
+            return LongStream.rangeClosed(1, 501).boxed().toList();
+        });
         var lessonCountCalls = new AtomicInteger();
         var gradeCalls = new AtomicInteger();
         var grades = stub(GradeMapper.class, (name, args) -> {
@@ -126,10 +128,7 @@ class ReportGradeFallbackTest {
                 (proxy, method, args) -> body.apply(method.getName(), args)));
     }
 
-    private static User student(long id) {
-        var student = new User();
-        student.setId(id);
-        student.setUsername("fixture-" + id);
-        return student;
+    private static CourseRosterUser student(long id) {
+        return new CourseRosterUser(id, "fixture-" + id, null, null, null, null, null);
     }
 }

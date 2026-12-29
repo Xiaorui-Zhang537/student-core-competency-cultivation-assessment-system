@@ -178,6 +178,7 @@ public class CommunityServiceImpl implements CommunityService {
         Set<Long> likedPostIds = userId == null ? Set.of()
                 : findLikedPageIds(pageIds, userId, postLikeMapper::selectLikedPostIds);
         Map<Long, List<Tag>> tagsByPost = findPageTags(pageIds);
+        Map<Long, PostComment> lastReplies = findPageLastReplies(pageIds);
         // 设置标签和点赞状态
         for (Post post : posts) {
             post.setTags(tagsByPost.getOrDefault(post.getId(), List.of()));
@@ -188,8 +189,7 @@ public class CommunityServiceImpl implements CommunityService {
             }
 
             // 获取最后回复
-            PostComment lastReply = postCommentMapper.selectLastByPostId(post.getId());
-            post.setLastReply(lastReply);
+            post.setLastReply(lastReplies.get(post.getId()));
         }
 
         PageInfo<Post> pageInfo = new PageInfo<>(posts);
@@ -284,6 +284,17 @@ public class CommunityServiceImpl implements CommunityService {
 
         PageInfo<PostComment> pageInfo = new PageInfo<>(comments);
         return PageResult.of(comments, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
+    }
+
+    private Map<Long, PostComment> findPageLastReplies(List<Long> pageIds) {
+        Map<Long, PostComment> replies = new HashMap<>();
+        for (int start = 0; start < pageIds.size(); start += PAGE_LOOKUP_BATCH_SIZE) {
+            int end = Math.min(start + PAGE_LOOKUP_BATCH_SIZE, pageIds.size());
+            for (var reply : postCommentMapper.selectLastByPostIds(pageIds.subList(start, end))) {
+                replies.put(reply.getPostId(), reply);
+            }
+        }
+        return replies;
     }
 
     private Map<Long, List<Tag>> findPageTags(List<Long> pageIds) {
@@ -384,13 +395,21 @@ public class CommunityServiceImpl implements CommunityService {
     @Override
     public PageResult<Post> getUserPosts(Long userId, int page, int size) {
         PageHelper.startPage(page, size);
-        Map<String, Object> params = new HashMap<>();
-        params.put("status", "published");
-
-        List<Post> posts = postMapper.selectByUserId(userId, params);
+        List<Post> posts = selectPublishedUserPosts(userId);
 
         PageInfo<Post> pageInfo = new PageInfo<>(posts);
         return PageResult.of(posts, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
+    }
+
+    @Override
+    public Post getLatestPublishedUserPost(Long userId) {
+        PageHelper.startPage(1, 1, false);
+        List<Post> rows = selectPublishedUserPosts(userId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private List<Post> selectPublishedUserPosts(Long userId) {
+        return postMapper.selectByUserId(userId, Map.of("status", "published"));
     }
 
     @Override
@@ -401,11 +420,20 @@ public class CommunityServiceImpl implements CommunityService {
     @Override
     public PageResult<PostComment> getUserComments(Long userId, int page, int size) {
         PageHelper.startPage(page, size);
-        Map<String, Object> params = new HashMap<>();
-        params.put("orderBy", "time");
-        List<PostComment> list = postCommentMapper.selectByUserId(userId, params);
+        List<PostComment> list = selectUserCommentsByTime(userId);
         PageInfo<PostComment> pi = new PageInfo<>(list);
         return PageResult.of(list, pi.getPageNum(), pi.getPageSize(), pi.getTotal(), pi.getPages());
+    }
+
+    @Override
+    public PostComment getLatestUserComment(Long userId) {
+        PageHelper.startPage(1, 1, false);
+        List<PostComment> rows = selectUserCommentsByTime(userId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private List<PostComment> selectUserCommentsByTime(Long userId) {
+        return postCommentMapper.selectByUserId(userId, Map.of("orderBy", "time"));
     }
 
     /**

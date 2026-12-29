@@ -5,29 +5,38 @@
     <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
       <start-card
         :label="t('admin.moderation.cards.totalPosts') || '帖子总数'"
-        :value="String(moderationStats.totalPosts)"
+        :value="counts.totalPosts ?? '—'"
         tone="blue"
         :icon="DocumentTextIcon"
       />
       <start-card
         :label="t('admin.moderation.cards.totalComments') || '评论总数'"
-        :value="String(moderationStats.totalComments)"
+        :value="counts.totalComments ?? '—'"
         tone="emerald"
         :icon="ChatBubbleLeftRightIcon"
       />
       <start-card
         :label="t('admin.moderation.cards.pendingPosts') || '待处理草稿'"
-        :value="String(moderationStats.pendingPosts)"
+        :value="counts.pendingPosts ?? '—'"
         tone="amber"
         :icon="ClockIcon"
       />
       <start-card
         :label="t('admin.moderation.cards.blockedItems') || '已屏蔽内容'"
-        :value="String(moderationStats.blockedItems)"
+        :value="blockedItems ?? '—'"
         tone="violet"
         :icon="ShieldExclamationIcon"
       />
     </div>
+
+    <error-state
+      v-if="!statsBusy && failedCounts.length"
+      class="mt-4"
+      :title="String(t('common.error'))"
+      :message="failedCardLabels"
+      :retry-label="String(t('common.retry'))"
+      @retry="loadModerationStats(failedCounts)"
+    />
 
     <filter-bar tint="secondary" align="center" :dense="false" class="mt-4 mb-2 rounded-full h-19">
       <template #left>
@@ -267,35 +276,45 @@ const tabOptions = computed(() => ([
 
 const loading = ref(false)
 const error = ref<string | null>(null)
-const moderationStats = ref({
-  totalPosts: 0,
-  totalComments: 0,
-  pendingPosts: 0,
-  blockedItems: 0,
-})
-
-function toTotal(payload: any): number {
-  return Number(payload?.total || 0)
+const countQueries = {
+  totalPosts: () => adminApi.pageCommunityPosts({ page: 1, size: 1, includeDeleted: true }),
+  totalComments: () => adminApi.pageCommunityComments({ page: 1, size: 1, includeDeleted: true }),
+  pendingPosts: () => adminApi.pageCommunityPosts({ page: 1, size: 1, status: 'draft', includeDeleted: false }),
+  deletedPosts: () => adminApi.pageCommunityPosts({ page: 1, size: 1, status: 'deleted', includeDeleted: true }),
+  deletedComments: () => adminApi.pageCommunityComments({ page: 1, size: 1, status: 'deleted', includeDeleted: true }),
 }
+type CountKey = keyof typeof countQueries
+const countKeys = Object.keys(countQueries) as CountKey[]
+const counts = ref<Record<CountKey, number | null>>({
+  totalPosts: null, totalComments: null, pendingPosts: null, deletedPosts: null, deletedComments: null,
+})
+const blockedItems = computed(() => {
+  const { deletedPosts, deletedComments } = counts.value
+  return deletedPosts === null || deletedComments === null ? null : deletedPosts + deletedComments
+})
+const failedCounts = computed(() => countKeys.filter(key => counts.value[key] === null))
+const failedCardLabels = computed(() => [...new Set(failedCounts.value.map(key =>
+  t('admin.moderation.cards.' + (key === 'deletedPosts' || key === 'deletedComments' ? 'blockedItems' : key))
+))].join(' / '))
+const statsBusy = ref(false)
+let statsRead = 0
 
-async function loadModerationStats() {
-  try {
-    const [postsAll, commentsAll, postsDraft, postsDeleted, commentsDeleted] = await Promise.all([
-      adminApi.pageCommunityPosts({ page: 1, size: 1, includeDeleted: true }),
-      adminApi.pageCommunityComments({ page: 1, size: 1, includeDeleted: true }),
-      adminApi.pageCommunityPosts({ page: 1, size: 1, status: 'draft', includeDeleted: false }),
-      adminApi.pageCommunityPosts({ page: 1, size: 1, status: 'deleted', includeDeleted: true }),
-      adminApi.pageCommunityComments({ page: 1, size: 1, status: 'deleted', includeDeleted: true }),
-    ])
-    moderationStats.value = {
-      totalPosts: toTotal(postsAll),
-      totalComments: toTotal(commentsAll),
-      pendingPosts: toTotal(postsDraft),
-      blockedItems: toTotal(postsDeleted) + toTotal(commentsDeleted),
+async function loadModerationStats(keys: CountKey[] = countKeys) {
+  const read = ++statsRead
+  statsBusy.value = true
+  await Promise.all(keys.map(async key => {
+    counts.value[key] = null
+    try {
+      const raw: unknown = (await countQueries[key]()).total
+      const total = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw
+      if (read === statsRead && typeof total === 'number' && Number.isSafeInteger(total) && total >= 0) {
+        counts.value[key] = total
+      }
+    } catch {
+      // An unavailable count is not zero. The other cards and list remain usable.
     }
-  } catch {
-    // ignore stats errors, list data remains available
-  }
+  }))
+  if (read === statsRead) statsBusy.value = false
 }
 
 function truncateText(value: any, max = 48): string {

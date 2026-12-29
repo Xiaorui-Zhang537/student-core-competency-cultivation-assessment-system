@@ -140,6 +140,9 @@ public interface PostCommentMapper {
      */
     PostComment selectLastByPostId(Long postId);
 
+    /** 返回当前页每个有可见回复的帖子的最后一条评论。 */
+    List<PostComment> selectLastByPostIds(@Param("postIds") List<Long> postIds);
+
     /**
      * 增加评论点赞数
      *

@@ -231,6 +231,7 @@
                         "subtitle": "View and go to grading",
                         "back": "Back to Assignments",
                         "loading": "Loading...",
+                        "metadataUnavailable": "Assignment details could not be loaded. The student list may be incomplete. Retry to check the due date before sending a reminder.",
                         "rosterUnavailable": "The course roster could not be loaded. Some students may be missing from this list.",
                         "retry": "Retry",
                         "searchPlaceholder": "Search by student name",
@@ -827,6 +828,7 @@
 		}
 		},
 		"profileBasic": {
+			"loadFailed": "Could not load your profile.",
 			"title": "Teacher Basic Information",
 			"subtitle": "Read-only teacher profile in detail layout"
 		},
@@ -925,6 +927,12 @@
 				"size": "Size: {size}",
 				"download": "Download",
 				"delete": "Delete",
+				"materialLibraryUnavailable": "Could not load course materials.",
+				"chapterListUnavailable": "Chapters could not be loaded.",
+				"lessonListUnavailable": "Lessons could not be loaded.",
+				"assignmentBindingsUnavailable": "Assignment bindings could not be loaded.",
+				"bindingUnknown": "Binding unavailable",
+				"videoLibraryUnavailable": "Could not load course videos.",
 				"noMaterials": "No materials",
 				"noVideos": "No videos",
 				"prev": "Prev",
@@ -965,6 +973,7 @@
 				"close": "Close",
 				"saveContent": "Save Content",
 				"saveBinding": "Save Binding",
+				"lessonMaterialsUnavailable": "Could not load lesson materials.",
 				"selectMaterialShort": "Pick material",
 				"saveMaterials": "Save Materials",
 				"savePlayback": "Save Playback Settings",

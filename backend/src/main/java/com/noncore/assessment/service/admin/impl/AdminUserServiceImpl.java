@@ -49,7 +49,10 @@ public class AdminUserServiceImpl implements AdminUserService {
         int offset = (p - 1) * s;
 
         List<AdminUserListItemResponse> items = adminUserMapper.pageUsers(keyword, role, status, includeDeleted, offset, s);
-        long total = safe(adminUserMapper.countUsers(keyword, role, status, includeDeleted));
+        // 首屏未满时已列出该筛选的全部用户；满页与后续页仍需精确计数。
+        long total = p == 1 && items != null && items.size() < s
+                ? items.size()
+                : safe(adminUserMapper.countUsers(keyword, role, status, includeDeleted));
         int totalPages = (int) Math.ceil(total / (double) s);
         return PageResult.of(items, p, s, total, totalPages);
     }

@@ -76,7 +76,7 @@
     </filter-bar>
 
     <!-- Assignment List -->
-    <div v-if="assignmentStore.loading" class="text-center py-12">
+    <div v-if="listBusy" class="text-center py-12">
       <p>{{ t('teacher.assignments.loading') }}</p>
     </div>
       <div v-else class="space-y-4 mt-4">
@@ -120,7 +120,7 @@
           </Button>
         </div>
       </card>
-       <card v-if="!assignmentStore.loading && assignmentStore.assignments.length === 0" class="text-center py-12" tint="info">
+       <card v-if="!listBusy && assignmentStore.assignments.length === 0" class="text-center py-12" tint="info">
         <h3 class="text-lg font-medium">{{ t('teacher.assignments.list.emptyTitle') }}</h3>
         <p class="text-gray-500">{{ selectedCourseId ? t('teacher.assignments.list.emptyDescWithCourse') : t('teacher.assignments.list.emptyDescNoCourse') }}</p>
       </card>
@@ -130,7 +130,7 @@
         :page-size="pageSize"
         :total-pages="totalPages"
         :total-items="assignmentStore.totalAssignments || 0"
-        :disabled="assignmentStore.loading"
+        :disabled="listBusy"
         :page-size-options="[10, 20, 50]"
         @update:page="(p:number)=>{ currentPage = p; handleCourseFilterChange() }"
         @update:pageSize="(s:number)=>{ pageSize = s }"
@@ -313,6 +313,7 @@ const statusOptions = computed(() => ([
 ]))
 const currentPage = ref(1);
 const pageSize = ref(10);
+const listBusy = computed(() => assignmentStore.listPending || assignmentStore.loading)
 const totalPages = computed(() => {
   const total = Number(assignmentStore.totalAssignments || 0)
   const size = Number(pageSize.value || 10)
@@ -762,11 +763,13 @@ onMounted(async () => {
   if (teacherCourses.value.length > 0) {
     // 如果 URL 中没有课程ID，但需要默认上下文，选取第一门课程
     if (!cid) {
-      selectedCourseId.value = qCourseId || String(teacherCourses.value[0].id)
+      // A changed course triggers the filter watcher; a same-value selection refreshes directly.
+      selectFilter('course', qCourseId || String(teacherCourses.value[0].id))
       // 填充 currentCourse 以便面包屑能立即显示课程名
-      await courseStore.fetchCourseById(selectedCourseId.value)
+      await courseStore.fetchCourseById(selectedCourseId.value!)
+    } else {
+      handleCourseFilterChange()
     }
-    handleCourseFilterChange();
   }
   // 若要求自动创建作业
   if (qOpenCreate === '1') {

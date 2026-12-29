@@ -273,7 +273,7 @@
                  LEFT JOIN users t ON c.teacher_id = t.id
         WHERE e.student_id = #{studentId}
           AND (#{keyword} IS NULL OR #{keyword} = '' OR c.title LIKE CONCAT('%', #{keyword}, '%'))
-        ORDER BY e.enrolled_at DESC
+        ORDER BY e.enrolled_at DESC, e.id DESC
     </select>
 
     <!-- 统计教师的总学生数 -->
@@ -317,6 +317,12 @@
     <!-- 查询课程在读（active）学生ID列表 -->
     <select id="findActiveStudentIdsByCourse" resultType="long">
         SELECT student_id FROM enrollments WHERE course_id = #{courseId} AND status = 'active'
+    </select>
+
+    <select id="selectActivePeerIdsByTeacher" resultType="long">
+        SELECT DISTINCT e.student_id
+        FROM courses c JOIN enrollments e ON e.course_id = c.id
+        WHERE c.teacher_id = #{teacherId} AND c.deleted = false AND e.status = 'active'
     </select>
 
 </mapper>
