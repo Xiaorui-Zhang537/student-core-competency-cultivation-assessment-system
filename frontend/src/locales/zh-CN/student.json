@@ -266,6 +266,8 @@
         "readOnlyBannerDue": "已超过截止时间，无法继续编辑或提交。",
         "readOnlyBannerSubmitted": "已提交或已评分，仅可查看。",
         "errors": {
+          "attachmentReadFailed": "未能读取已保存的附件，请重试后再编辑。",
+          "draftReadFailed": "未能读取已保存的提交记录，请重试后再编辑。",
           "uploadFailedTitle": "上传失败",
           "uploadFailedMsg": "文件上传失败，请重试。",
           "deleteFailedTitle": "删除失败",
