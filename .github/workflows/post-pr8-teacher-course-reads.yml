@@ -93,9 +93,9 @@ jobs:
           export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
           for fixture in teacher-course-assignments-read teacher-course-lessons-read teacher-course-chapters-read; do
             case "$fixture" in
-            teacher-course-assignments-read) expected=ASSIGN ;;
-            teacher-course-lessons-read) expected=LESSON ;;
-            teacher-course-chapters-read) expected=CHAPTER ;;
+            teacher-course-assignments-read) expected=afef6c3fbd1583122e78c1b983c279d2da9545d6 ;;
+            teacher-course-lessons-read) expected=58ae83a3c9d47165b01f50098c8c1a68d1465be5 ;;
+            teacher-course-chapters-read) expected=2dfad994fbb1ea5bf8f70ce200e95a430d63e9cd ;;
             esac
             test "$(git hash-object "$kit/$fixture.cjs")" = "$expected"
             timeout --kill-after=5s 300s node "$kit/$fixture.cjs" "$root/old/frontend/dist" before
