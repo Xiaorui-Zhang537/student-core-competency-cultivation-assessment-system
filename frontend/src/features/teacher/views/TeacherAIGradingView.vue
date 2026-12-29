@@ -613,6 +613,8 @@ function escapeHtml(s: string) {
 // Load courses and assignments options
 const courseOptions = ref<{label: string; value: string}[]>([])
 const assignmentOptions = ref<{label: string; value: string}[]>([])
+let assignmentOptionsVersion = 0
+let currentOptionsRead = Promise.resolve(false)
 const gradingModel = ref('volc/doubao-seed-2.0-pro')
 const gradingModelOptions = [
   { label: 'Doubao Seed 2.0 Pro', value: 'volc/doubao-seed-2.0-pro' },
@@ -622,8 +624,10 @@ const gradingModelOptions = [
 onMounted(async () => {
   try {
     const q = router.currentRoute.value.query as any
-    if (q?.courseId) {
-      courseId.value = String(q.courseId)
+    if (q?.courseId) courseId.value = String(q.courseId)
+    // 上下文只在进入本页时设置。及早加载一次，面包屑读取不阻塞手动打开。
+    const initialOptions = loadAssignmentOptions()
+    if (courseId.value) {
       try {
         const one: any = await courseApi.getCourseById(Number(courseId.value))
         courseTitle.value = String(one?.data?.title || one?.title || '')
@@ -643,12 +647,19 @@ onMounted(async () => {
     const preOpen = String(q?.openPicker || '').toLowerCase()
     const shouldOpenPicker = preOpen === '1' || preOpen === 'true'
 
-    // 进入时加载当前课程的作业列表
-    await loadAssignmentOptions()
+    // 手动打开可能已经发起更新的读取。等当前选项确定后，再应用链接默认值。
+    let read = currentOptionsRead
+    while (true) {
+      const loaded = await read
+      if (read !== currentOptionsRead) read = currentOptionsRead
+      else if (!loaded && read === initialOptions && courseId.value) read = loadAssignmentOptions()
+      else break
+    }
 
-    if (preAssignmentId) {
+    // 链接只是初始默认值，不覆盖等待期间用户已选的其他作业或学生。
+    if (preAssignmentId && (!picker.value.assignmentId || picker.value.assignmentId === preAssignmentId)) {
       const current = await selectPickerAssignment(preAssignmentId)
-      if (current && picker.value.assignmentId === preAssignmentId && preStudentId) {
+      if (current && picker.value.assignmentId === preAssignmentId && preStudentId && !picker.value.studentId) {
         picker.value.studentId = preStudentId
       }
     }
@@ -672,26 +683,31 @@ watch([courseId, courseOptions], async () => {
   }
 })
 
-async function loadAssignmentOptions() {
+function loadAssignmentOptions() {
   assignmentOptions.value = []
   void selectPickerAssignment('')
+  currentOptionsRead = readAssignmentOptions(courseId.value, ++assignmentOptionsVersion)
+  return currentOptionsRead
+}
+async function readAssignmentOptions(cid: string, version: number) {
   try {
     const { assignmentApi } = await import('@/api/assignment.api')
-    if (courseId.value) {
-      const resp: any = await assignmentApi.getAssignmentsByCourse(String(courseId.value), { page: 1, size: 200 })
-      const items = resp?.items || resp?.data?.items || resp?.data?.list || []
-      assignmentOptions.value = items.map((a: any) => ({ label: (a?.title || a?.name || `作业#${a?.id}`), value: String(a?.id) }))
-    } else {
-      // 兜底：按教师获取全部作业（后端应按当前教师过滤）
-      const resp: any = await assignmentApi.getAssignments({ page: 1, size: 200 })
-      const items = resp?.items || resp?.data?.items || resp?.data?.list || []
-      assignmentOptions.value = items.map((a: any) => ({ label: ((a?.courseName || a?.courseTitle) ? `${a.courseName || a.courseTitle} · ` : '') + (a?.title || a?.name || `作业#${a?.id}`), value: String(a?.id) }))
-    }
-  } catch {}
+    const params = { page: 1, size: 200 }
+    const resp: any = cid
+      ? await assignmentApi.getAssignmentsByCourse(cid, params)
+      : await assignmentApi.getAssignments(params)
+    if (version !== assignmentOptionsVersion) return false
+    const items = resp?.items || resp?.data?.items || resp?.data?.list || []
+    assignmentOptions.value = items.map((a: any) => {
+      const title = a?.title || a?.name || `作业#${a?.id}`
+      const course = !cid && (a?.courseName || a?.courseTitle)
+      return { label: course ? `${course} · ${title}` : title, value: String(a?.id) }
+    })
+    return true
+  } catch {
+    return false
+  }
 }
-
-// 当页面级 courseId 变化时，刷新作业下拉
-watch(courseId, async () => { await loadAssignmentOptions() })
 
 // 下拉选择和链接预选共用一次读取；手动刷新仍可重新请求同一作业。
 function selectPickerAssignment(value: string | number | boolean | null) {
