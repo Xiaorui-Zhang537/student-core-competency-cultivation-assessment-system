@@ -156,7 +156,7 @@ public class SubmissionServiceImpl implements SubmissionService {
         work.setSubmittedAt(now);
         work.setUpdatedAt(now);
         work.setIsLate(late);
-        work.setSubmissionCount(fresh || work.getSubmissionCount() == null ? 1 : work.getSubmissionCount() + 1);
+        if (fresh) work.setSubmissionCount(1);
         return new PreparedWork(assignment, work, fresh, draft);
     }
 
@@ -185,13 +185,18 @@ public class SubmissionServiceImpl implements SubmissionService {
             if (assignmentMapper.lockAssignmentById(submission.getAssignmentId()) == null) {
                 throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
             }
+        }
+        if (!isNewSubmission) {
+            // 重交复用同一行，必须在获取行锁后从最新版本递增，不能复用请求开始时的计数。
             Submission current = submissionMapper.selectSubmissionStateForUpdate(submission.getId());
             if (current == null) {
                 throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
             }
-            firstFormalSubmission = isUnsubmittedDraft(current);
+            firstFormalSubmission = draftPromotion && isUnsubmittedDraft(current);
             int attempts = current.getSubmissionCount() == null ? 0 : current.getSubmissionCount();
-            submission.setSubmissionCount(attempts + 1);
+            submission.setSubmissionCount(Math.incrementExact(attempts));
+            submission.setSubmittedAt(LocalDateTime.now());
+            submission.setUpdatedAt(submission.getSubmittedAt());
             if (!attachmentUpdated) {
                 submission.setFileName(current.getFileName());
                 submission.setFilePath(current.getFilePath());
@@ -216,6 +221,14 @@ public class SubmissionServiceImpl implements SubmissionService {
         Submission existingSubmission = submissionMapper.selectByAssignmentAndStudent(assignmentId, studentId);
 
         Submission submission;
+        // 草稿请求若在重交之前读到旧行，不得把新版本降回旧计数。
+        if (existingSubmission != null) {
+            Submission current = submissionMapper.selectSubmissionStateForUpdate(existingSubmission.getId());
+            if (current == null || !java.util.Objects.equals(current.getSubmissionCount(), existingSubmission.getSubmissionCount())
+                    || !java.util.Objects.equals(current.getStatus(), existingSubmission.getStatus())) {
+                throw new BusinessException(ErrorCode.OPERATION_FAILED, "提交已更新，请刷新后再保存草稿");
+            }
+        }
         // 若已存在且不是草稿，判断是否为“已打回”场景；若已打回，则允许转为草稿并更新内容
         if (existingSubmission != null && !"draft".equalsIgnoreCase(String.valueOf(existingSubmission.getStatus()))) {
             try {

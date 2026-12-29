@@ -12,7 +12,6 @@ public final class CourseProfiles {
     }
 
     private final Map<Long, Map<Long, Work>> students = new HashMap<>();
-    private final Map<Long, Student> results = new HashMap<>();
     public record Student(List<Double> values, Double grade, Score score, LiteracyRubric.Evidence evidence) {}
     public record Summary(Map<Long, Student> students, Student average, int complete, List<Integer> counts) {}
 
@@ -48,35 +47,67 @@ public final class CourseProfiles {
         }
     }
 
-    private static Double mean(Collection<Double> values) {
-        var avg = values.stream().filter(Objects::nonNull).mapToDouble(Double::doubleValue).average();
-        return avg.isPresent() ? round(avg.getAsDouble()) : null;
+    private static final class Mean {
+        private final DoubleSummaryStatistics stats = new DoubleSummaryStatistics();
+
+        void add(Double value) {
+            if (value != null) stats.accept(value);
+        }
+
+        int count() {
+            return Math.toIntExact(stats.getCount());
+        }
+
+        Double value() {
+            return count() == 0 ? null : round(stats.getAverage());
+        }
+    }
+
+    private static Student summarizeStudent(Collection<Work> tasks, Map<String, Double> weights) {
+        var evidence = new LiteracyRubric.Accumulator();
+        var grades = new Mean();
+        var dimensions = new Mean[4];
+        Arrays.setAll(dimensions, i -> new Mean());
+        for (Work task : tasks) {
+            grades.add(task.grade);
+            evidence.add(task.evidence);
+            for (int i = 0; i < dimensions.length; i++) {
+                dimensions[i].add(task.scores.get(CODES.get(i)));
+            }
+        }
+        var ai = evidence.finish();
+        var values = new ArrayList<Double>(CODES.size());
+        for (Mean dimension : dimensions) values.add(dimension.value());
+        values.add(ai.percent());
+        return new Student(values, grades.value(), calculate(values, weights), ai);
     }
 
     public Summary summarize(Map<String, Double> weights) {
-        students.forEach((student, tasks) -> {
-            var evidence = new HashMap<Long, Map<String, Integer>>();
-            tasks.forEach((id, task) -> evidence.put(id, task.evidence));
-            var ai = LiteracyRubric.aggregate(evidence);
-            var values = new ArrayList<Double>();
-            for (String code : CODES.subList(0, 4)) values.add(mean(tasks.values().stream().map(w -> w.scores.get(code)).toList()));
-            values.add(ai.percent());
-            results.put(student, new Student(values, mean(tasks.values().stream().map(w -> w.grade).toList()),
-                    calculate(values, weights), ai));
-        });
-        var means = new ArrayList<Double>();
-        var counts = new ArrayList<Integer>();
-        for (int i = 0; i < CODES.size(); i++) {
-            int pos = i;
-            var observations = results.values().stream().map(r -> r.values().get(pos)).filter(Objects::nonNull).toList();
-            counts.add(observations.size());
-            means.add(mean(observations));
+        // Each summary owns its student map, including when the same data is reweighted.
+        var results = new HashMap<Long, Student>();
+        students.forEach((id, tasks) -> results.put(id, summarizeStudent(tasks.values(), weights)));
+
+        var grades = new Mean();
+        var complete = new Mean();
+        var dimensions = new Mean[CODES.size()];
+        Arrays.setAll(dimensions, i -> new Mean());
+        for (Student student : results.values()) {
+            grades.add(student.grade());
+            complete.add(student.score().official());
+            for (int i = 0; i < dimensions.length; i++) {
+                dimensions[i].add(student.values().get(i));
+            }
         }
-        var complete = results.values().stream().map(r -> r.score().official()).filter(Objects::nonNull).toList();
+        var means = new ArrayList<Double>(dimensions.length);
+        var counts = new ArrayList<Integer>(dimensions.length);
+        for (Mean dimension : dimensions) {
+            means.add(dimension.value());
+            counts.add(dimension.count());
+        }
         // Never fabricate a full profile by combining partial data from different students.
         var score = calculate(means, weights);
-        return new Summary(results, new Student(means, mean(results.values().stream().map(Student::grade).toList()),
-                new Score(score.provisional(), mean(complete), score.coverage(), score.missing()), null),
-                complete.size(), counts);
+        return new Summary(results, new Student(means, grades.value(),
+                new Score(score.provisional(), complete.value(), score.coverage(), score.missing()), null),
+                complete.count(), counts);
     }
 }
