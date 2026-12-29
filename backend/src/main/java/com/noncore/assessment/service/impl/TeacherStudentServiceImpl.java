@@ -14,6 +14,8 @@ import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.EnrollmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.mapper.TeacherProfileRankMapper;
+import com.noncore.assessment.mapper.TeacherStudentMembershipMapper;
+import com.noncore.assessment.mapper.projection.StudentCourseMembership;
 import com.noncore.assessment.mapper.projection.CourseStudentAverage;
 import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.SubmissionMapper;
@@ -45,6 +47,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
     private final UserMapper userMapper;
     private final GradeMapper gradeMapper;
     private final TeacherProfileRankMapper profileRankMapper;
+    private final TeacherStudentMembershipMapper membershipMapper;
     private final CourseMapper courseMapper;
     private final EnrollmentMapper enrollmentMapper;
     private final LessonProgressMapper lessonProgressMapper;
@@ -64,10 +67,12 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                                      com.noncore.assessment.service.AiConversationService aiConversationService,
                                      com.noncore.assessment.service.CommunityService communityService,
                                      AbilityAnalyticsService abilityAnalyticsService,
-                                     TeacherProfileRankMapper profileRankMapper) {
+                                     TeacherProfileRankMapper profileRankMapper,
+                                     TeacherStudentMembershipMapper membershipMapper) {
         this.userMapper = userMapper;
         this.gradeMapper = gradeMapper;
         this.profileRankMapper = profileRankMapper;
+        this.membershipMapper = membershipMapper;
         this.courseMapper = courseMapper;
         this.enrollmentMapper = enrollmentMapper;
         this.lessonProgressMapper = lessonProgressMapper;
@@ -78,6 +83,14 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         this.abilityAnalyticsService = abilityAnalyticsService;
     }
 
+    private int requireMembershipAndCount(Long teacherId, Long studentId) {
+        List<StudentCourseMembership> courses = membershipMapper.selectMemberships(studentId);
+        if (courses == null || courses.stream().noneMatch(c -> Objects.equals(c.teacherId(), teacherId))) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
+        return courses.size();
+    }
+
     @Override
     public TeacherStudentProfileResponse getStudentProfile(Long teacherId, Long studentId) {
         User user = userMapper.selectUserById(studentId);
@@ -85,13 +98,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         // 仅允许查看与当前教师存在课程交集的学生
-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> Objects.equals(c.getTeacherId(), teacherId));
-        if (!hasIntersection) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
-
-        int courseCount = courses != null ? courses.size() : 0;
+        int courseCount = requireMembershipAndCount(teacherId, studentId);
         BigDecimal avg = gradeMapper.calculateAverageScore(studentId);
 
         // 计算总体完成率（可通过 LessonProgressMapper 的整体进度方法）
@@ -292,11 +299,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
     @Override
     public TeacherStudentActivityResponse getStudentActivity(Long teacherId, Long studentId, Integer days, Integer limit) {
         // 权限校验：必须存在课程交集
-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> java.util.Objects.equals(c.getTeacherId(), teacherId));
-        if (!hasIntersection) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        requireMembershipAndCount(teacherId, studentId);
 
         int safeDays = days == null || days < 1 ? 7 : Math.min(days, 365);
         int safeLimit = limit == null || limit < 1 ? 5 : Math.min(limit, 20);
@@ -472,11 +475,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
     @Override
     public com.noncore.assessment.dto.response.TeacherStudentAlertsResponse getStudentAlerts(Long teacherId, Long studentId) {
         // 权限校验
-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> java.util.Objects.equals(c.getTeacherId(), teacherId));
-        if (!hasIntersection) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        requireMembershipAndCount(teacherId, studentId);
 
         java.util.List<TeacherStudentAlertsResponse.AlertItem> alerts = new java.util.ArrayList<>();
 

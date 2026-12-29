@@ -50,7 +50,7 @@ class TeacherCourseRosterTest {
                     assertEquals(7L, args[0]);
                     return course;
                 }),
-                null, null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 
     private static <T> T mapper(Class<T> type, String allowedMethod, Function<Object[], Object> apply) {

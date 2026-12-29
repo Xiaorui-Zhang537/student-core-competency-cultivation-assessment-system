@@ -1,7 +1,7 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.controller.StudentController;
-import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.mapper.projection.StudentCourseMembership;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.service.impl.LessonServiceImpl;
 import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
@@ -51,8 +51,6 @@ class StudyDurationMinutesTest {
 
     @Test
     void teacherActivityReportsWholeWeeklyMinutes() {
-        var course = Course.builder().teacherId(9L).build();
-        var courseMapper = stub(CourseMapper.class, (m, a) -> List.of(course));
         var enrollments = stub(EnrollmentMapper.class, (m, a) -> null);
         var progress = stub(LessonProgressMapper.class, (m, a) -> switch (m) {
             case "calculateWeeklyStudyTime" -> {
@@ -62,10 +60,13 @@ class StudyDurationMinutesTest {
             case "selectTeacherRecentLessons" -> List.of();
             default -> throw new AssertionError(m);
         });
-        var service = new TeacherStudentServiceImpl(null, enrollments, null, courseMapper, progress,
+        var service = new TeacherStudentServiceImpl(null, enrollments, null, null, progress,
                 null, stub(SubmissionMapper.class, (m, a) -> List.of()),
                 stub(AiConversationService.class, (m, a) -> null),
-                stub(CommunityService.class, (m, a) -> null), null, null);
+                stub(CommunityService.class, (m, a) -> null), null, null, id -> {
+                    assertEquals(7L,id);
+                    return List.of(new StudentCourseMembership(11L,9L));
+                });
         var data = service.getStudentActivity(9L, 7L, 30, 5);
         assertEquals(59L, data.getWeeklyStudyMinutes());
         assertTrue(data.getRecentEvents().isEmpty());

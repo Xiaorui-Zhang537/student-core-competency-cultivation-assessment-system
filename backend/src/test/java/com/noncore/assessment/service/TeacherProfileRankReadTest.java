@@ -1,6 +1,6 @@
 package com.noncore.assessment.service;
 
-import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.mapper.projection.StudentCourseMembership;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
@@ -60,15 +60,12 @@ class TeacherProfileRankReadTest {
                             assertEquals("calculateAverageScore", m);
                             return new BigDecimal("80.01");
                         }),
-                        stub(CourseMapper.class, m -> {
-                            assertEquals("findCoursesByStudentId",m);
-                            return List.of(Course.builder().teacherId(9L).build());
-                        }), stub(LessonProgressMapper.class, m -> null),null,null,null,null,null,
+                        null, stub(LessonProgressMapper.class, m -> null),null,null,null,null,null,
                         (teacher, target) -> {
                             // 独立连接在档案平均分读取之后发布新成绩，第二次读取不能复用旧均分。
                             sql.update("UPDATE grades SET score=90 WHERE student_id=11");
                             return mapper.selectAverages(teacher,target);
-                        });
+                        }, id -> List.of(new StudentCourseMembership(1L,9L)));
                 var profile = service.getStudentProfile(9L,11L);
                 assertEquals(80.01,profile.getAverageScore());
                 assertEquals(3,profile.getRank());
