@@ -750,13 +750,13 @@ function addCanvasToPdfSliced(pdf: any, canvas: HTMLCanvasElement, opts: { margi
   const imgH = (canvas.height * innerW) / canvas.width
 
   let heightLeft = imgH
-  pdf.addImage(imgData, 'PNG', margin, margin, innerW, imgH)
+  pdf.addImage(imgData, 'PNG', margin, margin, innerW, imgH, undefined, 'FAST')
   heightLeft -= innerH
 
   while (heightLeft > 0) {
     pdf.addPage()
     const position = margin - (imgH - heightLeft)
-    pdf.addImage(imgData, 'PNG', margin, position, innerW, imgH)
+    pdf.addImage(imgData, 'PNG', margin, position, innerW, imgH, undefined, 'FAST')
     heightLeft -= innerH
   }
   const usedOnLastPage = Math.min(innerH, heightLeft + innerH)
@@ -1059,7 +1059,8 @@ async function exportReportPdf() {
     doc.close()
 
     const JsPdf = jsPdfCtor as JsPdfCtor
-    const pdf = new JsPdf({ unit: 'pt', format: 'a4' })
+    // PNG 保留原始像素；addImage 显式使用 FAST，避免 jsPDF 默认的 SLOW 压缩。
+    const pdf = new JsPdf({ unit: 'pt', format: 'a4', compress: true })
     // 自动“排版到同页”：尽量把多个 section 放到一页里，减少大片空白；
     // 如果某个 section 太高，再单独切页渲染（仍保持不截断）。
     const margin = 18
@@ -1095,7 +1096,7 @@ async function exportReportPdf() {
       }
 
       const imgData = canvas.toDataURL('image/png')
-      pdf.addImage(imgData, 'PNG', margin, cursorY, innerW, imgH)
+      pdf.addImage(imgData, 'PNG', margin, cursorY, innerW, imgH, undefined, 'FAST')
       cursorY += imgH + gap
     }
 
