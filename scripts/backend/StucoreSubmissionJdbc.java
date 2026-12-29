@@ -319,6 +319,23 @@ class StucoreSubmissionJdbc {
                         Integer.class, assignmentId), size);
                 System.out.printf("PASS %d distinct students, up to 16 workers: stored rows and counters match%n", size);
             }
+            // 多个请求更新同一份已提交的作业，每个事务必须得到独立的版本号。
+            var sameStudent = new ArrayList<java.util.concurrent.Callable<Submission>>();
+            for (int n = 0; n < 16; n++) {
+                String text = "concurrent revision " + n;
+                sameStudent.add(() -> tx.execute(status -> service.submitAssignment(50L, 1001L, request(text))));
+            }
+            var versions = new java.util.TreeMap<Integer, String>();
+            for (var future : workers.invokeAll(sameStudent, 45, TimeUnit.SECONDS)) {
+                var revision = future.get();
+                eq(versions.put(revision.getSubmissionCount(), revision.getContent()), null);
+            }
+            eq(new ArrayList<>(versions.keySet()), java.util.stream.IntStream.rangeClosed(2, 17).boxed().toList());
+            var latest = submissions.selectByAssignmentAndStudent(50L, 1001L);
+            eq(latest.getSubmissionCount(), 17);
+            eq(latest.getContent(), versions.get(17));
+            checkCounts(jdbc, 50L, 50);
+            System.out.println("PASS 16 same-student revisions without lost updates or duplicate initial counts");
             checkCounts(jdbc, 1L, 1);
         } finally {
             workers.shutdownNow();

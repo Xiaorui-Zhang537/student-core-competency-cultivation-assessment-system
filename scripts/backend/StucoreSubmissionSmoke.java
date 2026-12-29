@@ -54,6 +54,7 @@ class StucoreSubmissionSmoke {
     });
     var submissions = fake(SubmissionMapper.class, (name, a) -> switch (name) {
       case "selectByAssignmentAndStudent" -> { eq(a[0], 7L); eq(a[1], 9L); yield stored[0]; }
+      case "selectSubmissionStateForUpdate" -> { eq(a[0], 13L); yield stored[0]; }
       case "insertSubmission" -> { stored[0] = (Submission) a[0]; stored[0].setId(13L); yield ++writes[0]; }
       case "updateSubmission" -> { eq(((Submission)a[0]).getId(), 13L); yield ++writes[1]; }
       default -> throw new AssertionError(name);
