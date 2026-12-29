@@ -20,6 +20,8 @@ public interface ReviewMapperProbe {
 
     int updateGrade(Grade grade);
 
+    int replaceReviewedDraft(Grade grade);
+
     Grade lockGradeForChange(@Param("studentId") Long studentId, @Param("assignmentId") Long assignmentId);
 
     int publishReviewedDraft(@Param("id") Long id, @Param("reviewedCount") Integer reviewedCount,

@@ -59,7 +59,7 @@
           AND e.status IN ('active', 'completed', 'failed')
           AND (
             (s.id = #{submissionId} AND s.submission_count = #{submissionCount}
-             AND s.submitted_at IS NOT NULL AND s.status IN ('submitted', 'late', 'graded', 'returned'))
+             AND s.submitted_at IS NOT NULL AND s.status IN ('submitted', 'late', 'graded'))
             OR (#{submissionId} IS NULL AND #{submissionCount} IS NULL AND s.id IS NULL AND e.status = 'active')
           )
         LIMIT 1 FOR UPDATE
@@ -124,6 +124,17 @@
             updated_at = #{updatedAt}
         </set>
         WHERE id = #{id} AND deleted = false
+    </update>
+    <update id="replaceReviewedDraft" parameterType="com.noncore.assessment.entity.Grade">
+        UPDATE grades
+        SET submission_id = #{submissionId}, grader_id = #{graderId},
+            reviewed_submission_count = #{reviewedSubmissionCount}, score = #{score},
+            max_score = #{maxScore}, percentage = #{percentage}, grade_level = #{gradeLevel},
+            feedback = #{feedback}, strengths = #{strengths}, improvements = #{improvements},
+            allow_resubmit = #{allowResubmit}, resubmit_until = NULL, regrade_reason = NULL,
+            rubric_json = NULL, status = 'draft', published_at = NULL, updated_at = #{updatedAt}
+        WHERE id = #{id} AND student_id = #{studentId} AND assignment_id = #{assignmentId}
+          AND deleted = false AND #{reviewedSubmissionCount} IS NOT NULL
     </update>
     <select id="lockGradeForChange" resultMap="GradeResultMap" useCache="false" flushCache="true">
         SELECT id, assignment_id, student_id, submission_id, reviewed_submission_count,

@@ -129,6 +129,9 @@ class ReviewGradeIsolationMysqlIT {
             assertThrows(BusinessException.class, () -> tx.execute(t -> service.publishGrade(3L, 8L, false)));
             assertEquals("draft", sql.queryForObject("SELECT status FROM grades WHERE id=3", String.class));
             assertEquals(List.of(1L, 2L), notices);
+            var invalidated = new GradeReviewRequest(12L, 22L, 33L, 2, BigDecimal.valueOf(86), BigDecimal.valueOf(100),
+                    "returned", null, null, false, "published", true);
+            assertThrows(BusinessException.class, () -> tx.execute(t -> service.reviewGrade(invalidated, 8L)));
             sql.update("UPDATE submissions SET status='submitted' WHERE id=33");
 
             // Same ID and second, even after an edit. Only a fresh review may bind the new version.
@@ -139,11 +142,16 @@ class ReviewGradeIsolationMysqlIT {
             var old = new GradeReviewRequest(12L, 22L, 33L, 1, BigDecimal.valueOf(86), BigDecimal.valueOf(100),
                     "stale", null, null, false, "draft", false);
             assertThrows(BusinessException.class, () -> tx.execute(t -> service.reviewGrade(old, 8L)));
+            sql.update("UPDATE grades SET strengths='old', improvements='old', feedback='old', "
+                    + "rubric_json=JSON_OBJECT('old',1), regrade_reason='revise', resubmit_until='2026-02-01' WHERE id=3");
             var fresh = new GradeReviewRequest(12L, 22L, 33L, 2, BigDecimal.valueOf(86), BigDecimal.valueOf(100),
                     "new", null, null, false, "draft", false);
             assertThrows(BusinessException.class, () -> tx.execute(t -> service.reviewGrade(fresh, 7L)));
             tx.executeWithoutResult(t -> assertEquals(3L, service.reviewGrade(fresh, 8L).getId()));
-            assertEquals(2, sql.queryForObject("SELECT reviewed_submission_count FROM grades WHERE id=3", Integer.class));
+            assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM grades WHERE id=3 AND reviewed_submission_count=2"
+                    + " AND status='draft' AND score=86 AND feedback='new' AND strengths IS NULL AND improvements IS NULL"
+                    + " AND rubric_json IS NULL AND regrade_reason IS NULL AND resubmit_until IS NULL AND published_at IS NULL",
+                    Integer.class));
             assertEquals(List.of(1L, 2L), notices);
 
             var start = new CountDownLatch(1);

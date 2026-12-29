@@ -95,7 +95,11 @@ class ReviewServiceProbe {
             return grade;
         }
         grade.setId(existing.getId());
-        if (gradeMapper.updateGrade(grade) != 1) throw new BusinessException(ErrorCode.OPERATION_FAILED);
+        // 重交复用成绩行。新版本不能从上一稿继承未填写的反馈或打回期限。
+        boolean sameRevision = Objects.equals(existing.getSubmissionId(), grade.getSubmissionId())
+                && Objects.equals(existing.getReviewedSubmissionCount(), grade.getReviewedSubmissionCount());
+        int changed = sameRevision ? gradeMapper.updateGrade(grade) : gradeMapper.replaceReviewedDraft(grade);
+        if (changed != 1) throw new BusinessException(ErrorCode.OPERATION_FAILED);
         return gradeMapper.selectGradeById(existing.getId());
     }
 
