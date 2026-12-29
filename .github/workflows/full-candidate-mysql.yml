@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=d996fa589d2953dad70cf806caa6554e804a80b0
-          active_main=c8b54e6b55fb07bb81b5a442414df75c17635a89
+          submission=bf618927097ba417b43fb95f8afc80b7b84d6070
+          active_main=0cc40392230ed0ba53d7d3d7a91a7106426c84d3
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=99260222a5403cc2e06ec1416d1d3b0f4a8e48c8
-          expected_tree=7de37e779323d82ffe64d9a34ae8603c8375188f
+          expected_product_tree=da912c4ad241cf6084779d8d0a65816103a4294a
+          expected_tree=6ee81957d1e8c4d5ba0968aab3303f858e47a0f8
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -72,10 +72,11 @@ jobs:
             backend/src/main/java/com/noncore/assessment/controller/AbilityAnalyticsController.java \
             backend/src/main/java/com/noncore/assessment/service/RadarSummary.java \
             backend/src/test/java/com/noncore/assessment/controller/AbilityRadarCsvTest.java \
+            backend/src/test/java/com/noncore/assessment/service/RadarComparisonTest.java \
             backend/src/test/java/com/noncore/assessment/service/RadarCsvMysqlIT.java
           echo "Verified independent product tree: $product_tree; frozen main: $active_main"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 54a0a9454e47e1b930052f76088aacf025e23709
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 216118ac8406324ec6fdc6f59aff31e7d561cc66
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -87,7 +88,7 @@ jobs:
           test "$teacher_tree" = 08525c4a1e4763b9c2941e00ff5a33e9d154b775
           # Only the teacher baseline frontend is built; both bundles use the candidate server.
           test "$(git -C "$root/git" rev-parse "$teacher_tree:backend")" = bbf7a3efef5e662db4c3d32689e1be8933e3942b
-          test "$(git -C "$root/git" rev-parse "$tree:backend")" = c61ce30472894f5c0739ca537cde991fb4e8189e
+          test "$(git -C "$root/git" rev-parse "$tree:backend")" = eed23b285e64d86ed7c767234ce903080aeedcc2
           git -C "$root/git" archive "$teacher_tree" frontend | tar -x -C "$root/teacher-before"
           old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
           test "$old" = "$earlier_tree"
@@ -238,6 +239,7 @@ jobs:
               "$root/app/frontend/dist" after partial,no-submissions,empty-success,metadata-empty,metadata-partial,metadata-main-failure
           run_browser_fixture ../teacher-grading-queue-selection.cjs after --smoke
           run_browser_fixture ../teacher-grading-picker-submissions.cjs after --smoke
+          run_browser_fixture ../teacher-grading-picker-options.cjs after --smoke
           run_browser_fixture ../notification-list-order.cjs after --smoke
           run_browser_fixture ../notification-page-recovery.cjs after --smoke
           run_browser_fixture ../notification-bulk-filter.cjs after --smoke
