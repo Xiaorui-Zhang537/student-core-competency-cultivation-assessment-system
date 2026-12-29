@@ -1,0 +1,44 @@
+diff --git a/frontend/src/features/student/views/AssignmentSubmitView.vue b/frontend/src/features/student/views/AssignmentSubmitView.vue
+index 2be2f811..d70d0242 100644
+--- a/frontend/src/features/student/views/AssignmentSubmitView.vue
++++ b/frontend/src/features/student/views/AssignmentSubmitView.vue
+@@ -159,7 +159,7 @@
+         </card>
+ 
+         <!-- AI Report Detail Modal (full report, reuse teacher history rendering/export) -->
+-        <dialog v-if="aiDetailOpen" ref="reportDialog" class="assignment-report" :aria-label="reportTitle" @cancel.prevent="closeAiDetail">
++        <dialog v-if="aiDetailOpen" ref="reportDialog" class="assignment-report" :aria-label="reportTitle" @cancel.prevent="closeAiDetail" @keydown.tab="cycleReportFocus">
+           <glass-modal :title="reportTitle" size="xl" :hideScrollbar="true" heightVariant="max" @close="closeAiDetail">
+             <div ref="aiDetailRef" data-export-root="1" class="space-y-4">
+               <AbilityReportDetailContent :report="latestReport" />
+@@ -719,6 +719,30 @@ function closeAiDetail() {
+   aiDetailOpen.value = false
+ }
+ 
++// Keep the first/last focusable controls connected when tabbing in the modal.
++// The native dialog makes the rest of the app inert; the boundary guard also
++// avoids a tab step into browser chrome between the report's controls.
++function cycleReportFocus(event: KeyboardEvent) {
++  const dialog = reportDialog.value
++  if (!dialog?.open) return
++  const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
++    'button, a[href], input, select, textarea, [tabindex]'
++  )).filter(el => el.tabIndex >= 0 && !el.matches(':disabled') &&
++    !el.closest('[inert]') && el.getClientRects().length > 0 &&
++    getComputedStyle(el).visibility !== 'hidden')
++  const first = controls[0]
++  const last = controls[controls.length - 1]
++  if (!first || !last) return
++  const active = document.activeElement
++  if (event.shiftKey && (active === first || active === dialog)) {
++    event.preventDefault()
++    last.focus()
++  } else if (!event.shiftKey && (active === last || active === dialog)) {
++    event.preventDefault()
++    first.focus()
++  }
++}
++
+ // 导出功能
+ function exportAiDetailAsText() {
+   if (!parsedDetailAi.value) return
