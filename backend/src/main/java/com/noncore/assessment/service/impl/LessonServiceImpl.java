@@ -143,10 +143,13 @@ public class LessonServiceImpl implements LessonService {
     @Override
     public PageResult<Lesson> getLessonsWithPagination(Long courseId, Integer page, Integer size) {
         logger.info("分页获取章节列表，课程ID: {}, 页码: {}, 每页大小: {}", courseId, page, size);
-        int offset = (page - 1) * size;
+        if (page == null || page < 1 || size == null || size < 1) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "页码和每页数量必须大于零");
+        }
+        long offset = (page - 1L) * size;
         List<Lesson> lessons = lessonMapper.selectLessonsWithPagination(courseId, offset, size);
         Integer total = lessonMapper.countLessonsByCourse(courseId);
-        return PageResult.of(lessons, page, size, total.longValue(), (total + size - 1) / size);
+        return PageResult.of(lessons, page, size, total.longValue(), (int) ((total.longValue() + size - 1) / size));
     }
 
     @Override
