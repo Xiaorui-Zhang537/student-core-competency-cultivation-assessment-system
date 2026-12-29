@@ -1,5 +1,5 @@
 diff --git a/frontend/src/features/teacher/views/TeacherBasicInfoView.vue b/frontend/src/features/teacher/views/TeacherBasicInfoView.vue
-index 14231cac43ed184d2bdc804f5125a33f1f76f197..d89d971030bd5a2b4845ed5e6803f937fe74a7a7 100644
+index 14231cac..9fe7259e 100644
 --- a/frontend/src/features/teacher/views/TeacherBasicInfoView.vue
 +++ b/frontend/src/features/teacher/views/TeacherBasicInfoView.vue
 @@ -16,7 +16,10 @@
@@ -88,11 +88,11 @@ index 14231cac43ed184d2bdc804f5125a33f1f76f197..d89d971030bd5a2b4845ed5e6803f937
 +  if (!active || readState.value === 'loading') return
 +  readState.value = 'loading'
 +  try {
-+    const response: UserProfileResponse | { data: UserProfileResponse } = await userApi.getProfile()
++    const response: unknown = await userApi.getProfile()
 +    if (!active) return
 +    const data = response && typeof response === 'object' && 'data' in response ? response.data : response
-+    if (!data || typeof data.username !== 'string') throw new Error('Invalid profile response')
-+    profile.value = data
++    if (!data || typeof data !== 'object' || !('username' in data) || typeof data.username !== 'string') throw new Error('Invalid profile response')
++    profile.value = data as UserProfileResponse
 +    readState.value = 'ready'
 +  } catch {
 +    if (active) readState.value = 'error'

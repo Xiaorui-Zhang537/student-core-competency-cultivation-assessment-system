@@ -33,11 +33,11 @@ jobs:
           active_main=ffce5af22f1422e205ca1027818a445e82e51c8a
           baseline=5bfc0593f1b6d5642c3ea23fd8256cd57f2f861f
           expected_baseline_tree=18d1a0cb830dc8b94992ef117e3d629cd13844ec
-          expected_candidate_tree=b9b39c41e3d899d43110bf7c4806861dbc8a1298
+          expected_candidate_tree=af8751b01faaae7c3c6957a700dd87597f246d08
           git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$active_main" "$baseline"
           test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
           patch="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql/post_pr8_teacher_basic_profile.patch"
-          test "$(git hash-object "$patch")" = c15d210b8d47bbf4ed183974180d7451c0ced306
+          test "$(git hash-object "$patch")" = 68b219a01dd1916a032e97f4d272b0c781dff0ce
           export GIT_INDEX_FILE="$root/isolation.index"
           git -C "$root/git" read-tree "$baseline"
           git -C "$root/git" apply --cached "$patch"
