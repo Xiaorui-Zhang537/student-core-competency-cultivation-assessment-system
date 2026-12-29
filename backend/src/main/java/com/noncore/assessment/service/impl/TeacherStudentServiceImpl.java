@@ -405,18 +405,17 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         } catch (Exception ignore) {}
         // AI 对话：按学生ID读取其最近对话与消息（教师端已做课程交集校验）
         try {
-            var convs = aiConversationService.listConversations(studentId, null, null, null, 1, 1);
-            if (convs != null && convs.getItems() != null && !convs.getItems().isEmpty()) {
-                var c = convs.getItems().get(0);
+            var c = aiConversationService.findFirstConversationForActivity(studentId);
+            if (c != null) {
                 String title = c.getTitle();
                 java.util.Date occurredAt = c.getLastMessageAt() == null ? null : java.util.Date.from(c.getLastMessageAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
-                // 尝试拿到最近一次 user 提问内容片段
+                // 保留原消息第一页（最多 100 条）及其逆序查找逻辑
                 try {
-                    var msgs = aiConversationService.listMessages(studentId, c.getId(), 1, 100);
-                    if (msgs != null && msgs.getItems() != null && !msgs.getItems().isEmpty()) {
+                    var msgs = aiConversationService.listFirstMessagesForActivity(studentId, c.getId());
+                    if (msgs != null && !msgs.isEmpty()) {
                         String lastUser = null;
-                        for (int i = msgs.getItems().size() - 1; i >= 0; i--) {
-                            var m = msgs.getItems().get(i);
+                        for (int i = msgs.size() - 1; i >= 0; i--) {
+                            var m = msgs.get(i);
                             if (m != null && "user".equalsIgnoreCase(m.getRole()) && m.getContent() != null && !m.getContent().isBlank()) {
                                 lastUser = m.getContent().trim();
                                 break;
