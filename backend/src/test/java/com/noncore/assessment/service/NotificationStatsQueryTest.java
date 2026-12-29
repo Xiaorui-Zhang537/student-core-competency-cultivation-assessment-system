@@ -54,7 +54,7 @@ class NotificationStatsQueryTest {
             };
             try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
                 var service = new NotificationServiceImpl(session.getMapper(NotificationMapper.class),
-                        null, null, null, null, cache, null, null);
+                        null, null, null, null, cache, null, null, null);
                 for (long user : List.of(7L, 8L, 9L)) {
                     int total = user == 7 ? 5 : user == 8 ? 1 : 0;
                     int unread = user == 7 ? 2 : user == 8 ? 1 : 0;

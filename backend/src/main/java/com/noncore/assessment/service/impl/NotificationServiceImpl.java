@@ -37,6 +37,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final com.noncore.assessment.mapper.ChatMapper chatMapper;
     private final com.noncore.assessment.mapper.ChatAttachmentMapper chatAttachmentMapper;
     private final UserMapper userMapper;
+    private final CourseNotificationRecipientMapper recipientMapper;
     private final CourseMapper courseMapper;
     private final AssignmentMapper assignmentMapper;
     private final GradeMapper gradeMapper;
@@ -52,9 +53,11 @@ public class NotificationServiceImpl implements NotificationService {
                                  CourseMapper courseMapper, AssignmentMapper assignmentMapper,
                                  GradeMapper gradeMapper, CacheService cacheService,
                                  com.noncore.assessment.mapper.ChatAttachmentMapper chatAttachmentMapper,
-                                 com.noncore.assessment.mapper.ChatMapper chatMapper) {
+                                 com.noncore.assessment.mapper.ChatMapper chatMapper,
+                                 CourseNotificationRecipientMapper recipientMapper) {
         this.notificationMapper = notificationMapper;
         this.userMapper = userMapper;
+        this.recipientMapper = recipientMapper;
         this.courseMapper = courseMapper;
         this.assignmentMapper = assignmentMapper;
         this.gradeMapper = gradeMapper;
@@ -438,9 +441,7 @@ public class NotificationServiceImpl implements NotificationService {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
 
-        // 获取课程学生列表
-        List<User> students = userMapper.selectStudentsByCourseId(assignment.getCourseId());
-        List<Long> studentIds = students.stream().map(User::getId).toList();
+        List<Long> studentIds = recipientMapper.selectIds(assignment.getCourseId());
 
         String title;
         String content = switch (type) {
@@ -475,9 +476,7 @@ public class NotificationServiceImpl implements NotificationService {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
 
-        // 获取课程学生列表
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
-        List<Long> studentIds = students.stream().map(User::getId).toList();
+        List<Long> studentIds = recipientMapper.selectIds(courseId);
 
         String title;
         String content = switch (type) {

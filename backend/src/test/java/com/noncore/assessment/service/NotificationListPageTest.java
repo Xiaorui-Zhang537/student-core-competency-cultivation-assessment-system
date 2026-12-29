@@ -64,7 +64,7 @@ class NotificationListPageTest {
             }
             try (var session = new SqlSessionFactoryBuilder().build(cfg).openSession()) {
                 var service = new NotificationServiceImpl(session.getMapper(NotificationMapper.class),
-                        null, null, null, null, null, null, null);
+                        null, null, null, null, null, null, null, null);
                 var synced = new ArrayList<Long>();
                 var reminders = (AbilityService) Proxy.newProxyInstance(AbilityService.class.getClassLoader(),
                         new Class<?>[]{AbilityService.class}, (proxy, method, args) -> {

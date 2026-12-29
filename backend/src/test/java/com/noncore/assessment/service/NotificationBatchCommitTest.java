@@ -43,7 +43,7 @@ class NotificationBatchCommitTest {
                 if (key.endsWith(":2002")) throw new IllegalStateException("test cache failure");
             }
         };
-        service = new NotificationServiceImpl(mapper, null, null, null, null, cache, null, null);
+        service = new NotificationServiceImpl(mapper, null, null, null, null, cache, null, null, null);
         var emitter = NotificationServiceImpl.class.getDeclaredField("sseService");
         emitter.setAccessible(true);
         emitter.set(service, new NotificationSseService() {
