@@ -30,15 +30,15 @@ jobs:
           remote="https://github.com/$GITHUB_REPOSITORY.git"
           reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
           grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
-          submission=adff26c65dbe4df334aebc5086a97086d63cbaa3
+          submission=5fd9e07a36aee461ec9ecf5d6a887d5188c4f7d2
           active_main=c8b54e6b55fb07bb81b5a442414df75c17635a89
           handoff_main=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           teacher_before=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
           frontend_before=e42745106b6f2e8a84941fb4002ac44aaf5c7af4
           earlier=151cde61d42a1d76ec80c0236183e348452d1344
           earlier_tree=758a590b4af52e866d5d5984793e2e6d5d171b9e
-          expected_product_tree=350d85e8ca0293b3ce91ee81cd25651f6404b9fc
-          expected_tree=ef09cb9d8b4004d22b80b5e824d1e3cc921eed50
+          expected_product_tree=e33c46c330bdbb80b3961b3094f7716904193de7
+          expected_tree=8c0ea68e860ce066be9bc35805fb88d3e881d305
           git -C "$root/git" init -q
           git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$handoff_main" "$active_main" "$teacher_before" "$frontend_before" "$earlier" "$GITHUB_SHA"
           x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
@@ -75,7 +75,7 @@ jobs:
             backend/src/test/java/com/noncore/assessment/service/RadarCsvMysqlIT.java
           echo "Verified independent product tree: $product_tree; frozen main: $active_main"
           echo "Verified combined source tree: $tree"
-          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = cb91a61f38e910dac3987b51ccbbf4ff41c2eed9
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = 34799dc45918e087247d8c2bd09803523e13268b
           git -C "$root/git" archive "$tree" backend frontend | tar -x -C "$root/app"
           frontend_baseline_tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$frontend_before")
           test "$frontend_baseline_tree" = a2c3880f283934582765430b32d17dbf4105550d
@@ -215,6 +215,7 @@ jobs:
           run_browser_fixture ../../teacher-assignment-list.cjs after --single-start --mount-smoke
           run_browser_fixture ../drawer-contact-order.cjs
           run_browser_fixture ../drawer-avatar-index.cjs
+          run_browser_fixture ../drawer-timeline.cjs after
           run_browser_fixture ../drawer-same-course.cjs
           run_browser_fixture ../drawer-course-array.cjs --smoke
           run_browser_fixture ../grading-history-order.cjs --smoke
