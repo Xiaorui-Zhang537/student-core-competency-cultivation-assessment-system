@@ -1,0 +1,395 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/service/AiConversationService.java b/backend/src/main/java/com/noncore/assessment/service/AiConversationService.java
+index 01ff410c7de91c03bc14bb57401311bc91bf7f49..5b6ed1024f8d544a26c86f1f6fd180c535b5e0b9 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/AiConversationService.java
++++ b/backend/src/main/java/com/noncore/assessment/service/AiConversationService.java
+@@ -10,6 +10,10 @@ import java.time.LocalDateTime;
+ public interface AiConversationService {
+     AiConversation createConversation(Long userId, String title, String model, String provider);
+     PageResult<AiConversation> listConversations(Long userId, String q, Boolean pinned, Boolean archived, Integer page, Integer size);
++    /** 活动流沿用会话列表的第一页顺序（含置顶），但不需要总条数。 */
++    AiConversation findFirstConversationForActivity(Long userId);
++    /** 已校验所有权的消息第一页；活动摘要只使用这 100 条，不需要总条数。 */
++    List<AiMessage> listFirstMessagesForActivity(Long userId, Long conversationId);
+     AiConversation getConversation(Long userId, Long conversationId);
+     void updateConversationModel(Long userId, Long conversationId, String model);
+     void updateConversation(Long userId, Long conversationId, String title, Boolean pinned, Boolean archived);
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/AiConversationServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/AiConversationServiceImpl.java
+index 751822428ec0ca9ff8c5a024fb6719b4e0360e61..cf3ce6d7d2613af9c308f086da09641cc5c394c7 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/AiConversationServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/AiConversationServiceImpl.java
+@@ -27,6 +27,8 @@ import java.util.Set;
+ @Transactional
+ public class AiConversationServiceImpl implements AiConversationService {
+ 
++    private static final int MESSAGE_PAGE_LIMIT = 100;
++
+     private final AiConversationMapper conversationMapper;
+     private final AiMessageMapper messageMapper;
+     private final FileStorageService fileStorageService;
+@@ -60,6 +62,14 @@ public class AiConversationServiceImpl implements AiConversationService {
+         return PageResult.of(pi.getList(), pi.getPageNum(), pi.getPageSize(), pi.getTotal(), pi.getPages());
+     }
+ 
++    @Override
++    @Transactional(readOnly = true)
++    public AiConversation findFirstConversationForActivity(Long userId) {
++        PageHelper.startPage(1, 1, false);
++        List<AiConversation> rows = conversationMapper.listByUser(userId, null, null, null);
++        return rows.isEmpty() ? null : rows.get(0);
++    }
++
+     @Override
+     @Transactional(readOnly = true)
+     public AiConversation getConversation(Long userId, Long conversationId) {
+@@ -103,16 +113,26 @@ public class AiConversationServiceImpl implements AiConversationService {
+     @Override
+     @Transactional(readOnly = true)
+     public PageResult<AiMessage> listMessages(Long userId, Long conversationId, Integer page, Integer size) {
+-        getConversation(userId, conversationId); // 所有权校验
+-        int sz = size == null ? 100 : Math.min(100, size);
++        int sz = size == null ? MESSAGE_PAGE_LIMIT : Math.min(MESSAGE_PAGE_LIMIT, size);
+         int pg = page == null ? 1 : page;
+         int offset = (pg - 1) * sz;
+-        List<AiMessage> list = messageMapper.listByConversation(conversationId, offset, sz);
++        List<AiMessage> list = readMessageWindow(userId, conversationId, offset, sz);
+         long total = messageMapper.countByConversation(conversationId);
+         int pages = (int) Math.ceil(total / (double) sz);
+         return PageResult.of(list, pg, sz, total, pages);
+     }
+ 
++    @Override
++    @Transactional(readOnly = true)
++    public List<AiMessage> listFirstMessagesForActivity(Long userId, Long conversationId) {
++        return readMessageWindow(userId, conversationId, 0, MESSAGE_PAGE_LIMIT);
++    }
++
++    private List<AiMessage> readMessageWindow(Long userId, Long conversationId, int offset, int size) {
++        getConversation(userId, conversationId); // 与普通列表相同的所有权校验及既有模型名规范化
++        return messageMapper.listByConversation(conversationId, offset, size);
++    }
++
+     @Override
+     public AiMessage appendMessage(Long userId, Long conversationId, String role, String content, List<Long> attachments) {
+         getConversation(userId, conversationId); // 所有权校验
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+index 0191867d5a34b0f56d2a007d43085f162441cc46..a600b40ef29b70f030c38a96d391b0e45d739d9b 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+@@ -222,21 +222,28 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+             }
+         }
+ 
+-        List<CourseStudentBasicItem> items = new ArrayList<>();
++        int p = (page == null || page < 1) ? 1 : page;
++        int s = (size == null || size < 1) ? 10000 : size;
++        long offset = (long) (p - 1) * s;
++        long matched = 0;
++        String kw = keyword == null || keyword.trim().isEmpty() ? null : keyword.toLowerCase();
++        List<CourseStudentBasicItem> paged = new ArrayList<>();
+         for (Enrollment enrollment : enrollments) {
+             Long sid = enrollment.getStudentId();
+             CourseRosterUser u = userById.get(sid);
+             if (u == null) continue;
+-            if (keyword != null && !keyword.trim().isEmpty()) {
++            if (kw != null) {
+                 String name = u.nickname() != null ? u.nickname() : u.username();
+                 String no = u.studentNo();
+-                String kw = keyword.toLowerCase();
+                 String nm = name == null ? "" : name.toLowerCase();
+                 String sno = no == null ? "" : no.toLowerCase();
+                 if (!nm.contains(kw) && !sno.contains(kw)) {
+                     continue;
+                 }
+             }
++            // 所有匹配行都计入总数，只有本页构造展示数据；保留选课原始顺序。
++            long index = matched++;
++            if (index < offset || paged.size() >= s) continue;
+             Double progress = firstEnrollmentByStudentId.get(sid).getProgress();
+             String displayName;
+             boolean hasCnName = (u.lastName() != null && !u.lastName().isBlank()) || (u.firstName() != null && !u.firstName().isBlank());
+@@ -248,7 +255,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+             } else {
+                 displayName = u.username();
+             }
+-            items.add(CourseStudentBasicItem.builder()
++            paged.add(CourseStudentBasicItem.builder()
+                     .studentId(sid)
+                     .studentName(displayName)
+                     .firstName(u.firstName())
+@@ -263,18 +270,12 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+                     .build());
+         }
+ 
+-        // 简单分页
+-        int p = (page == null || page < 1) ? 1 : page;
+-        int s = (size == null || size < 1) ? 10000 : size;
+-        int from = (p - 1) * s;
+-        int to = Math.min(from + s, items.size());
+-        List<CourseStudentBasicItem> paged = from >= items.size() ? java.util.Collections.emptyList() : items.subList(from, to);
+         fillRosterAverageGrades(courseId, paged);
+ 
+         return CourseStudentBasicResponse.builder()
+                 .courseId(course.id())
+                 .courseTitle(course.title())
+-                .total((long) items.size())
++                .total(matched)
+                 .page(p)
+                 .size(s)
+                 .items(paged)
+@@ -417,18 +418,17 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+         } catch (Exception ignore) {}
+         // AI 对话：按学生ID读取其最近对话与消息（教师端已做课程交集校验）
+         try {
+-            var convs = aiConversationService.listConversations(studentId, null, null, null, 1, 1);
+-            if (convs != null && convs.getItems() != null && !convs.getItems().isEmpty()) {
+-                var c = convs.getItems().get(0);
++            var c = aiConversationService.findFirstConversationForActivity(studentId);
++            if (c != null) {
+                 String title = c.getTitle();
+                 java.util.Date occurredAt = c.getLastMessageAt() == null ? null : java.util.Date.from(c.getLastMessageAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
+-                // 尝试拿到最近一次 user 提问内容片段
++                // 保留原消息第一页（最多 100 条）及其逆序查找逻辑
+                 try {
+-                    var msgs = aiConversationService.listMessages(studentId, c.getId(), 1, 100);
+-                    if (msgs != null && msgs.getItems() != null && !msgs.getItems().isEmpty()) {
++                    var msgs = aiConversationService.listFirstMessagesForActivity(studentId, c.getId());
++                    if (msgs != null && !msgs.isEmpty()) {
+                         String lastUser = null;
+-                        for (int i = msgs.getItems().size() - 1; i >= 0; i--) {
+-                            var m = msgs.getItems().get(i);
++                        for (int i = msgs.size() - 1; i >= 0; i--) {
++                            var m = msgs.get(i);
+                             if (m != null && "user".equalsIgnoreCase(m.getRole()) && m.getContent() != null && !m.getContent().isBlank()) {
+                                 lastUser = m.getContent().trim();
+                                 break;
+diff --git a/backend/src/test/java/com/noncore/assessment/service/TeacherActivityAiTest.java b/backend/src/test/java/com/noncore/assessment/service/TeacherActivityAiTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..ca967545930efe9c2b5f60034f24ae31549c00b6
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/service/TeacherActivityAiTest.java
+@@ -0,0 +1,174 @@
++package com.noncore.assessment.service;
++
++import com.github.pagehelper.PageInterceptor;
++import com.noncore.assessment.config.AiConfigProperties;
++import com.noncore.assessment.dto.response.TeacherStudentActivityResponse.ActivityEventDto;
++import com.noncore.assessment.exception.BusinessException;
++import com.noncore.assessment.mapper.*;
++import com.noncore.assessment.mapper.projection.StudentCourseMembership;
++import com.noncore.assessment.service.impl.AiConversationServiceImpl;
++import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
++import org.apache.ibatis.builder.xml.XMLMapperBuilder;
++import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
++import org.apache.ibatis.executor.statement.StatementHandler;
++import org.apache.ibatis.io.Resources;
++import org.apache.ibatis.mapping.Environment;
++import org.apache.ibatis.plugin.*;
++import org.apache.ibatis.session.*;
++import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
++import org.junit.jupiter.api.Test;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.datasource.SingleConnectionDataSource;
++
++import javax.sql.DataSource;
++import java.lang.reflect.Proxy;
++import java.sql.Connection;
++import java.sql.Timestamp;
++import java.time.LocalDate;
++import java.time.LocalDateTime;
++import java.util.*;
++import java.util.function.Function;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class TeacherActivityAiTest {
++    DataSource database() {
++        return new UnpooledDataSource("org.h2.Driver", "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL", "sa", "");
++    }
++
++    @Intercepts(@Signature(type=StatementHandler.class, method="prepare", args={Connection.class,Integer.class}))
++    public static class Trace implements Interceptor {
++        final List<String> sql = new ArrayList<>();
++        public Object intercept(Invocation call) throws Throwable {
++            sql.add(((StatementHandler)call.getTarget()).getBoundSql().getSql().strip()
++                    .replaceAll("\\s+", " ").toLowerCase(Locale.ROOT));
++            return call.proceed();
++        }
++        List<String> drain() { var copy = List.copyOf(sql); sql.clear(); return copy; }
++    }
++
++    private static <T> T stub(Class<T> type, Function<String,Object> action) {
++        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type}, (p,m,a)->action.apply(m.getName())));
++    }
++
++    private static TeacherStudentService timeline(AiConversationService ai) {
++        return new TeacherStudentServiceImpl(null, stub(EnrollmentMapper.class,m->null), null,
++                null,
++                stub(LessonProgressMapper.class,m->m.equals("selectTeacherRecentLessons") ? List.of() : null),
++                null, stub(SubmissionMapper.class,m->List.of()), ai, stub(CommunityService.class,m->null), null, null,
++                stub(TeacherStudentMembershipMapper.class,m->List.of(new StudentCourseMembership(101L,71L))));
++    }
++
++    private static SqlSession openSession(DataSource source, Trace trace) throws Exception {
++        var config = new Configuration(new Environment("fixture",new JdbcTransactionFactory(),source));
++        config.setLocalCacheScope(LocalCacheScope.STATEMENT);
++        config.addInterceptor(trace);
++        var pages = new PageInterceptor();
++        var props = new Properties();
++        props.setProperty("helperDialect","mysql");
++        props.setProperty("reasonable","true");
++        props.setProperty("supportMethodsArguments","true");
++        props.setProperty("params","count=countSql");
++        pages.setProperties(props);
++        config.addInterceptor(pages);
++        for (String name : List.of("AiConversationMapper","AiMessageMapper")) {
++            String path = "mapper/" + name + ".xml";
++            try (var in = Resources.getResourceAsStream(path)) {
++                new XMLMapperBuilder(in,config,path,config.getSqlFragments()).parse();
++            }
++        }
++        return new SqlSessionFactoryBuilder().build(config).openSession(true);
++    }
++
++    private static void conversation(JdbcTemplate db, long id, long student, String title, boolean pinned, boolean archived,
++                                     boolean deleted, LocalDateTime time, LocalDateTime updated) {
++        db.update("INSERT INTO ai_conversations (id,user_id,title,model,pinned,archived,deleted,last_message_at,updated_at) VALUES (?,?,?,'glm-4.6',?,?,?,?,?)",
++                id,student,title,pinned,archived,deleted,time == null ? null : Timestamp.valueOf(time),Timestamp.valueOf(updated));
++    }
++
++    private static void message(JdbcTemplate db, int id, long conv, long student, String role, String content, LocalDateTime time) {
++        db.update("INSERT INTO ai_messages(id,conversation_id,user_id,role,content,created_at) VALUES(?,?,?,?,?,?)",
++                id,conv,student,role,content,Timestamp.valueOf(time));
++    }
++
++    @Test
++    void teacherUsesOriginalOrderedOwnerCheckedWindowsButNotTheirTotals() throws Exception {
++        var source = database();
++        try (var keepAlive = source.getConnection()) {
++            var db = new JdbcTemplate(new SingleConnectionDataSource(keepAlive,true));
++            db.execute("CREATE TABLE ai_conversations(id BIGINT PRIMARY KEY,user_id BIGINT,title VARCHAR(120),model VARCHAR(100),"
++                    + "provider VARCHAR(40),pinned BOOLEAN,archived BOOLEAN,deleted BOOLEAN,last_message_at DATETIME,"
++                    + "created_at DATETIME,updated_at DATETIME)");
++            db.execute("CREATE TABLE ai_messages(id BIGINT PRIMARY KEY,conversation_id BIGINT,user_id BIGINT,"
++                    + "role VARCHAR(40),content TEXT,attachments TEXT,created_at DATETIME)");
++            var time = LocalDate.now().minusDays(1).atStartOfDay();
++            var old = time.minusDays(20);
++            for (int i=1; i<=200; i++) conversation(db,i,7,"old",false,false,false,old.plusSeconds(i),old);
++            conversation(db,201,7,"pinned archived",true,true,false,time,time.plusMinutes(1));
++            conversation(db,202,7,"newer but not pinned",false,false,false,time.plusHours(2),time.plusHours(2));
++            conversation(db,203,7,"deleted",true,false,true,time.plusHours(3),time.plusHours(3));
++            conversation(db,204,7,"older update on same last-message time",true,false,false,time,time);
++            String question = "0123456789".repeat(4);
++            for (int i=1; i<=104; i++) {
++                String role = i==98 ? "UsEr" : i==99 || i>100 ? "user" : "assistant";
++                String text = i==98 ? "  " + question + "  " : i==99 ? "   " : i>100 ? "outside first 100" : "fixture";
++                message(db,i,201,7,role,text,time.plusSeconds(i));
++            }
++            conversation(db,205,9,"title without messages",false,false,false,time,time);
++            conversation(db,206,10,"title without user content",false,false,false,time,time);
++            message(db,105,206,10,"user",null,time);
++            message(db,106,206,10,"assistant","not a user",time.plusSeconds(1));
++            conversation(db,207,11,"no timestamp",false,false,false,null,time);
++            conversation(db,208,12,"out of window",false,false,false,old,old);
++            conversation(db,209,13,"alias fallback",false,false,false,time,time);
++            db.update("UPDATE ai_conversations SET model='z-ai/glm-4.5-air' WHERE id=209");
++
++            var trace = new Trace();
++            try (var session = openSession(source,trace)) {
++                var opts = new AiConfigProperties();
++                var ai = new AiConversationServiceImpl(session.getMapper(AiConversationMapper.class),
++                        session.getMapper(AiMessageMapper.class),null,opts,new AiModelRegistryService(opts,null));
++                var teacher = timeline(ai);
++                // Capture the actual row/ownership SQL and public totals before measuring the timeline.
++                var conv = ai.listConversations(7L,null,null,null,1,1);
++                assertEquals(203L,conv.getTotal());
++                assertEquals(201L,conv.getItems().get(0).getId());
++                var msgs = ai.listMessages(7L,201L,1,100);
++                assertEquals(104L,msgs.getTotal());
++                assertEquals(100,msgs.getItems().size());
++                assertEquals(100L,msgs.getItems().get(99).getId());
++                List<String> legacySql = trace.drain();
++                assertEquals(5,legacySql.size());
++                List<String> rows = legacySql.stream().filter(q -> !q.startsWith("select count")).toList();
++                assertEquals(3,rows.size());
++                assertTrue(rows.get(0).contains("order by pinned desc, last_message_at desc, updated_at desc"));
++                assertTrue(rows.get(1).contains("where id = ? and user_id = ? and deleted = 0"));
++                assertTrue(rows.get(2).contains("order by created_at asc"));
++                assertEquals(101L,ai.listMessages(7L,201L,2,100).getItems().get(0).getId());
++                trace.drain();
++
++                record Case(long student, boolean hasConversation, String title) {}
++                for (var c : List.of(new Case(7,true,question.substring(0,32)),new Case(8,false,null),
++                        new Case(9,true,"title without messages"),new Case(10,true,"title without user content"),
++                        new Case(11,true,null),new Case(12,true,null))) {
++                    var events = teacher.getStudentActivity(71L,c.student,7,10).getRecentEvents();
++                    var expected = c.title == null ? List.of() : List.of(c.title);
++                    assertEquals(expected,events.stream().map(ActivityEventDto::getTitle).toList());
++                    assertTrue(events.stream().allMatch(e -> e.getEventType().equals("ai") && e.getCourseId()==null
++                            && e.getCourseTitle()==null && e.getDurationSeconds()==null && e.getLink()==null
++                            && new Timestamp(e.getOccurredAt().getTime()).toLocalDateTime().equals(time)));
++                    List<String> actual = trace.drain();
++                    assertEquals(c.hasConversation ? rows : rows.subList(0,1),actual,"student="+c.student);
++                }
++                // The owned-message read retains the existing normalization update, not just the two SELECTs.
++                assertEquals("alias fallback",teacher.getStudentActivity(71L,13L,7,10).getRecentEvents().get(0).getTitle());
++                assertEquals("glm-4.5-air",db.queryForObject("SELECT model FROM ai_conversations WHERE id=209",String.class));
++                assertEquals(1,trace.drain().stream().filter(q->q.startsWith("update ai_conversations")).count());
++                assertThrows(BusinessException.class,()->teacher.getStudentActivity(72L,7L,7,10));
++                assertTrue(trace.drain().isEmpty());
++                assertThrows(BusinessException.class,()->ai.listFirstMessagesForActivity(9L,201L));
++                assertEquals(List.of(rows.get(1)),trace.drain(),"ownership failure stops before any message read");
++            }
++        }
++    }
++}
+diff --git a/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java b/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java
+index 2a03e9b66e0497376a1d33e1c0ea6606e3390efe..c9f4eeafb0b4468b97fba417842e16e416fd7e51 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java
+@@ -125,6 +125,46 @@ class TeacherCourseRosterTest {
+         assertEquals(List.of(List.of(1L)), requestedGradeBatches);
+     }
+ 
++    @Test
++    void buildsDisplayDataOnlyForTheRequestedPageButStillCountsAllMatches() {
++        var progressReads = new java.util.concurrent.atomic.AtomicInteger();
++        List<Enrollment> rows = LongStream.rangeClosed(1, 501).mapToObj(id -> {
++            Enrollment row = new Enrollment() {
++                @Override public Double getProgress() {
++                    progressReads.incrementAndGet();
++                    return 25.0;
++                }
++            };
++            row.setStudentId(id);
++            return row;
++        }).toList();
++        var service = service(rows, batch -> batch.stream().map(TeacherCourseRosterTest::user).toList());
++
++        var middle = service.getCourseStudentsBasic(9L, 7L, 25, 10, "SYNTHETIC");
++        assertEquals(501L, middle.getTotal());
++        assertEquals(LongStream.rangeClosed(241, 250).boxed().toList(),
++                middle.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
++        assertEquals(10, progressReads.get());
++
++        progressReads.set(0);
++        var last = service.getCourseStudentsBasic(9L, 7L, 51, 10, null);
++        assertEquals(501L, last.getTotal());
++        assertEquals(List.of(501L), last.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
++        assertEquals(1, progressReads.get());
++
++        progressReads.set(0);
++        var beyond = service.getCourseStudentsBasic(9L, 7L, 61, 10, null);
++        assertEquals(501L, beyond.getTotal());
++        assertTrue(beyond.getItems().isEmpty());
++        assertEquals(0, progressReads.get());
++        assertEquals(List.of(LongStream.rangeClosed(241, 250).boxed().toList(), List.of(501L)), requestedGradeBatches);
++
++        var huge = service.getCourseStudentsBasic(9L, 7L, Integer.MAX_VALUE, Integer.MAX_VALUE, null);
++        assertEquals(501L, huge.getTotal());
++        assertTrue(huge.getItems().isEmpty());
++        assertEquals(0, progressReads.get());
++    }
++
+     private static Enrollment enrollment(Long id, Double progress) {
+         Enrollment enrollment = new Enrollment();
+         enrollment.setStudentId(id);
