@@ -2268,7 +2268,8 @@ const submitGrade = async () => {
       status: gradeForm.publishImmediately ? 'published' : 'draft',
       ...reviewVersion(submission.id, submission.submissionCount)
     }
-    const saved: any = pickData(await gradeApi.gradeSubmission(payload))
+    const response = await gradeApi.gradeSubmission(payload)
+    const saved = (response as any)?.data ?? response
     if (!saved?.id || saved.status !== payload.status) throw new Error('Grade not confirmed')
 
     uiStore.showNotification({
