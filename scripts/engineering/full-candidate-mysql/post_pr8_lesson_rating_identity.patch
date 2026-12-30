@@ -1,0 +1,88 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java
+index ce8216c896431c9ba3e925b50c50de0bec7d56c8..11e4224d67a3cbf054529714733ef51b729df5b6 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java
+@@ -26,6 +26,8 @@ public interface LessonMapper {
+      */
+     Lesson selectLessonById(Long id);
+ 
++    Lesson selectIdentityForRating(@Param("id") Long id);
++
+     Long selectCourseIdForProgress(@Param("id") Long id);
+ 
+     /**
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+index a9a99292a120b9cc402cba06146fd777e5c970a2..8ffc418273ffd34616c948674ddfddc5f56b4171 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+@@ -377,7 +377,7 @@ public class LessonServiceImpl implements LessonService {
+         if (rating < 1 || rating > 5) {
+             throw new BusinessException(ErrorCode.RATING_OUT_OF_RANGE);
+         }
+-        Lesson lesson = lessonMapper.selectLessonById(lessonId);
++        Lesson lesson = lessonMapper.selectIdentityForRating(lessonId);
+         if (lesson == null) {
+             throw new BusinessException(ErrorCode.LESSON_NOT_FOUND);
+         }
+diff --git a/backend/src/main/resources/mapper/LessonMapper.xml b/backend/src/main/resources/mapper/LessonMapper.xml
+index e5ecc590670c3fa462728b4f56b8f97fcbfed01c..1ac31853a541557306e7d9f138ffac190a07fef1 100644
+--- a/backend/src/main/resources/mapper/LessonMapper.xml
++++ b/backend/src/main/resources/mapper/LessonMapper.xml
+@@ -41,6 +41,11 @@
+         WHERE id = #{id} AND deleted = false
+     </select>
+ 
++    <!-- 即使课程为空，也须与课时不存在区分。 -->
++    <select id="selectIdentityForRating" resultMap="LessonResultMap">
++        SELECT id, course_id FROM lessons WHERE id = #{id} AND deleted = false
++    </select>
++
+     <select id="selectCourseIdForProgress" resultType="java.lang.Long">
+         SELECT course_id FROM lessons WHERE id = #{id} AND deleted = false
+     </select>
+diff --git a/backend/src/test/java/com/noncore/assessment/mapper/LessonFeedbackIdentityTest.java b/backend/src/test/java/com/noncore/assessment/mapper/LessonFeedbackIdentityTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..f2b6801d5ee4b54edc0a2b5e3fa0612a506ad63b
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/mapper/LessonFeedbackIdentityTest.java
+@@ -0,0 +1,40 @@
++package com.noncore.assessment.mapper;
++
++import org.junit.jupiter.api.Test;
++import org.mybatis.spring.SqlSessionFactoryBean;
++import org.mybatis.spring.SqlSessionTemplate;
++import org.springframework.core.io.ClassPathResource;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class LessonFeedbackIdentityTest {
++    @Test
++    void projectionDistinguishesAnExistingLessonWithNoCourseFromAnAbsentLesson() throws Exception {
++        var db = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
++        try {
++            var sql = new JdbcTemplate(db);
++            // A nullable legacy shape exercises the service contract beyond the current NOT NULL schema.
++            sql.execute("CREATE TABLE lessons (id BIGINT PRIMARY KEY, course_id BIGINT, deleted BOOLEAN)");
++            sql.update("INSERT INTO lessons VALUES (1, 7, false), (2, NULL, false), (3, 7, true)");
++            var factory = new SqlSessionFactoryBean();
++            factory.setDataSource(db);
++            factory.setMapperLocations(new ClassPathResource("mapper/LessonMapper.xml"));
++            var mapper = new SqlSessionTemplate(factory.getObject()).getMapper(LessonMapper.class);
++
++            var linked = mapper.selectIdentityForRating(1L);
++            assertEquals(Long.valueOf(1L), linked.getId());
++            assertEquals(Long.valueOf(7L), linked.getCourseId());
++            var unlinked = mapper.selectIdentityForRating(2L);
++            assertNotNull(unlinked);
++            assertEquals(Long.valueOf(2L), unlinked.getId());
++            assertNull(unlinked.getCourseId());
++            assertNull(mapper.selectIdentityForRating(3L));
++            assertNull(mapper.selectIdentityForRating(4L));
++        } finally {
++            db.shutdown();
++        }
++    }
++}
