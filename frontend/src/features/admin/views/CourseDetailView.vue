@@ -11,7 +11,7 @@
             </template>
             {{ t('common.back') || '返回' }}
           </Button>
-          <Button variant="warning" :disabled="courseLoading" @click="onExportCourseZip">
+          <Button variant="warning" :disabled="!confirmedCourse || exporting" @click="onExportCourseZip">
             <template #icon>
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 4-4m-4 4-4-4M4 17.5v1A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5v-1" />
@@ -33,7 +33,7 @@
       @retry="reloadCourse"
     />
 
-    <div v-else class="mt-4 space-y-6">
+    <div v-else-if="confirmedCourse" class="mt-4 space-y-6">
       <!-- 概览（管理员增强版，只读） -->
       <card padding="md" tint="info">
           <div class="flex items-start gap-6">
@@ -163,6 +163,8 @@ import { teacherApi } from '@/api/teacher.api'
 import { lessonApi } from '@/api/lesson.api'
 import apiClient, { baseURL } from '@/api/config'
 import { downloadBlobAsFile } from '@/utils/download'
+import { parseAdminCount } from '@/features/admin/composables/useAdminCounts'
+import { sameAdminResourceId } from '@/features/admin/composables/adminResourceIdentity'
 import { getCategoryVariant, getDifficultyVariant } from '@/shared/utils/badgeColor'
 import { localizeCategory, localizeDifficulty } from '@/shared/utils/localize'
 import { BookOpenIcon, ChartBarIcon, DocumentTextIcon, UsersIcon } from '@heroicons/vue/24/outline'
@@ -172,6 +174,7 @@ const route = useRoute()
 const router = useRouter()
 
 const courseId = String(route.params.id || '')
+const sameCourseScope = () => route.name === 'AdminCourseDetail' && String(route.params.id || '') === courseId
 
 type TabKey = 'content' | 'students' | 'grades' | 'reports'
 type TabOption = {
@@ -252,6 +255,9 @@ const courseLoading = ref(true)
 const courseError = ref<string | null>(null)
 const course = ref<any>(null)
 const activeEnrollments = ref<number | null>(null)
+const exporting = ref(false)
+const confirmedCourse = computed(() => !courseLoading.value && !courseError.value && course.value !== null
+  && sameCourseScope())
 
 const courseTitle = computed(() => course.value?.title || (t('admin.sidebar.courses') || '课程'))
 const teacherName = computed(() => (course.value as any)?.teacherName || (course.value as any)?.teacher?.nickname || (course.value as any)?.teacher?.username || '-')
@@ -359,16 +365,24 @@ let courseReadVersion = 0
 async function reloadCourse() {
   if (disposed || (courseLoading.value && courseReadVersion > 0)) return
   const version = ++courseReadVersion
-  const isCurrent = () => !disposed && version === courseReadVersion
+  const isCurrent = () => !disposed && version === courseReadVersion && sameCourseScope()
   clearCoverSrc()
   coverLoading.value = false
   courseLoading.value = true
   courseError.value = null
+  course.value = null
+  activeEnrollments.value = null
+  exporting.value = false
   try {
     const res: any = await adminApi.getCourse(courseId)
     if (!isCurrent()) return
-    course.value = res?.course || res
-    activeEnrollments.value = Number(res?.activeEnrollments ?? null)
+    const metadata = res && typeof res === 'object' && 'course' in res ? res.course : res
+    if (!metadata || typeof metadata !== 'object' || !sameAdminResourceId(metadata.id, courseId)) {
+      throw new Error(String(t('common.error') || '加载失败'))
+    }
+    course.value = metadata
+    // 旧版扁平响应可以没有在读总数；只有明确有效的统计才显示 0。
+    activeEnrollments.value = parseAdminCount(res?.activeEnrollments) ?? null
     // 封面是非关键资源：课程资料和页签无需等待图片请求完成。
     void loadCover(version)
   } catch (e: any) {
@@ -379,11 +393,17 @@ async function reloadCourse() {
 }
 
 async function onExportCourseZip() {
+  if (!confirmedCourse.value || exporting.value || disposed) return
+  const version = courseReadVersion
+  const isCurrent = () => !disposed && version === courseReadVersion && sameCourseScope()
+  exporting.value = true
   try {
     const blob = await adminApi.exportCourseDataZip({ courseId })
-    downloadBlobAsFile(blob as any, `course_${courseId}_all_data.zip`)
+    if (isCurrent()) downloadBlobAsFile(blob as any, `course_${courseId}_all_data.zip`)
   } catch (e: any) {
-    courseError.value = e?.message || 'Export failed'
+    if (isCurrent()) courseError.value = e?.message || 'Export failed'
+  } finally {
+    if (isCurrent()) exporting.value = false
   }
 }
 
@@ -404,7 +424,7 @@ function clearCoverSrc() {
 }
 
 async function loadCover(version: number) {
-  const isCurrent = () => !disposed && version === courseReadVersion
+  const isCurrent = () => !disposed && version === courseReadVersion && sameCourseScope()
   if (!isCurrent()) return
   const v: any = (course.value as any)?.coverImage
   if (!v) {

@@ -90,6 +90,7 @@ import UserAvatar from '@/components/ui/UserAvatar.vue'
 import { adminApi } from '@/api/admin.api'
 import { useChatStore } from '@/stores/chat'
 import { parseAdminCount } from '@/features/admin/composables/useAdminCounts'
+import { sameAdminResourceId } from '@/features/admin/composables/adminResourceIdentity'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -112,13 +113,6 @@ const summaryStats = computed(() => ([
 let readVersion = 0
 let disposed = false
 
-// 后端 Long 可由数字或字符串传输；不能把无效/不安全数字当作已确认身份。
-function sameTeacherId(value: unknown, requested: string): boolean {
-  if (typeof value !== 'string' && !(typeof value === 'number' && Number.isSafeInteger(value))) return false
-  return /^\d+$/.test(String(value)) && /^\d+$/.test(requested)
-    && String(value).replace(/^0+(?=\d)/, '') === requested.replace(/^0+(?=\d)/, '')
-}
-
 async function reload() {
   if (disposed || !id.value) return
   const requested = id.value
@@ -133,7 +127,7 @@ async function reload() {
     const courses = parseAdminCount(response?.courses)
     const assignments = parseAdminCount(response?.assignments)
     const activeEnrollments = parseAdminCount(response?.activeEnrollments)
-    if (!response?.teacher || !sameTeacherId(response.teacher.id, requested)
+    if (!response?.teacher || !sameAdminResourceId(response.teacher.id, requested)
       || courses === undefined || assignments === undefined || activeEnrollments === undefined) {
       throw new Error(String(t('common.error') || '加载失败'))
     }
