@@ -1063,6 +1063,18 @@ function formatPercent(v: any): string {
   return String(Math.round(num * 10) / 10)
 }
 
+function normalizeAdminRecentEvents(rows: any[]) {
+  return rows.map((it: any) => ({
+    eventType: String(it?.eventType || ''),
+    title: String(it?.title || ''),
+    courseId: it?.courseId != null ? Number(it.courseId) : undefined,
+    courseTitle: String(it?.courseTitle || ''),
+    occurredAt: it?.occurredAt || ''
+  }))
+    .sort((a: any, b: any) => (new Date(b.occurredAt).getTime() || 0) - (new Date(a.occurredAt).getTime() || 0))
+    .slice(0, 8)
+}
+
 let activityReadVersion = 0
 async function fetchActivity() {
   const version = ++activityReadVersion
@@ -1081,16 +1093,7 @@ async function fetchActivity() {
       if (!isCurrent()) return
       const data: any = detail?.data?.data ?? detail?.data ?? detail
       const rows = Array.isArray(data?.recentEvents) ? data.recentEvents : []
-      recentEvents.value = rows
-        .map((it: any) => ({
-          eventType: String(it?.eventType || ''),
-          title: String(it?.title || ''),
-          courseId: it?.courseId != null ? Number(it.courseId) : undefined,
-          courseTitle: String(it?.courseTitle || ''),
-          occurredAt: it?.occurredAt || ''
-        }))
-        .sort((a: any, b: any) => (new Date(b.occurredAt).getTime() || 0) - (new Date(a.occurredAt).getTime() || 0))
-        .slice(0, 8)
+      recentEvents.value = normalizeAdminRecentEvents(rows)
       if (!recentEvents.value.length) {
         const fromGrades = (grades.value || [])
           .filter((g: any) => g?.gradedAt)
@@ -1239,11 +1242,14 @@ onMounted(async () => {
         return
     }
     if (sid) {
+        let initialAdminActivity: { courseId: string | undefined; version: number } | null = null
         try {
           let detailData: any = null
           if (isAdminView.value) {
+            const requestedCourse = courseContextId.value
+            const requestedActivityVersion = activityReadVersion
             const res: any = await adminApi.getStudentDetail(sid, {
-              courseId: courseContextId.value,
+              courseId: requestedCourse,
               eventLimit: 8
             })
             if (!isCurrent()) return
@@ -1271,13 +1277,15 @@ onMounted(async () => {
               }
             }
             const events = Array.isArray(data?.recentEvents) ? data.recentEvents : []
-            recentEvents.value = events.map((it: any) => ({
-              eventType: String(it?.eventType || ''),
-              title: String(it?.title || ''),
-              courseId: it?.courseId != null ? Number(it.courseId) : undefined,
-              courseTitle: String(it?.courseTitle || ''),
-              occurredAt: it?.occurredAt || ''
-            }))
+            // 仅在相同课程范围及同一次读取内复用非空、合法的聚合结果。
+            // 切换课程、空响应或失败仍走独立活动读取及原成绩回退。
+            if (events.length && events.every((it: any) => it && typeof it === 'object' &&
+              typeof it.eventType === 'string' && typeof it.occurredAt === 'string')) {
+              initialAdminActivity = { courseId: requestedCourse, version: requestedActivityVersion }
+            }
+            if (requestedActivityVersion === activityReadVersion && requestedCourse === courseContextId.value) {
+              recentEvents.value = normalizeAdminRecentEvents(events)
+            }
           } else {
             const res = await teacherStudentApi.getStudentProfile(sid)
             if (!isCurrent()) return
@@ -1321,6 +1329,9 @@ onMounted(async () => {
         // 并行拉取，减少首帧阻塞；失败不阻断其他任务
         // 无课程参数的教师详情需要课程列表的首项来确定雷达范围。其他读取保持并行。
         const radarNeedsCourseList = !isAdminView.value && !courseContextId.value
+        const reuseAdminActivity = isAdminView.value && initialAdminActivity !== null &&
+          initialAdminActivity.courseId === courseContextId.value &&
+          initialAdminActivity.version === activityReadVersion
         const tasks: Array<Promise<any>> = [
           (async () => {
             try {
@@ -1337,7 +1348,7 @@ onMounted(async () => {
               }
             } catch {}
           })(),
-          (async () => { try { await fetchActivity() } catch {} })(),
+          ...(reuseAdminActivity ? [] : [(async () => { try { await fetchActivity() } catch {} })()]),
           ...(radarNeedsCourseList ? [] : [fetchAbilityRadar()]),
           (async () => { try { await fetchPage(1) } catch {} })()
         ]
