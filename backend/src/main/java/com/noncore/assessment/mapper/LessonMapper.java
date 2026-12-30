@@ -26,6 +26,8 @@ public interface LessonMapper {
      */
     Lesson selectLessonById(Long id);
 
+    Lesson selectIdentityForRating(@Param("id") Long id);
+
     Long selectCourseIdForProgress(@Param("id") Long id);
 
     /**

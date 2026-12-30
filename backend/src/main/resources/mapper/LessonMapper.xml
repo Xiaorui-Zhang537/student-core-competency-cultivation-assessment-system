@@ -41,6 +41,11 @@
         WHERE id = #{id} AND deleted = false
     </select>
 
+    <!-- 即使课程为空，也须与课时不存在区分。 -->
+    <select id="selectIdentityForRating" resultMap="LessonResultMap">
+        SELECT id, course_id FROM lessons WHERE id = #{id} AND deleted = false
+    </select>
+
     <select id="selectCourseIdForProgress" resultType="java.lang.Long">
         SELECT course_id FROM lessons WHERE id = #{id} AND deleted = false
     </select>

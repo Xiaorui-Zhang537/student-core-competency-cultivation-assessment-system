@@ -377,7 +377,7 @@ public class LessonServiceImpl implements LessonService {
         if (rating < 1 || rating > 5) {
             throw new BusinessException(ErrorCode.RATING_OUT_OF_RANGE);
         }
-        Lesson lesson = lessonMapper.selectLessonById(lessonId);
+        Lesson lesson = lessonMapper.selectIdentityForRating(lessonId);
         if (lesson == null) {
             throw new BusinessException(ErrorCode.LESSON_NOT_FOUND);
         }
