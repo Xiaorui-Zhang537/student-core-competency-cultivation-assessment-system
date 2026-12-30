@@ -17,11 +17,16 @@
       </page-header>
 
       <!-- Community Stats (与教师端一致：无外框，仅网格排列的 StatCard) -->
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 mb-8">
-        <start-card class="relative z-10" :hoverable="false" :label="t('shared.community.stats.posts') as string" :value="safeStats.totalPosts" tone="blue" :icon="DocumentTextIcon" />
-        <start-card class="relative z-10" :hoverable="false" :label="t('shared.community.stats.users') as string" :value="safeStats.totalUsers" tone="emerald" :icon="UserGroupIcon" />
-        <start-card class="relative z-10" :hoverable="false" :label="t('shared.community.stats.comments') as string" :value="safeStats.totalComments" tone="violet" :icon="ChatBubbleLeftRightIcon" />
-        <start-card class="relative z-10" :hoverable="false" :label="t('shared.community.stats.activeToday') as string" :value="safeStats.activeUsersToday" tone="amber" :icon="BoltIcon" />
+      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 mb-8" :aria-busy="statsState === 'loading'">
+        <start-card class="relative z-10" :hoverable="false" :label="t('shared.community.stats.posts') as string" :value="stats?.totalPosts ?? '—'" tone="blue" :icon="DocumentTextIcon" />
+        <start-card class="relative z-10" :hoverable="false" :label="t('shared.community.stats.users') as string" :value="stats?.totalUsers ?? '—'" tone="emerald" :icon="UserGroupIcon" />
+        <start-card class="relative z-10" :hoverable="false" :label="t('shared.community.stats.comments') as string" :value="stats?.totalComments ?? '—'" tone="violet" :icon="ChatBubbleLeftRightIcon" />
+        <start-card class="relative z-10" :hoverable="false" :label="t('shared.community.stats.activeToday') as string" :value="stats?.activeUsersToday ?? '—'" tone="amber" :icon="BoltIcon" />
+      </div>
+
+      <div v-if="statsState === 'unavailable'" class="mb-4 flex items-center gap-3" role="status">
+        <span>{{ writeLabel('statsUnavailable') }}</span>
+        <Button variant="outline" @click="retryStats">{{ writeLabel('retryStats') }}</Button>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-4 gap-8">
@@ -48,9 +53,14 @@
           </div>
 
           <!-- Hot Topics -->
-          <div v-if="hotTopics.length" class="p-4 filter-container panel-v2 panel-v2-info rounded-2xl glass-tint-info" v-glass="{ strength: 'thin', interactive: false }">
+          <div v-if="hotTopics.length || topicsState !== 'ready'" class="p-4 filter-container panel-v2 panel-v2-info rounded-2xl glass-tint-info" v-glass="{ strength: 'thin', interactive: false }">
             <h3 class="text-lg font-semibold text-base-content mb-4">{{ t('shared.community.hotTopics') }}</h3>
-            <div class="space-y-3">
+            <p v-if="topicsState === 'idle' || topicsState === 'loading'" role="status" class="text-sm text-subtle">{{ writeLabel('sidebarLoading') }}</p>
+            <div v-else-if="topicsState === 'unavailable'" role="status" class="space-y-2">
+              <p class="text-sm text-subtle">{{ writeLabel('topicsUnavailable') }}</p>
+              <Button variant="outline" @click="retryTopics">{{ writeLabel('retryTopics') }}</Button>
+            </div>
+            <div v-else class="space-y-3">
               <div
                 v-for="(topic, index) in hotTopics"
                 :key="topic.topic"
@@ -73,9 +83,14 @@
           </div>
 
           <!-- Active Users -->
-          <div v-if="activeUsers.length" class="p-4 filter-container panel-v2 panel-v2-accent rounded-2xl glass-tint-accent" v-glass="{ strength: 'thin', interactive: false }">
+          <div v-if="activeUsers.length || usersState !== 'ready'" class="p-4 filter-container panel-v2 panel-v2-accent rounded-2xl glass-tint-accent" v-glass="{ strength: 'thin', interactive: false }">
             <h3 class="text-lg font-semibold text-base-content mb-4">{{ t('shared.community.activeUsers') }}</h3>
-            <div class="space-y-3">
+            <p v-if="usersState === 'idle' || usersState === 'loading'" role="status" class="text-sm text-subtle">{{ writeLabel('sidebarLoading') }}</p>
+            <div v-else-if="usersState === 'unavailable'" role="status" class="space-y-2">
+              <p class="text-sm text-subtle">{{ writeLabel('usersUnavailable') }}</p>
+              <Button variant="outline" @click="retryUsers">{{ writeLabel('retryUsers') }}</Button>
+            </div>
+            <div v-else class="space-y-3">
               <div v-for="user in activeUsers" :key="user.userId" class="flex items-center space-x-3">
                 <div class="flex-shrink-0">
                   <user-avatar v-if="user.avatarUrl" :avatar="user.avatarUrl" :size="32" :rounded="true" :fit="'cover'" />
@@ -416,10 +431,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, onUnmounted, computed } from 'vue';
+import { ref, shallowRef, reactive, onMounted, onUnmounted, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useCommunityStore } from '@/stores/community';
+import type { CommunityStats } from '@/types/community';
 import {
   UserIcon, PlusIcon, MagnifyingGlassIcon, ChatBubbleLeftIcon,
   EyeIcon, HandThumbUpIcon, BookOpenIcon, QuestionMarkCircleIcon,
@@ -459,6 +475,13 @@ import { useI18n } from 'vue-i18n'
 const { t, locale } = useI18n({ useScope: 'global' })
 const { t: writeLabel } = useI18n({ useScope: 'local', messages: {
   "en-US": {
+    "statsUnavailable": "Some community statistics are unavailable.",
+    "retryStats": "Retry statistics",
+    "sidebarLoading": "Loading…",
+    "topicsUnavailable": "Hot topics could not be loaded.",
+    "retryTopics": "Retry hot topics",
+    "usersUnavailable": "Active users could not be loaded.",
+    "retryUsers": "Retry active users",
     "retryAttachments": "Retry attachments",
     "deleteUnconfirmed": "Deletion was not confirmed. Check the attachment list before trying again.",
     "editFilesUnavailable": "Could not load existing attachments.",
@@ -467,6 +490,13 @@ const { t: writeLabel } = useI18n({ useScope: 'local', messages: {
     "attachmentsUnconfirmed": "The post is published. These attachments may already be on it: {names}. Check the post before retrying."
   },
   "zh-CN": {
+    "statsUnavailable": "部分社区统计数据暂不可用。",
+    "retryStats": "重新加载统计",
+    "sidebarLoading": "加载中…",
+    "topicsUnavailable": "热门话题暂时无法加载。",
+    "retryTopics": "重新加载热门话题",
+    "usersUnavailable": "活跃用户暂时无法加载。",
+    "retryUsers": "重新加载活跃用户",
     "retryAttachments": "重试附件",
     "deleteUnconfirmed": "未收到删除确认。请先重新读取附件列表，再决定是否删除。",
     "editFilesUnavailable": "未能读取此帖的已有附件。",
@@ -477,7 +507,7 @@ const { t: writeLabel } = useI18n({ useScope: 'local', messages: {
 } })
 
 
-const { posts, totalPosts, postsLoading, postsError, stats, hotTopics, activeUsers, loading } = storeToRefs(communityStore);
+const { posts, totalPosts, postsLoading, postsError, loading } = storeToRefs(communityStore);
 // Keep mutation busy states while giving the current list request its own lifetime.
 const listBusy = computed(() => loading.value || postsLoading.value);
 const isAdminModeration = computed(() =>
@@ -487,12 +517,51 @@ const isAdminModeration = computed(() =>
 function displayUserName(u: any): string {
   return resolveUserDisplayName(u) || String(u?.nickname || u?.username || '')
 }
-const safeStats = computed(() => ({
-  totalPosts: stats.value?.totalPosts ?? 0,
-  totalUsers: stats.value?.totalUsers ?? 0,
-  totalComments: stats.value?.totalComments ?? 0,
-  activeUsersToday: stats.value?.activeUsersToday ?? 0,
-}))
+// 不把上一轮访问的统计带入新页面；缺项不等于零。
+const stats = ref<CommunityStats | null>(null)
+const statsState = ref<'loading' | 'ready' | 'unavailable'>('loading')
+let statsRead = 0
+const loadStats = async () => {
+  const read = ++statsRead
+  const current = () => read === statsRead && !listClosed
+  statsState.value = 'loading'
+  try {
+    const result = await communityStore.fetchCommunityStats()
+    if (!current()) return
+    stats.value = result
+    statsState.value = Object.values(result).some(value => value === null) ? 'unavailable' : 'ready'
+  } catch {
+    if (!current()) return
+    stats.value = null
+    statsState.value = 'unavailable'
+  }
+}
+
+const retryStats = () => {
+  if (statsState.value === 'unavailable') void loadStats()
+}
+
+// 两份榜单各自请求、各自重试；等待其中之一不会占用帖子列表的 loading。
+function useSidebarRead<T>(fetchRows: () => Promise<T[]>) {
+  const items = shallowRef<T[]>([])
+  const state = ref<'idle' | 'loading' | 'ready' | 'unavailable'>('idle')
+  const load = async () => {
+    if (listClosed || state.value === 'loading') return
+    state.value = 'loading'
+    try {
+      const result = await fetchRows()
+      if (listClosed) return
+      items.value = result
+      state.value = 'ready'
+    } catch {
+      if (!listClosed) state.value = 'unavailable'
+    }
+  }
+  const retry = () => { if (state.value === 'unavailable') void load() }
+  return { items, state, load, retry }
+}
+const { items: hotTopics, state: topicsState, load: loadTopics, retry: retryTopics } = useSidebarRead(communityStore.fetchHotTopics)
+const { items: activeUsers, state: usersState, load: loadUsers, retry: retryUsers } = useSidebarRead(communityStore.fetchActiveUsers)
 
 const showCreatePostModal = ref(false);
 const publishing = ref(false);
@@ -933,9 +1002,9 @@ const rankBadgeClass = (index: number) => {
 
 
 onMounted(() => {
-  communityStore.fetchCommunityStats();
-  communityStore.fetchHotTopics();
-  communityStore.fetchActiveUsers();
+  void loadStats();
+  void loadTopics();
+  void loadUsers();
   applyFilters();
 });
 
