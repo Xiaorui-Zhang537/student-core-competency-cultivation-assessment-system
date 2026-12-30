@@ -144,7 +144,13 @@ class StucoreManualGrading {
         var notice = call(client, port, STUDENT, current, null);
         eq(notice.path("status").asText(), "returned");
         eq(notice.path("regradeReason").asText(), "Add a second example");
-        eq(notice.path("score").isValueNode(), false);
+        for (String key : new String[]{"score", "maxScore", "percentage", "gradeLevel", "feedback",
+                "strengths", "improvements", "rubricJson", "graderId", "publishedAt"}) {
+            var value = notice.path(key);
+            if (!value.isMissingNode() && !value.isNull()) {
+                throw new AssertionError("Returned grade exposed " + key);
+            }
+        }
 
         var revision = call(client, port, STUDENT, assignmentPath + "/submit", Map.of("content", "Revised answer"));
         eq(revision.path("id").asLong(), submissionId);
