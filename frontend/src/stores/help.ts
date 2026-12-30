@@ -9,6 +9,7 @@ export const useHelpStore = defineStore('help', {
     categories: [] as HelpCategory[],
     articles: [] as HelpArticle[],
     article: null as HelpArticle | null,
+    pendingVotes: new Set<number>(),
     tickets: [] as HelpTicket[],
     ticketListVersion: 0,
     ticketDetail: null as HelpTicketDetail | null,
@@ -47,13 +48,15 @@ export const useHelpStore = defineStore('help', {
       if (query) return this.searchArticles(query.q, query.categoryId, query.tag, query.sort)
     },
     async voteOrFeedback(articleId: number, payload: { helpful?: boolean; content?: string }) {
-      const updated = await helpApi.submitArticleFeedback(articleId, payload)
-      this.article = updated
-      const idx = this.articles.findIndex(item => item.id === updated.id)
-      if (idx >= 0) {
-        this.articles[idx] = updated
+      this.pendingVotes.add(articleId)
+      try {
+        const updated = await helpApi.submitArticleFeedback(articleId, payload)
+        const idx = this.articles.findIndex(item => item.id === updated.id)
+        if (idx >= 0) this.articles[idx] = updated
+        return updated
+      } finally {
+        this.pendingVotes.delete(articleId)
       }
-      return updated
     },
     async submitTicket(payload: HelpTicketCreateRequest) {
       const t = await helpApi.createTicket(payload)

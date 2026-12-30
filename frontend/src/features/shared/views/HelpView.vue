@@ -948,7 +948,7 @@ const isSubmittingTicket = ref(false)
 const isReplyingTicket = ref(false)
 const selectedCategoryId = ref<number | null>(null)
 const sortMode = ref<'latest' | 'hot'>('hot')
-const isVoting = ref(false)
+const isVoting = computed(() => !!helpStore.article && helpStore.pendingVotes.has(helpStore.article.id))
 const ticketReply = ref('')
 const myTicketsPanelRef = ref<HTMLElement | null>(null)
 const lastHandledRouteTicketId = ref<number | null>(null)
@@ -1590,13 +1590,17 @@ async function openArticle(slug: string) {
 }
 
 async function voteArticle(helpful: boolean) {
-  if (!helpStore.article) return
-  isVoting.value = true
+  const article = helpStore.article
+  if (!article || isVoting.value) return
+  const version = articleOpenVersion
+  const stillOpen = () => version === articleOpenVersion && activeSection.value === 'articleDetail'
   try {
-    await helpStore.voteOrFeedback(helpStore.article.id, { helpful })
+    const updated = await helpStore.voteOrFeedback(article.id, { helpful })
+    if (!stillOpen()) return
+    helpStore.article = updated
     uiStore.showNotification({ type: 'success', title: t('shared.help.feedback.thanks') || '感谢反馈', message: '' })
-  } finally {
-    isVoting.value = false
+  } catch (error) {
+    if (stillOpen()) throw error
   }
 }
 
