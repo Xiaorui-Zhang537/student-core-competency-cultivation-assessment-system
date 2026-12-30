@@ -5,6 +5,18 @@ import com.noncore.assessment.controller.LiteracyReviewController;
 import com.noncore.assessment.controller.GradeController;
 import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.entity.Course;
+import com.noncore.assessment.entity.User;
+import com.noncore.assessment.mapper.CourseMapper;
+import com.noncore.assessment.mapper.UserMapper;
+import com.noncore.assessment.service.impl.AnalyticsQueryServiceImpl;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import com.noncore.assessment.service.impl.GradeServiceImpl;
 import java.util.Map;
 import com.noncore.assessment.exception.BusinessException;
@@ -105,6 +117,7 @@ public class ProfileMapperTest {
         jdbc.execute("ALTER TABLE grades ADD (grader_id BIGINT,percentage DECIMAL(8,2),grade_level VARCHAR(32),"
                 + "feedback TEXT,strengths TEXT,improvements TEXT,allow_resubmit BOOLEAN,resubmit_until TIMESTAMP NULL,"
                 + "rubric_json TEXT,regrade_reason TEXT,updated_at TIMESTAMP NULL)");
+        jdbc.execute("ALTER TABLE courses ADD COLUMN deleted BOOLEAN DEFAULT FALSE");
         var config = new Configuration(new Environment("test", new JdbcTransactionFactory(), db));
         for (var name : List.of("AbilityAnalyticsMapper", "AbilityReportMapper", "AdminDashboardMapper", "GradeMapper")) {
             String path = "mapper/" + name + ".xml";
@@ -243,6 +256,95 @@ public class ProfileMapperTest {
         jdbc.update("UPDATE submissions SET submission_count=1,content='new text' WHERE id=2");
         assertThrows(BusinessException.class, () -> teacher.confirm(2L, json.valueToTree(old)));
         assertNull(profile(null).evidence().percent());
+    }
+
+    @Test
+    void courseCoverageCountsPairsWithoutChangingTheHistoricalMean() {
+        var db = jdbc.getDataSource();
+        factory.getConfiguration().setEnvironment(new Environment("coverage", new SpringManagedTransactionFactory(), db));
+        var grades = new SqlSessionTemplate(factory).getMapper(GradeMapper.class);
+        var course = new Course();
+        course.setTeacherId(9L);
+        var courses = (CourseMapper) Proxy.newProxyInstance(CourseMapper.class.getClassLoader(),
+                new Class<?>[]{CourseMapper.class}, (proxy, method, args) -> {
+                    assertEquals("selectCourseById", method.getName());
+                    return course;
+                });
+        var users = (UserMapper) Proxy.newProxyInstance(UserMapper.class.getClassLoader(),
+                new Class<?>[]{UserMapper.class}, (proxy, method, args) -> {
+                    assertEquals("selectUserById", method.getName());
+                    var user = new User();
+                    user.setRole(Long.valueOf(101).equals(args[0]) ? "admin" : "teacher");
+                    return user;
+                });
+        var service = new AnalyticsQueryServiceImpl(users, courses, null, grades, null, null, null, null, null);
+        jdbc.update("INSERT INTO users(id,role,deleted) VALUES (12,'student',0),(14,'student',0),(15,'student',1)");
+        jdbc.update("INSERT INTO enrollments VALUES (14,7,'failed'),(15,7,'active')");
+        jdbc.update("UPDATE grades SET score=88 WHERE id=1");
+        jdbc.update("UPDATE grades SET score=80,status='published' WHERE id=2");
+        jdbc.update("INSERT INTO grades(id,student_id,assignment_id,score,status,deleted) VALUES "
+                + "(4,12,1,77,'published',0),(5,12,2,65,'published',0),(6,14,1,67,'published',0)");
+        var report = service.getCourseAnalytics(9L, 7L, "week");
+        assertEquals(2, report.getTotalStudents());
+        assertEquals(2, report.getTotalAssignments());
+        assertEquals(new BigDecimal("100.00"), report.getCompletionRate());
+        assertEquals(0, new BigDecimal("75.4").compareTo(report.getAverageScore()));
+
+        // Duplicate enrollment and multiple scores for one task cannot cover another missing task.
+        jdbc.update("INSERT INTO enrollments VALUES (11,7,'active')");
+        jdbc.update("UPDATE grades SET status='draft' WHERE id=2");
+        jdbc.update("INSERT INTO grades(id,student_id,assignment_id,score,status,deleted) VALUES "
+                + "(7,11,1,0,'published',0),(8,11,2,NULL,'published',0),(9,11,2,90,'published',1)");
+        assertEquals(new BigDecimal("75.00"), service.getCourseAnalytics(9L, 7L, "week").getCompletionRate());
+        jdbc.update("UPDATE grades SET status='returned' WHERE id=1");
+        assertEquals(new BigDecimal("75.00"), service.getCourseAnalytics(101L, 7L, "week").getCompletionRate());
+        jdbc.update("UPDATE assignments SET deleted=true WHERE id=1");
+        assertEquals(new BigDecimal("50.00"), service.getCourseAnalytics(9L, 7L, "week").getCompletionRate());
+        jdbc.update("UPDATE assignments SET deleted=true WHERE id=2");
+        assertEquals(0, service.getCourseAnalytics(9L, 7L, "week").getCompletionRate().signum());
+        jdbc.update("UPDATE assignments SET deleted=false WHERE id=2");
+        jdbc.update("UPDATE enrollments SET status='dropped' WHERE course_id=7");
+        assertEquals(0, service.getCourseAnalytics(9L, 7L, "week").getCompletionRate().signum());
+        assertThrows(BusinessException.class, () -> service.getCourseAnalytics(null, 7L, "week"));
+        assertThrows(BusinessException.class, () -> service.getCourseAnalytics(10L, 7L, "week"));
+        jdbc.update("UPDATE courses SET teacher_id=10 WHERE id=7");
+        assertThrows(BusinessException.class, () -> service.getCourseAnalytics(9L, 7L, "week"));
+        jdbc.update("UPDATE courses SET deleted=true WHERE id=7");
+        assertThrows(BusinessException.class, () -> service.getCourseAnalytics(101L, 7L, "week"));
+    }
+
+    @Test
+    void courseCoverageUsesOneRosterAndGradeSnapshotPerRead() {
+        var db = jdbc.getDataSource();
+        factory.getConfiguration().setEnvironment(new Environment("coverage", new SpringManagedTransactionFactory(), db));
+        var grades = new SqlSessionTemplate(factory).getMapper(GradeMapper.class);
+        var manager = new DataSourceTransactionManager(db);
+        var writer = new TransactionTemplate(manager);
+        writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        var reader = new TransactionTemplate(manager);
+        for (int isolation : List.of(TransactionDefinition.ISOLATION_READ_COMMITTED,
+                TransactionDefinition.ISOLATION_REPEATABLE_READ)) {
+            jdbc.update("UPDATE grades SET status='draft' WHERE id=2");
+            jdbc.update("UPDATE enrollments SET status='active' WHERE student_id=11");
+            reader.setIsolationLevel(isolation);
+            reader.executeWithoutResult(tx -> {
+                assertCoverage(grades.selectCourseCoverage(7L, 9L, false), false);
+                writer.executeWithoutResult(other -> {
+                    jdbc.update("UPDATE grades SET status='published' WHERE id=2");
+                    jdbc.update("UPDATE enrollments SET status='dropped' WHERE student_id=11");
+                });
+                assertCoverage(grades.selectCourseCoverage(7L, 9L, false),
+                        isolation == TransactionDefinition.ISOLATION_READ_COMMITTED);
+            });
+            assertCoverage(grades.selectCourseCoverage(7L, 9L, false), true);
+        }
+    }
+
+    private static void assertCoverage(Map<String, Object> row, boolean changed) {
+        assertEquals(changed ? 0 : 1, ((Number) row.get("rosterSize")).intValue());
+        assertEquals(changed ? 0 : 1, ((Number) row.get("completedPairs")).intValue());
+        assertEquals(changed ? 4 : 0, ((Number) row.get("averageScore")).doubleValue());
+        assertEquals(2, ((Number) row.get("totalAssignments")).intValue());
     }
 
     private void assertDashboard(String code, int count, int expected) {
