@@ -8,7 +8,7 @@ const wait=async fn=>{for(let i=0;i<1800;i++){if(await fn())return;await new Pro
 async function run(b,kind){
  const p=await b.newPage({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:1440,height:1000}})
  const lists=[],details=[],pending=[],writes=[],external=[],errors=[]
- let holdList=false,bookedWrite=null,holdFirst=kind==='race',failB=kind==='failure'
+ let holdList=false,bookedWrite=null,holdFirst=kind==='race',failB=kind==='failure',sameReplied=false,sameStatus=false
  try{
   p.setDefaultTimeout(18000)
   await p.addInitScript(()=>{
@@ -21,7 +21,7 @@ async function run(b,kind){
    const u=new URL(r.request().url()),k=u.pathname,m=r.request().method(),ok=data=>r.fulfill({json:{code:200,data}})
    if(u.origin!==origin){external.push(k);return r.abort()}
    if(m!=='GET'){
-    if(kind==='reply'&&m==='POST'&&k===listPath+'/31/reply'||kind==='status'&&m==='PUT'&&k===listPath+'/31/status'){
+    if(['reply','reply-same'].includes(kind)&&m==='POST'&&k===listPath+'/31/reply'||['status','status-same'].includes(kind)&&m==='PUT'&&k===listPath+'/31/status'){
       writes.push([m,k,r.request().postDataJSON()]);bookedWrite=r;return
     }
     writes.push([m,k]);return r.abort()
@@ -29,7 +29,7 @@ async function run(b,kind){
    if(!k.startsWith('/api/')){const f=path.resolve(dist,path.extname(k)?'.'+k:'index.html');return f.startsWith(dist+path.sep)?r.fulfill({path:f}):r.abort()}
    if(k==='/api/users/profile')return ok({id:12,role:'ADMIN',username:'Fixture'})
    if(k===listPath){const q=u.searchParams.get('q');lists.push(q);if(holdList){pending.push({r,q});return}return ok({items:[ticket(31),ticket(32)],total:2})}
-   if(k.startsWith(listPath+'/')){const id=Number(k.split('/').at(-1));details.push(id);if(id===31&&holdFirst){holdFirst=false;pending.push({r,id});return}if(id===32&&failB){failB=false;return r.fulfill({status:503,json:{message:'Synthetic detail failed'}})}return ok(detail(id))}
+   if(k.startsWith(listPath+'/')){const id=Number(k.split('/').at(-1));details.push(id);if(id===31&&holdFirst){holdFirst=false;pending.push({r,id});return}if(id===32&&failB){failB=false;return r.fulfill({status:503,json:{message:'Synthetic detail failed'}})}return ok(id===31&&sameStatus?detail(id,'in_progress'):id===31&&sameReplied?{...detail(id),messages:[...detail(id).messages,{id:999,ticketId:31,senderSide:'admin',content:'Reply A'}]}:detail(id))}
    if(k==='/api/help/categories'||k==='/api/admin/help/articles')return ok([])
    if(k.includes('unread'))return ok(0)
    return ok([])
@@ -60,13 +60,21 @@ async function run(b,kind){
     assert.equal(await input.inputValue(),after?'Draft B':'')
     assert.deepEqual(writes,[['POST',listPath+'/31/reply',{content:'Reply A'}]])
     assert.equal(lists.length,after?1:2);assert.equal(details.filter(x=>x===32).length,after?1:2)
-   }else if(kind==='status'){
+   }else if(kind==='reply-same'){
+    await input.fill('Reply A');await main.getByRole('button',{name:'Send reply',exact:true}).click();await wait(()=>bookedWrite)
+    sameReplied=true;await finish(bookedWrite,{...detail(31),messages:[...detail(31).messages,{id:999,ticketId:31,senderSide:'admin',content:'Reply A'}]})
+    await p.waitForLoadState('networkidle');await main.getByText('Reply A',{exact:true}).waitFor();await discussion(31).waitFor();assert.equal(await input.inputValue(),'')
+    assert.deepEqual(writes,[['POST',listPath+'/31/reply',{content:'Reply A'}]]);assert.equal(lists.length,2);assert.equal(details.filter(x=>x===31).length,2)
+   }else if(kind==='status'||kind==='status-same'){
     await main.locator('button.ui-pill--select').filter({hasText:/^Open$/}).click()
     await p.locator('.ui-popover-menu').getByRole('button',{name:'In progress',exact:true}).click()
-    await wait(()=>bookedWrite);await pick(32);await discussion(32).waitFor()
-    await finish(bookedWrite,ticket(31,'in_progress'));await p.waitForLoadState('networkidle');await discussion(32).waitFor()
+    await wait(()=>bookedWrite)
+    if(kind==='status'){await pick(32);await discussion(32).waitFor()}
+    else sameStatus=true
+    await finish(bookedWrite,ticket(31,'in_progress'));await p.waitForLoadState('networkidle')
     assert.deepEqual(writes,[['PUT',listPath+'/31/status',{status:'in_progress'}]])
-    assert.equal(lists.length,after?1:2);assert.equal(details.filter(x=>x===32).length,after?1:2)
+    if(kind==='status'){await discussion(32).waitFor();assert.equal(lists.length,after?1:2);assert.equal(details.filter(x=>x===32).length,after?1:2)}
+    else{await discussion(31).waitFor();await main.locator('button.ui-pill--select').filter({hasText:/^In progress$/}).waitFor();assert.equal(lists.length,2);assert.equal(details.filter(x=>x===31).length,2)}
    }else if(kind==='list'){
     holdList=true;const q=main.getByPlaceholder('Search title, account, or content')
     await q.fill('A');await wait(()=>pending[0]?.q==='A');await q.fill('B');await wait(()=>pending[1]?.q==='B')
@@ -78,9 +86,9 @@ async function run(b,kind){
     await finish(pending[0].r,{items:[ticket(31),ticket(32)],total:2});await discussion(after?32:31).waitFor()
    }
   }
-  if(!['reply','status'].includes(kind))assert.deepEqual(writes,[])
+  if(!['reply','status','reply-same','status-same'].includes(kind))assert.deepEqual(writes,[])
   assert.deepEqual(errors,[]);assert.deepEqual(external,[])
   console.log(after?'after':'before',kind,JSON.stringify({lists,details,writes,errors}))
  }catch(e){console.log('DEBUG',kind,lists,details,writes,await p.locator('body').innerText());throw e}finally{await p.close()}
 }
-;(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox']});try{for(const s of process.argv.slice(4).length?process.argv.slice(4):['race','failure','draft','reply','status','list','manual'])await run(b,s)}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1})
+;(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true,args:['--no-sandbox']});try{for(const s of process.argv.slice(4).length?process.argv.slice(4):['race','failure','draft','reply','status','list','manual','reply-same','status-same'])await run(b,s)}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1})
