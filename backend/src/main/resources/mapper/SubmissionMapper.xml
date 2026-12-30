@@ -65,6 +65,56 @@
         WHERE s.id = #{id}
     </select>
 
+    <!-- 角色由认证上下文传入，并用当前账户状态和课程、作业归属复核。 -->
+    <sql id="staffAssignmentScope">
+        a.deleted = false AND c.deleted = false AND #{actorId} &gt; 0
+        AND EXISTS (
+            SELECT 1 FROM users viewer
+            WHERE viewer.id = #{actorId} AND viewer.deleted = false AND viewer.status = 'active'
+              AND ((#{admin} = true AND LOWER(viewer.role) = 'admin')
+                OR (#{admin} = false AND LOWER(viewer.role) = 'teacher'
+                    AND a.teacher_id = viewer.id AND c.teacher_id = viewer.id))
+        )
+    </sql>
+
+    <sql id="staffSubmissionScope">
+        <include refid="staffAssignmentScope"/>
+        AND u.deleted = false AND s.submitted_at IS NOT NULL
+        AND s.status IN ('submitted', 'late', 'graded', 'returned')
+        AND (#{admin} = true OR EXISTS (
+            SELECT 1 FROM enrollments e
+            WHERE e.course_id = c.id AND e.student_id = s.student_id
+              AND e.status IN ('active', 'completed', 'failed')
+        ))
+    </sql>
+
+    <select id="canReadSubmissionList" resultType="boolean" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM assignments a JOIN courses c ON c.id = a.course_id
+        WHERE a.id = #{assignmentId} AND <include refid="staffAssignmentScope"/>
+    </select>
+
+    <sql id="staffSubmissionSource">
+        FROM submissions s
+        JOIN assignments a ON a.id = s.assignment_id
+        JOIN courses c ON c.id = a.course_id
+        JOIN users u ON u.id = s.student_id
+    </sql>
+
+    <select id="selectStaffSubmission" resultMap="SubmissionResultMap" useCache="false" flushCache="true">
+        SELECT <include refid="Base_Column_List"/>, a.title AS assignment_title,
+               COALESCE(u.nickname, u.username) AS student_name, c.title AS course_name, u.avatar AS avatar
+        <include refid="staffSubmissionSource"/>
+        WHERE s.id = #{submissionId} AND <include refid="staffSubmissionScope"/>
+    </select>
+
+    <select id="selectStaffSubmissions" resultMap="SubmissionResultMap" useCache="false" flushCache="true">
+        SELECT <include refid="Base_Column_List"/>,
+               COALESCE(u.nickname, u.username) AS student_name, u.avatar AS avatar
+        <include refid="staffSubmissionSource"/>
+        WHERE s.assignment_id = #{assignmentId} AND <include refid="staffSubmissionScope"/>
+        ORDER BY s.created_at DESC, s.id DESC
+    </select>
+
     <!-- 更新提交记录 -->
     <update id="updateSubmission" parameterType="com.noncore.assessment.entity.Submission">
         UPDATE submissions
@@ -254,7 +304,7 @@
     </select>
 
     <!-- 获取提交的成绩详情：只为当前学生匹配到的成绩计算排名。 -->
-    <select id="selectSubmissionGrade" resultType="java.util.Map">
+    <select id="selectSubmissionGrade" resultType="java.util.Map" useCache="false" flushCache="true">
         SELECT
             s.id AS submission_id,
             a.id AS assignment_id,
@@ -299,7 +349,7 @@
                     GROUP BY assignment_id
                  ) agg ON agg.assignment_id = a.id
                  LEFT JOIN grades gx ON gx.assignment_id = a.id AND gx.student_id = s.student_id
-        WHERE s.id = #{submissionId}
+        WHERE s.id = #{submissionId} AND <include refid="staffSubmissionScope"/>
     </select>
 
     <!-- 更新提交状态 -->
