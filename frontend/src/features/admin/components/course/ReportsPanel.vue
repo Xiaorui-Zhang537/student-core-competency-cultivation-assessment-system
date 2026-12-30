@@ -19,7 +19,7 @@
         <div class="w-auto flex items-center gap-2">
           <span class="text-xs font-medium leading-tight text-subtle">{{ t('admin.courses.reports.assignment') || '作业' }}</span>
           <div class="w-72">
-            <glass-popover-select v-model="assignmentId" :options="assignmentOptions" size="sm" tint="secondary" />
+            <glass-popover-select v-model="assignmentId" :options="assignmentOptions" :disabled="assignmentsLoading || !!assignmentsError" size="sm" tint="secondary" />
           </div>
         </div>
       </template>
@@ -35,8 +35,12 @@
       </template>
     </filter-bar>
 
+    <div v-if="assignmentsError" class="flex items-center gap-2 mb-3 text-sm text-amber-600" role="status">
+      <span>{{ readLabel('assignmentsUnavailable') }}</span>
+      <Button size="sm" variant="outline" :disabled="assignmentsLoading" @click="loadAssignments">{{ readLabel('retryAssignments') }}</Button>
+    </div>
     <loading-overlay v-if="loading" :text="String(t('common.loading') || '加载中…')" />
-    <error-state v-else-if="error" :title="String(t('common.error') || '加载失败')" :message="error" :retry-label="String(t('common.retry') || '重试')" @retry="reloadAll" />
+    <error-state v-else-if="error" :title="String(t('common.error') || '加载失败')" :message="error" :retry-label="String(t('common.retry') || '重试')" @retry="loadReports" />
 
     <div v-else>
       <glass-table>
@@ -257,12 +261,21 @@ import { buildAbilityReportText } from '@/shared/utils/abilityReportExport'
 const props = withDefaults(defineProps<{ courseId: string; active?: boolean }>(), { active: true })
 const emit = defineEmits<{ (e: 'counts', v: { totalReports: number }): void }>()
 
-const { t } = useI18n()
+const { t } = useI18n({useScope: 'global'})
+const { t: readLabel } = useI18n({useScope:'local', messages:{
+  'zh-CN': {assignmentsUnavailable:'作业选项暂时不可用。', retryAssignments:'重试作业选项'},
+  'en-US': {assignmentsUnavailable:'Assignment options are unavailable.', retryAssignments:'Retry assignment options'}
+}})
 
 const loading = ref(false)
 const error = ref<string | null>(null)
 
 const assignments = ref<any[]>([])
+const assignmentsLoading = ref(false)
+const assignmentsError = ref(false)
+let assignmentRequest = 0
+let panelOpen = true
+let reportRequest = 0
 const assignmentId = ref<string>('')
 const search = ref('')
 
@@ -375,68 +388,84 @@ function visibleHistory(group: ReportGroup): AbilityReport[] {
 }
 
 async function loadAssignments() {
+  if (!panelOpen || props.active === false || assignmentsLoading.value) return
+  const request = ++assignmentRequest, course = props.courseId
+  const current = () => panelOpen && props.active !== false && course === props.courseId && request === assignmentRequest
+  assignmentsLoading.value = true
+  assignmentsError.value = false
   try {
-    const res: any = await assignmentApi.getAssignmentsByCourse(props.courseId, { page: 1, size: 200 } as any)
-    const items = res?.items || res?.data?.items || res || []
-    assignments.value = Array.isArray(items) ? items : (items?.items || [])
+    const res: any = await assignmentApi.getAssignmentsByCourse(course, { page: 1, size: 200 } as any)
+    if (!current()) return
+    const items = Array.isArray(res) ? res : res?.items ?? res?.data?.items
+    if (!Array.isArray(items)) throw new Error('Unconfirmed assignment options')
+    assignments.value = items
   } catch {
-    assignments.value = []
+    if (current()) assignmentsError.value = true
+  } finally {
+    if (current()) assignmentsLoading.value = false
   }
 }
 
-// Requests for one query may complete together (for example, search and refresh).
-// Only a change of selection, page or mounted panel invalidates their results.
+// Both selection and latest request identity must match. A prior refresh of the
+// same query cannot overwrite a newer success or failure.
 let reportScope = 0
 watch([search, assignmentId, page, pageSize], () => { reportScope++ }, { flush: 'sync' })
-
 async function loadReports() {
-  const scope = reportScope
+  if (!panelOpen || props.active === false) return
+  const scope = reportScope, request = ++reportRequest, course = props.courseId
+  const current = () => panelOpen && props.active !== false && course === props.courseId
+    && scope === reportScope && request === reportRequest
   loading.value = true
   error.value = null
   try {
     const kw = String(search.value || '').trim()
     const res: any = await adminApi.pageAbilityReports({
-      page: page.value,
-      size: pageSize.value,
-      courseId: Number(props.courseId),
+      page: page.value, size: pageSize.value, courseId: Number(course),
       assignmentId: assignmentId.value ? Number(assignmentId.value) : undefined,
       search: kw || undefined,
     })
-    if (scope !== reportScope) return
-    reports.value = res?.items || []
+    if (!current()) return
+    const count = Number(res?.total)
+    if (!Array.isArray(res?.items) || res.total == null || !Number.isSafeInteger(count) || count < 0) {
+      throw new Error(String(t('common.error') || '加载失败'))
+    }
+    reports.value = res.items
     historyExpanded.value = {}
-    total.value = Number(res?.total || 0)
+    total.value = count
     totalPages.value = Number(res?.totalPages || Math.max(1, Math.ceil(total.value / Math.max(1, pageSize.value))))
     emit('counts', { totalReports: total.value })
   } catch (e: any) {
-    if (scope === reportScope) error.value = e?.message || 'Failed to load'
+    if (current()) error.value = e?.message || 'Failed to load'
   } finally {
-    if (scope === reportScope) loading.value = false
+    if (current()) loading.value = false
   }
 }
 
+function cancelSearchTimer() {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = null
+}
 async function reloadAll() {
-  const scope = reportScope
-  loading.value = true
-  error.value = null
-  try {
-    await loadAssignments()
-    if (scope === reportScope) await loadReports()
-  } finally {
-    if (scope === reportScope) loading.value = false
-  }
+  if (searchTimer) page.value = 1
+  cancelSearchTimer()
+  await Promise.all([loadAssignments(), loadReports()])
 }
 
+let resettingScope = false
 watch(assignmentId, () => {
+  if (resettingScope || props.active === false) return
+  cancelSearchTimer()
   page.value = 1
-  loadReports()
+  void loadReports()
 })
 
 watch(search, () => {
-  if (searchTimer) clearTimeout(searchTimer)
+  if (resettingScope || props.active === false) return
+  cancelSearchTimer()
   searchTimer = setTimeout(() => {
+    searchTimer = null
     page.value = 1
-    loadReports()
+    void loadReports()
   }, 350)
 })
 
@@ -514,21 +543,41 @@ function exportAiDetailAsText() {
   downloadBlobAsFile(text, `${fileBase}.txt`, 'text/plain;charset=utf-8')
 }
 
-watch(
-  () => props.active,
-  (v) => {
-    if (v) reloadAll()
-  }
-)
+watch([() => props.courseId, () => props.active], ([course, active], [previousCourse]) => {
+  ++reportScope
+  ++reportRequest
+  ++assignmentRequest
+  cancelSearchTimer()
+  loading.value = assignmentsLoading.value = false
+  closeViewer()
+  if (course !== previousCourse) {
+    resettingScope = true
+    assignments.value = []
+    assignmentId.value = ''
+    search.value = ''
+    page.value = 1
+    reports.value = []
+    historyExpanded.value = {}
+    total.value = 0
+    totalPages.value = 1
+    error.value = null
+    assignmentsError.value = false
+    // Flush queued field watchers before the fresh course read.
+    void Promise.resolve().then(() => { resettingScope = false; if (active && panelOpen && props.courseId === course) void reloadAll() })
+  } else if (active) void reloadAll()
+})
 
 onMounted(() => {
-  if (props.active !== false) reloadAll()
+  if (props.active !== false) void reloadAll()
 })
 
 onBeforeUnmount(() => {
+  panelOpen = false
   viewerRequest++
   reportScope++
-  if (searchTimer) clearTimeout(searchTimer)
+  reportRequest++
+  assignmentRequest++
+  cancelSearchTimer()
 })
 </script>
 
