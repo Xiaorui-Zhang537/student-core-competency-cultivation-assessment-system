@@ -33,6 +33,11 @@ class LessonFeedbackIdentityTest {
             assertNull(unlinked.getCourseId());
             assertNull(mapper.selectIdentityForRating(3L));
             assertNull(mapper.selectIdentityForRating(4L));
+
+            assertEquals(Long.valueOf(1L), mapper.selectActiveLessonId(1L));
+            assertEquals(Long.valueOf(2L), mapper.selectActiveLessonId(2L));
+            assertNull(mapper.selectActiveLessonId(3L));
+            assertNull(mapper.selectActiveLessonId(4L));
         } finally {
             db.shutdown();
         }

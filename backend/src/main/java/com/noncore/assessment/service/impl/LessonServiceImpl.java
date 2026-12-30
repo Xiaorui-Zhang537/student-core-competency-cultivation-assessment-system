@@ -96,8 +96,7 @@ public class LessonServiceImpl implements LessonService {
     @Override
     public Lesson updateLesson(Long lessonId, Lesson lesson) {
         logger.info("更新章节信息，ID: {}", lessonId);
-        Lesson existingLesson = lessonMapper.selectLessonById(lessonId);
-        if (existingLesson == null) {
+        if (lessonMapper.selectActiveLessonId(lessonId) == null) {
             throw new BusinessException(ErrorCode.LESSON_NOT_FOUND);
         }
         // 字段互补：若仅提供其中一项，自动同步到另一项
@@ -118,8 +117,7 @@ public class LessonServiceImpl implements LessonService {
     @Override
     public void deleteLesson(Long lessonId) {
         logger.info("删除章节，ID: {}", lessonId);
-        Lesson lesson = lessonMapper.selectLessonById(lessonId);
-        if (lesson == null) {
+        if (lessonMapper.selectActiveLessonId(lessonId) == null) {
             throw new BusinessException(ErrorCode.LESSON_NOT_FOUND);
         }
         // 先清理 lesson_materials 关联，避免残留引用
