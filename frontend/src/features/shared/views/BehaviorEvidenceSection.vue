@@ -266,6 +266,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatEnglishBehaviorDate } from '@/shared/utils/behaviorDateFormat'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
@@ -360,7 +361,7 @@ function formatGoalDate(input: any): string {
   const date = new Date(String(input))
   if (isNaN(date.getTime())) return '-'
   if (isEnLocale.value) {
-    return new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit' }).format(date)
+    return formatEnglishBehaviorDate(date, 'day')
   }
   const month = `${date.getMonth() + 1}`.padStart(2, '0')
   const day = `${date.getDate()}`.padStart(2, '0')
@@ -372,13 +373,7 @@ function formatGoalDateTime(input: any): string {
   const date = new Date(String(input))
   if (isNaN(date.getTime())) return '-'
   if (isEnLocale.value) {
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false
-    }).format(date).replace(',', '')
+    return formatEnglishBehaviorDate(date, 'minute')
   }
   const month = `${date.getMonth() + 1}`.padStart(2, '0')
   const day = `${date.getDate()}`.padStart(2, '0')

@@ -340,6 +340,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatEnglishBehaviorDate } from '@/shared/utils/behaviorDateFormat'
 import { onBeforeUnmount, onMounted, computed, ref, shallowRef, watch, nextTick, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { Grade } from '@/types/grade';
@@ -1049,8 +1050,7 @@ function formatDateTime(input: any): string {
     const mm = pad2(date.getMinutes())
     return `${m}月${d}日 ${hh}:${mm}`
   }
-  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
-  return new Intl.DateTimeFormat('en-US', opts).format(date).replace(',', '')
+  return formatEnglishBehaviorDate(date, 'minute')
 }
 
 function formatPercent(v: any): string {

@@ -393,6 +393,7 @@
 </template>
 
 <script setup lang="ts">
+import { formatEnglishBehaviorDate } from '@/shared/utils/behaviorDateFormat'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
@@ -564,8 +565,7 @@ function formatDateTime(input: any): string {
     const mm = pad2(date.getMinutes())
     return `${m}月${d}日 ${hh}:${mm}`
   }
-  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
-  return new Intl.DateTimeFormat('en-US', opts).format(date).replace(',', '')
+  return formatEnglishBehaviorDate(date, 'minute')
 }
 
 function buildLoadKey(): string {
