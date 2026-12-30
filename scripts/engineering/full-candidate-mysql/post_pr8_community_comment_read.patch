@@ -1,0 +1,162 @@
+diff --git a/frontend/src/features/shared/views/PostDetailView.vue b/frontend/src/features/shared/views/PostDetailView.vue
+index 1feb682d..86f1dcf2 100644
+--- a/frontend/src/features/shared/views/PostDetailView.vue
++++ b/frontend/src/features/shared/views/PostDetailView.vue
+@@ -132,7 +132,7 @@
+             <glass-textarea v-model="newComment" :rows="3" :placeholder="t('shared.community.detail.writeComment') as string" class="w-full" />
+             <div class="mt-4 md:mt-5 flex items-center gap-4">
+               <emoji-picker size="sm" variant="outline" tint="accent" @select="onEmojiSelect" />
+-              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="postingComment || !newComment.trim() || loading">
++              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="postingComment || !newComment.trim() || detailActionBusy">
+                 <paper-airplane-icon class="w-4 h-4 mr-2" />
+                 {{ t('shared.community.detail.postComment') }}
+               </Button>
+@@ -198,7 +198,7 @@
+         </div>
+         <template #footer>
+           <Button type="button" variant="secondary" @click="closeAdminBlockPostModal">{{ t('shared.community.modal.cancel') }}</Button>
+-          <Button type="button" variant="danger" :disabled="!adminBlock.reason.trim() || loading" @click="confirmAdminBlockPost">
++          <Button type="button" variant="danger" :disabled="!adminBlock.reason.trim() || detailActionBusy" @click="confirmAdminBlockPost">
+             <shield-exclamation-icon class="w-4 h-4 mr-1" />
+             {{ t('admin.moderation.confirmBlock') || '确认屏蔽' }}
+           </Button>
+@@ -254,7 +254,7 @@
+             </div>
+             <div class="flex justify-end space-x-3 pt-4">
+               <Button type="button" variant="secondary" :disabled="savingDetailEdit" @click="editCurrent.visible = false">{{ t('shared.community.modal.cancel') }}</Button>
+-              <Button type="submit" variant="indigo" :disabled="loading || savingDetailEdit">{{ t('shared.community.modal.save') }}</Button>
++              <Button type="submit" variant="indigo" :disabled="detailActionBusy || savingDetailEdit">{{ t('shared.community.modal.save') }}</Button>
+             </div>
+           </form>
+         </div>
+@@ -340,11 +340,13 @@ const activePostId = routePostId
+ const safePostTitle = computed(() => String((currentPost.value as any)?.title || ''))
+ 
+ const commentsReading = ref(false);
++const detailActionBusy = computed(() => loading.value || commentsReading.value)
+ const commentsConfirmed = ref(false)
+ type CommentsQuery = { postId: number; page: number; order: 'time' | 'hot' }
+ const failedCommentsRead = ref<CommentsQuery | null>(null)
+ let commentsRead = 0;
+ let commentsClosed = false;
++let commentWriteVisit = 0;
+ const newComment = ref('');
+ const postingComment = ref(false);
+ const attachments = ref<any[]>([]);
+@@ -396,18 +398,20 @@ const categoryOptions = computed(() => [
+ const handlePostComment = async () => {
+   const postId = activePostId.value
+   const draft = newComment.value
+-  if (!postId || !draft.trim() || postingComment.value) return
++  if (!postId || !draft.trim() || postingComment.value || detailActionBusy.value) return
++  const visit = commentWriteVisit
++  const current = () => !commentsClosed && visit === commentWriteVisit && activePostId.value === postId
+   postingComment.value = true
+   try {
+-    const created = await communityStore.postComment(postId, draft)
+-    if (!created || commentsClosed || activePostId.value !== postId) return
++    const created = await communityStore.postComment(postId, draft, undefined, current)
++    if (!created || !current()) return
+     const { useUIStore } = await import('@/stores/ui')
+-    if (commentsClosed || activePostId.value !== postId) return
++    if (!current()) return
+     useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
+     if (newComment.value === draft) newComment.value = ''
+     await readComments(1, requestedOrder, postId)
+   } finally {
+-    postingComment.value = false
++    if (current()) postingComment.value = false
+   }
+ };
+ 
+@@ -496,6 +500,7 @@ onMounted(loadInitialPost);
+ watch(routePostId, (id, previous) => {
+   if (commentsClosed || !id || id === previous) return;
+   ++detailEditVisit;
++  ++commentWriteVisit;
+   savingDetailEdit.value = false;
+   ++commentsRead;
+   ++previewListVersion;
+diff --git a/frontend/src/stores/community.ts b/frontend/src/stores/community.ts
+index b0438cff..8cacccee 100644
+--- a/frontend/src/stores/community.ts
++++ b/frontend/src/stores/community.ts
+@@ -218,20 +218,25 @@ export const useCommunityStore = defineStore('community', () => {
+   }
+ 
+   const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }, isCurrent = () => true) => {
+-    const response = await handleApiCall(
+-      () => communityApi.getCommentsByPostId(postId, params),
+-      uiStore,
+-      '获取评论失败'
+-    );
+-    if (response && isCurrent()) {
+-      const data = response as unknown as PaginatedResponse<any>;
++    // 详情读取只由当前详情管理，不占用其他页面的全局 loading。
++    let response: unknown;
++    try {
++      response = await communityApi.getCommentsByPostId(postId, params);
++      if (!isCurrent()) return null;
++      if (!response || typeof response !== 'object' || Array.isArray(response)) throw new Error('Invalid comment page');
++      const data = response as Partial<PaginatedResponse<any>>;
++      const total = typeof data.total === 'string' && /^\d+$/.test(data.total) ? Number(data.total) : data.total;
++      if (!Array.isArray(data.items) || typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0
++          || data.items.some(row => !row || typeof row !== 'object' || Array.isArray(row)
++            || confirmedRecordId(row) === undefined
++            || (row.postId != null && String(row.postId) !== String(postId)))) throw new Error('Invalid comment page');
+       const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true';
+       const toNum = (v: any) => {
+         const n = Number(v);
+         return Number.isFinite(n) ? Math.max(0, n) : 0;
+       };
+       // 规范字段：likesCount/liked -> likeCount/isLiked；作者映射
+-      comments.value = (data.items || []).map((c: any) => ({
++      comments.value = data.items.map((c: any) => ({
+         ...c,
+         likeCount: toNum(c.likeCount ?? c.likesCount ?? 0),
+         isLiked: toBool(c.isLiked ?? c.liked ?? false),
+@@ -239,10 +244,15 @@ export const useCommunityStore = defineStore('community', () => {
+           ? { username: c.authorUsername || c.author_username, nickname: c.authorNickname || c.author_nickname, avatar: c.authorAvatar || c.author_avatar }
+           : undefined),
+       })) as PostComment[];
+-      totalComments.value = data.total;
++      totalComments.value = total;
+       return comments.value;
++    } catch (e: any) {
++      if (isCurrent()) uiStore.showNotification({
++        type: 'error', title: i18n.global.t('app.notifications.error.title'),
++        message: e?.response?.data?.message || e?.message || '获取评论失败',
++      });
++      return null;
+     }
+-    return null;
+   };
+ 
+   const toggleLikeComment = async (commentId: number) => {
+@@ -260,7 +270,7 @@ export const useCommunityStore = defineStore('community', () => {
+ 
+   const postComment = async (postId: number, content: string, parentId?: number, isCurrent = () => true) => {
+     const response = await handleApiCall(
+-        async () => {
++        () => writeForVisit(async () => {
+           const created: unknown = await communityApi.createComment(postId, content, parentId);
+           if (created && typeof created === 'object' && !Array.isArray(created)) {
+             if ('id' in created && (
+@@ -270,7 +280,7 @@ export const useCommunityStore = defineStore('community', () => {
+             if ('message' in created && typeof created.message === 'string') throw new Error(created.message);
+           }
+           throw new Error();
+-        },
++        }, isCurrent),
+         uiStore,
+         '发表评论失败'
+     );
+@@ -282,7 +292,7 @@ export const useCommunityStore = defineStore('community', () => {
+ 
+   const deleteComment = async (commentId: number, postId: number, isCurrent = () => true) => {
+     const deleted = await handleApiCall(
+-      () => confirmVoidWrite(communityApi.deleteComment(commentId)), uiStore, '删除评论失败'
++      () => writeForVisit(() => confirmVoidWrite(communityApi.deleteComment(commentId)), isCurrent), uiStore, '删除评论失败'
+     );
+     if (!deleted) return false;
+     if (isCurrent()) await fetchComments(postId, {}, isCurrent);

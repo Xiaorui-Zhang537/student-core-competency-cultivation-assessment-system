@@ -1,0 +1,102 @@
+name: Post-PR8 community comment independent read browser pair
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-community-comment-read.yml'
+      - 'scripts/engineering/full-candidate-mysql/post_pr8_community_comment_read.*'
+permissions:
+  contents: read
+jobs:
+  frontend-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble exact frontend pair and protect user changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-community-comment-read"
+          mkdir -p "$root/git" "$root/old" "$root/app"
+          git -C "$root/git" init -q
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          active_main=ffce5af22f1422e205ca1027818a445e82e51c8a
+          baseline=7d1660b415b2976c82f7867214f047fdb4d59980
+          expected_baseline_tree=fba21aa690ea0accc9cbcde2eb0f48dd76e7795c
+          expected_candidate_tree=e491847040eb64bfcec1fddab1a2f00cf14c10cb
+          git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$active_main" "$baseline"
+          test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
+          patch="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql/post_pr8_community_comment_read.patch"
+          test "$(git hash-object "$patch")" = 08285c6ac4d49bb5dbe3fa5387d40cabe5240580
+          export GIT_INDEX_FILE="$root/isolation.index"
+          git -C "$root/git" read-tree "$baseline"
+          git -C "$root/git" apply --cached "$patch"
+          candidate=$(git -C "$root/git" write-tree)
+          test "$candidate" = "$expected_candidate_tree"
+          git -C "$root/git" diff --name-only -z "$handoff" "$active_main" > "$root/protected"
+          git -C "$root/git" diff --name-only -z "$baseline" "$candidate" > "$root/changed"
+          git -C "$root/git" diff --name-only -z "$active_main" "$candidate" > "$root/allchanges"
+          python3 - "$root/protected" "$root/changed" "$root/allchanges" <<'PY'
+          import pathlib, sys
+          paths = lambda path: set(pathlib.Path(path).read_bytes().split(b'\0')) - {b''}
+          protected, changed, allchanges = map(paths, sys.argv[1:])
+          expected = {b"frontend/src/features/shared/views/PostDetailView.vue", b"frontend/src/stores/community.ts"}
+          assert len(protected) == 176 and not protected & allchanges, protected & allchanges
+          assert changed == expected, changed
+          print("PASS exact 176 user paths unchanged; two scoped community paths")
+          PY
+          git -C "$root/git" archive "$baseline" frontend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$candidate" frontend | tar -x -C "$root/app"
+          echo "Verified baseline: $baseline $expected_baseline_tree"
+          echo "Verified candidate: $candidate $expected_candidate_tree"
+      - name: Build exact frontend pair with frozen dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-community-comment-read"
+          cmp "$root/old/frontend/package.json" "$root/app/frontend/package.json"
+          cmp "$root/old/frontend/package-lock.json" "$root/app/frontend/package-lock.json"
+          cd "$root/app/frontend"
+          # Only the download host is changed in the ephemeral copy; SRI remains locked.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          cd "$root/old/frontend"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          for v in old app; do
+            (cd "$root/$v/frontend/dist"; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/$v.frontend.sha256"
+            sha256sum "$root/$v.frontend.sha256"
+          done
+      - name: Verify scoped comment read, malformed page recovery and prior create/delete
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-community-comment-read"
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          cd "$kit/browser-driver"
+          npm ci --ignore-scripts --no-audit --no-fund
+          export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
+          test "$(git hash-object "$kit/post_pr8_community_comment_read.cjs")" = c1033130fdb8c7ae98dd1e28bd9babca5cd6c132
+          timeout --kill-after=5s 360s node "$kit/post_pr8_community_comment_read.cjs" "$root/old/frontend/dist" before
+          timeout --kill-after=5s 360s node "$kit/post_pr8_community_comment_read.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/top-comment-read-recovery.cjs")" = 2bc5dda9e0bb70f5dbb94506aacccf29ad0742aa
+          timeout --kill-after=5s 360s node "$kit/top-comment-read-recovery.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/comment-create-recovery.cjs")" = 92ede9f462f714ecda79dba45e62df5048a52dbf
+          timeout --kill-after=5s 360s node "$kit/comment-create-recovery.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/comment-delete-recovery.cjs")" = b250bdd83a39a3073f398572b7f38e165fc4fd8d
+          timeout --kill-after=5s 360s node "$kit/comment-delete-recovery.cjs" "$root/app/frontend/dist" after
