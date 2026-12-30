@@ -6,6 +6,7 @@ import com.noncore.assessment.entity.Submission;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
+import com.noncore.assessment.mapper.AbilityReportMapper;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.mapper.SubmissionMapper;
 import com.noncore.assessment.service.impl.SubmissionServiceImpl;
@@ -125,10 +126,20 @@ class StaffSubmissionScopeTest {
         var template = new SqlSessionTemplate(factory.getObject());
         var mapper = template.getMapper(SubmissionMapper.class);
         grades = template.getMapper(GradeMapper.class);
+        var files = (FileStorageService) Proxy.newProxyInstance(FileStorageService.class.getClassLoader(),
+                new Class<?>[]{FileStorageService.class}, (proxy, method, args) -> {
+                    if (!"getRelatedFiles".equals(method.getName())) throw new AssertionError(method.getName());
+                    return List.of();
+                });
+        var reports = (AbilityReportMapper) Proxy.newProxyInstance(AbilityReportMapper.class.getClassLoader(),
+                new Class<?>[]{AbilityReportMapper.class}, (proxy, method, args) -> {
+                    if (!"selectLatestReportByContext".equals(method.getName())) throw new AssertionError(method.getName());
+                    return null;
+                });
         context.register(Config.class);
         context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(db));
         context.registerBean(SubmissionService.class, () ->
-                new SubmissionServiceImpl(mapper, null, null, grades, null, null, null));
+                new SubmissionServiceImpl(mapper, null, files, grades, reports, null, null));
         context.registerBean(SubmissionController.class, () ->
                 new SubmissionController(context.getBean(SubmissionService.class), null, users));
         context.refresh();
@@ -150,28 +161,34 @@ class StaffSubmissionScopeTest {
         assertEquals(ErrorCode.PERMISSION_DENIED.getCode(), assertThrows(BusinessException.class, action).getCode());
     }
 
-    private boolean hasGradeFile() throws Exception {
+    private String exportedGrade() throws Exception {
         byte[] bytes = controller.exportSubmission(3L).getBody();
+        String grade = null;
+        String submission = null;
         try (var zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
             for (var file = zip.getNextEntry(); file != null; file = zip.getNextEntry()) {
-                if ("grade_result.txt".equals(file.getName())) return true;
+                String text = new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                if ("grade_result.txt".equals(file.getName())) grade = text;
+                if ("submission.txt".equals(file.getName())) submission = text;
             }
         }
-        return false;
+        assertNotNull(submission);
+        assertTrue(submission.contains("fixture"));
+        return grade;
     }
 
     private void checkRevision() throws Exception {
         jdbc.update("INSERT INTO grades(id,assignment_id,student_id,submission_id,status,score,reviewed_submission_count,deleted)"
                 + " VALUES(30,1,103,3,'published',75,1,false)");
         assertEquals(75, controller.getSubmissionGrade(3L).getBody().getData().get("score"));
-        assertTrue(hasGradeFile());
+        assertTrue(exportedGrade().contains("分数：75"));
         jdbc.update("UPDATE submissions SET status='submitted',submission_count=2 WHERE id=3");
         assertNull(controller.getSubmissionGrade(3L).getBody().getData().get("score"));
-        assertFalse(hasGradeFile());
+        assertNull(exportedGrade());
         jdbc.update("UPDATE grades SET status='draft',score=90,reviewed_submission_count=2 WHERE id=30");
         assertEquals(90, controller.getSubmissionGrade(3L).getBody().getData().get("score"));
         assertNull(grades.selectSubmissionExportGrade(103L, 1L, 3L, 1));
-        assertTrue(hasGradeFile());
+        assertTrue(exportedGrade().contains("分数：90"));
     }
 
     @Test
