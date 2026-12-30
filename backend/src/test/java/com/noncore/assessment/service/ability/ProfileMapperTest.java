@@ -105,7 +105,12 @@ public class ProfileMapperTest {
         jdbc.execute("ALTER TABLE grades ADD (grader_id BIGINT,percentage DECIMAL(8,2),grade_level VARCHAR(32),"
                 + "feedback TEXT,strengths TEXT,improvements TEXT,allow_resubmit BOOLEAN,resubmit_until TIMESTAMP NULL,"
                 + "rubric_json TEXT,regrade_reason TEXT,updated_at TIMESTAMP NULL)");
+        jdbc.execute("ALTER TABLE courses ADD COLUMN deleted BOOLEAN DEFAULT FALSE");
+        jdbc.execute("ALTER TABLE assignments ADD COLUMN max_score INT DEFAULT 10");
+        jdbc.execute("ALTER TABLE grades ADD COLUMN reviewed_submission_count INT");
         var config = new Configuration(new Environment("test", new JdbcTransactionFactory(), db));
+        config.setDatabaseId(mysql ? "mysql" : "h2");
+        config.addMapper(com.noncore.assessment.mapper.GradePublicationMapper.class);
         for (var name : List.of("AbilityAnalyticsMapper", "AbilityReportMapper", "AdminDashboardMapper", "GradeMapper")) {
             String path = "mapper/" + name + ".xml";
             try (var stream = Resources.getResourceAsStream(path)) {
@@ -128,12 +133,8 @@ public class ProfileMapperTest {
 
     private GradeController grades(SqlSession session, long user, String role) {
         var mapper = session.getMapper(GradeMapper.class);
-        var service = new GradeServiceImpl(mapper, null, null, null, null, (ids, actor, admin) -> {
-            assertFalse(admin);
-            assertEquals(user, actor);
-            return List.of(mapper.selectGradeById(1L));
-        }) {
-            @Override public Grade createGrade(Grade grade) { return grade; }
+        var service = new GradeServiceImpl(mapper, null, null, null, null,
+                session.getMapper(com.noncore.assessment.mapper.GradePublicationMapper.class)) {
             @Override public boolean canModifyGrade(Long gradeId, Long actor) {
                 return mapper.countGradeContext(getGradeById(gradeId).getAssignmentId(), actor, null, null) != 1;
             }
@@ -151,12 +152,19 @@ public class ProfileMapperTest {
     void gradeRequestsBindActorAndCheckAssignmentBeforeWritingOrExporting() {
         try (var session = factory.openSession(true)) {
             var controller = grades(session, 9, "TEACHER");
+            jdbc.update("UPDATE submissions SET submitted_at='2026-01-01' WHERE id=1");
             Grade input = new Grade();
+            input.setScore(java.math.BigDecimal.ONE);
+            input.setSubmissionCount(1);
             input.setStudentId(11L);
             input.setAssignmentId(1L);
             input.setSubmissionId(1L);
             input.setGraderId(123L);
             assertEquals(9L, controller.createGrade(input).getBody().getData().getGraderId());
+            assertEquals(1, jdbc.queryForObject("SELECT reviewed_submission_count FROM grades WHERE id=1", Integer.class));
+            jdbc.update("UPDATE submissions SET submission_count=2 WHERE id=1");
+            assertThrows(BusinessException.class, () -> controller.createGrade(input));
+            assertThrows(BusinessException.class, () -> controller.publishGrade(1L));
             input.setSubmissionId(2L);
             assertThrows(BusinessException.class, () -> controller.createGrade(input));
             input.setSubmissionId(null);

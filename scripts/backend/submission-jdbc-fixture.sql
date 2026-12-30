@@ -32,7 +32,7 @@ CREATE TABLE grades (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, student_id BIGINT, assignment_id BIGINT, submission_id BIGINT, grader_id BIGINT,
   score DECIMAL(5,2), max_score DECIMAL(5,2), percentage DECIMAL(5,2), grade_level VARCHAR(10), feedback TEXT,
   status VARCHAR(20), strengths TEXT, improvements TEXT, allow_resubmit BOOLEAN, resubmit_until TIMESTAMP,
-  rubric_json TEXT, regrade_reason TEXT, created_at TIMESTAMP, updated_at TIMESTAMP, published_at TIMESTAMP, deleted BOOLEAN
+  reviewed_submission_count INT, rubric_json TEXT, regrade_reason TEXT, created_at TIMESTAMP, updated_at TIMESTAMP, published_at TIMESTAMP, deleted BOOLEAN
 );
 CREATE TABLE enrollments (course_id BIGINT NOT NULL, student_id BIGINT NOT NULL, status VARCHAR(20));
 INSERT INTO users (id, username) VALUES (9, 'synthetic teacher'), (2001, 'synthetic student'), (2002, 'synthetic graded student');
