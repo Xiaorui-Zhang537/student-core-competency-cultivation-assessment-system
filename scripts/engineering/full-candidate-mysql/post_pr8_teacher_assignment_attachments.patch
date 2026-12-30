@@ -1,0 +1,175 @@
+--- a/frontend/src/features/teacher/views/ReviewAssignmentView.vue
++++ b/frontend/src/features/teacher/views/ReviewAssignmentView.vue
+@@ -203,11 +203,16 @@
+             @upload-error="onAssignmentUploadError"
+           />
+           <!-- 已关联附件：复用共享 AttachmentList（无卡片模式，自定义删除操作） -->
+-          <div v-if="editingAssignmentId && attachments.length" class="mt-4">
++          <div v-if="editingAssignmentId" class="mt-4">
+             <h4 class="text-sm font-medium mb-2">{{ t('teacher.assignments.modal.existing') }}</h4>
+-            <attachment-list :files="attachments" :noCard="true" :showDefaultDownload="true" :hideHeader="true">
++            <p v-if="attachmentReadState === 'loading'" class="text-sm text-gray-500" role="status">{{ attachmentText('正在读取附件…', 'Loading attachments…') }}</p>
++            <div v-if="attachmentReadState === 'error'" class="flex items-center gap-2 text-sm text-amber-600" role="status">
++              <span>{{ attachmentText('附件读取失败，尚未确认最新列表。', 'Could not confirm the latest attachments.') }}</span>
++              <Button type="button" size="xs" variant="outline" @click="retryAttachments">{{ attachmentText('重试附件', 'Retry attachments') }}</Button>
++            </div>
++            <attachment-list v-if="attachments.length || attachmentReadState === 'ready'" :files="attachments" :noCard="true" :showDefaultDownload="true" :hideHeader="true">
+               <template #actions="{ file }">
+-                <Button type="button" size="sm" variant="danger" @click="confirmDeleteAttachment((file as any).id)">{{ t('teacher.assignments.modal.delete') }}</Button>
++                <Button type="button" size="sm" variant="danger" :disabled="attachmentReadState !== 'ready' || deletingAttachment" @click="confirmDeleteAttachment((file as any).id)">{{ t('teacher.assignments.modal.delete') }}</Button>
+               </template>
+             </attachment-list>
+           </div>
+@@ -217,7 +222,7 @@
+         <Button variant="secondary" type="button" @click="closeModal">
+           {{ t('teacher.assignments.modal.cancel') }}
+         </Button>
+-        <Button variant="primary" type="submit" form="assignmentForm" :disabled="assignmentStore.loading">
++        <Button variant="primary" type="submit" form="assignmentForm" :disabled="assignmentStore.loading || deletingAttachment">
+           {{ isEditing ? t('teacher.assignments.actions.save') : t('teacher.assignments.modal.create') }}
+         </Button>
+       </template>
+@@ -275,7 +280,8 @@
+ const uiStore = useUIStore()
+ const route = useRoute();
+ const router = useRouter();
+-const { t } = useI18n()
++const { t, locale } = useI18n()
++const attachmentText = (zh: string, en: string) => String(locale.value).startsWith('zh') ? zh : en
+ 
+ const confirmDialog = useConfirmDialog({
+   confirmText: (t('common.confirm') as string) || '确定',
+@@ -341,31 +347,76 @@
+   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
+ };
+ const attachments = ref<any[]>([]);
++const attachmentReadState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
++const deletingAttachment = ref(false)
+ let attachmentVersion = 0
+-onBeforeUnmount(() => { ++attachmentVersion })
++let attachmentVisit = 0
++let deletedAttachmentIds = new Set<string>()
++const resetAttachmentVisit = () => {
++  ++attachmentVersion
++  ++attachmentVisit
++  attachments.value = []
++  attachmentReadState.value = 'idle'
++  deletingAttachment.value = false
++  deletedAttachmentIds = new Set()
++}
++onBeforeUnmount(resetAttachmentVisit)
+ 
+ const refreshAttachments = async (assignmentId: string | number) => {
+   const version = ++attachmentVersion
+   const isCurrent = () => version === attachmentVersion && showModal.value && isEditing.value
+     && String(editingAssignmentId.value) === String(assignmentId)
++  attachmentReadState.value = 'loading'
+   try {
+-    const res: any = await fileApi.getRelatedFiles('assignment_attachment', assignmentId);
+-    if (isCurrent()) attachments.value = res?.data || res || [];
+-  } catch (e) {
+-    if (isCurrent()) throw e
++    const res: any = await fileApi.getRelatedFiles('assignment_attachment', assignmentId)
++    if (!isCurrent()) return
++    if (res && typeof res === 'object' && 'code' in res && res.code !== 200) throw new Error('Unconfirmed attachment list')
++    const rows = Array.isArray(res) ? res : res?.data
++    if (!Array.isArray(rows) || rows.some(row => !row || row.id == null || String(row.id).trim() === '')) {
++      throw new Error('Unconfirmed attachment list')
++    }
++    if (rows.some(row => deletedAttachmentIds.has(String(row.id)))) {
++      throw new Error('Attachment list predates confirmed deletion')
++    }
++    attachments.value = rows
++    attachmentReadState.value = 'ready'
++  } catch {
++    if (isCurrent()) attachmentReadState.value = 'error'
+   }
+-};
++}
++const retryAttachments = () => {
++  if (editingAssignmentId.value == null || attachmentReadState.value !== 'error' || deletingAttachment.value) return
++  void refreshAttachments(editingAssignmentId.value)
++}
+ 
+ const confirmDeleteAttachment = async (fileId: string | number) => {
+-  if (!editingAssignmentId.value) return;
+-  const ok = await confirmDialog.confirm({
+-    title: (t('common.confirm') as string) || '确定',
+-    message: (t('teacher.assignments.confirm.deleteAttachment') as string) || '确认删除该附件？'
+-  })
+-  if (!ok) return
+-  await fileApi.deleteFile(String(fileId));
+-  await refreshAttachments(editingAssignmentId.value);
+-};
++  const assignmentId = editingAssignmentId.value
++  const visit = attachmentVisit
++  const isCurrent = () => visit === attachmentVisit && showModal.value && isEditing.value
++    && String(editingAssignmentId.value) === String(assignmentId)
++  if (!assignmentId || attachmentReadState.value !== 'ready' || deletingAttachment.value
++    || !attachments.value.some(row => String(row.id) === String(fileId))) return
++  deletingAttachment.value = true
++  try {
++    const ok = await confirmDialog.confirm({
++      title: (t('common.confirm') as string) || '确定',
++      message: (t('teacher.assignments.confirm.deleteAttachment') as string) || '确认删除该附件？'
++    })
++    if (!ok || !isCurrent()) return
++    const receipt: unknown = await fileApi.deleteFile(String(fileId))
++    if (receipt && typeof receipt === 'object' && 'code' in receipt && receipt.code !== 200) throw new Error('Unconfirmed attachment deletion')
++    if (!isCurrent()) return
++    deletedAttachmentIds.add(String(fileId))
++    attachments.value = attachments.value.filter(row => String(row.id) !== String(fileId))
++    await refreshAttachments(assignmentId)
++  } catch {
++    if (isCurrent()) uiStore.showNotification({type: 'error',
++      title: attachmentText('删除未确认', 'Deletion not confirmed'),
++      message: attachmentText('附件删除失败，请重试。', 'Could not delete the attachment. Please retry.')})
++  } finally {
++    if (isCurrent()) deletingAttachment.value = false
++  }
++}
+ 
+ const formatSize = (bytes?: number) => {
+   if (!bytes || bytes <= 0) return (t('common.unknown') as string) || '未知';
+@@ -511,6 +562,7 @@
+     })
+     return
+   }
++  resetAttachmentVisit()
+   isEditing.value = false;
+   editingAssignmentId.value = null;
+   resetForm();
+@@ -524,6 +576,7 @@
+ };
+ 
+ const openEditModal = (assignment: Assignment) => {
++  resetAttachmentVisit()
+   isEditing.value = true;
+   editingAssignmentId.value = assignment.id;
+   const toLocalInput = (d: any) => {
+@@ -570,12 +623,12 @@
+ };
+ 
+ const closeModal = () => {
+-  ++attachmentVersion
+-  attachments.value = []
++  resetAttachmentVisit()
+   showModal.value = false;
+ };
+ 
+ const handleSubmit = async () => {
++  if (deletingAttachment.value) return
+   const toServerTime = (v?: string | null) => {
+     if (!v) return ''
+     // datetime-local: YYYY-MM-DDTHH:mm → YYYY-MM-DD HH:mm:00
+@@ -621,8 +674,9 @@
+       }
+     }
+     const updated = await assignmentStore.updateAssignment(editingAssignmentId.value, updateData);
++    if (!updated) return
+     // 编辑时，如有新文件被选择，则上传
+-    if (updated && assignmentUploader.value) {
++    if (assignmentUploader.value) {
+       assignmentUploadData.relatedId = editingAssignmentId.value;
+       await assignmentUploader.value.uploadFiles?.();
+       await refreshAttachments(editingAssignmentId.value);
