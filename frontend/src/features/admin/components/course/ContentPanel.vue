@@ -203,7 +203,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -332,45 +332,78 @@ function downloadHref(fileId: string | number): string {
   return `${baseURL}/files/${encodeURIComponent(String(fileId))}/download${qs}`
 }
 
+let disposed = false
+let baseVersion = 0
+let assignmentVersion = 0
+let baseReady = false
+
+function validRows(payload: unknown): any[] | null {
+  return Array.isArray(payload) && payload.every(row => row && typeof row === 'object' && row.id != null)
+    ? payload : null
+}
+
 async function loadAssignments() {
+  if (disposed || props.active === false || !baseReady) return
+  const course = props.courseId
+  const request = ++assignmentVersion
+  const current = () => !disposed && props.active !== false && baseReady
+    && props.courseId === course && request === assignmentVersion
+  assignments.value = null
   assignmentsLoading.value = true
   try {
-    const res: any = await assignmentApi.getAssignmentsByCourse(props.courseId, { page: 1, size: 200 })
-    const items = res?.items || res?.data?.items || res || []
-    assignments.value = Array.isArray(items) ? items : (items?.items || [])
+    const res: any = await assignmentApi.getAssignmentsByCourse(course, { page: 1, size: 200 })
+    if (!current()) return
+    const items = res?.items ?? res?.data?.items ?? res?.data ?? res
+    const rows = validRows(items)
+    if (!rows) throw new Error('Invalid assignment list')
+    assignments.value = rows
   } catch {
-    assignments.value = null
+    if (current()) assignments.value = null
   } finally {
-    assignmentsLoading.value = false
+    if (current()) {
+      assignmentsLoading.value = false
+      emitContentCounts()
+    }
   }
 }
 
 async function retryAssignments() {
   if (assignmentsLoading.value || assignments.value !== null) return
   await loadAssignments()
-  emitContentCounts()
 }
 
 async function reloadAll() {
+  if (disposed || props.active === false || loading.value) return
+  const course = props.courseId
+  const request = ++baseVersion
+  const current = () => !disposed && props.active !== false && props.courseId === course && request === baseVersion
+  baseReady = false
+  ++assignmentVersion
+  assignments.value = null
+  assignmentsLoading.value = false
   loading.value = true
   error.value = ''
   try {
-    const [cRes, lRes] = await Promise.all([chapterApi.listByCourse(props.courseId), lessonApi.getLessonsByCourse(props.courseId)])
-    chapters.value = (cRes as any)?.data || cRes || []
-    lessons.value = (lRes as any)?.data || lRes || []
+    const [cRes, lRes] = await Promise.all([chapterApi.listByCourse(course), lessonApi.getLessonsByCourse(course)])
+    if (!current()) return
+    const cRows = validRows((cRes as any)?.data ?? cRes)
+    const lRows = validRows((lRes as any)?.data ?? lRes)
+    if (!cRows || !lRows) throw new Error(String(t('common.error')))
+    chapters.value = cRows
+    lessons.value = lRows
+    baseReady = true
 
-    await loadAssignments()
-
-    if (!selectedLessonId.value) {
+    if (!lRows.some(row => String(row.id) === selectedLessonId.value)) {
       const first = lessonsFlat.value[0]
-      if (first?.id != null) selectedLessonId.value = String(first.id)
+      selectedLessonId.value = first?.id == null ? '' : String(first.id)
     }
-
+    // 主目录和节次内容已确认；关联作业独立读取，不能阻塞资料及课堂笔记。
+    void loadAssignments()
     emitContentCounts()
   } catch (e: any) {
-    error.value = e?.message || 'Failed to load'
+    if (current()) error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
@@ -442,6 +475,7 @@ function retryMaterials() {
 }
 
 function emitContentCounts() {
+  if (disposed || !baseReady || props.active === false) return
   const materialCount = materials.value?.length ?? null
   emit('counts', {
     lessonCount: Array.isArray(lessons.value) ? lessons.value.length : 0,
@@ -530,5 +564,6 @@ watch(
 onMounted(() => {
   if (props.active !== false) reloadAll()
 })
+onBeforeUnmount(() => { disposed = true; ++baseVersion; ++assignmentVersion })
 </script>
 
