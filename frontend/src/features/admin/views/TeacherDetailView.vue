@@ -13,8 +13,8 @@
           <template #actions>
             <div class="flex items-center gap-2">
               <Button variant="outline" @click="router.push('/admin/people?tab=teachers')">{{ t('common.back') || '返回' }}</Button>
-              <Button variant="outline" @click="openChatWithTeacher">{{ t('shared.chat.open') || '聊天' }}</Button>
-              <Button variant="outline" @click="openAudit">{{ t('admin.student360.auditAiVoice') || 'AI/口语审计' }}</Button>
+              <Button variant="outline" :disabled="!confirmedTeacher" @click="openChatWithTeacher">{{ t('shared.chat.open') || '聊天' }}</Button>
+              <Button variant="outline" :disabled="!confirmedTeacher" @click="openAudit">{{ t('admin.student360.auditAiVoice') || 'AI/口语审计' }}</Button>
             </div>
           </template>
         </page-header>
@@ -75,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ChevronRightIcon, BookOpenIcon, DocumentTextIcon, UserGroupIcon } from '@heroicons/vue/24/outline'
@@ -89,50 +89,82 @@ import ErrorState from '@/components/ui/ErrorState.vue'
 import UserAvatar from '@/components/ui/UserAvatar.vue'
 import { adminApi } from '@/api/admin.api'
 import { useChatStore } from '@/stores/chat'
+import { parseAdminCount } from '@/features/admin/composables/useAdminCounts'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const chat = useChatStore()
-const id = String(route.params.id || '')
+const id = computed(() => route.name === 'AdminTeacherDetail' ? String(route.params.id || '') : '')
 
-const loading = ref(false)
+const loading = ref(true)
 const error = ref<string | null>(null)
 const data = ref<any>(null)
 const teacher = computed(() => data.value?.teacher || null)
-const displayName = computed(() => teacher.value?.nickname || teacher.value?.username || `#${id}`)
+const confirmedTeacher = computed(() => !loading.value && !error.value && teacher.value !== null && !!id.value)
+const displayName = computed(() => teacher.value?.nickname || teacher.value?.username || '#' + id.value)
 const summaryStats = computed(() => ([
-  { label: t('admin.teacherDetail.courses') || '课程数', value: data.value?.courses ?? 0 },
-  { label: t('admin.teacherDetail.assignments') || '作业数', value: data.value?.assignments ?? 0 },
-  { label: t('admin.teacherDetail.activeEnrollments') || '在读人数', value: data.value?.activeEnrollments ?? 0 },
+  { label: t('admin.teacherDetail.courses') || '课程数', value: data.value?.courses },
+  { label: t('admin.teacherDetail.assignments') || '作业数', value: data.value?.assignments },
+  { label: t('admin.teacherDetail.activeEnrollments') || '在读人数', value: data.value?.activeEnrollments },
 ]))
 
+let readVersion = 0
+let disposed = false
+
+// 后端 Long 可由数字或字符串传输；不能把无效/不安全数字当作已确认身份。
+function sameTeacherId(value: unknown, requested: string): boolean {
+  if (typeof value !== 'string' && !(typeof value === 'number' && Number.isSafeInteger(value))) return false
+  return /^\d+$/.test(String(value)) && /^\d+$/.test(requested)
+    && String(value).replace(/^0+(?=\d)/, '') === requested.replace(/^0+(?=\d)/, '')
+}
+
 async function reload() {
+  if (disposed || !id.value) return
+  const requested = id.value
+  const version = ++readVersion
+  const current = () => !disposed && version === readVersion && requested === id.value
+  data.value = null
   loading.value = true
   error.value = null
   try {
-    data.value = await adminApi.getTeacherDetail(id)
+    const response: any = await adminApi.getTeacherDetail(requested)
+    if (!current()) return
+    const courses = parseAdminCount(response?.courses)
+    const assignments = parseAdminCount(response?.assignments)
+    const activeEnrollments = parseAdminCount(response?.activeEnrollments)
+    if (!response?.teacher || !sameTeacherId(response.teacher.id, requested)
+      || courses === undefined || assignments === undefined || activeEnrollments === undefined) {
+      throw new Error(String(t('common.error') || '加载失败'))
+    }
+    data.value = { teacher: response.teacher, courses, assignments, activeEnrollments }
   } catch (e: any) {
-    error.value = e?.message || String(t('common.error') || '加载失败')
+    if (current()) error.value = e?.message || String(t('common.error') || '加载失败')
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
-onMounted(reload)
+watch(id, value => {
+  if (value) void reload()
+  else ++readVersion
+}, { immediate: true, flush: 'sync' })
+onBeforeUnmount(() => { disposed = true; ++readVersion })
 
 /**
  * 打开与当前教师的一对一聊天抽屉（管理员视角）。
  */
 function openChatWithTeacher() {
-  const name = String(data.value?.teacher?.nickname || data.value?.teacher?.username || `#${id}`)
+  if (!confirmedTeacher.value) return
+  const name = String(data.value?.teacher?.nickname || data.value?.teacher?.username || '#' + id.value)
   const avatar = String(data.value?.teacher?.avatar || '')
-  chat.openChat(id, name, null, avatar || null)
+  chat.openChat(id.value, name, null, avatar || null)
 }
 
 function openAudit() {
-  const name = String(data.value?.teacher?.nickname || data.value?.teacher?.username || `#${id}`)
-  router.push({ path: `/admin/audit/${id}`, query: { name } })
+  if (!confirmedTeacher.value) return
+  const name = String(data.value?.teacher?.nickname || data.value?.teacher?.username || '#' + id.value)
+  router.push({ path: `/admin/audit/${id.value}`, query: { name } })
 }
 </script>
 
