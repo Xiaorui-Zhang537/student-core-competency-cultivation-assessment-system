@@ -80,7 +80,7 @@
       <p>{{ t('teacher.assignments.loading') }}</p>
     </div>
       <div v-else class="space-y-4 mt-4">
-      <card v-for="assignment in assignmentStore.assignments" :key="assignment.id" padding="md" tint="secondary" class="relative">
+      <card v-for="assignment in visibleRows" :key="assignment.id" padding="md" tint="secondary" class="relative">
         <div class="min-w-0 pr-[22rem]">
           <div class="flex items-center gap-2">
             <h3 class="font-bold text-base truncate max-w-full">{{ assignment.title }}</h3>
@@ -120,7 +120,7 @@
           </Button>
         </div>
       </card>
-       <card v-if="!listBusy && assignmentStore.assignments.length === 0" class="text-center py-12" tint="info">
+       <card v-if="!listBusy && visibleRows.length === 0" class="text-center py-12" tint="info">
         <h3 class="text-lg font-medium">{{ t('teacher.assignments.list.emptyTitle') }}</h3>
         <p class="text-gray-500">{{ selectedCourseId ? t('teacher.assignments.list.emptyDescWithCourse') : t('teacher.assignments.list.emptyDescNoCourse') }}</p>
       </card>
@@ -129,7 +129,7 @@
         :page="currentPage"
         :page-size="pageSize"
         :total-pages="totalPages"
-        :total-items="assignmentStore.totalAssignments || 0"
+        :total-items="visibleTotal"
         :disabled="listBusy"
         :page-size-options="[10, 20, 50]"
         @update:page="(p:number)=>{ currentPage = p; handleCourseFilterChange() }"
@@ -222,7 +222,7 @@
         <Button variant="secondary" type="button" @click="closeModal">
           {{ t('teacher.assignments.modal.cancel') }}
         </Button>
-        <Button variant="primary" type="submit" form="assignmentForm" :disabled="assignmentStore.loading || deletingAttachment">
+        <Button variant="primary" type="submit" form="assignmentForm" :disabled="formBusy || deletingAttachment">
           {{ isEditing ? t('teacher.assignments.actions.save') : t('teacher.assignments.modal.create') }}
         </Button>
       </template>
@@ -319,9 +319,21 @@ const statusOptions = computed(() => ([
 ]))
 const currentPage = ref(1);
 const pageSize = ref(10);
-const listBusy = computed(() => assignmentStore.listPending || assignmentStore.loading)
+const noInitialCourses = ref(false)
+const visibleRows = computed(() => noInitialCourses.value ? [] : assignmentStore.assignments)
+const visibleTotal = computed(() => noInitialCourses.value ? 0 : assignmentStore.totalAssignments || 0)
+const preparingInitialList = ref(true)
+// Keep this page's existing write controls busy without letting an unrelated
+// breadcrumb request hide a list whose own read has already finished.
+const pendingWrites = ref(0)
+async function trackAssignmentWrite<T>(operation: Promise<T>) {
+  ++pendingWrites.value
+  try { return await operation } finally { --pendingWrites.value }
+}
+const listBusy = computed(() => preparingInitialList.value || assignmentStore.listPending || pendingWrites.value > 0)
+const formBusy = computed(() => assignmentStore.loading || assignmentStore.listPending || pendingWrites.value > 0)
 const totalPages = computed(() => {
-  const total = Number(assignmentStore.totalAssignments || 0)
+  const total = Number(visibleTotal.value)
   const size = Number(pageSize.value || 10)
   return Math.max(1, Math.ceil(total / (size || 1)))
 })
@@ -678,7 +690,7 @@ const handleSubmit = async () => {
         (updateData as any).status = 'published'
       }
     }
-    const updated = await assignmentStore.updateAssignment(editingAssignmentId.value, updateData);
+    const updated = await trackAssignmentWrite(assignmentStore.updateAssignment(editingAssignmentId.value, updateData));
     if (!updated) return
     // 编辑时，如有新文件被选择，则上传
     if (assignmentUploader.value) {
@@ -688,7 +700,7 @@ const handleSubmit = async () => {
     }
     // 若选择立即发布且之前不是已发布，则调用发布接口
     if (assignmentType.value === 'normal' && publishMode.value === 'publish' && originalStatus.value !== 'published') {
-      try { await assignmentStore.publishAssignment(String(editingAssignmentId.value)) } catch {}
+      try { await trackAssignmentWrite(assignmentStore.publishAssignment(String(editingAssignmentId.value))) } catch {}
     }
     // 强制刷新列表以获取后端归一化后的时间
     try {
@@ -714,7 +726,7 @@ const handleSubmit = async () => {
       (createData as any).status = 'draft'
     }
     // 先创建作业，但不立即弹出成功提示，待附件上传完成后再关闭弹窗
-    const created = await assignmentStore.createAssignment(createData, { suppressNotify: true });
+    const created = await trackAssignmentWrite(assignmentStore.createAssignment(createData, { suppressNotify: true }));
     if (created) {
       const assignmentId = (created as any)?.id || (created as any)?.data?.id;
       if (assignmentId && assignmentUploader.value) {
@@ -727,7 +739,7 @@ const handleSubmit = async () => {
       }
       // 若选择立即发布，则在附件上传完成后发布
       if (assignmentId && assignmentType.value === 'normal' && publishMode.value === 'publish') {
-        try { await assignmentStore.publishAssignment(String(assignmentId)) } catch {}
+        try { await trackAssignmentWrite(assignmentStore.publishAssignment(String(assignmentId))) } catch {}
         // 发布后刷新列表，避免仍显示为草稿
         try {
           if (selectedCourseId.value) {
@@ -739,7 +751,7 @@ const handleSubmit = async () => {
       }
     }
   }
-  if (!assignmentStore.loading) {
+  if (!formBusy.value) {
     // 直接关闭，无弹窗
     closeModal();
   }
@@ -771,7 +783,7 @@ const handleDeleteAssignment = async (assignment: Assignment) => {
     message: (t('teacher.assignments.confirm.deleteAssignment') as string) || '确认删除该作业？'
   })
   if (!ok) return
-  await assignmentStore.deleteAssignment(assignment.id, String(assignment.courseId));
+  await trackAssignmentWrite(assignmentStore.deleteAssignment(assignment.id, String(assignment.courseId)));
 };
 
   const viewSubmissions = (assignment: Assignment) => {
@@ -779,12 +791,30 @@ const handleDeleteAssignment = async (assignment: Assignment) => {
     router.push(`/teacher/assignments/${assignment.id}/submissions`);
   };
 
+let listViewActive = true
+let listScope: AbortController | undefined
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+function cancelQueuedSearch() {
+  if (searchTimer !== undefined) clearTimeout(searchTimer)
+  searchTimer = undefined
+}
+onBeforeUnmount(() => {
+  listViewActive = false
+  listScope?.abort()
+  cancelQueuedSearch()
+})
 const handleCourseFilterChange = () => {
+  if (!listViewActive) return
+  cancelQueuedSearch()
+  listScope?.abort()
+  listScope = new AbortController()
+  preparingInitialList.value = false
+  noInitialCourses.value = false
   const base: Parameters<typeof assignmentApi.getAssignments>[0] = { page: currentPage.value, size: pageSize.value }
   if (selectedCourseId.value) base.courseId = selectedCourseId.value
   if (searchText.value) base.keyword = searchText.value
   if (statusFilter.value) base.status = statusFilter.value
-  assignmentStore.fetchAssignments(base)
+  assignmentStore.fetchAssignments(base, listScope.signal)
 };
 
 // 改选由下方 watch 重置页码后统一请求；重选当前项仍可刷新本页。
@@ -809,12 +839,17 @@ function goAiGrading() {
 onMounted(async () => {
   if (!authStore.user) {
     await authStore.fetchUser();
+    if (!listViewActive) return
   }
-  await courseStore.fetchCourses({ page: 1, size: 100 });
+  const courses = await courseStore.fetchCourses({ page: 1, size: 100 });
+  if (!listViewActive) return
+  // No initial assignment read follows a confirmed empty course list. Do not show another visit’s cached rows.
+  noInitialCourses.value = Array.isArray(courses) && courses.length === 0 && !listScope
   // 若带课程ID则确保 currentCourse 可用于面包屑
   const cid = route.params.id as string | undefined
   if (cid) {
     await courseStore.fetchCourseById(cid)
+    if (!listViewActive) return
   }
   // 读取查询参数：courseId 用于筛选，openCreate=1 用于自动弹出创建
   const qCourseId = (route.query.courseId as string | undefined) || undefined
@@ -826,9 +861,12 @@ onMounted(async () => {
       selectFilter('course', qCourseId || String(teacherCourses.value[0].id))
       // 填充 currentCourse 以便面包屑能立即显示课程名
       await courseStore.fetchCourseById(selectedCourseId.value!)
+      if (!listViewActive) return
     } else {
       handleCourseFilterChange()
     }
+  } else {
+    preparingInitialList.value = false
   }
   // 若要求自动创建作业
   if (qOpenCreate === '1') {
@@ -861,10 +899,11 @@ watch(assignmentType, (nv, ov) => {
   }
 })
 
-let searchTimer: any = null
 watch(searchText, () => {
+  // Invalidate the previous response now, not only when the debounce fires.
+  listScope?.abort()
   currentPage.value = 1
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => handleCourseFilterChange(), 300)
-})
+  cancelQueuedSearch()
+  searchTimer = setTimeout(handleCourseFilterChange, 300)
+}, { flush: 'sync' })
 </script>

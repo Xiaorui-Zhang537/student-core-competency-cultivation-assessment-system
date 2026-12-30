@@ -19,28 +19,40 @@ export const useAssignmentStore = defineStore('assignment', () => {
   let listVersion = 0;
 
   // Actions
-  const fetchAssignments = async (params: { courseId?: string; page?: number; size?: number; sort?: string } = {}) => {
+  const fetchAssignments = async (
+    params: Parameters<typeof assignmentApi.getAssignments>[0] = {},
+    listScope?: AbortSignal,
+  ) => {
+    if (listScope?.aborted) return;
     const version = ++listVersion;
     listPending.value = true;
     const apiCall = params.courseId 
       ? () => assignmentApi.getAssignmentsByCourse(params.courseId!, params)
       : () => assignmentApi.getAssignments(params);
 
+    const retire = () => { if (version === listVersion) listPending.value = false; };
+    listScope?.addEventListener('abort', retire, { once: true });
+    const accept = () => version === listVersion && !listScope?.aborted;
+    const read = () => apiCall().catch(error => {
+      if (!accept()) return null;
+      if (!listScope) throw error;
+      uiStore.showNotification({
+        type: 'error', title: i18n.global.t('app.notifications.error.title') as string,
+        message: error?.response?.data?.message || error?.message || '获取作业列表失败',
+      });
+      return null;
+    });
     try {
-      const response = await handleApiCall(
-        () => apiCall().catch(error => {
-          if (version === listVersion) throw error;
-          return null;
-        }),
-        uiStore,
-        '获取作业列表失败'
-      );
-      if (response && version === listVersion) {
+      // Scoped list reads have their own pending flag. A late response must not
+      // switch off global loading for a different page or operation.
+      const response = listScope ? await read() : await handleApiCall(read, uiStore, '获取作业列表失败');
+      if (response && accept()) {
         assignments.value = response.items;
         totalAssignments.value = response.total;
       }
     } finally {
-      if (version === listVersion) listPending.value = false;
+      listScope?.removeEventListener('abort', retire);
+      retire();
     }
   };
   
