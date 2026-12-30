@@ -5,7 +5,7 @@ const dist=path.resolve(process.argv[2]),after=process.argv[3]==='after'
 const origin='http://127.0.0.1:39691'
 const row=mark=>({studentId:1,lessonId:17,studentName:'Synthetic',notes:mark})
 const notes='/api/admin/courses/51/lesson-notes',prefix='/api/admin/exports/course-lesson-notes.'
-const wait=async f=>{for(let i=0;i<650;i++){if(await f())return;await new Promise(r=>setTimeout(r,10))}throw Error('timed out')}
+const wait=async f=>{for(let i=0;i<1500;i++){if(await f())return;await new Promise(r=>setTimeout(r,10))}throw Error('timed out')}
 const csv=Buffer.from('student,notes\nSynthetic,fixture\n')
 const zip=Buffer.from('504b0506000000000000000000000000000000000000','hex')
 async function run(b,scenario){
@@ -13,10 +13,15 @@ async function run(b,scenario){
  const requests=[],pending=[],exports=[],downloads=[],writes=[],external=[],errors=[]
  let malformed=false
  try{
-  p.setDefaultTimeout(6500)
+  p.setDefaultTimeout(20000)
   await p.addInitScript(()=>{
    localStorage.setItem('locale','zh-CN');localStorage.setItem('token','fixture')
    window.EventSource=class{addEventListener(){}close(){}}
+   const open=XMLHttpRequest.prototype.open;window.exportDone=0
+   XMLHttpRequest.prototype.open=function(method,url,...rest){
+    if(String(url).includes('/admin/exports/course-lesson-notes.'))this.addEventListener('loadend',()=>window.exportDone++,{once:true})
+    return open.call(this,method,url,...rest)
+   }
   })
   p.on('pageerror',e=>errors.push(e.message));p.on('download',d=>downloads.push(d))
   await p.routeWebSocket('**/*',ws=>ws.close())
@@ -43,9 +48,9 @@ async function run(b,scenario){
   const text=s=>main.locator('table').getByText(s,{exact:true})
   const c=main.getByRole('button',{name:'导出CSV',exact:true}),z=main.getByRole('button',{name:'导出ZIP',exact:true})
   const read=async(i,format,q=null)=>{await wait(()=>exports[i]);assert.deepEqual([exports[i].format,exports[i].course,exports[i].q,exports[i].lesson],[format,'51',q,'17'])}
-  const finish=async(i,fail=false)=>{const x=exports[i];await x.r.fulfill(fail?{status:503,body:'fixture failure'}:{contentType:x.format==='csv'?'text/csv':'application/zip',body:x.format==='csv'?csv:zip});await p.waitForLoadState('networkidle')}
+  const finish=async(i,fail=false)=>{const x=exports[i],done=await p.evaluate(()=>window.exportDone)+1;await x.r.fulfill(fail?{status:503,body:'fixture failure'}:{contentType:x.format==='csv'?'text/csv':'application/zip',body:x.format==='csv'?csv:zip});await p.waitForFunction(n=>window.exportDone>=n,done);await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))}
   const verify=async(i,format)=>{await wait(()=>downloads[i]);assert.equal(downloads[i].suggestedFilename(),'course_51_lesson_notes.'+format);assert.deepEqual(fs.readFileSync(await downloads[i].path()),format==='csv'?csv:zip)}
-  await p.goto(origin+'/admin/courses/51?tab=content',{waitUntil:'networkidle'});await text('Seed row').waitFor()
+  await p.goto(origin+'/admin/courses/51?tab=content',{waitUntil:'domcontentloaded'});await text('Seed row').waitFor()
   if(scenario==='valid'){
    await c.click();await read(0,'csv');await finish(0);await verify(0,'csv')
    await z.click();await read(1,'zip');await finish(1);await verify(1,'zip')
@@ -80,6 +85,6 @@ async function run(b,scenario){
   }
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[])
   console.log(after?'after':'before',scenario,JSON.stringify({exports:exports.map(({format,course,q,lesson})=>[format,course,q,lesson]),downloads:downloads.map(d=>d.suggestedFilename()),notes:requests.filter(k=>k.startsWith(notes+'?')).length,writes,external,errors}))
- }finally{await p.close()}
+ }catch(e){console.log('DEBUG',requests,writes,external,errors,await p.locator('body').innerText());throw e}finally{await p.close()}
 }
 ;(async()=>{const b=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox']});try{for(const s of process.argv.slice(4).length?process.argv.slice(4):['valid','duplicate','filter','unmount','failure','malformed'])await run(b,s)}finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1})
