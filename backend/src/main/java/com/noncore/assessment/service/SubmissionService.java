@@ -16,7 +16,6 @@ import java.util.Map;
  * @since 2024-12-28
  */
 public interface SubmissionService {
-    void requireAssignmentTeacher(Long assignmentId, Long teacherId);
     Map<String, Object> getOwnSubmissionGrade(Long submissionId, Long studentId);
 
 
@@ -52,7 +51,7 @@ public interface SubmissionService {
      * @param submissionId 提交ID
      * @return 提交详情
      */
-    Submission getSubmissionById(Long submissionId);
+    Submission getSubmissionById(Long submissionId, Long actorId, boolean admin);
 
     /**
      * 获取学生的某个作业提交
@@ -74,14 +73,14 @@ public interface SubmissionService {
     PageResult<Submission> getStudentSubmissions(Long studentId, Integer page, Integer size);
 
     /**
-     * 获取作业的所有提交
+     * 获取当前教师或管理员可见的正式提交
      *
      * @param assignmentId 作业ID
      * @param page 页码
      * @param size 每页大小
      * @return 分页结果
      */
-    PageResult<Submission> getAssignmentSubmissions(Long assignmentId, Integer page, Integer size);
+    PageResult<Submission> getAssignmentSubmissions(Long assignmentId, Integer page, Integer size, Long actorId, boolean admin);
 
     /**
      * 获取学生的成绩列表
@@ -99,7 +98,7 @@ public interface SubmissionService {
      * @param submissionId 提交ID
      * @return 成绩详情
      */
-    Map<String, Object> getSubmissionGrade(Long submissionId);
+    Map<String, Object> getSubmissionGrade(Long submissionId, Long actorId);
 
     /**
      * 更新提交状态
@@ -139,5 +138,5 @@ public interface SubmissionService {
      * @param submissionId 提交ID
      * @return ZIP字节数组
      */
-    byte[] exportSubmissionZip(Long submissionId);
+    byte[] exportSubmissionZip(Long submissionId, Long actorId, boolean admin);
 } 

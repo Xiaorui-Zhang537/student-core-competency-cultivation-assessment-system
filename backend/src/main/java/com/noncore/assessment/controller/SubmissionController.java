@@ -40,8 +40,7 @@ public class SubmissionController extends BaseController {
     @Operation(summary = "获取提交详情", description = "根据提交ID获取提交详情（教师/管理员可用）")
     @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
     public ResponseEntity<ApiResponse<Submission>> getSubmissionById(@PathVariable Long submissionId) {
-        Submission submission = submissionService.getSubmissionById(submissionId);
-        if (!hasRole("ADMIN")) submissionService.requireAssignmentTeacher(submission.getAssignmentId(), getCurrentUserId());
+        Submission submission = submissionService.getSubmissionById(submissionId, getCurrentUserId(), hasRole("ADMIN"));
         return ResponseEntity.ok(ApiResponse.success(submission));
     }
 
@@ -60,8 +59,8 @@ public class SubmissionController extends BaseController {
             @PathVariable Long assignmentId,
             @Parameter(description = "页码", example = "1") @RequestParam(defaultValue = "1") Integer page,
             @Parameter(description = "每页大小", example = "10") @RequestParam(defaultValue = "10") Integer size) {
-        if (!hasRole("ADMIN")) submissionService.requireAssignmentTeacher(assignmentId, getCurrentUserId());
-        PageResult<Submission> result = submissionService.getAssignmentSubmissions(assignmentId, page, size);
+        PageResult<Submission> result = submissionService.getAssignmentSubmissions(
+                assignmentId, page, size, getCurrentUserId(), hasRole("ADMIN"));
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 
@@ -155,9 +154,7 @@ public class SubmissionController extends BaseController {
         if (hasRole("STUDENT")) {
             grade = submissionService.getOwnSubmissionGrade(submissionId, getCurrentUserId());
         } else {
-            Submission submission = submissionService.getSubmissionById(submissionId);
-            submissionService.requireAssignmentTeacher(submission.getAssignmentId(), getCurrentUserId());
-            grade = submissionService.getSubmissionGrade(submissionId);
+            grade = submissionService.getSubmissionGrade(submissionId, getCurrentUserId());
         }
         // 行为记录：查看反馈（成绩详情）
         try {
@@ -185,11 +182,7 @@ public class SubmissionController extends BaseController {
     @Operation(summary = "导出提交", description = "导出指定提交为ZIP压缩包")
     @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
     public ResponseEntity<byte[]> exportSubmission(@PathVariable Long submissionId) {
-        if (!hasRole("ADMIN")) {
-            Submission submission = submissionService.getSubmissionById(submissionId);
-            submissionService.requireAssignmentTeacher(submission.getAssignmentId(), getCurrentUserId());
-        }
-        byte[] data = submissionService.exportSubmissionZip(submissionId);
+        byte[] data = submissionService.exportSubmissionZip(submissionId, getCurrentUserId(), hasRole("ADMIN"));
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
         headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"submission_" + submissionId + ".zip\"");
