@@ -1,0 +1,80 @@
+diff --git a/frontend/src/features/teacher/composables/useTeacherModalDock.ts b/frontend/src/features/teacher/composables/useTeacherModalDock.ts
+new file mode 100644
+index 0000000..c53c3ce
+--- /dev/null
++++ b/frontend/src/features/teacher/composables/useTeacherModalDock.ts
+@@ -0,0 +1,22 @@
++import { computed, inject, provide, shallowReactive, watch, type InjectionKey, type Ref } from 'vue'
++
++// Modal visibility is temporary; never change the teacher's own dock setting.
++const dockHolds: InjectionKey<Set<symbol>> = Symbol('teacher-modal-dock-holds')
++
++export function provideTeacherModalDock() {
++  const holds = shallowReactive(new Set<symbol>())
++  provide(dockHolds, holds)
++  return computed(() => holds.size > 0)
++}
++
++export function useTeacherModalDock(open: Readonly<Ref<boolean>>) {
++  const holds = inject(dockHolds, null)
++  if (!holds) return
++  const owner = Symbol('teacher-modal')
++  watch(open, (visible, _, onCleanup) => {
++    if (!visible) return
++    holds.add(owner)
++    // Vue runs this on close and when the route component is unmounted.
++    onCleanup(() => { holds.delete(owner) })
++  }, { immediate: true })
++}
+diff --git a/frontend/src/features/teacher/views/ManageCourseView.vue b/frontend/src/features/teacher/views/ManageCourseView.vue
+index d689869..c42e1d0 100644
+--- a/frontend/src/features/teacher/views/ManageCourseView.vue
++++ b/frontend/src/features/teacher/views/ManageCourseView.vue
+@@ -212,6 +212,7 @@
+ 
+ <script setup lang="ts">
+ import { ref, reactive, onMounted, onBeforeUnmount, computed } from 'vue';
++import { useTeacherModalDock } from '@/features/teacher/composables/useTeacherModalDock'
+ import { useCourseStore } from '@/stores/course';
+ import { useAuthStore } from '@/stores/auth';
+ import { useRouter, useRoute } from 'vue-router';
+@@ -254,6 +255,7 @@ const confirmDialog = useConfirmDialog({
+ const confirmOpen = computed(() => confirmDialog.open.value)
+ 
+ const showModal = ref(false);
++useTeacherModalDock(showModal)
+ const isEditing = ref(false);
+ const editingCourseId = ref<string | null>(null);
+ // 编辑态：记录打开编辑弹窗时的原始状态，用于判断是否需要调用发布接口、避免重复调用
+diff --git a/frontend/src/layouts/TeacherLayout.vue b/frontend/src/layouts/TeacherLayout.vue
+index caa20d0..ced8454 100644
+--- a/frontend/src/layouts/TeacherLayout.vue
++++ b/frontend/src/layouts/TeacherLayout.vue
+@@ -123,8 +123,9 @@
+       
+     </div>
+ 
+-    <!-- 底部 DockBar -->
++    <!-- 弹窗期间卸载可见的 Dock，防止隐藏状态下 resize 将其宽度测为零。 -->
+     <dock-bar
++      v-if="!modalHoldsDock || !isDockVisible"
+       :items="dockItems"
+       v-model="activeDock"
+       :bottom-offset="24"
+@@ -334,6 +335,7 @@ import LiquidLogo from '@/components/ui/LiquidLogo.vue'
+ import CursorTrailLayer from '@/components/ui/CursorTrailLayer.vue'
+ import BackgroundLayer from '@/components/ui/BackgroundLayer.vue'
+ import GlassTooltip from '@/components/ui/GlassTooltip.vue'
++import { provideTeacherModalDock } from '@/features/teacher/composables/useTeacherModalDock'
+ import { useLayoutCommon } from './useLayoutCommon'
+ import {
+   SunIcon, MoonIcon, PaintBrushIcon, PhotoIcon,
+@@ -343,6 +345,8 @@ import {
+   BellIcon, CursorArrowRaysIcon, EyeIcon, EyeSlashIcon,
+ } from '@heroicons/vue/24/outline'
+ 
++const modalHoldsDock = provideTeacherModalDock()
++
+ const {
+   uiStore, authStore, chat, t,
+   baseBgStyle, isDockVisible,
