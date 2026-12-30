@@ -680,12 +680,15 @@
                       </div>
                       <Button size="sm" variant="outline" @click="helpStore.fetchMyTickets()">
                         <ArrowPathIcon class="w-4 h-4 mr-2" />
-                        {{ t('shared.common.latest') || '最新' }}
+                        {{ helpStore.ticketListFailed ? t('common.retry') : (t('shared.common.latest') || '最新') }}
                       </Button>
                     </div>
                   </template>
 
-                  <div v-if="helpStore.tickets.length === 0" class="text-sm text-subtle">
+                  <p v-if="helpStore.ticketListFailed" role="alert" class="mb-3 text-sm text-error">
+                    {{ isZh ? '工单列表未能刷新，点「重试」可重新加载。' : 'Could not refresh your tickets. Select Retry to reload the list.' }}
+                  </p>
+                  <div v-if="!helpStore.ticketListFailed && helpStore.tickets.length === 0" class="text-sm text-subtle">
                     {{ t('shared.common.empty') || '暂无内容' }}
                   </div>
 
@@ -1641,7 +1644,7 @@ async function focusTicketFromRoute() {
 
   try {
     // The ticket list and the requested discussion are independent reads.
-    helpStore.fetchMyTickets().catch(() => {})
+    helpStore.fetchMyTickets()
     if (!(await openTicketDetail(rawTicketId))) return
     await nextTick()
     if (activeSection.value !== 'support' || !isCurrentTicket(rawTicketId)) return
@@ -1826,7 +1829,7 @@ onMounted(() => {
   // 初始加载热门文章
   helpStore.searchArticles(undefined, undefined, undefined, 'hot').catch(() => {})
   if (authStore.isAuthenticated && !Number(route.query.ticketId)) {
-    helpStore.fetchMyTickets().catch(() => {})
+    helpStore.fetchMyTickets()
   }
   // 恢复分区：优先 query.section，其次 hash
   try {

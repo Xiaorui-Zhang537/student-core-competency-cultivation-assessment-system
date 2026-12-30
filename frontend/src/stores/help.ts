@@ -12,6 +12,7 @@ export const useHelpStore = defineStore('help', {
     pendingVotes: new Set<number>(),
     tickets: [] as HelpTicket[],
     ticketListVersion: 0,
+    ticketListFailed: false,
     ticketDetail: null as HelpTicketDetail | null,
     ticketDetailVersion: 0,
     requestedTicketId: null as number | null,
@@ -68,9 +69,13 @@ export const useHelpStore = defineStore('help', {
       const version = ++this.ticketListVersion
       try {
         const tickets = await helpApi.myTickets()
-        if (version === this.ticketListVersion) this.tickets = tickets
-      } catch (error) {
-        if (version === this.ticketListVersion) throw error
+        if (version === this.ticketListVersion) {
+          this.tickets = tickets
+          this.ticketListFailed = false
+        }
+      } catch {
+        // A failed refresh must not undo an acknowledged create/reply or clear its row.
+        if (version === this.ticketListVersion) this.ticketListFailed = true
       }
     },
     invalidateTicketDetail(id: number | null = null) {
