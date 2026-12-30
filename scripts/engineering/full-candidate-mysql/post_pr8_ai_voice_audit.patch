@@ -1,0 +1,481 @@
+diff --git a/frontend/src/shared/views/AiVoiceAuditView.vue b/frontend/src/shared/views/AiVoiceAuditView.vue
+index e05b71e1..c64becd4 100644
+--- a/frontend/src/shared/views/AiVoiceAuditView.vue
++++ b/frontend/src/shared/views/AiVoiceAuditView.vue
+@@ -10,17 +10,7 @@
+         </page-header>
+       </div>
+ 
+-      <loading-overlay v-if="loading" class="mt-4" :text="String(t('common.loading') || '加载中…')" />
+-      <error-state
+-        v-else-if="error"
+-        class="mt-4"
+-        :title="String(t('common.error') || '加载失败')"
+-        :message="error"
+-        :retry-label="String(t('common.retry') || '重试')"
+-        @retry="reload"
+-      />
+-
+-      <div v-else class="max-w-6xl mx-auto space-y-4">
++      <div class="max-w-6xl mx-auto space-y-4">
+         <!-- 额度管理 -->
+         <section class="panel-v2 panel-v2-primary glass-thin glass-tint-primary rounded-2xl border border-gray-200/40 dark:border-gray-700/40 p-4 md:p-5 space-y-4" v-glass="{ strength: 'thin', interactive: false }">
+           <div class="flex items-start justify-between gap-3 flex-wrap">
+@@ -28,7 +18,7 @@
+               <div class="font-semibold text-gray-800 dark:text-gray-100">
+                 {{ t('admin.student360.quotaTitle') || 'AI额度管理' }}
+               </div>
+-              <div class="text-xs text-gray-500 dark:text-gray-400 mt-1">
++              <div v-if="quotaReady" class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                 {{ t('admin.student360.quotaDesc', { days: quotaBase.insightWindowDays, voiceBase: quotaBase.voiceChatWeekly }) || `支持按学生加额；语音训练基础额度为每周 ${quotaBase.voiceChatWeekly} 次。` }}
+               </div>
+             </div>
+@@ -36,17 +26,18 @@
+               <Button size="sm" variant="outline" :disabled="quotaLoading || quotaSaving" @click="reloadQuota">
+                 {{ t('admin.student360.quotaRefresh') || '刷新' }}
+               </Button>
+-              <Button size="sm" variant="primary" :disabled="quotaLoading || quotaSaving || !quotaDirty" @click="saveQuota">
++              <Button size="sm" variant="primary" :disabled="!quotaReady || quotaLoading || quotaSaving || !quotaDirty" @click="saveQuota">
+                 {{ quotaSaving ? (t('admin.student360.quotaSaving') || '保存中...') : (t('admin.student360.quotaSave') || '保存额度') }}
+               </Button>
+             </div>
+           </div>
+ 
+-          <div v-if="quotaError" class="text-xs text-red-500 dark:text-red-300 rounded-lg border border-red-200/60 dark:border-red-700/50 bg-red-50/70 dark:bg-red-950/20 px-3 py-2">
++          <loading-overlay v-if="quotaLoading && !quotaReady" :text="String(t('common.loading'))" />
++          <div v-if="quotaError" role="alert" class="text-xs text-red-500 dark:text-red-300 rounded-lg border border-red-200/60 dark:border-red-700/50 bg-red-50/70 dark:bg-red-950/20 px-3 py-2">
+             {{ quotaError }}
+           </div>
+ 
+-          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
++          <div v-if="quotaReady" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+             <div
+               v-for="item in quotaMetricCards"
+               :key="item.key"
+@@ -62,7 +53,7 @@
+             </div>
+           </div>
+ 
+-          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
++          <div v-if="quotaReady" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+             <div class="rounded-xl border border-gray-200/60 dark:border-gray-700/60 bg-white/40 dark:bg-white/5 p-3 space-y-2">
+               <div class="text-xs font-medium text-gray-700 dark:text-gray-200">{{ t('admin.student360.quotaAiChatBonus') || 'AI问答每周加额' }}</div>
+               <glass-input
+@@ -154,7 +145,10 @@
+               <div class="text-xs text-gray-500 dark:text-gray-400 shrink-0">{{ leftItems.length }}</div>
+             </div>
+ 
+-            <div class="flex-1 min-h-0 overflow-hidden">
++            <loading-overlay v-if="loading" :text="String(t('common.loading'))" />
++            <error-state v-else-if="error" :title="String(t('common.error'))" :message="error"
++              :retry-label="String(t('common.retry'))" @retry="!loading && reloadList()" />
++            <div v-else class="flex-1 min-h-0 overflow-hidden">
+               <div class="divide-y divide-gray-100 dark:divide-gray-700 rounded-lg border border-gray-100 dark:border-gray-700 overflow-hidden h-full overflow-y-auto">
+                 <Button
+                   v-for="x in leftItems"
+@@ -230,6 +224,9 @@
+ 
+           <!-- 对话/回合列表 -->
+           <div class="h-[60vh] overflow-y-auto p-4 space-y-4 bg-transparent">
++            <loading-overlay v-if="detailLoading" :text="String(t('common.loading'))" />
++            <error-state v-if="detailError" :title="String(t('common.error'))" :message="detailError"
++              :retry-label="String(t('common.retry'))" @retry="readDetails(detailPage === 0)" />
+             <!-- AI messages -->
+             <div v-if="tab==='ai'" class="space-y-4">
+               <template v-if="chatMessages.length">
+@@ -266,13 +263,13 @@
+                   </user-avatar>
+                 </div>
+ 
+-                <div v-if="aiMsgHasMore" class="pt-2 flex justify-center">
+-                  <Button size="sm" variant="outline" :disabled="aiMsgLoadingMore" @click="loadMoreAiMessages">
++                <div v-if="detailHasMore && !detailError" class="pt-2 flex justify-center">
++                  <Button size="sm" variant="outline" :disabled="detailLoading" @click="readDetails(false)">
+                     {{ t('common.loadMore') || '加载更多' }}
+                   </Button>
+                 </div>
+               </template>
+-              <empty-state v-else :title="String(t('admin.student360.selectConversation') || '请选择会话')" />
++              <empty-state v-else-if="!detailLoading && !detailError && !loading && !error" :title="String(t('admin.student360.selectConversation') || '请选择会话')" />
+             </div>
+ 
+             <!-- Voice turns -->
+@@ -324,13 +321,13 @@
+                   </div>
+                 </div>
+ 
+-                <div v-if="voiceTurnsHasMore" class="pt-2 flex justify-center">
+-                  <Button size="sm" variant="outline" :disabled="voiceTurnsLoadingMore" @click="loadMoreVoiceTurns">
++                <div v-if="detailHasMore && !detailError" class="pt-2 flex justify-center">
++                  <Button size="sm" variant="outline" :disabled="detailLoading" @click="readDetails(false)">
+                     {{ t('common.loadMore') || '加载更多' }}
+                   </Button>
+                 </div>
+               </template>
+-              <empty-state v-else :title="String(t('admin.student360.selectVoiceSession') || '请选择会话')" />
++              <empty-state v-else-if="!detailLoading && !detailError && !loading && !error" :title="String(t('admin.student360.selectVoiceSession') || '请选择会话')" />
+             </div>
+           </div>
+         </section>
+@@ -346,7 +343,7 @@
+  * - 按 userId 查看 AI 会话与消息
+  * - 按 userId 查看口语会话与回合（含音频播放/导出）
+  */
+-import { computed, onMounted, ref, watch } from 'vue'
++import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+ import { useRoute, useRouter } from 'vue-router'
+ import { useI18n } from 'vue-i18n'
+ import PageHeader from '@/components/ui/PageHeader.vue'
+@@ -411,8 +408,12 @@ const breadcrumbItems = computed(() => ([
+   { label: String(t('admin.sidebar.people') || '数据中心'), to: '/admin/people' },
+   { label: String(t('admin.student360.auditAiVoice') || 'AI/口语审计') },
+ ]))
+-const tab = ref<'ai' | 'voice'>((String((route.query as any)?.tab || 'ai') as any) || 'ai')
+-const q = ref(String((route.query as any)?.q || ''))
++type AuditTab = 'ai' | 'voice'
++const tab = computed<AuditTab>({
++  get: () => route.query.tab === 'voice' ? 'voice' : 'ai',
++  set: value => { void router.replace({ query: { ...route.query, tab: value } }) },
++})
++const q = ref(String(route.query.q || ''))
+ 
+ const loading = ref(false)
+ const error = ref<string | null>(null)
+@@ -544,17 +545,20 @@ const turns = ref<any[]>([])
+ 
+ const selectedLeftId = ref<string>('')
+ 
+-// pagination: ai messages
+-const aiMsgPage = ref(1)
+-const aiMsgSize = ref(50)
+-const aiMsgHasMore = ref(false)
+-const aiMsgLoadingMore = ref(false)
+-
+-// pagination: voice turns
+-const voiceTurnsPage = ref(1)
+-const voiceTurnsSize = ref(50)
+-const voiceTurnsHasMore = ref(false)
+-const voiceTurnsLoadingMore = ref(false)
++// The selected list item owns one detail pager, independently of student quota.
++const detailSize = 50
++const detailPage = ref(0)
++const detailHasMore = ref(false)
++const detailLoading = ref(false)
++const detailError = ref<string | null>(null)
++let mounted = true
++let quotaEpoch = 0
++let listEpoch = 0
++let detailEpoch = 0
++const quotaReady = computed(() => !!quotaOverview.value && String(quotaOverview.value.studentId) === userId.value)
++function sameUser(id: string) {
++  return mounted && !!id && route.name === 'AdminAiVoiceAudit' && userId.value === id
++}
+ 
+ const tabOptions = computed(() => ([
+   { label: String(t('admin.student360.aiChat') || 'AI问答'), value: 'ai' },
+@@ -660,7 +664,6 @@ async function copyText(text: string) {
+ }
+ 
+ function syncQuotaDraftFromOverview(next: AdminAiQuotaOverview | null) {
+-  if (!next) return
+   quotaDraft.value = {
+     aiChatBonusWeekly: toNonNegativeInt((next as any)?.bonus?.aiChatWeekly, 0),
+     doubaoChatBonusWeekly: toNonNegativeInt((next as any)?.bonus?.doubaoChatWeekly, 0),
+@@ -669,23 +672,44 @@ function syncQuotaDraftFromOverview(next: AdminAiQuotaOverview | null) {
+   }
+ }
+ 
++function acceptQuota(result: AdminAiQuotaOverview, student: string) {
++  const bonus = result?.bonus
++  const editable = [bonus?.aiChatWeekly, bonus?.doubaoChatWeekly, bonus?.insightWindow, bonus?.voiceChatWeekly]
++  if (String(result?.studentId) !== student || !editable.every(n => Number.isInteger(n) && n >= 0)) {
++    // Never turn an absent bonus into a zero in the next update payload.
++    quotaOverview.value = null
++    syncQuotaDraftFromOverview(null)
++    throw new Error(String(t('admin.student360.quotaLoadFailed')))
++  }
++  quotaOverview.value = result
++  syncQuotaDraftFromOverview(result)
++}
++
+ async function reloadQuota() {
+-  if (!userId.value) return
++  const student = userId.value
++  if (!sameUser(student) || quotaLoading.value || quotaSaving.value) return
++  const epoch = ++quotaEpoch
++  const current = () => epoch === quotaEpoch && sameUser(student)
+   quotaLoading.value = true
+   quotaError.value = null
+   try {
+-    const res = await adminApi.getAiQuota({ studentId: userId.value })
+-    quotaOverview.value = res || null
+-    syncQuotaDraftFromOverview(quotaOverview.value)
++    const res = await adminApi.getAiQuota({ studentId: student })
++    if (current()) acceptQuota(res, student)
+   } catch (e: any) {
++    if (!current()) return
++    quotaOverview.value = null
++    syncQuotaDraftFromOverview(null)
+     quotaError.value = e?.message || String(t('admin.student360.quotaLoadFailed') || '加载额度失败')
+   } finally {
+-    quotaLoading.value = false
++    if (current()) quotaLoading.value = false
+   }
+ }
+ 
+ async function saveQuota() {
+-  if (!userId.value || quotaSaving.value || quotaLoading.value) return
++  const student = userId.value
++  if (!sameUser(student) || !quotaReady.value || !quotaDirty.value || quotaSaving.value || quotaLoading.value) return
++  const epoch = ++quotaEpoch
++  const current = () => epoch === quotaEpoch && sameUser(student)
+   quotaSaving.value = true
+   quotaError.value = null
+   try {
+@@ -695,15 +719,16 @@ async function saveQuota() {
+       insightBonusWindow: quotaDraftNormalized.value.insightBonusWindow,
+       voiceChatBonusWeekly: quotaDraftNormalized.value.voiceChatBonusWeekly,
+     }
+-    const updated = await adminApi.updateAiQuota(userId.value, payload)
+-    quotaOverview.value = updated || null
+-    syncQuotaDraftFromOverview(quotaOverview.value)
++    const updated = await adminApi.updateAiQuota(student, payload)
++    if (!current()) return
++    acceptQuota(updated, student)
+     ui.showNotification({
+       type: 'success',
+       title: String(t('common.success') || '成功'),
+       message: String(t('admin.student360.quotaSaveSuccess') || '额度已更新'),
+     })
+   } catch (e: any) {
++    if (!current()) return
+     const msg = e?.message || String(t('admin.student360.quotaSaveFailed') || '更新额度失败')
+     quotaError.value = msg
+     ui.showNotification({
+@@ -712,7 +737,7 @@ async function saveQuota() {
+       message: msg,
+     })
+   } finally {
+-    quotaSaving.value = false
++    if (current()) quotaSaving.value = false
+   }
+ }
+ 
+@@ -720,12 +745,6 @@ function goBack() {
+   router.push('/admin/people')
+ }
+ 
+-async function reloadAiList() {
+-  const res: any = await adminApi.listAiConversations({ studentId: userId.value, q: q.value || undefined, page: 1, size: 50 })
+-  aiConversations.value = res?.items || []
+-  if (!selectedLeftId.value && aiConversations.value.length) selectedLeftId.value = String(aiConversations.value[0].id)
+-}
+-
+ function deriveHasMore(res: any, loadedCount: number, page: number, size: number): boolean {
+   const totalPages = Number(res?.totalPages ?? res?.data?.totalPages ?? 0)
+   if (totalPages > 0) return page < totalPages
+@@ -735,97 +754,76 @@ function deriveHasMore(res: any, loadedCount: number, page: number, size: number
+   return loadedCount >= size
+ }
+ 
+-async function reloadAiMessages(reset = true) {
+-  if (!selectedLeftId.value) { messages.value = []; return }
+-  const nextPage = reset ? 1 : (aiMsgPage.value + 1)
+-  const res: any = await adminApi.listAiMessages(selectedLeftId.value, { studentId: userId.value, page: nextPage, size: aiMsgSize.value })
+-  const items = (res?.items || res?.data?.items || []) as any[]
+-  if (reset) messages.value = items
+-  else messages.value = [...(messages.value || []), ...items]
+-  aiMsgPage.value = nextPage
+-  aiMsgHasMore.value = deriveHasMore(res, items.length, aiMsgPage.value, aiMsgSize.value)
+-}
+-
+-async function reloadVoiceList() {
+-  const res: any = await adminApi.listVoiceSessions({ studentId: userId.value, q: q.value || undefined, page: 1, size: 50 })
+-  voiceSessions.value = res?.items || res || []
+-  if (!selectedLeftId.value && voiceSessions.value.length) selectedLeftId.value = String(voiceSessions.value[0].id)
+-}
+-
+-async function reloadVoiceTurns(reset = true) {
+-  if (!selectedLeftId.value) { turns.value = []; return }
+-  const nextPage = reset ? 1 : (voiceTurnsPage.value + 1)
+-  const res: any = await adminApi.listVoiceTurns(selectedLeftId.value, { studentId: userId.value, page: nextPage, size: voiceTurnsSize.value })
+-  const items = (res?.items || res?.data?.items || res || []) as any[]
+-  if (reset) turns.value = items
+-  else turns.value = [...(turns.value || []), ...items]
+-  voiceTurnsPage.value = nextPage
+-  voiceTurnsHasMore.value = deriveHasMore(res, Array.isArray(items) ? items.length : 0, voiceTurnsPage.value, voiceTurnsSize.value)
++function resetDetails(id = '') {
++  ++detailEpoch
++  selectedLeftId.value = id
++  messages.value = []
++  turns.value = []
++  detailPage.value = 0
++  detailHasMore.value = false
++  detailLoading.value = false
++  detailError.value = null
+ }
+ 
+-async function reload() {
+-  if (!userId.value) return
+-  loading.value = true
++async function reloadList() {
++  const epoch = ++listEpoch, student = userId.value, mode = tab.value
++  const current = () => epoch === listEpoch && sameUser(student) && tab.value === mode
++  resetDetails()
++  aiConversations.value = []
++  voiceSessions.value = []
+   error.value = null
++  loading.value = !!student
++  if (!current()) return
+   try {
+-    await reloadQuota()
+-    selectedLeftId.value = ''
+-    messages.value = []
+-    turns.value = []
+-    aiMsgPage.value = 1
+-    aiMsgHasMore.value = false
+-    voiceTurnsPage.value = 1
+-    voiceTurnsHasMore.value = false
+-    if (tab.value === 'ai') {
+-      await reloadAiList()
+-      await reloadAiMessages(true)
+-    } else {
+-      await reloadVoiceList()
+-      await reloadVoiceTurns(true)
+-    }
++    const params = { studentId: student, q: q.value || undefined, page: 1, size: 50 }
++    const res: any = mode === 'ai' ? await adminApi.listAiConversations(params) : await adminApi.listVoiceSessions(params)
++    if (!current()) return
++    const rows = mode === 'ai' ? aiConversations : voiceSessions
++    rows.value = res?.items || (mode === 'voice' && Array.isArray(res) ? res : [])
++    if (rows.value.length) void selectLeft(String(rows.value[0].id))
+   } catch (e: any) {
+-    error.value = e?.message || String(t('common.error') || '加载失败')
++    if (current()) error.value = e?.message || String(t('common.error') || '加载失败')
+   } finally {
+-    loading.value = false
++    if (current()) loading.value = false
+   }
+ }
+ 
+ async function selectLeft(id: string) {
+-  selectedLeftId.value = id
+-  if (tab.value === 'ai') {
+-    aiMsgPage.value = 1
+-    aiMsgHasMore.value = false
+-    await reloadAiMessages(true)
+-  } else {
+-    voiceTurnsPage.value = 1
+-    voiceTurnsHasMore.value = false
+-    await reloadVoiceTurns(true)
+-  }
+-}
+-
+-async function loadMoreAiMessages() {
+-  if (aiMsgLoadingMore.value || !aiMsgHasMore.value) return
+-  aiMsgLoadingMore.value = true
+-  try {
+-    await reloadAiMessages(false)
+-  } finally {
+-    aiMsgLoadingMore.value = false
+-  }
++  if (!id || (selectedLeftId.value === id && detailLoading.value)) return
++  resetDetails(id)
++  await readDetails(true)
+ }
+ 
+-async function loadMoreVoiceTurns() {
+-  if (voiceTurnsLoadingMore.value || !voiceTurnsHasMore.value) return
+-  voiceTurnsLoadingMore.value = true
++async function readDetails(first: boolean) {
++  const epoch = detailEpoch, student = userId.value, id = selectedLeftId.value, mode = tab.value
++  const current = () => epoch === detailEpoch && sameUser(student) && tab.value === mode && selectedLeftId.value === id
++  if (!id || !current() || detailLoading.value || (!first && !detailHasMore.value)) return
++  const page = first ? 1 : detailPage.value + 1
++  detailLoading.value = true
++  detailError.value = null
+   try {
+-    await reloadVoiceTurns(false)
++    const params = { studentId: student, page, size: detailSize }
++    const res: any = mode === 'ai' ? await adminApi.listAiMessages(id, params) : await adminApi.listVoiceTurns(id, params)
++    if (!current()) return
++    const items = res?.items || res?.data?.items || (mode === 'voice' && Array.isArray(res) ? res : [])
++    const records = mode === 'ai' ? messages : turns
++    records.value = first ? items : [...records.value, ...items]
++    detailPage.value = page
++    detailHasMore.value = deriveHasMore(res, items.length, page, detailSize)
++  } catch (e: any) {
++    if (current()) detailError.value = e?.message || String(t('common.error') || '加载失败')
+   } finally {
+-    voiceTurnsLoadingMore.value = false
++    if (current()) detailLoading.value = false
+   }
+ }
+ 
+ async function exportVoiceAudioZip() {
++  const student = userId.value, epoch = detailEpoch
++  const current = () => sameUser(student) && tab.value === 'voice' && epoch === detailEpoch
++  if (!current()) return
+   try {
+     const { default: JSZip } = await import('jszip')
++    if (!current()) return
+     const zip = new JSZip()
+     const toCompactTime = (v?: string) => {
+       if (!v) return 'unknown_time'
+@@ -866,6 +864,7 @@ async function exportVoiceAudioZip() {
+     }).slice(0, 50)
+ 
+     for (const e of limited) {
++      if (!current()) return
+       try {
+         let name = e.filename
+         try {
+@@ -881,6 +880,7 @@ async function exportVoiceAudioZip() {
+             if (ext) name = `${name}${ext}`
+           }
+         } catch {}
++        if (!current()) return
+         name = safeName(name)
+         const url = fileDownloadUrl(e.fid)
+         const res = await fetch(url, {
+@@ -891,8 +891,9 @@ async function exportVoiceAudioZip() {
+         zip.file(`audio/${name}`, blob)
+       } catch {}
+     }
++    if (!current()) return
+     const out = await zip.generateAsync({ type: 'blob' })
+-    downloadBlobAsFile(out, `voice_audit_${userId.value}.zip`)
++    if (current()) downloadBlobAsFile(out, `voice_audit_${student}.zip`)
+   } catch { /* ignore */ }
+ }
+ 
+@@ -968,16 +969,24 @@ function exportVoiceTranscript() {
+   } catch { /* ignore */ }
+ }
+ 
+-watch(tab, async (v) => {
+-  router.replace({ query: { ...route.query, tab: v } })
+-  await reload()
++watch(userId, () => {
++  ++quotaEpoch
++  quotaLoading.value = quotaSaving.value = false
++  quotaOverview.value = null
++  quotaError.value = null
++  syncQuotaDraftFromOverview(null)
++  void reloadQuota()
++}, { immediate: true })
++watch([userId, tab], () => { void reloadList() }, { immediate: true })
++watch(q, value => {
++  if (String(route.query.q || '') !== value) void router.replace({ query: { ...route.query, q: value || undefined } })
+ })
+-watch(q, () => router.replace({ query: { ...route.query, q: q.value || undefined } }))
++watch(() => route.query.q, value => { q.value = String(value || '') })
+ 
+ onMounted(() => {
+   try { installCodeCopyHandler() } catch {}
+-  reload()
+ })
++onBeforeUnmount(() => { mounted = false })
+ </script>
+ 
+ <style scoped lang="postcss">

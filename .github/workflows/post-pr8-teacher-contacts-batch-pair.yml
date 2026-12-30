@@ -1,0 +1,121 @@
+name: Post-PR8 teacher contacts bounded batch native pair
+# Exact dependency identity cache only.
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-teacher-contacts-batch-pair.yml'
+      - 'scripts/engineering/full-candidate-mysql/post_pr8_teacher_contacts_batch*.py'
+      - 'scripts/engineering/full-candidate-mysql/post_pr8_teacher_contacts_batch.patch'
+permissions:
+  contents: read
+jobs:
+  teacher-contacts-batch-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble the pinned teacher contacts bounded batch on the exact product baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-teacher-contacts-batch-pair"
+          mkdir -p "$root/git"
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" \
+            a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5 ffce5af22f1422e205ca1027818a445e82e51c8a \
+            7d1660b415b2976c82f7867214f047fdb4d59980
+          python3 -B scripts/engineering/full-candidate-mysql/post_pr8_teacher_contacts_batch_sources.py --git "$root/git" --out "$root"
+      # Same strict source/runner/JDK/Maven dependency identity as the verified
+      # historical evidence cache, not a partial restore or a build artifact cache.
+      - name: Identify exact Maven dependency inputs
+        id: maven_inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          cd "$RUNNER_TEMP/post-pr8-teacher-contacts-batch-pair"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          grep -Eq '^JAVA_VERSION="17([.]|")' "$JAVA_HOME/release"
+          key=$(bash "$kit/maven-cache-key.sh")
+          [[ "$key" =~ ^stucore-road-maven-v2-[0-9a-f]{64}-exact$ ]]
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Restore exact verified Maven dependencies
+        id: maven_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}
+      - name: Build baseline and candidate with locked Maven dependencies
+        shell: bash
+        env:
+          MAVEN_EXACT_HIT: ${{ steps.maven_cache.outputs.cache-hit == 'true' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-contacts-batch-pair"
+          repo="$RUNNER_TEMP/stucore-maven-repo"
+          if [[ "$MAVEN_EXACT_HIT" != true && -e "$repo" ]]; then
+            mv "$repo" "$RUNNER_TEMP/stucore-unused-maven-cache"
+          fi
+          mkdir -p "$repo"
+          offline=()
+          if [[ "$MAVEN_EXACT_HIT" == true ]]; then offline=(-o); fi
+          for v in old app; do
+            mvn "${offline[@]}" -B -ntp "-Dmaven.repo.local=$repo" -f "$root/$v/backend/pom.xml" clean verify
+            jar="$root/$v/backend/target/student-assessment-system-1.0.5.jar"
+            test -f "$jar"
+            sha256sum "$jar" | cut -d ' ' -f1 > "$root/$v.sha256"
+          done
+      - name: Confirm the targeted candidate regression test actually ran, alongside the complete suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-contacts-batch-pair"
+          python3 - "$root" <<'PYREPORT'
+          import pathlib, sys
+          import xml.etree.ElementTree as E
+          root = pathlib.Path(sys.argv[1])
+          ns = "com.noncore.assessment.mapper."
+          added = {(ns+"TeacherContactsBatchTest", "batchesOnlyOwnedCoursesWithoutChangingContactGroups")}
+          all_cases = []
+          for v in ("old", "app"):
+              reports = sorted((root/v/"backend/target/surefire-reports").glob("TEST-*.xml"))
+              assert reports, v
+              cases = set()
+              for f in reports:
+                  result = E.parse(f).getroot()
+                  assert all(int(result.attrib[k]) == 0 for k in ("errors", "failures", "skipped")), (v, f)
+                  cases.update((n.get("classname"), n.get("name")) for n in result.iter("testcase"))
+              all_cases.append(cases)
+              print(f"PASS {v}: {len(cases)} distinct Java cases across {len(reports)} suite reports")
+          assert not all_cases[0] & added and all_cases[1] == all_cases[0] | added, "Unexpected suite membership"
+          PYREPORT
+      - name: Exercise normal teacher contact groups and query counts with native MySQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-contacts-batch-pair"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          python3 -B -u scripts/engineering/full-candidate-mysql/post_pr8_teacher_contacts_batch.py \
+            --root "$root" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
+      # Cache only dependencies after the entire isolated native job is green.
+      - name: Save verified exact Maven dependency cache on a miss
+        if: success() && steps.maven_cache.outcome == 'success' && steps.maven_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}
