@@ -35,6 +35,9 @@ public interface CourseMapper {
      */
     Course selectCourseById(@Param("id") Long id);
 
+    /** 更新前仅取原标题及需要保留的数据；不能用作课程详情。 */
+    Course selectCourseEditBaseline(@Param("id") Long id);
+
     CourseRosterHeader selectCourseRosterHeader(@Param("id") Long id);
 
     /**
