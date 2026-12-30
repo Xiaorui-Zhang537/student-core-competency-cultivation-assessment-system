@@ -51,6 +51,8 @@ public interface LessonProgressMapper {
     LessonProgress selectByStudentAndLesson(@Param("studentId") Long studentId, 
                                            @Param("lessonId") Long lessonId);
 
+    String selectLessonNotes(@Param("studentId") Long studentId, @Param("lessonId") Long lessonId);
+
     /**
      * 根据学生和课程查询进度列表
      */

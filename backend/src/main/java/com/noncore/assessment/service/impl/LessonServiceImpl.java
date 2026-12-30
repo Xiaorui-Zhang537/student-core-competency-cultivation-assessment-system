@@ -369,11 +369,7 @@ public class LessonServiceImpl implements LessonService {
     @Override
     public String getLessonNotes(Long studentId, Long lessonId) {
         logger.info("获取章节笔记，学生ID: {}, 章节ID: {}", studentId, lessonId);
-        LessonProgress progress = lessonProgressMapper.selectByStudentAndLesson(studentId, lessonId);
-        if (progress == null) {
-            return "";
-        }
-        return progress.getNotes() == null ? "" : progress.getNotes();
+        return Objects.requireNonNullElse(lessonProgressMapper.selectLessonNotes(studentId, lessonId), "");
     }
 
     @Override

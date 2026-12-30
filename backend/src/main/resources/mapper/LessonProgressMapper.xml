@@ -107,6 +107,11 @@
         WHERE student_id = #{studentId} AND lesson_id = #{lessonId}
     </select>
 
+    <select id="selectLessonNotes" resultType="string">
+        SELECT notes FROM lesson_progress
+        WHERE student_id = #{studentId} AND lesson_id = #{lessonId}
+    </select>
+
     <!-- 根据学生和课程查询进度列表 -->
     <select id="selectByStudentAndCourse" resultMap="LessonProgressResultMap">
         SELECT <include refid="Base_Column_List"/>
