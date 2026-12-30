@@ -91,7 +91,7 @@ jobs:
           cd "$kit/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
           export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
-          test "$(git hash-object "$kit/post_pr8_cursor_lazy.cjs")" = 01f5954efe18a00c2a55e411ce049099f7d0c78a
+          test "$(git hash-object "$kit/post_pr8_cursor_lazy.cjs")" = 83f7e5f32065b942bf4038baf05dd67b4fdeaffc
           timeout --kill-after=5s 300s node "$kit/post_pr8_cursor_lazy.cjs" "$root/old/frontend/dist" before "$root/cursor-measurement.json"
           timeout --kill-after=5s 300s node "$kit/post_pr8_cursor_lazy.cjs" "$root/app/frontend/dist" after "$root/cursor-measurement.json"
           timeout --kill-after=5s 300s node "$kit/fluid-cursor-lifetime.cjs" "$root/app/frontend/dist" after

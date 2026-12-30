@@ -65,7 +65,7 @@ async function run(browser,rapid=false){
     await choose('fluid')
     if(after)await Promise.race([held.promise,new Promise((_,reject)=>{const t=setTimeout(()=>reject(Error('fluid not requested')),10000);t.unref()})])
     await choose('off');await none();release.resolve();await p.waitForLoadState('networkidle');await frames();await none()
-    await choose('smooth');await p.locator(selectors.smooth).waitFor();await choose('off');await frames();await none()
+    await choose('smooth');await p.locator(selectors.smooth).waitFor({state:'attached'});await p.mouse.move(151,136);await p.waitForFunction(()=>document.documentElement.classList.contains('cursor-none')&&document.querySelector('.smooth-cursor-wrap')?.style.transform.includes('translate3d'));await choose('off');await frames();await none()
     if(after)assert.deepEqual(loads,['fluid','smooth'])
   }
   assert.deepEqual(faults,[]);assert.deepEqual(foreign,[]);assert.deepEqual(writes,[])
