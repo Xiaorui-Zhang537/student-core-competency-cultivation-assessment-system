@@ -382,11 +382,31 @@
 
     <!-- 名单沿用 countAnalyticsCourseStudents 的口径。成绩按原始百分比分档，空百分比仍归 F。 -->
     <select id="selectClassGradeSnapshot" resultType="map" useCache="false" flushCache="true">
-        SELECT totals.*,
-               (SELECT COUNT(*) FROM users u JOIN enrollments e ON u.id = e.student_id
-                WHERE e.course_id = c.id AND u.deleted = false
-                  AND e.status IN ('active', 'completed')) AS rosterSize
+        WITH roster AS (
+            SELECT DISTINCT e.student_id
+            FROM enrollments e JOIN users u ON u.id = e.student_id AND u.deleted = false
+            WHERE e.course_id = #{courseId} AND e.status IN ('active', 'completed')
+        ), submissions_in_window AS (
+            SELECT COUNT(CASE WHEN b.event_type = 'assignment_submit' THEN 1 END) AS firstSubmissions,
+                   COUNT(CASE WHEN b.event_type = 'assignment_resubmit' THEN 1 END) AS resubmissions
+            FROM behavior_events b JOIN roster r ON r.student_id = b.student_id
+            JOIN assignments a ON a.id = b.related_id AND a.course_id = b.course_id
+            WHERE b.course_id = #{courseId} AND b.related_type = 'assignment'
+              AND b.event_type IN ('assignment_submit', 'assignment_resubmit')
+              AND b.occurred_at >= #{eventSince} AND b.occurred_at &lt;= #{until}
+              AND a.deleted = false AND (#{admin} = true OR a.teacher_id = #{actorId})
+        )
+        SELECT totals.*, (SELECT COUNT(*) FROM roster) AS rosterSize,
+               (SELECT COUNT(DISTINCT lp.lesson_id)
+                FROM lesson_progress lp JOIN roster r ON r.student_id = lp.student_id
+                JOIN lessons l ON l.id = lp.lesson_id AND l.course_id = lp.course_id
+                WHERE lp.course_id = #{courseId} AND l.deleted = false
+                  AND lp.watch_time > 0 AND (lp.status IS NULL OR lp.status != 'deleted')
+                  AND lp.last_studied_at >= #{watchSince} AND lp.last_studied_at &lt;= #{until}) AS lessonsViewed,
+               activity.firstSubmissions, activity.resubmissions
         FROM courses c
+        JOIN users viewer ON viewer.id = #{actorId} AND viewer.deleted = false AND viewer.status = 'active'
+        CROSS JOIN submissions_in_window activity
         CROSS JOIN (
             SELECT COUNT(*) AS totalGrades, COALESCE(AVG(g.score), 0) AS averageScore,
                    COALESCE(MAX(g.score), 0) AS highestScore, COALESCE(MIN(g.score), 0) AS lowestScore,
@@ -400,8 +420,9 @@
             FROM grades g JOIN assignments a ON a.id = g.assignment_id
             WHERE a.course_id = #{courseId} AND g.status = 'published' AND g.deleted = false
         ) totals
-        WHERE c.id = #{courseId} AND c.deleted = false AND #{actorId} > 0
-          AND (#{admin} = true OR c.teacher_id = #{actorId})
+        WHERE c.id = #{courseId} AND c.deleted = false AND viewer.id > 0
+          AND ((#{admin} = true AND LOWER(viewer.role) = 'admin')
+            OR (#{admin} = false AND LOWER(viewer.role) = 'teacher' AND c.teacher_id = viewer.id))
     </select>
 
     <!-- 获取课程成绩分布 -->

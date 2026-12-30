@@ -189,7 +189,17 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
         
-        var snapshot = gradeMapper.selectClassGradeSnapshot(courseId, teacherId, isAdmin);
+        int days = switch (timeRange == null ? "" : timeRange.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "week", "last_7_days", "7d" -> 7;
+            case "last_90_days", "90d" -> 90;
+            default -> 30;
+        };
+        // 观看按滚动窗口，交稿按含今天的自然日。起止时刻来自同一次取时。
+        LocalDateTime until = LocalDateTime.now();
+        LocalDateTime watchSince = until.minusDays(days);
+        LocalDateTime eventSince = until.toLocalDate().minusDays(days - 1L).atStartOfDay();
+        var snapshot = gradeMapper.selectClassGradeSnapshot(courseId, teacherId, isAdmin,
+                watchSince, eventSince, until);
         if (snapshot == null) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         int totalStudents = Math.toIntExact(((Number) snapshot.get("rosterSize")).longValue());
         Map<String, Object> gradeStats = new LinkedHashMap<>();
@@ -206,7 +216,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
                     .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
             gradeDistribution.add(Map.of("gradeLevel", level, "count", count, "percentage", percentage));
         }
-        Map<String, Object> activityStats = generateActivityStats(courseId, timeRange);
+        Map<String, Object> activityStats = classActivityStats(snapshot, watchSince, eventSince, until);
         
         return ClassPerformanceResponse.builder()
             .course(course)
@@ -644,12 +654,25 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         return data;
     }
 
-    private Map<String, Object> generateActivityStats(Long courseId, String timeRange) {
-        Map<String, Object> stats = new HashMap<>();
-        stats.put("loginCount", 156);
-        stats.put("lessonsViewed", 89);
-        stats.put("assignmentsSubmitted", 45);
-        stats.put("averageSessionTime", 25); // minutes
+    private static Map<String, Object> classActivityStats(Map<String, Object> snapshot,
+                                                          LocalDateTime watchSince,
+                                                          LocalDateTime eventSince,
+                                                          LocalDateTime until) {
+        long first = ((Number) snapshot.get("firstSubmissions")).longValue();
+        long repeat = ((Number) snapshot.get("resubmissions")).longValue();
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("lessonsViewed", snapshot.get("lessonsViewed"));
+        stats.put("watchSince", watchSince.toString());
+        stats.put("assignmentsSubmitted", first + repeat);
+        stats.put("firstSubmissions", first);
+        stats.put("resubmissions", repeat);
+        stats.put("submissionSource", "recordedSubmissionEvents");
+        stats.put("submissionSince", eventSince.toLocalDate().toString());
+        stats.put("until", until.toString());
+        // 登录和会话缺少课程级记录。显式列出不可用项，兼容省略 null 的序列化设置。
+        stats.put("loginCount", null);
+        stats.put("averageSessionTime", null);
+        stats.put("unavailableMetrics", List.of("loginCount", "averageSessionTime"));
         return stats;
     }
 
