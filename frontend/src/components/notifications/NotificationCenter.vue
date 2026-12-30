@@ -215,6 +215,7 @@ import { useNotificationsStore } from '@/stores/notifications'
 import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useNotificationOpenIntent } from './useNotificationOpenIntent'
 import {
   BellIcon,
   BellSlashIcon,
@@ -240,6 +241,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
 const notificationsStore = useNotificationsStore()
 const { t, locale } = useI18n()
 const router = useRouter()
+const openIntent = useNotificationOpenIntent()
 const {
   notifications,
   listError: error,
@@ -316,14 +318,11 @@ const handlePageSizeChange = async (s: number) => {
 }
 
 const openDetail = async (id: string) => {
-  const sourcePath = router.currentRoute.value.fullPath
   const found = notifications.value.find(n => n.id === id)
-  if (found && !found.isRead) {
-    const result = await notificationsStore.markAsRead(id)
-    if (result === 'inactive' || router.currentRoute.value.fullPath !== sourcePath) return
-    // 回执失败不应拦住阅读正文，也不能把未读行变为已读。
-    if (result === 'refused') uiToast('error', t('notifications.notify.errorTitle'), t('notifications.notify.markReadError'))
-  }
+  const result = await openIntent.prepare(id, !!found && !found.isRead)
+  if (result === 'inactive') return
+  // 回执失败不应拦住阅读正文，也不能把未读行变为已读。
+  if (result === 'refused') uiToast('error', t('notifications.notify.errorTitle'), t('notifications.notify.markReadError'))
 
   const path = window.location.pathname
   const prefix = path.startsWith('/admin')
