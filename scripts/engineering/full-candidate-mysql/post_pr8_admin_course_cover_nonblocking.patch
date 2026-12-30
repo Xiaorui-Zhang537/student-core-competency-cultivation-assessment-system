@@ -1,0 +1,86 @@
+diff --git a/frontend/src/features/admin/views/CourseDetailView.vue b/frontend/src/features/admin/views/CourseDetailView.vue
+index 4718e3d2..d9b88bc5 100644
+--- a/frontend/src/features/admin/views/CourseDetailView.vue
++++ b/frontend/src/features/admin/views/CourseDetailView.vue
+@@ -90,7 +90,7 @@
+                   <img :src="coverSrc" class="w-full h-full object-cover" :alt="String(courseTitle)" @error="clearCoverSrc()" />
+                 </div>
+                 <div v-else class="w-full h-36 flex items-center justify-center text-xs text-subtle">
+-                  {{ t('admin.courses.noCover') || '无封面' }}
++                  {{ coverLoading ? t('common.loading') : (t('admin.courses.noCover') || '无封面') }}
+                 </div>
+               </div>
+               <div class="mt-3 grid grid-cols-2 gap-2">
+@@ -355,20 +355,27 @@ function statusVariant(v: any) {
+ }
+ 
+ let disposed = false
++let courseReadVersion = 0
+ 
+ async function reloadCourse() {
++  if (disposed || (courseLoading.value && courseReadVersion > 0)) return
++  const version = ++courseReadVersion
++  const isCurrent = () => !disposed && version === courseReadVersion
++  clearCoverSrc()
++  coverLoading.value = false
+   courseLoading.value = true
+   courseError.value = null
+   try {
+     const res: any = await adminApi.getCourse(courseId)
+-    if (disposed) return
++    if (!isCurrent()) return
+     course.value = res?.course || res
+     activeEnrollments.value = Number(res?.activeEnrollments ?? null)
+-    await loadCover()
++    // 封面是非关键资源：课程资料和页签无需等待图片请求完成。
++    void loadCover(version)
+   } catch (e: any) {
+-    courseError.value = e?.message || 'Failed to load'
++    if (isCurrent()) courseError.value = e?.message || 'Failed to load'
+   } finally {
+-    courseLoading.value = false
++    if (isCurrent()) courseLoading.value = false
+   }
+ }
+ 
+@@ -382,6 +389,7 @@ async function onExportCourseZip() {
+ }
+ 
+ const coverSrc = ref('')
++const coverLoading = ref(false)
+ let coverObjectUrl: string | null = null
+ 
+ function isHttpUrl(v?: string) {
+@@ -396,7 +404,9 @@ function clearCoverSrc() {
+   coverSrc.value = ''
+ }
+ 
+-async function loadCover() {
++async function loadCover(version: number) {
++  const isCurrent = () => !disposed && version === courseReadVersion
++  if (!isCurrent()) return
+   const v: any = (course.value as any)?.coverImage
+   if (!v) {
+     clearCoverSrc()
+@@ -407,16 +417,19 @@ async function loadCover() {
+     coverSrc.value = String(v)
+     return
+   }
++  coverLoading.value = true
+   try {
+     const blob: any = await apiClient.get(`/files/${encodeURIComponent(String(v))}/preview`, { responseType: 'blob' })
+-    if (disposed) return
++    if (!isCurrent()) return
+     clearCoverSrc()
+     coverObjectUrl = URL.createObjectURL(blob)
+     coverSrc.value = coverObjectUrl
+   } catch {
+-    if (disposed) return
++    if (!isCurrent()) return
+     clearCoverSrc()
+     coverSrc.value = `${String(baseURL || '/api').replace(/\/+$/, '')}/files/${encodeURIComponent(String(v))}/preview`
++  } finally {
++    if (isCurrent()) coverLoading.value = false
+   }
+ }
+ 
