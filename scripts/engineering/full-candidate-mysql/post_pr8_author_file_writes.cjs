@@ -25,6 +25,7 @@ async function run(browser,kind){
    if(k==='/api/users/profile')return r.fulfill(ok({id:23,role:'STUDENT',username:'Owner'}))
    if(k===list){++listReads;return r.fulfill(ok({items:[post(7),post(8)],total:2}))}
    if(k===list+'/8')return r.fulfill(ok(post(8)))
+   if(k==='/api/files/related'&&kind.startsWith('leave-')&&u.searchParams.get('relatedId')==='8')return r.fulfill(ok([]))
    if(k==='/api/files/related'){ids.push(Number(u.searchParams.get('relatedId')));held.push(r);return}
    return r.fulfill(ok(k.endsWith('/stats')?{}:k.endsWith('/comments')?{items:[],total:0}:k.includes('unread-count')?0:[]))
   })

@@ -97,7 +97,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
           follow="$kit/post_pr8_author_file_writes.cjs"
-          test "$(git hash-object "$follow")" = 7c3525703de1d35e843c4f292b13a931c8c4f7f2
+          test "$(git hash-object "$follow")" = 605cad16d08adedf78ff5e9d1d6668bc3f03d9e7
           timeout --kill-after=5s 360s node "$follow" "$root/old/frontend/dist" before
           timeout --kill-after=5s 360s node "$follow" "$root/app/frontend/dist" after
           test "$(git hash-object "$kit/post-create-recovery.cjs")" = 43978547f2d76fe75e32170c24306795194ecc20
