@@ -34,6 +34,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // The entry and lazily loaded features both use this Vite runtime.
+          if (id === '\0vite/preload-helper.js') return 'preload-helper'
           if (id.includes('node_modules/vue') || id.includes('node_modules/@vue') || id.includes('node_modules/vue-router') || id.includes('node_modules/pinia') || id.includes('node_modules/vue-i18n')) return 'vendor-vue'
           if (id.includes('node_modules/@heroicons')) return 'vendor-icons'
           if (id.includes('node_modules/zrender')) return 'vendor-echarts-zrender'
