@@ -31,6 +31,8 @@ public interface HelpMapper {
 
     HelpArticle getArticleBySlug(@Param("slug") String slug);
 
+    Long selectExistingArticleId(@Param("id") Long id);
+
     HelpArticle getArticleById(@Param("id") Long id);
 
     long countCategoryById(@Param("id") Long id);

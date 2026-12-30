@@ -92,10 +92,7 @@ public class HelpServiceImpl implements HelpService {
 
     @Override
     public HelpArticle updateArticleForAdmin(Long articleId, HelpArticleUpsertRequest request) {
-        HelpArticle current = helpMapper.getArticleById(articleId);
-        if (current == null) {
-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
-        }
+        requireExistingArticle(articleId);
         HelpArticle update = buildArticlePayload(articleId, request);
         update.setId(articleId);
         helpMapper.updateArticleAdmin(update);
@@ -104,10 +101,7 @@ public class HelpServiceImpl implements HelpService {
 
     @Override
     public void deleteArticleForAdmin(Long articleId) {
-        HelpArticle current = helpMapper.getArticleById(articleId);
-        if (current == null) {
-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
-        }
+        requireExistingArticle(articleId);
         helpMapper.deleteArticleById(articleId);
     }
 
@@ -117,10 +111,7 @@ public class HelpServiceImpl implements HelpService {
         if (feedback == null || feedback.getArticleId() == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
         }
-        HelpArticle current = helpMapper.getArticleById(feedback.getArticleId());
-        if (current == null) {
-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
-        }
+        requireExistingArticle(feedback.getArticleId());
         helpMapper.insertArticleFeedback(feedback);
         if (feedback.getHelpful() != null) {
             helpMapper.incrementArticleVoteTotals(feedback.getArticleId(), feedback.getHelpful());
@@ -321,6 +312,12 @@ public class HelpServiceImpl implements HelpService {
                     ticket.getId()
             );
         } catch (Exception ignore) {
+        }
+    }
+
+    private void requireExistingArticle(Long articleId) {
+        if (helpMapper.selectExistingArticleId(articleId) == null) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
         }
     }
 

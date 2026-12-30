@@ -133,6 +133,10 @@
     FROM help_article WHERE slug = #{slug} AND published = 1
   </select>
 
+  <select id="selectExistingArticleId" resultType="java.lang.Long">
+    SELECT id FROM help_article WHERE id = #{id}
+  </select>
+
   <select id="getArticleById" resultMap="HelpArticleMap">
     SELECT id, category_id, title, slug, content_md, content_html, tags, views, up_votes, down_votes, published, created_at, updated_at
     FROM help_article WHERE id = #{id}

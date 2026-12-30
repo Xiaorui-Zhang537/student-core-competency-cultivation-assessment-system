@@ -1,5 +1,6 @@
 package com.noncore.assessment.service;
 
+import com.noncore.assessment.dto.request.HelpArticleUpsertRequest;
 import com.noncore.assessment.entity.HelpArticleFeedback;
 import com.noncore.assessment.exception.BusinessException;
 import org.junit.jupiter.api.AfterEach;
@@ -86,5 +87,35 @@ class HelpArticleFeedbackTest {
         missing.setArticleId(99L);
         assertThrows(BusinessException.class, () -> help.submitArticleFeedback(missing));
         assertTrue(comments().isEmpty());
+    }
+
+    @Test
+    void adminCanEditThenDeleteAnUnpublishedArticleWithoutChangingReturnedContent() {
+        db.execute("CREATE TABLE help_category (id BIGINT PRIMARY KEY)");
+        db.update("INSERT INTO help_category VALUES (3)");
+        db.update("UPDATE help_article SET category_id=3, published=false, content_md=?, content_html=? WHERE id=7",
+                "m".repeat(32768), "h".repeat(32768));
+        var request = new HelpArticleUpsertRequest();
+        request.setCategoryId(3L);
+        request.setTitle(" Updated guide ");
+        request.setSlug("weekly-guide");
+        request.setPublished(false);
+        request.setContentMd(" Full markdown ");
+        request.setContentHtml("<p>Full HTML</p>");
+        var result = help.updateArticleForAdmin(7L, request);
+        assertAll(
+                () -> assertEquals(7L, result.getId()),
+                () -> assertEquals("Updated guide", result.getTitle()),
+                () -> assertEquals("weekly-guide", result.getSlug()),
+                () -> assertEquals(false, result.getPublished()),
+                () -> assertEquals("Full markdown", result.getContentMd()),
+                () -> assertEquals("<p>Full HTML</p>", result.getContentHtml()),
+                () -> assertEquals(0, result.getUpVotes()));
+        help.deleteArticleForAdmin(7L);
+        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM help_article", Integer.class));
+        assertThrows(BusinessException.class, () -> help.deleteArticleForAdmin(7L));
+        // Check article existence before validating the body, as before.
+        assertEquals("帮助文章不存在", assertThrows(BusinessException.class,
+                () -> help.updateArticleForAdmin(7L, null)).getMessage());
     }
 }
