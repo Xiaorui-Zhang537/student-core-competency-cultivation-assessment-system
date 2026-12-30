@@ -46,9 +46,10 @@
       </filter-bar>
 
       <!-- Course List -->
-      <div v-if="courseStore.loading" class="text-center py-12">
+      <div v-if="listState === 'loading'" class="text-center py-12">
         <p>{{ t('teacher.courses.loading') }}</p>
       </div>
+      <ErrorState v-else-if="listState === 'error'" :title="t('teacher.dashboard.errors.courses')" :retry-label="t('common.retry')" @retry="fetchTeacherCourses" />
       <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-4">
         <card
           v-for="course in displayedCourses"
@@ -97,7 +98,7 @@
           </div>
         </card>
       </div>
-      <card v-if="!courseStore.loading && courseStore.courses.length === 0" class="text-center py-12" tint="info">
+      <card v-if="listState === 'ready' && courseRows.length === 0" class="text-center py-12" tint="info">
         <h3 class="text-lg font-medium">{{ t('teacher.courses.empty.title') }}</h3>
         <p class="text-gray-500 mb-4">{{ t('teacher.courses.empty.description') }}</p>
         <Button variant="primary" @click="openCreateModal">
@@ -187,7 +188,7 @@
         </form>
         <template #footer>
           <Button type="button" variant="secondary" @click="closeModal">{{ t('teacher.courses.modal.cancel') }}</Button>
-          <Button type="submit" form="courseForm" :disabled="courseStore.loading" variant="primary">
+          <Button type="submit" form="courseForm" :disabled="courseBusy" variant="primary">
             {{ isEditing ? t('teacher.courses.actions.save') : t('teacher.courses.actions.create') }}
           </Button>
         </template>
@@ -223,6 +224,7 @@ import { PlusIcon, XMarkIcon } from '@heroicons/vue/24/outline'
 // @ts-ignore - vue-i18n runtime is available at build time; type may be resolved via shim
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
+import ErrorState from '@/components/ui/ErrorState.vue'
 import GlassInput from '@/components/ui/inputs/GlassInput.vue'
 import GlassSearchInput from '@/components/ui/inputs/GlassSearchInput.vue'
 import GlassTextarea from '@/components/ui/inputs/GlassTextarea.vue'
@@ -587,7 +589,7 @@ const handleSubmit = async () => {
     }
   }
   
-  if (!courseStore.loading) {
+  if (!courseBusy.value) {
     closeModal();
     fetchTeacherCourses();
   }
@@ -630,24 +632,54 @@ const handleDeleteCourse = async (id: string) => {
   deletingIds.value.delete(id)
 };
 
-const fetchTeacherCourses = () => {
+// 本页只展示这次筛选取得的结果；其他页面仍可独立使用课程缓存。
+const courseRows = ref<Course[]>([]);
+const listState = ref<'loading' | 'ready' | 'error'>('loading');
+const courseBusy = computed(() => courseStore.loading || listState.value === 'loading');
+let listRevision = 0;
+let listActive = true;
+
+const fetchTeacherCourses = async () => {
+    if (!listActive || route.name !== 'TeacherCourseManagement') return;
+    delayedFetch.cancel();
     const teacherId = authStore.user?.id;
-    if (!teacherId) return;
-    courseStore.fetchCourses({
+    if (!teacherId) {
+      courseRows.value = [];
+      listState.value = 'ready';
+      return;
+    }
+    const revision = ++listRevision;
+    const isCurrent = () => listActive && revision === listRevision &&
+      route.name === 'TeacherCourseManagement' && authStore.user?.id === teacherId;
+    listState.value = 'loading';
+    const items = await courseStore.fetchCourses({
       page: 1,
       size: 10,
       query: filters.query,
       status: filters.status,
       teacherId: String(teacherId),
       // 前端难度排序仅用于展示顺序（本地排序），不传给后端
-    });
+    }, isCurrent);
+    if (!isCurrent()) return;
+    if (!Array.isArray(items)) { listState.value = 'error'; return; }
+    courseRows.value = items;
+    listState.value = 'ready';
 };
 
-const applyFilters = debounce(fetchTeacherCourses, 300);
+const delayedFetch = debounce(fetchTeacherCourses, 300);
+const applyFilters = () => {
+  ++listRevision; // 输入变更即时作废旧请求，不等防抖计时结束。
+  listState.value = 'loading';
+  delayedFetch();
+};
+onBeforeUnmount(() => {
+  listActive = false;
+  delayedFetch.cancel();
+});
 
 // 展示用排序（按难度）
 const displayedCourses = computed(() => {
-  const list = Array.isArray(courseStore.courses) ? courseStore.courses : []
+  const list = courseRows.value
   if (difficultyOrder.value === 'none' || list.length < 2) return [...list]
   const rank = (d?: string) => {
     const v = String(d || '').toLowerCase()
@@ -674,6 +706,7 @@ onMounted(async () => {
     if (!authStore.user) {
         await authStore.fetchUser();
     }
+    if (!listActive || route.name !== 'TeacherCourseManagement') return;
     fetchTeacherCourses();
     // 支持通过路由参数触发创建弹窗：?create=1 / ?action=create
     try {

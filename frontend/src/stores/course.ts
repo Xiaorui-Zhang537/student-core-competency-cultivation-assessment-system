@@ -29,12 +29,16 @@ export const useCourseStore = defineStore('course', {
       return response;
     },
 
-    async fetchCourses(params: { page?: number; size?: number; query?: string; status?: string; teacherId?: string; }) {
+    async fetchCourses(params: { page?: number; size?: number; query?: string; status?: string; teacherId?: string; }, isCurrent?: () => boolean) {
         this.loading = true;
         const uiStore = useUIStore();
-        const response = await handleApiCall(() => courseApi.getCourses(params), uiStore, '获取课程列表失败');
+        const response = await handleApiCall(() => courseApi.getCourses(params).catch(error => {
+            // 离开页面或切换筛选后，旧查询不再弹出错误；其他调用方沿用原行为。
+            if (isCurrent && !isCurrent()) return null;
+            throw error;
+        }), uiStore, '获取课程列表失败');
         const data = response ? unwrap<PaginatedResponse<Course>>(response) : null;
-        if (data) {
+        if (data && (!isCurrent || (isCurrent() && Array.isArray(data.items)))) {
             this.courses = data.items;
             this.pagination = {
                 page: data.page,
