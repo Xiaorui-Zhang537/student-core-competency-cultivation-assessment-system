@@ -428,7 +428,8 @@ public class SubmissionServiceImpl implements SubmissionService {
         Grade gradeEntity = null;
         try {
             if (submission.getStudentId() != null && submission.getAssignmentId() != null) {
-                gradeEntity = gradeMapper.selectByStudentAndAssignment(submission.getStudentId(), submission.getAssignmentId());
+                gradeEntity = gradeMapper.selectSubmissionExportGrade(submission.getStudentId(),
+                        submission.getAssignmentId(), submissionId, submission.getSubmissionCount());
             }
         } catch (Exception e) {
             logger.warn("获取成绩实体失败，继续导出提交内容。submissionId={}", submissionId, e);

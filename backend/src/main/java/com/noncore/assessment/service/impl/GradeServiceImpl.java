@@ -193,7 +193,7 @@ public class GradeServiceImpl implements GradeService {
     @Override
     public Grade getStudentAssignmentGrade(Long studentId, Long assignmentId) {
         logger.info("获取学生作业成绩，学生ID: {}, 作业ID: {}", studentId, assignmentId);
-        return gradeMapper.selectByStudentAndAssignment(studentId, assignmentId);
+        return gradeMapper.selectCurrentAssignmentGrade(studentId, assignmentId);
     }
 
     @Override

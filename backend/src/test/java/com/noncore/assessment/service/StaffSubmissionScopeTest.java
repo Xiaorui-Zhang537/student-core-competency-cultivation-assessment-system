@@ -6,6 +6,8 @@ import com.noncore.assessment.entity.Submission;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
+import com.noncore.assessment.mapper.AbilityReportMapper;
+import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.mapper.SubmissionMapper;
 import com.noncore.assessment.service.impl.SubmissionServiceImpl;
 import org.apache.ibatis.executor.statement.StatementHandler;
@@ -27,7 +29,9 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
+import java.io.ByteArrayInputStream;
 import java.lang.reflect.Proxy;
+import java.util.zip.ZipInputStream;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Properties;
@@ -65,6 +69,7 @@ class StaffSubmissionScopeTest {
     private final DriverManagerDataSource db = new DriverManagerDataSource();
     private final JdbcTemplate jdbc = new JdbcTemplate(db);
     private SubmissionController controller;
+    private GradeMapper grades;
     private final boolean mysql = System.getenv("SCOPE_TEST_PORT") != null;
 
     @BeforeEach
@@ -89,7 +94,10 @@ class StaffSubmissionScopeTest {
                 + "submitted_at TIMESTAMP NULL,is_late BOOLEAN,created_at TIMESTAMP NULL,updated_at TIMESTAMP NULL)");
         jdbc.execute("CREATE TABLE grades(id BIGINT,assignment_id BIGINT,student_id BIGINT,submission_id BIGINT,"
                 + "status VARCHAR(20),resubmit_until TIMESTAMP NULL,score INT,max_score INT,percentage INT,"
-                + "grade_level VARCHAR(8),feedback VARCHAR(80),updated_at TIMESTAMP NULL)");
+                + "grade_level VARCHAR(8),feedback VARCHAR(80),updated_at TIMESTAMP NULL,"
+                + "reviewed_submission_count INT,deleted BOOLEAN,grader_id BIGINT,strengths VARCHAR(80),"
+                + "improvements VARCHAR(80),allow_resubmit BOOLEAN,rubric_json VARCHAR(100),regrade_reason VARCHAR(80),"
+                + "created_at TIMESTAMP NULL,published_at TIMESTAMP NULL)");
         jdbc.execute("INSERT INTO courses VALUES(7,9,false,'course')");
         jdbc.execute("INSERT INTO assignments VALUES(1,9,7,false,'task'),(2,9,7,false,'empty')");
         jdbc.execute("INSERT INTO users(id,role,status) VALUES(9,'teacher','active'),(10,'teacher','active'),(11,'admin','active')");
@@ -108,17 +116,30 @@ class StaffSubmissionScopeTest {
         jdbc.execute("INSERT INTO enrollments VALUES(7,101,'completed')");
         var factory = new SqlSessionFactoryBean();
         factory.setDataSource(db);
-        factory.setMapperLocations(new ClassPathResource("mapper/SubmissionMapper.xml"));
+        factory.setMapperLocations(new ClassPathResource("mapper/GradeMapper.xml"),
+                new ClassPathResource("mapper/SubmissionMapper.xml"));
         var paging = new PageInterceptor();
         var settings = new Properties();
         settings.setProperty("helperDialect", "mysql");
         paging.setProperties(settings);
         factory.setPlugins(probe, paging);
-        var mapper = new SqlSessionTemplate(factory.getObject()).getMapper(SubmissionMapper.class);
+        var template = new SqlSessionTemplate(factory.getObject());
+        var mapper = template.getMapper(SubmissionMapper.class);
+        grades = template.getMapper(GradeMapper.class);
+        var files = (FileStorageService) Proxy.newProxyInstance(FileStorageService.class.getClassLoader(),
+                new Class<?>[]{FileStorageService.class}, (proxy, method, args) -> {
+                    if (!"getRelatedFiles".equals(method.getName())) throw new AssertionError(method.getName());
+                    return List.of();
+                });
+        var reports = (AbilityReportMapper) Proxy.newProxyInstance(AbilityReportMapper.class.getClassLoader(),
+                new Class<?>[]{AbilityReportMapper.class}, (proxy, method, args) -> {
+                    if (!"selectLatestReportByContext".equals(method.getName())) throw new AssertionError(method.getName());
+                    return null;
+                });
         context.register(Config.class);
         context.registerBean(DataSourceTransactionManager.class, () -> new DataSourceTransactionManager(db));
         context.registerBean(SubmissionService.class, () ->
-                new SubmissionServiceImpl(mapper, null, null, null, null, null, null));
+                new SubmissionServiceImpl(mapper, null, files, grades, reports, null, null));
         context.registerBean(SubmissionController.class, () ->
                 new SubmissionController(context.getBean(SubmissionService.class), null, users));
         context.refresh();
@@ -140,8 +161,45 @@ class StaffSubmissionScopeTest {
         assertEquals(ErrorCode.PERMISSION_DENIED.getCode(), assertThrows(BusinessException.class, action).getCode());
     }
 
+    private String exportedGrade() throws Exception {
+        byte[] bytes = controller.exportSubmission(3L).getBody();
+        String grade = null;
+        String submission = null;
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            for (var file = zip.getNextEntry(); file != null; file = zip.getNextEntry()) {
+                String text = new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                if ("grade_result.txt".equals(file.getName())) grade = text;
+                if ("submission.txt".equals(file.getName())) submission = text;
+            }
+        }
+        assertNotNull(submission);
+        assertTrue(submission.contains("fixture"));
+        return grade;
+    }
+
+    private void checkRevision() throws Exception {
+        jdbc.update("INSERT INTO grades(id,assignment_id,student_id,submission_id,status,score,reviewed_submission_count,deleted,published_at)"
+                + " VALUES(30,1,103,3,'published',75,1,false,NOW())");
+        assertEquals(75, controller.getSubmissionGrade(3L).getBody().getData().get("score"));
+        assertTrue(exportedGrade().contains("分数：75"));
+        login(103, "STUDENT");
+        assertEquals(75, controller.getSubmissionGrade(3L).getBody().getData().get("score"));
+        assertEquals(75, controller.getMyGrades(1, 10).getBody().getData().getItems().get(0).get("score"));
+        jdbc.update("UPDATE submissions SET submission_count=2 WHERE id=3");
+        assertNull(controller.getSubmissionGrade(3L).getBody().getData().get("score"));
+        assertNull(controller.getMyGrades(1, 10).getBody().getData().getItems().get(0).get("score"));
+        login(9, "TEACHER");
+        jdbc.update("UPDATE submissions SET status='submitted',submission_count=2 WHERE id=3");
+        assertNull(controller.getSubmissionGrade(3L).getBody().getData().get("score"));
+        assertNull(exportedGrade());
+        jdbc.update("UPDATE grades SET status='draft',score=90,reviewed_submission_count=2 WHERE id=30");
+        assertEquals(90, controller.getSubmissionGrade(3L).getBody().getData().get("score"));
+        assertNull(grades.selectSubmissionExportGrade(103L, 1L, 3L, 1));
+        assertTrue(exportedGrade().contains("分数：90"));
+    }
+
     @Test
-    void scopedPagesAndDirectReads() {
+    void scopedPagesAndDirectReads() throws Exception {
         login(101, "STUDENT");
         assertThrows(AccessDeniedException.class, () -> controller.getAssignmentSubmissions(1L, 1, 2));
         login(9, "TEACHER");
@@ -153,7 +211,7 @@ class StaffSubmissionScopeTest {
         var second = controller.getAssignmentSubmissions(1L, 2, 2).getBody().getData();
         assertEquals(List.of(2L, 1L), second.getItems().stream().map(Submission::getId).toList());
         assertEquals(0L, controller.getAssignmentSubmissions(2L, 1, 2).getBody().getData().getTotal());
-        assertNotNull(controller.getSubmissionGrade(3L).getBody().getData());
+        checkRevision();
         for (long id : List.of(5L, 6L, 7L, 8L, 9L)) {
             denied(() -> controller.getSubmissionById(id));
             denied(() -> controller.getSubmissionGrade(id));
