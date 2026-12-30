@@ -1,0 +1,68 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java
+index 11e4224d67a3cbf054529714733ef51b729df5b6..48a7940242185623656abaeeffac9e991c997afa 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java
+@@ -26,6 +26,8 @@ public interface LessonMapper {
+      */
+     Lesson selectLessonById(Long id);
+ 
++    Long selectActiveLessonId(@Param("id") Long id);
++
+     Lesson selectIdentityForRating(@Param("id") Long id);
+ 
+     Long selectCourseIdForProgress(@Param("id") Long id);
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+index 8ffc418273ffd34616c948674ddfddc5f56b4171..acd99baa63f4be4eddcd7c6ae9c0b0df2a5adcfc 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+@@ -96,8 +96,7 @@ public class LessonServiceImpl implements LessonService {
+     @Override
+     public Lesson updateLesson(Long lessonId, Lesson lesson) {
+         logger.info("更新章节信息，ID: {}", lessonId);
+-        Lesson existingLesson = lessonMapper.selectLessonById(lessonId);
+-        if (existingLesson == null) {
++        if (lessonMapper.selectActiveLessonId(lessonId) == null) {
+             throw new BusinessException(ErrorCode.LESSON_NOT_FOUND);
+         }
+         // 字段互补：若仅提供其中一项，自动同步到另一项
+@@ -118,8 +117,7 @@ public class LessonServiceImpl implements LessonService {
+     @Override
+     public void deleteLesson(Long lessonId) {
+         logger.info("删除章节，ID: {}", lessonId);
+-        Lesson lesson = lessonMapper.selectLessonById(lessonId);
+-        if (lesson == null) {
++        if (lessonMapper.selectActiveLessonId(lessonId) == null) {
+             throw new BusinessException(ErrorCode.LESSON_NOT_FOUND);
+         }
+         // 先清理 lesson_materials 关联，避免残留引用
+diff --git a/backend/src/main/resources/mapper/LessonMapper.xml b/backend/src/main/resources/mapper/LessonMapper.xml
+index 1ac31853a541557306e7d9f138ffac190a07fef1..895bd9528b4aefb6dcf39ec1535a6a81b36d9460 100644
+--- a/backend/src/main/resources/mapper/LessonMapper.xml
++++ b/backend/src/main/resources/mapper/LessonMapper.xml
+@@ -41,6 +41,10 @@
+         WHERE id = #{id} AND deleted = false
+     </select>
+ 
++    <select id="selectActiveLessonId" resultType="java.lang.Long">
++        SELECT id FROM lessons WHERE id = #{id} AND deleted = false
++    </select>
++
+     <!-- 即使课程为空，也须与课时不存在区分。 -->
+     <select id="selectIdentityForRating" resultMap="LessonResultMap">
+         SELECT id, course_id FROM lessons WHERE id = #{id} AND deleted = false
+diff --git a/backend/src/test/java/com/noncore/assessment/mapper/LessonFeedbackIdentityTest.java b/backend/src/test/java/com/noncore/assessment/mapper/LessonFeedbackIdentityTest.java
+index f2b6801d5ee4b54edc0a2b5e3fa0612a506ad63b..ed17adb1c18b7c3fa4b8a107c77a1a0a451e52bf 100644
+--- a/backend/src/test/java/com/noncore/assessment/mapper/LessonFeedbackIdentityTest.java
++++ b/backend/src/test/java/com/noncore/assessment/mapper/LessonFeedbackIdentityTest.java
+@@ -33,6 +33,11 @@ class LessonFeedbackIdentityTest {
+             assertNull(unlinked.getCourseId());
+             assertNull(mapper.selectIdentityForRating(3L));
+             assertNull(mapper.selectIdentityForRating(4L));
++
++            assertEquals(Long.valueOf(1L), mapper.selectActiveLessonId(1L));
++            assertEquals(Long.valueOf(2L), mapper.selectActiveLessonId(2L));
++            assertNull(mapper.selectActiveLessonId(3L));
++            assertNull(mapper.selectActiveLessonId(4L));
+         } finally {
+             db.shutdown();
+         }
