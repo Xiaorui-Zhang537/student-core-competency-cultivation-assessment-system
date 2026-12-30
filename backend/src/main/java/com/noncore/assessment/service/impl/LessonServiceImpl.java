@@ -427,8 +427,7 @@ public class LessonServiceImpl implements LessonService {
         logger.info("替换节次资料，lessonId={}, files={}", lessonId, fileIds);
         // 简单安全校验：文件必须存在
         if (fileIds != null && !fileIds.isEmpty()) {
-            java.util.List<com.noncore.assessment.entity.FileRecord> records = fileRecordMapper.selectByIds(fileIds);
-            if (records.size() != fileIds.size()) {
+            if (fileRecordMapper.selectExistingIds(fileIds).size() != fileIds.size()) {
                 throw new BusinessException(ErrorCode.INVALID_PARAMETER, "存在无效的文件ID");
             }
         }
