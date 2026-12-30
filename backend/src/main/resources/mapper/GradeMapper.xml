@@ -380,6 +380,30 @@
           AND g.deleted = false
     </select>
 
+    <!-- 名单沿用 countAnalyticsCourseStudents 的口径。成绩按原始百分比分档，空百分比仍归 F。 -->
+    <select id="selectClassGradeSnapshot" resultType="map" useCache="false" flushCache="true">
+        SELECT totals.*,
+               (SELECT COUNT(*) FROM users u JOIN enrollments e ON u.id = e.student_id
+                WHERE e.course_id = c.id AND u.deleted = false
+                  AND e.status IN ('active', 'completed')) AS rosterSize
+        FROM courses c
+        CROSS JOIN (
+            SELECT COUNT(*) AS totalGrades, COALESCE(AVG(g.score), 0) AS averageScore,
+                   COALESCE(MAX(g.score), 0) AS highestScore, COALESCE(MIN(g.score), 0) AS lowestScore,
+                   COUNT(DISTINCT g.student_id) AS totalStudents,
+                   COUNT(DISTINCT g.assignment_id) AS totalAssignments,
+                   COUNT(CASE WHEN g.percentage >= 90 THEN 1 END) AS countA,
+                   COUNT(CASE WHEN g.percentage >= 80 AND g.percentage &lt; 90 THEN 1 END) AS countB,
+                   COUNT(CASE WHEN g.percentage >= 70 AND g.percentage &lt; 80 THEN 1 END) AS countC,
+                   COUNT(CASE WHEN g.percentage >= 60 AND g.percentage &lt; 70 THEN 1 END) AS countD,
+                   COUNT(CASE WHEN g.percentage &lt; 60 OR g.percentage IS NULL THEN 1 END) AS countF
+            FROM grades g JOIN assignments a ON a.id = g.assignment_id
+            WHERE a.course_id = #{courseId} AND g.status = 'published' AND g.deleted = false
+        ) totals
+        WHERE c.id = #{courseId} AND c.deleted = false AND #{actorId} > 0
+          AND (#{admin} = true OR c.teacher_id = #{actorId})
+    </select>
+
     <!-- 获取课程成绩分布 -->
     <select id="getCourseGradeDistribution" resultType="map">
         SELECT
