@@ -228,24 +228,24 @@ public class CommunityServiceImpl implements CommunityService {
         try {
             Long commenterId = comment.getAuthorId();
             Long postId = comment.getPostId();
-            Post post = postMapper.selectById(postId);
+            var post = postMapper.selectCommentNotificationTarget(postId);
             if (post != null) {
                 // 1) 通知帖子作者（如果评论者不是作者本人）
-                if (post.getAuthorId() != null && !post.getAuthorId().equals(commenterId)) {
+                if (post.authorId() != null && !post.authorId().equals(commenterId)) {
                     String snippet = comment.getContent() != null && comment.getContent().length() > 30
                             ? comment.getContent().substring(0, 30) + "..."
                             : (comment.getContent() != null ? comment.getContent() : "");
-                    notificationService.sendNotification(post.getAuthorId(), commenterId,
+                    notificationService.sendNotification(post.authorId(), commenterId,
                         "帖子被评论", "你的帖子收到了新评论：" + snippet,
                         "post", "general", "normal", "post", postId);
                 }
                 // 2) 如果是回复评论，通知父评论作者（如果不是同一人且不是帖子作者）
                 if (comment.getParentId() != null) {
-                    PostComment parent = postCommentMapper.selectById(comment.getParentId());
-                    if (parent != null && parent.getAuthorId() != null
-                            && !parent.getAuthorId().equals(commenterId)
-                            && !parent.getAuthorId().equals(post.getAuthorId())) {
-                        notificationService.sendNotification(parent.getAuthorId(), commenterId,
+                    Long parentAuthorId = postCommentMapper.selectReplyNotificationAuthor(comment.getParentId());
+                    if (parentAuthorId != null
+                            && !parentAuthorId.equals(commenterId)
+                            && !parentAuthorId.equals(post.authorId())) {
+                        notificationService.sendNotification(parentAuthorId, commenterId,
                             "评论被回复", "你的评论收到了新回复",
                             "post", "general", "normal", "post", postId);
                     }

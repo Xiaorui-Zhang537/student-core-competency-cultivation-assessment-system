@@ -31,6 +31,8 @@ public interface PostCommentMapper {
      */
     PostComment selectById(Long id);
 
+    Long selectReplyNotificationAuthor(@Param("id") Long id);
+
     /**
      * 根据ID查询评论详情（包含作者信息）
      *

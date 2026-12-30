@@ -57,6 +57,11 @@
     </insert>
 
     <!-- 根据ID查评论 -->
+    <select id="selectReplyNotificationAuthor" resultType="java.lang.Long">
+        SELECT c.author_id FROM post_comments c
+        WHERE c.id = #{id} AND c.deleted = false
+    </select>
+
     <select id="selectById" resultMap="BaseResultMap">
         SELECT <include refid="Base_Column_List"/>
         FROM post_comments c
