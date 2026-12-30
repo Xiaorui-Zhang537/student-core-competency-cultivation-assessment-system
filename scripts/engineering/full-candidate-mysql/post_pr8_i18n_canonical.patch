@@ -1,0 +1,33 @@
+diff --git a/frontend/src/i18n/index.ts b/frontend/src/i18n/index.ts
+index 051f28d..3c037ee 100644
+--- a/frontend/src/i18n/index.ts
++++ b/frontend/src/i18n/index.ts
+@@ -85,8 +85,11 @@ function getInitialLocale(): SupportedLocale {
+   return DEFAULT_LOCALE
+ }
+ 
+-// Pre-bundle all locale json files at build time for reliable dynamic loading
+-const localeModules: Record<string, any> = import.meta.glob('../locales/*/*.json', { eager: true }) as Record<string, any>
++// Only canonical dictionaries are read; the same messages are registered under short aliases below.
++const localeMessages = import.meta.glob<Record<string, any>>('../locales/{zh-CN,en-US}/*.json', {
++  eager: true,
++  import: 'default'
++})
+ 
+ // Namespaces required across the app (ensure consistent loading on init and language switch)
+ export const REQUIRED_NAMESPACES = ['common', 'app', 'layout', 'teacher', 'shared', 'auth', 'student', 'admin', 'notifications'] as const
+@@ -102,12 +105,11 @@ export async function loadLocaleMessages(locale: SupportedLocale | string, names
+       if (loaded[key]) continue
+       try {
+         const path = `../locales/${normalized}/${ns}.json`
+-        const mod = localeModules[path]
+-        if (!mod) {
++        const messages = localeMessages[path]
++        if (!messages) {
+           console.warn(`[i18n] Missing locale module: ${path}`)
+           continue
+         }
+-        const messages = (mod as any).default || mod
+         ;(i18n.global as any).mergeLocaleMessage(loc, messages)
+         loaded[key] = true
+       } catch (e) {
