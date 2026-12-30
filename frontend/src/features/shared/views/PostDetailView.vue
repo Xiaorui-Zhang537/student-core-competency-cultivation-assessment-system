@@ -132,7 +132,7 @@
             <glass-textarea v-model="newComment" :rows="3" :placeholder="t('shared.community.detail.writeComment') as string" class="w-full" />
             <div class="mt-4 md:mt-5 flex items-center gap-4">
               <emoji-picker size="sm" variant="outline" tint="accent" @select="onEmojiSelect" />
-              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="postingComment || !newComment.trim() || loading">
+              <Button size="sm" variant="primary" @click="handlePostComment" :disabled="postingComment || !newComment.trim() || detailActionBusy">
                 <paper-airplane-icon class="w-4 h-4 mr-2" />
                 {{ t('shared.community.detail.postComment') }}
               </Button>
@@ -198,7 +198,7 @@
         </div>
         <template #footer>
           <Button type="button" variant="secondary" @click="closeAdminBlockPostModal">{{ t('shared.community.modal.cancel') }}</Button>
-          <Button type="button" variant="danger" :disabled="!adminBlock.reason.trim() || loading" @click="confirmAdminBlockPost">
+          <Button type="button" variant="danger" :disabled="!adminBlock.reason.trim() || detailActionBusy" @click="confirmAdminBlockPost">
             <shield-exclamation-icon class="w-4 h-4 mr-1" />
             {{ t('admin.moderation.confirmBlock') || '确认屏蔽' }}
           </Button>
@@ -254,7 +254,7 @@
             </div>
             <div class="flex justify-end space-x-3 pt-4">
               <Button type="button" variant="secondary" :disabled="savingDetailEdit" @click="editCurrent.visible = false">{{ t('shared.community.modal.cancel') }}</Button>
-              <Button type="submit" variant="indigo" :disabled="loading || savingDetailEdit">{{ t('shared.community.modal.save') }}</Button>
+              <Button type="submit" variant="indigo" :disabled="detailActionBusy || savingDetailEdit">{{ t('shared.community.modal.save') }}</Button>
             </div>
           </form>
         </div>
@@ -340,11 +340,13 @@ const activePostId = routePostId
 const safePostTitle = computed(() => String((currentPost.value as any)?.title || ''))
 
 const commentsReading = ref(false);
+const detailActionBusy = computed(() => loading.value || commentsReading.value)
 const commentsConfirmed = ref(false)
 type CommentsQuery = { postId: number; page: number; order: 'time' | 'hot' }
 const failedCommentsRead = ref<CommentsQuery | null>(null)
 let commentsRead = 0;
 let commentsClosed = false;
+let commentWriteVisit = 0;
 const newComment = ref('');
 const postingComment = ref(false);
 const attachments = ref<any[]>([]);
@@ -396,18 +398,20 @@ const categoryOptions = computed(() => [
 const handlePostComment = async () => {
   const postId = activePostId.value
   const draft = newComment.value
-  if (!postId || !draft.trim() || postingComment.value) return
+  if (!postId || !draft.trim() || postingComment.value || detailActionBusy.value) return
+  const visit = commentWriteVisit
+  const current = () => !commentsClosed && visit === commentWriteVisit && activePostId.value === postId
   postingComment.value = true
   try {
-    const created = await communityStore.postComment(postId, draft)
-    if (!created || commentsClosed || activePostId.value !== postId) return
+    const created = await communityStore.postComment(postId, draft, undefined, current)
+    if (!created || !current()) return
     const { useUIStore } = await import('@/stores/ui')
-    if (commentsClosed || activePostId.value !== postId) return
+    if (!current()) return
     useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
     if (newComment.value === draft) newComment.value = ''
     await readComments(1, requestedOrder, postId)
   } finally {
-    postingComment.value = false
+    if (current()) postingComment.value = false
   }
 };
 
@@ -496,6 +500,7 @@ onMounted(loadInitialPost);
 watch(routePostId, (id, previous) => {
   if (commentsClosed || !id || id === previous) return;
   ++detailEditVisit;
+  ++commentWriteVisit;
   savingDetailEdit.value = false;
   ++commentsRead;
   ++previewListVersion;

@@ -218,20 +218,25 @@ export const useCommunityStore = defineStore('community', () => {
   }
 
   const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }, isCurrent = () => true) => {
-    const response = await handleApiCall(
-      () => communityApi.getCommentsByPostId(postId, params),
-      uiStore,
-      '获取评论失败'
-    );
-    if (response && isCurrent()) {
-      const data = response as unknown as PaginatedResponse<any>;
+    // 详情读取只由当前详情管理，不占用其他页面的全局 loading。
+    let response: unknown;
+    try {
+      response = await communityApi.getCommentsByPostId(postId, params);
+      if (!isCurrent()) return null;
+      if (!response || typeof response !== 'object' || Array.isArray(response)) throw new Error('Invalid comment page');
+      const data = response as Partial<PaginatedResponse<any>>;
+      const total = typeof data.total === 'string' && /^\d+$/.test(data.total) ? Number(data.total) : data.total;
+      if (!Array.isArray(data.items) || typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0
+          || data.items.some(row => !row || typeof row !== 'object' || Array.isArray(row)
+            || confirmedRecordId(row) === undefined
+            || (row.postId != null && String(row.postId) !== String(postId)))) throw new Error('Invalid comment page');
       const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true';
       const toNum = (v: any) => {
         const n = Number(v);
         return Number.isFinite(n) ? Math.max(0, n) : 0;
       };
       // 规范字段：likesCount/liked -> likeCount/isLiked；作者映射
-      comments.value = (data.items || []).map((c: any) => ({
+      comments.value = data.items.map((c: any) => ({
         ...c,
         likeCount: toNum(c.likeCount ?? c.likesCount ?? 0),
         isLiked: toBool(c.isLiked ?? c.liked ?? false),
@@ -239,10 +244,15 @@ export const useCommunityStore = defineStore('community', () => {
           ? { username: c.authorUsername || c.author_username, nickname: c.authorNickname || c.author_nickname, avatar: c.authorAvatar || c.author_avatar }
           : undefined),
       })) as PostComment[];
-      totalComments.value = data.total;
+      totalComments.value = total;
       return comments.value;
+    } catch (e: any) {
+      if (isCurrent()) uiStore.showNotification({
+        type: 'error', title: i18n.global.t('app.notifications.error.title'),
+        message: e?.response?.data?.message || e?.message || '获取评论失败',
+      });
+      return null;
     }
-    return null;
   };
 
   const toggleLikeComment = async (commentId: number) => {
@@ -260,7 +270,7 @@ export const useCommunityStore = defineStore('community', () => {
 
   const postComment = async (postId: number, content: string, parentId?: number, isCurrent = () => true) => {
     const response = await handleApiCall(
-        async () => {
+        () => writeForVisit(async () => {
           const created: unknown = await communityApi.createComment(postId, content, parentId);
           if (created && typeof created === 'object' && !Array.isArray(created)) {
             if ('id' in created && (
@@ -270,7 +280,7 @@ export const useCommunityStore = defineStore('community', () => {
             if ('message' in created && typeof created.message === 'string') throw new Error(created.message);
           }
           throw new Error();
-        },
+        }, isCurrent),
         uiStore,
         '发表评论失败'
     );
@@ -282,7 +292,7 @@ export const useCommunityStore = defineStore('community', () => {
 
   const deleteComment = async (commentId: number, postId: number, isCurrent = () => true) => {
     const deleted = await handleApiCall(
-      () => confirmVoidWrite(communityApi.deleteComment(commentId)), uiStore, '删除评论失败'
+      () => writeForVisit(() => confirmVoidWrite(communityApi.deleteComment(commentId)), isCurrent), uiStore, '删除评论失败'
     );
     if (!deleted) return false;
     if (isCurrent()) await fetchComments(postId, {}, isCurrent);
