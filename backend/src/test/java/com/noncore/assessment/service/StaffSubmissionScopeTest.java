@@ -27,13 +27,13 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
+import java.lang.reflect.Proxy;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Properties;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 class StaffSubmissionScopeTest {
     @EnableMethodSecurity
@@ -55,7 +55,13 @@ class StaffSubmissionScopeTest {
 
     private final AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext();
     private final QueryProbe probe = new QueryProbe();
-    private final UserService users = mock(UserService.class);
+    private final UserService users = (UserService) Proxy.newProxyInstance(UserService.class.getClassLoader(),
+            new Class<?>[]{UserService.class}, (proxy, method, args) -> {
+                if (!"getUserProfile".equals(method.getName())) throw new AssertionError(method.getName());
+                var user = new User();
+                user.setId(Long.valueOf((String) args[0]));
+                return user;
+            });
     private final DriverManagerDataSource db = new DriverManagerDataSource();
     private final JdbcTemplate jdbc = new JdbcTemplate(db);
     private SubmissionController controller;
@@ -126,11 +132,8 @@ class StaffSubmissionScopeTest {
     }
 
     private void login(long id, String role) {
-        var user = new User();
-        user.setId(id);
-        when(users.getUserProfile("viewer")).thenReturn(user);
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                "viewer", null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
+                Long.toString(id), null, List.of(new SimpleGrantedAuthority("ROLE_" + role))));
     }
 
     private void denied(Executable action) {
