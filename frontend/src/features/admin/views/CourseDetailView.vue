@@ -197,7 +197,9 @@ function onGradesCounts(v: { totalAssignments: number; totalStudents: number }) 
 }
 
 const reportsCounts = ref<{ totalReports: number }>({ totalReports: 0 })
+let reportsReported = false
 function onReportsCounts(v: { totalReports: number }) {
+  reportsReported = true
   reportsCounts.value = { ...reportsCounts.value, ...(v || {}) }
 }
 
@@ -306,31 +308,28 @@ async function preloadLessonCount() {
   }
 }
 
-async function preloadTabCounts() {
-  const results = await Promise.allSettled([
-    preloadLessonCount(),
-    teacherApi.getCourseAnalytics(courseId),
-    adminApi.pageAbilityReports({ page: 1, size: 1, courseId: Number(courseId) }),
-  ])
+async function preloadGradeCounts() {
+  const raw: any = await teacherApi.getCourseAnalytics(courseId)
   if (disposed) return
+  const data = raw?.data ?? raw
+  // 课程分析与未筛选的学生表现列表共用同一批选课学生。
+  const totalStudents = Number(data?.totalStudents ?? 0)
+  if (Number.isFinite(totalStudents)) overviewStudentTotal.value = totalStudents
+  const totalAssignments = Number(data?.totalAssignments ?? data?.assignmentCount ?? 0)
+  if (Number.isFinite(totalAssignments)) gradesCounts.value.totalAssignments = totalAssignments
+}
 
-  const gradesRes = results[1]
-  if (gradesRes.status === 'fulfilled') {
-    const raw: any = gradesRes.value
-    const data = raw?.data ?? raw
-    // 课程分析与未筛选的学生表现列表共用同一批选课学生。
-    const totalStudents = Number(data?.totalStudents ?? 0)
-    if (Number.isFinite(totalStudents)) overviewStudentTotal.value = totalStudents
-    const totalAssignments = Number(data?.totalAssignments ?? data?.assignmentCount ?? 0)
-    if (Number.isFinite(totalAssignments)) gradesCounts.value.totalAssignments = totalAssignments
-  }
+async function preloadReportCount() {
+  const raw: any = await adminApi.pageAbilityReports({ page: 1, size: 1, courseId: Number(courseId) })
+  // 报告页列表已确认总数时，初始摘要的旧响应不能覆盖它。
+  if (disposed || reportsReported) return
+  const total = Number(raw?.total ?? 0)
+  if (Number.isFinite(total)) reportsCounts.value.totalReports = total
+}
 
-  const reportsRes = results[2]
-  if (reportsRes.status === 'fulfilled') {
-    const raw: any = reportsRes.value
-    const total = Number(raw?.total ?? 0)
-    if (Number.isFinite(total)) reportsCounts.value.totalReports = total
-  }
+async function preloadTabCounts() {
+  // 三个摘要彼此独立，慢章节/失败请求不阻塞已完成的统计展示。
+  await Promise.allSettled([preloadLessonCount(), preloadGradeCounts(), preloadReportCount()])
 }
 
 function normalizeStatus(v: any): string {
