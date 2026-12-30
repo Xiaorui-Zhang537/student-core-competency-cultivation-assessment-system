@@ -17,6 +17,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import com.noncore.assessment.service.impl.GradeServiceImpl;
 import java.util.Map;
 import com.noncore.assessment.exception.BusinessException;
@@ -128,8 +129,59 @@ public class ProfileMapperTest {
         factory = new SqlSessionFactoryBuilder().build(config);
     }
 
+    private void classActivityFixture() {
+        jdbc.execute("ALTER TABLE users ADD COLUMN status VARCHAR(20) DEFAULT 'active'");
+        jdbc.update("INSERT INTO users(id,role,deleted) VALUES (9,'teacher',0),(10,'teacher',0),(101,'admin',0)");
+        jdbc.execute("CREATE TABLE lessons(id BIGINT, course_id BIGINT, deleted BOOLEAN)");
+        jdbc.execute("CREATE TABLE lesson_progress(student_id BIGINT, lesson_id BIGINT, course_id BIGINT,"
+                + " watch_time INT, status VARCHAR(32), last_studied_at DATETIME)");
+        jdbc.execute("CREATE TABLE behavior_events(student_id BIGINT, course_id BIGINT, related_id BIGINT,"
+                + " related_type VARCHAR(32), event_type VARCHAR(64), occurred_at DATETIME)");
+        jdbc.update("INSERT INTO lessons VALUES(1,7,false),(2,7,true),(3,8,false),(4,7,false)");
+    }
+
+    private static Map<String, Object> readClass(GradeMapper grades, long actor, boolean admin) {
+        var end = LocalDateTime.of(2026, 2, 1, 12, 0);
+        return grades.selectClassGradeSnapshot(7L, actor, admin, end.minusDays(7),
+                end.toLocalDate().minusDays(6).atStartOfDay(), end);
+    }
+
+    @Test
+    void classActivityCountsDistinctLessonsAndScopedEventsAtBothBoundaries() {
+        classActivityFixture();
+        jdbc.update("INSERT INTO users(id,role,deleted) VALUES (12,'student',0),(14,'student',1),(15,'student',0)");
+        jdbc.update("INSERT INTO enrollments VALUES(11,7,'completed'),(14,7,'active'),(15,7,'dropped')");
+        jdbc.update("UPDATE assignments SET teacher_id=10 WHERE id=2");
+        var end = LocalDateTime.of(2026, 2, 1, 12, 0);
+        var firstDay = end.toLocalDate().minusDays(6).atStartOfDay();
+        jdbc.update("INSERT INTO lesson_progress VALUES (11,1,7,1,NULL,?),(12,1,7,9,'done',?),"
+                + "(11,2,7,1,NULL,?),(11,3,7,1,NULL,?),(11,4,7,0,NULL,?),(11,4,7,1,'deleted',?),"
+                + "(14,4,7,1,NULL,?),(15,4,7,1,NULL,?),(11,4,7,1,NULL,?),(11,4,7,1,NULL,?)",
+                end.minusDays(7), end.minusDays(7), end, end, end, end, end, end,
+                end.plusSeconds(1), end.minusDays(7).minusSeconds(1));
+        jdbc.update("INSERT INTO behavior_events VALUES "
+                + "(11,7,1,'assignment','assignment_submit',?),(12,7,1,'assignment','assignment_resubmit',?),"
+                + "(11,7,1,'assignment','assignment_submit',?),(11,7,1,'assignment','assignment_resubmit',?),"
+                + "(11,7,2,'assignment','assignment_submit',?),(11,7,3,'assignment','assignment_submit',?),"
+                + "(11,7,1,'lesson','assignment_submit',?),(15,7,1,'assignment','assignment_submit',?)",
+                firstDay, end, firstDay.minusSeconds(1), end.plusSeconds(1), end, end, end, end);
+        try (var session = factory.openSession()) {
+            var mapper = session.getMapper(GradeMapper.class);
+            var row = readClass(mapper, 9, false);
+            assertEquals(2, ((Number) row.get("rosterSize")).intValue());
+            assertEquals(1, ((Number) row.get("lessonsViewed")).intValue());
+            assertEquals(1, ((Number) row.get("firstSubmissions")).intValue());
+            assertEquals(1, ((Number) row.get("resubmissions")).intValue());
+            assertEquals(2, ((Number) readClass(mapper, 101, true).get("firstSubmissions")).intValue());
+            assertNull(readClass(mapper, 10, false));
+            assertNull(readClass(mapper, 11, true));
+            assertNull(readClass(mapper, 9, true));
+        }
+    }
+
     @Test
     void classSnapshotKeepsRosterDistinctFromGradeCountsAndRechecksAccess() {
+        classActivityFixture();
         var db = jdbc.getDataSource();
         factory.getConfiguration().setEnvironment(new Environment("class", new SpringManagedTransactionFactory(), db));
         var grades = new SqlSessionTemplate(factory).getMapper(GradeMapper.class);
@@ -155,6 +207,27 @@ public class ProfileMapperTest {
                 + "(4,11,1,9,90,'published',0),(5,11,2,8,80,'published',0),(6,11,2,7,70,'published',0),"
                 + "(7,11,2,6,60,'published',0),(8,11,1,5,59.99,'published',0),(9,11,1,10,100,'published',1)");
         var report = service.getClassPerformance(9L, 7L, "week");
+        var activity = report.getActivityStats();
+        assertEquals(0L, activity.get("assignmentsSubmitted"));
+        assertEquals(0, ((Number) activity.get("lessonsViewed")).intValue());
+        assertNull(activity.get("loginCount"));
+        assertNull(activity.get("averageSessionTime"));
+        assertEquals(List.of("loginCount", "averageSessionTime"), activity.get("unavailableMetrics"));
+        var earlier = LocalDateTime.now().minusDays(15).withNano(0);
+        jdbc.update("INSERT INTO lesson_progress VALUES(11,1,7,30,NULL,?)", earlier);
+        jdbc.update("INSERT INTO behavior_events VALUES(11,7,1,'assignment','assignment_submit',?),"
+                + "(11,7,1,'assignment','assignment_resubmit',?)", earlier, earlier.minusDays(30));
+        var month = service.getClassPerformance(9L, 7L, "last_30_days").getActivityStats();
+        assertEquals(1L, month.get("assignmentsSubmitted"));
+        assertEquals(1, ((Number) month.get("lessonsViewed")).intValue());
+        assertEquals(0L, service.getClassPerformance(9L, 7L, "7d").getActivityStats().get("assignmentsSubmitted"));
+        var quarter = service.getClassPerformance(9L, 7L, "90d").getActivityStats();
+        assertEquals(2L, quarter.get("assignmentsSubmitted"));
+        assertEquals(1L, quarter.get("firstSubmissions"));
+        assertEquals(1L, quarter.get("resubmissions"));
+        jdbc.update("UPDATE users SET status='disabled' WHERE id=9");
+        assertThrows(BusinessException.class, () -> service.getClassPerformance(9L, 7L, "week"));
+        jdbc.update("UPDATE users SET status='active' WHERE id=9");
         assertEquals(2, report.getTotalStudents());
         var stats = report.getGradeStats();
         assertEquals(6, stats.size());
@@ -182,9 +255,12 @@ public class ProfileMapperTest {
 
     @Test
     void classSnapshotReflectsCommittedChangesAccordingToTransactionIsolation() {
+        classActivityFixture();
         var db = jdbc.getDataSource();
         factory.getConfiguration().setEnvironment(new Environment("class", new SpringManagedTransactionFactory(), db));
         var grades = new SqlSessionTemplate(factory).getMapper(GradeMapper.class);
+        jdbc.update("INSERT INTO lesson_progress VALUES(11,4,7,20,NULL,'2026-02-01 12:00:00')");
+        jdbc.update("INSERT INTO behavior_events VALUES(11,7,1,'assignment','assignment_resubmit','2026-01-30')");
         var manager = new DataSourceTransactionManager(db);
         var writer = new TransactionTemplate(manager);
         writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -195,19 +271,21 @@ public class ProfileMapperTest {
             jdbc.update("UPDATE enrollments SET status='active' WHERE student_id=11");
             reader.setIsolationLevel(isolation);
             reader.executeWithoutResult(tx -> {
-                assertClassCounts(grades.selectClassGradeSnapshot(7L, 9L, false), false);
+                assertClassCounts(readClass(grades, 9, false), false);
                 writer.executeWithoutResult(other -> {
                     jdbc.update("UPDATE grades SET status='published' WHERE id=2");
                     jdbc.update("UPDATE enrollments SET status='dropped' WHERE student_id=11");
                 });
-                assertClassCounts(grades.selectClassGradeSnapshot(7L, 9L, false),
+                assertClassCounts(readClass(grades, 9, false),
                         isolation == TransactionDefinition.ISOLATION_READ_COMMITTED);
             });
-            assertClassCounts(grades.selectClassGradeSnapshot(7L, 9L, false), true);
+            assertClassCounts(readClass(grades, 9, false), true);
         }
     }
 
     private static void assertClassCounts(Map<String, Object> row, boolean changed) {
+        assertEquals(changed ? 0 : 1, ((Number) row.get("lessonsViewed")).intValue());
+        assertEquals(changed ? 0 : 1, ((Number) row.get("resubmissions")).intValue());
         assertEquals(changed ? 0 : 1, ((Number) row.get("rosterSize")).intValue());
         assertEquals(changed ? 2 : 1, ((Number) row.get("totalGrades")).intValue());
         assertEquals(changed ? 1 : 0, ((Number) row.get("countA")).intValue());
