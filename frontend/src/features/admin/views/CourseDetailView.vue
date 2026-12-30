@@ -272,15 +272,15 @@ const createdAtText = computed(() => {
 
 const reportsCountText = computed(() => (reportsCounts.value.totalReports ? String(reportsCounts.value.totalReports) : '--'))
 
-const contentCounts = ref<{ lessonCount: number; chapterCount: number; materialCount: number; assignmentCount: number | null }>({
+const contentCounts = ref<{ lessonCount: number; chapterCount: number; materialCount: number | null; assignmentCount: number | null }>({
   lessonCount: 0,
   chapterCount: 0,
-  materialCount: 0,
+  materialCount: null,
   assignmentCount: null,
 })
 
 let contentReported = false
-function onContentCounts(v: { lessonCount: number; chapterCount: number; materialCount: number; assignmentCount: number | null }) {
+function onContentCounts(v: { lessonCount: number; chapterCount: number; materialCount: number | null; assignmentCount: number | null }) {
   contentReported = true
   contentCounts.value = { ...contentCounts.value, ...(v || {}) }
 }
