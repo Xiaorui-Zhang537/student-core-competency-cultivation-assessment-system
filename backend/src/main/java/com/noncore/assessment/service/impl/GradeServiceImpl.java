@@ -20,8 +20,6 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
-import java.util.function.Function;
-import com.noncore.assessment.entity.User;
 
 import static com.noncore.assessment.entity.Grade.getString;
 import com.noncore.assessment.dto.response.GradeStatsResponse;
@@ -207,57 +205,19 @@ public class GradeServiceImpl implements GradeService {
         return gradeMapper.selectScopedGrades(studentId, teacherId, publishedOnly, gradeId, assignmentId);
     }
 
-    // Keep the IN list bounded even for the large page used by the teacher export view.
-    private static <T> Map<Long, T> loadGradeMetadata(List<Long> ids, Function<List<Long>, List<T>> fetch,
-                                                       Function<T, Long> key) {
-        Map<Long, T> rows = new HashMap<>();
-        final int batchSize = 500;
-        for (int start = 0; start < ids.size(); start += batchSize) {
-            var batch = ids.subList(start, Math.min(start + batchSize, ids.size()));
-            for (T row : fetch.apply(batch)) rows.put(key.apply(row), row);
-        }
-        return rows;
-    }
-
     @Override
     public PageResult<GradeListItem> getScopedGradePage(Long studentId, Integer page, Integer size, Long courseId,
                                                        Long teacherId, boolean publishedOnly) {
-        logger.info("分页获取学生成绩，学生ID: {}, 页码: {}, 每页大小: {}, 课程ID: {}", studentId, page, size, courseId);
         PageHelper.startPage(page, size);
-        // 先按权限分页，再批量补全本页信息。最终顺序由成绩查询决定。
-        List<Grade> base = gradeMapper.selectByStudentIdFiltered(studentId, teacherId, publishedOnly, courseId);
-        PageInfo<Grade> pageInfo = new PageInfo<>(base);
-        var assignmentIds = base.stream().map(Grade::getAssignmentId).filter(Objects::nonNull).distinct().toList();
-        var assignments = loadGradeMetadata(assignmentIds, assignmentMapper::selectStudentGradeAssignments, Assignment::getId);
-        var teacherIds = assignments.values().stream().map(Assignment::getTeacherId).filter(Objects::nonNull).distinct().toList();
-        var teachers = loadGradeMetadata(teacherIds, userMapper::selectStudentGradeTeachers, User::getId);
-        List<GradeListItem> view = new ArrayList<>(base.size());
-        for (Grade g : base) {
-            Assignment a = assignments.get(g.getAssignmentId());
-            String courseTitle = a == null ? null : a.getCourseName();
-            Long courseIdVal = a == null ? null : a.getCourseId();
-            User teacher = a == null ? null : teachers.get(a.getTeacherId());
-            String teacherName = teacher == null ? null :
-                    (teacher.getNickname() != null ? teacher.getNickname() : teacher.getUsername());
-            view.add(GradeListItem.builder()
-                    .id(g.getId())
-                    .submissionId(g.getSubmissionId())
-                    .studentId(g.getStudentId())
-                    .assignmentId(g.getAssignmentId())
-                    .courseId(courseIdVal)
-                    .assignmentTitle(a == null ? null : a.getTitle())
-                    .courseTitle(courseTitle)
-                    .teacherName(teacherName)
-                    .score(g.getScore())
-                    .maxScore(g.getMaxScore())
-                    .percentage(g.getPercentage())
-                    .gradeLevel(g.getGradeLevel())
-                    .status(g.getStatus())
-                    .gradedAt(g.getPublishedAt() != null ? g.getPublishedAt() : g.getUpdatedAt())
-                    .isPublished("published".equalsIgnoreCase(g.getStatus()))
-                    .build());
+        List<GradeListItem> rows = gradeMapper.selectByStudentIdFiltered(studentId, teacherId, publishedOnly, courseId);
+        PageInfo<GradeListItem> info = new PageInfo<>(rows);
+        for (GradeListItem row : rows) {
+            // 与原 Grade 实体的空值默认行为一致，避免用数据库时区生成本地时间。
+            if (row.getStatus() == null) row.setStatus("draft");
+            if (row.getGradedAt() == null) row.setGradedAt(LocalDateTime.now());
+            row.setIsPublished("published".equalsIgnoreCase(row.getStatus()));
         }
-        return PageResult.of(view, page, size, pageInfo.getTotal(), pageInfo.getPages());
+        return PageResult.of(rows, page, size, info.getTotal(), info.getPages());
     }
 
     @Override

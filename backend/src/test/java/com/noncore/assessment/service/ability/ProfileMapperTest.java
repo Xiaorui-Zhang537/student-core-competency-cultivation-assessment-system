@@ -89,6 +89,9 @@ public class ProfileMapperTest {
                 + "submission_id BIGINT,created_at TIMESTAMP,report_type VARCHAR(255),is_published INT,dimension_scores VARCHAR(255),trends_analysis VARCHAR(255))");
         jdbc.execute("INSERT INTO courses VALUES(7,9),(8,10)");
         jdbc.execute("INSERT INTO assignments VALUES(1,7),(2,7),(3,8)");
+        jdbc.execute("ALTER TABLE assignments ADD COLUMN title VARCHAR(100)");
+        jdbc.execute("ALTER TABLE courses ADD COLUMN title VARCHAR(100)");
+        jdbc.execute("ALTER TABLE users ADD (nickname VARCHAR(100), username VARCHAR(100))");
         jdbc.execute("INSERT INTO enrollments VALUES(11,7,'active'),(12,7,'completed'),(13,8,'active')");
         jdbc.execute("INSERT INTO submissions VALUES(1,11,1,'graded',NULL,1,'I reject this. The study used 12 samples.'),"
                 + "(2,11,2,'graded',NULL,1,'I reject this. The study used 12 samples.'),(3,13,3,'graded',NULL,1,'Other course')");
@@ -183,7 +186,15 @@ public class ProfileMapperTest {
             assertThrows(BusinessException.class, () -> controller.getGradeById(2L));
             assertThrows(BusinessException.class, () -> controller.getGradeById(3L));
             assertThrows(BusinessException.class, () -> controller.getGradesByStudent(13L));
-            assertEquals(1, mapper.selectByStudentIdFiltered(11L, null, true, 7L).size());
+            jdbc.update("UPDATE assignments SET title='Task' WHERE id=1");
+            jdbc.update("UPDATE courses SET title='Course' WHERE id=7");
+            jdbc.update("INSERT INTO users(id, role, deleted, nickname, username) VALUES (9,'teacher',0,NULL,'Teacher')");
+            var page = mapper.selectByStudentIdFiltered(11L, null, true, 7L);
+            assertEquals(1, page.size());
+            assertEquals("Task", page.get(0).getAssignmentTitle());
+            assertEquals("Course", page.get(0).getCourseTitle());
+            assertEquals("Teacher", page.get(0).getTeacherName());
+            assertTrue(mapper.selectByStudentIdFiltered(11L, null, true, 8L).isEmpty());
             assertEquals(2, mapper.selectByStudentIdFiltered(11L, 9L, false, null).size());
             assertEquals(0, mapper.selectByStudentIdFiltered(11L, 10L, false, null).size());
             jdbc.update("UPDATE grades SET status='returned',feedback='draft',regrade_reason='revise' WHERE id=1");
@@ -198,6 +209,7 @@ public class ProfileMapperTest {
             jdbc.update("UPDATE submissions SET status='submitted' WHERE id=1");
             session.clearCache();
             assertThrows(BusinessException.class, () -> controller.getGradeById(1L));
+            assertTrue(mapper.selectByStudentIdFiltered(11L, null, true, 7L).isEmpty());
             assertNull(profile(null).grade());
         }
     }
