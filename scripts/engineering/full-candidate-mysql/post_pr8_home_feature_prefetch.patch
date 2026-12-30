@@ -1,0 +1,74 @@
+diff --git a/frontend/src/features/home/sections/HomeFeatureScrollSection.vue b/frontend/src/features/home/sections/HomeFeatureScrollSection.vue
+index 1545b8a..46b456f 100644
+--- a/frontend/src/features/home/sections/HomeFeatureScrollSection.vue
++++ b/frontend/src/features/home/sections/HomeFeatureScrollSection.vue
+@@ -273,20 +273,23 @@ function prefetchNearby(index: number) {
+   for (const i of targets) prefetchImage(list[i]?.imageSrc)
+ }
+ 
+-function prefetchAllWhenIdle() {
+-  const run = () => {
+-    for (const step of steps.value) prefetchImage(step.imageSrc)
+-  }
+-
+-  try {
+-    const anyWin = window as any
+-    if (typeof anyWin.requestIdleCallback === 'function') {
+-      anyWin.requestIdleCallback(run, { timeout: 1200 })
+-      return
+-    }
+-  } catch {}
+-
+-  window.setTimeout(run, 220)
++// Let the native lazy image load on its own. Warm its neighbours only when the
++// reader approaches the step cards (or explicitly selects one).
++let previewObserver: IntersectionObserver | null = null
++let previewNearby = false
++
++function observePreview() {
++  const target = pinRef.value
++  if (!target || typeof IntersectionObserver !== 'function') return
++  const observer = new IntersectionObserver((entries) => {
++    if (previewObserver !== observer) return
++    const latest = entries[entries.length - 1]
++    if (!latest) return
++    previewNearby = latest.isIntersecting
++    if (previewNearby) prefetchNearby(activeIndex.value)
++  }, { rootMargin: '64px 0px' })
++  previewObserver = observer
++  observer.observe(target)
+ }
+ 
+ const activeKey = computed(() => steps.value[activeIndex.value]?.key || '')
+@@ -456,11 +459,13 @@ async function setupScrollOrchestration() {
+ 
+ onMounted(() => {
+   setupScrollOrchestration()
+-  prefetchNearby(activeIndex.value)
+-  prefetchAllWhenIdle()
++  observePreview()
+ })
+ 
+ onUnmounted(() => {
++  previewObserver?.disconnect()
++  previewObserver = null
++  previewNearby = false
+   try {
+     cleanup?.()
+   } finally {
+@@ -468,13 +473,8 @@ onUnmounted(() => {
+   }
+ })
+ 
+-watch(activeIndex, (idx) => {
+-  prefetchNearby(idx)
+-})
+-
+-watch(steps, () => {
+-  prefetchNearby(activeIndex.value)
+-  prefetchAllWhenIdle()
++watch([activeIndex, steps], () => {
++  if (previewNearby) prefetchNearby(activeIndex.value)
+ })
+ </script>
+ 
