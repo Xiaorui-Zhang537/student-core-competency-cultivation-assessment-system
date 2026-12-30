@@ -111,7 +111,8 @@ def main():
                 cfg += ["--spring.sql.init.mode=never", "--spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
                         "--mybatis.configuration.log-impl=org.apache.ibatis.logging.slf4j.Slf4jImpl",
                         "--spring.output.ansi.enabled=never", "--logging.pattern.console=%logger %msg%n"]
-                cfg.extend("--logging.level.com.noncore.assessment.mapper."+s.split(".")[0]+"=DEBUG" for s in METHODS)
+                cfg.extend("--logging.level.com.noncore.assessment.mapper."+m+"=DEBUG"
+                           for m in sorted({method.split(".")[0] for method in METHODS}))
                 env = check.database_environment(check.clean_environment(folder), port, db.app_pass)
                 env["SPRING_DATASOURCE_URL"] = env["SPRING_DATASOURCE_URL"].replace("Asia/Hong_Kong", "UTC")
                 with check.application(java, ["-Duser.timezone=UTC", f"-Djava.io.tmpdir={jtmp}", "-jar", str(jar), *cfg], env, folder) as http:
