@@ -10,7 +10,7 @@ const assignments = ['101','102'].map((id,i)=>({id,courseId:'51',title:i?'Work B
 const A={id:901,originalName:'A-file.pdf',fileSize:123}, B={id:902,originalName:'B-file.pdf',fileSize:124}
 async function main(){
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_EXECUTABLE,headless:true})
-try { for(const mode of ['503','malformed','business','empty','normal','delete-failure','delete-refresh','delete-stale','leave-delete','save-failure']){
+try { for(const mode of ['503','malformed','business','empty','normal','delete-failure','delete-malformed','delete-refresh','delete-stale','leave-delete','save-failure']){
  const page=await browser.newPage({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:1360,height:900}})
  page.setDefaultTimeout(12000)
  const reads=[],writes=[],errors=[]
@@ -38,6 +38,7 @@ try { for(const mode of ['503','malformed','business','empty','normal','delete-f
     deleteStarted=true
     if(mode==='leave-delete')await deleteGate
     if(mode==='delete-failure'&&writes.length===1)return bad()
+    if(mode==='delete-malformed'&&writes.length===1)return route.fulfill({json:{status:'unknown'}})
     return ok(null)
    }
    if(m==='PUT'&&p==='/api/assignments/101'&&mode==='save-failure')return bad()
@@ -57,7 +58,7 @@ try { for(const mode of ['503','malformed','business','empty','normal','delete-f
    if(mode==='empty')return ok([])
    if(mode==='delete-refresh'&&n===2)return bad()
    if(mode==='delete-stale'&&n===2)return ok([A,B])
-   if(n>1&&writes.includes('DELETE /api/files/901'))return ok([B])
+   if(n>1&&writes.includes('DELETE /api/files/901'))return ok(['delete-failure','delete-malformed'].includes(mode)&&writes.length===1?[A,B]:[B])
    return ok(mode.startsWith('delete-')?[A,B]:[A])
   }
   return ok(/unread.*count/i.test(p)?0:[])
@@ -71,7 +72,7 @@ try { for(const mode of ['503','malformed','business','empty','normal','delete-f
  else if(mode==='normal'){await until(async()=>JSON.stringify(await names())===JSON.stringify([A.originalName]),'normal');assert.equal(reads.length,1)}
  else if(mode==='save-failure'){
   await until(async()=>names().then(a=>a.length===1),'save attachment')
-  await page.getByRole('button',{name:'保存',exact:true}).click();await until(()=>writes.length>0,'failed save');await page.waitForTimeout(250)
+  await page.locator('button[form=assignmentForm][type=submit]').click();await until(()=>writes.length>0,'failed save');await page.waitForTimeout(250)
   assert.equal(await form.count(),before?0:1);assert.deepEqual(writes,['PUT /api/assignments/101'])
  }else{
   await until(async()=>names().then(a=>a[0]===A.originalName),'delete attachment')
@@ -81,9 +82,9 @@ try { for(const mode of ['503','malformed','business','empty','normal','delete-f
    await form.waitFor({state:'detached'});await edit(1);await until(async()=>JSON.stringify(await names())===JSON.stringify([B.originalName]),'new editor')
    deleteRelease();await page.waitForTimeout(250);assert.deepEqual(await names(),[B.originalName])
    if(!before)assert.deepEqual(reads,['101','102'])
-  }else if(mode==='delete-failure'){
-   await page.waitForTimeout(250);assert.deepEqual(await names(),[A.originalName,B.originalName]);assert.equal(reads.length,1)
-   if(!before){await until(async()=>del.first().isEnabled(),'delete enabled');deleteStarted=false;await confirm();await until(async()=>JSON.stringify(await names())===JSON.stringify([B.originalName]),'delete retry');assert.deepEqual(writes,['DELETE /api/files/901','DELETE /api/files/901'])}
+  }else if(['delete-failure','delete-malformed'].includes(mode)){
+   await page.waitForTimeout(250);assert.deepEqual(await names(),[A.originalName,B.originalName]);assert.equal(reads.length,before&&mode==='delete-malformed'?2:1)
+   if(!before){await form.getByText('未收到删除确认，请先重新读取附件列表。',{exact:true}).waitFor();assert(await del.first().isDisabled());await retry.click();await until(async()=>del.first().isEnabled(),'delete enabled after reread');assert.equal(writes.length,1);assert.equal(reads.length,2);deleteStarted=false;await confirm();await until(async()=>JSON.stringify(await names())===JSON.stringify([B.originalName]),'delete retry');assert.deepEqual(writes,['DELETE /api/files/901','DELETE /api/files/901'])}
   }else{
    await until(()=>reads.length===2,'read after delete');await frames()
    if(!before){await failText.waitFor();assert.deepEqual(await names(),[B.originalName]);assert(await del.isDisabled());await retry.click();await until(()=>reads.length===3,'read only retry');await until(async()=>!(await failText.count()),'read recovered');assert.deepEqual(await names(),[B.originalName]);assert.deepEqual(writes,['DELETE /api/files/901'])}
