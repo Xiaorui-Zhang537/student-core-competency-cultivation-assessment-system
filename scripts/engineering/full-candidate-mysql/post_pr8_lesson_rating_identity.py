@@ -44,7 +44,9 @@ def observe(port, db, logfile, side):
         results[label]=(http,packet)
         print(f"PASS {side} {label}: status={http}/{code}, SQL calls={len(order)}, lesson selector={probe if probe in order else 'none'}")
     normal=[probe,"selectByStudentAndLesson","updateLessonProgress","getCourseRatingStats","updateCourseRating"]
-    first=[*normal[:2],"selectByStudentAndLesson","selectCourseIdForProgress","insertLessonProgress",
+    # The class-level transaction shares the configured MyBatis SESSION cache.
+    # The initial repeated missing-progress lookup is cached until the subsequent INSERT.
+    first=[*normal[:2],"selectCourseIdForProgress","insertLessonProgress",
            "calculateCourseCompletionRate","updateProgress","selectByStudentAndLesson",*normal[2:]]
     def snapshot():
         return db.sql(b"""SELECT lp.student_id,lp.course_id,lp.lesson_id,lp.rating,CAST(lp.progress AS SIGNED),
