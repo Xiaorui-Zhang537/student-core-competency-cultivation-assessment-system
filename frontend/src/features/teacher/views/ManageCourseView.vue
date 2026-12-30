@@ -212,6 +212,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, onBeforeUnmount, computed } from 'vue';
+import { useTeacherModalDock } from '@/features/teacher/composables/useTeacherModalDock'
 import { useCourseStore } from '@/stores/course';
 import { useAuthStore } from '@/stores/auth';
 import { useRouter, useRoute } from 'vue-router';
@@ -254,6 +255,7 @@ const confirmDialog = useConfirmDialog({
 const confirmOpen = computed(() => confirmDialog.open.value)
 
 const showModal = ref(false);
+useTeacherModalDock(showModal)
 const isEditing = ref(false);
 const editingCourseId = ref<string | null>(null);
 // 编辑态：记录打开编辑弹窗时的原始状态，用于判断是否需要调用发布接口、避免重复调用
