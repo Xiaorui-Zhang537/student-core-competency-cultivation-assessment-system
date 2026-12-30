@@ -251,6 +251,7 @@ import GlassSearchInput from '@/components/ui/inputs/GlassSearchInput.vue'
 import GlassModal from '@/components/ui/GlassModal.vue'
 import AbilityReportDetailContent from '@/shared/views/AbilityReportDetailContent.vue'
 import { adminApi, type AbilityReport } from '@/api/admin.api'
+import { parseAdminCount } from '@/features/admin/composables/useAdminCounts'
 import { assignmentApi } from '@/api/assignment.api'
 import { submissionApi } from '@/api/submission.api'
 import { downloadBlobAsFile } from '@/utils/download'
@@ -425,8 +426,8 @@ async function loadReports() {
       search: kw || undefined,
     })
     if (!current()) return
-    const count = Number(res?.total)
-    if (!Array.isArray(res?.items) || res.total == null || !Number.isSafeInteger(count) || count < 0) {
+    const count = parseAdminCount(res?.total)
+    if (!Array.isArray(res?.items) || count === undefined) {
       throw new Error(String(t('common.error') || '加载失败'))
     }
     reports.value = res.items

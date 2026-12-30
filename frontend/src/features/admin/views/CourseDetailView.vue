@@ -199,11 +199,13 @@ function onGradesCounts(v: { totalAssignments: number; totalStudents: number }) 
   gradesCounts.value = { ...gradesCounts.value, ...(v || {}) }
 }
 
-const reportsCounts = ref<{ totalReports: number }>({ totalReports: 0 })
+const reportsCounts = ref<{ totalReports: number | null }>({ totalReports: null })
 let reportsReported = false
 function onReportsCounts(v: { totalReports: number }) {
+  const total = parseAdminCount(v?.totalReports)
+  if (total === undefined) return
   reportsReported = true
-  reportsCounts.value = { ...reportsCounts.value, ...(v || {}) }
+  reportsCounts.value.totalReports = total
 }
 
 const tabOptions = computed<TabOption[]>(() => {
@@ -213,7 +215,7 @@ const tabOptions = computed<TabOption[]>(() => {
       label: String(t('admin.courses.tabs.content') || '内容'),
       description: String(t('admin.courses.tabs.contentDesc') || '章节与资源'),
       icon: BookOpenIcon,
-      count: contentCounts.value.lessonCount ? contentCounts.value.lessonCount : null,
+      count: contentCounts.value.lessonCount,
       tone: 'violet',
     },
     {
@@ -237,7 +239,7 @@ const tabOptions = computed<TabOption[]>(() => {
       label: String(t('admin.courses.tabs.reports') || '报告'),
       description: String(t('admin.courses.tabs.reportsDesc') || '能力与历史'),
       icon: DocumentTextIcon,
-      count: reportsCounts.value.totalReports || null,
+      count: reportsCounts.value.totalReports,
       tone: 'emerald',
     },
   ]
@@ -278,10 +280,10 @@ const createdAtText = computed(() => {
   return raw.replace('T', ' ').slice(0, 16)
 })
 
-const reportsCountText = computed(() => (reportsCounts.value.totalReports ? String(reportsCounts.value.totalReports) : '--'))
+const reportsCountText = computed(() => reportsCounts.value.totalReports ?? '--')
 
-const contentCounts = ref<{ lessonCount: number; chapterCount: number; materialCount: number | null; assignmentCount: number | null }>({
-  lessonCount: 0,
+const contentCounts = ref<{ lessonCount: number | null; chapterCount: number; materialCount: number | null; assignmentCount: number | null }>({
+  lessonCount: null,
   chapterCount: 0,
   materialCount: null,
   assignmentCount: null,
@@ -289,16 +291,19 @@ const contentCounts = ref<{ lessonCount: number; chapterCount: number; materialC
 
 let contentReported = false
 function onContentCounts(v: { lessonCount: number; chapterCount: number; materialCount: number | null; assignmentCount: number | null }) {
+  const lessonCount = parseAdminCount(v?.lessonCount)
+  if (lessonCount === undefined) return
   contentReported = true
-  contentCounts.value = { ...contentCounts.value, ...(v || {}) }
+  contentCounts.value = { ...contentCounts.value, ...(v || {}), lessonCount }
 }
 
 async function preloadLessonCount() {
   try {
     const page = await lessonApi.getLessonsByCoursePage(courseId, 1, 1)
     if (disposed || contentReported) return
-    if (Array.isArray(page?.items) && Number.isSafeInteger(page.total) && page.total >= 0) {
-      contentCounts.value.lessonCount = page.total
+    const total = parseAdminCount(page?.total)
+    if (Array.isArray(page?.items) && total !== undefined && page.items.length <= total) {
+      contentCounts.value.lessonCount = total
       return
     }
   } catch (error: unknown) {
@@ -309,7 +314,7 @@ async function preloadLessonCount() {
   if (disposed || contentReported) return
   const raw: unknown = await lessonApi.getLessonsByCourse(courseId)
   const lessons = Array.isArray(raw) ? raw : (raw as { data?: unknown } | null)?.data
-  if (!disposed && !contentReported && Array.isArray(lessons)) {
+  if (!disposed && !contentReported && Array.isArray(lessons) && lessons.every(lesson => lesson && lesson.id != null)) {
     contentCounts.value.lessonCount = lessons.length
   }
 }
@@ -329,8 +334,8 @@ async function preloadReportCount() {
   const raw: any = await adminApi.pageAbilityReports({ page: 1, size: 1, courseId: Number(courseId) })
   // 报告页列表已确认总数时，初始摘要的旧响应不能覆盖它。
   if (disposed || reportsReported) return
-  const total = Number(raw?.total ?? 0)
-  if (Number.isFinite(total)) reportsCounts.value.totalReports = total
+  const total = parseAdminCount(raw?.total)
+  if (total !== undefined) reportsCounts.value.totalReports = total
 }
 
 async function preloadTabCounts() {
@@ -457,7 +462,7 @@ onUnmounted(() => {
   clearCoverSrc()
 })
 
-const lessonsCountText = computed(() => (contentCounts.value.lessonCount ? String(contentCounts.value.lessonCount) : '--'))
+const lessonsCountText = computed(() => contentCounts.value.lessonCount ?? '--')
 
 watch(activeTab, (tab) => {
   router.replace({ path: route.path, query: { ...route.query, tab } })
