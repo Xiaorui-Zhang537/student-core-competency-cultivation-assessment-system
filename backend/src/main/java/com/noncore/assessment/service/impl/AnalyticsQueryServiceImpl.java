@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -109,13 +110,23 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
 
-        var coverage = gradeMapper.selectCourseCoverage(courseId, teacherId, isAdmin);
-        if (coverage == null) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        int days = switch (timeRange == null ? "" : timeRange.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "month", "last_30_days", "30d" -> 30;
+            case "last_90_days", "90d" -> 90;
+            default -> 7;
+        };
+        // 活跃人数按近 N 天滚动统计，趋势按含今天的 N 个服务端自然日统计。
+        LocalDateTime until = LocalDateTime.now();
+        LocalDate firstDay = until.toLocalDate().minusDays(days - 1L);
+        var rows = gradeMapper.selectCourseSnapshot(courseId, teacherId, isAdmin,
+                until.minusDays(days), firstDay.atStartOfDay(), until);
+        if (rows.isEmpty()) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        var coverage = rows.get(0);
         int totalStudents = Math.toIntExact(((Number) coverage.get("rosterSize")).longValue());
         int totalAssignments = Math.toIntExact(((Number) coverage.get("totalAssignments")).longValue());
         long completedPairs = ((Number) coverage.get("completedPairs")).longValue();
         BigDecimal avgScore = new BigDecimal(coverage.get("averageScore").toString());
-        List<Map<String, Object>> timeSeriesData = generateTimeSeriesData(timeRange);
+        List<Map<String, Object>> timeSeriesData = submissionSeries(rows, firstDay, days);
 
         BigDecimal completionRate = BigDecimal.ZERO;
         long denominator = (long) totalStudents * (long) totalAssignments;
@@ -128,7 +139,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         return CourseAnalyticsResponse.builder()
                 .course(course)
                 .totalStudents(totalStudents)
-                .activeStudents((int) Math.round(totalStudents * 0.85)) // 可后续用真实活跃度替换
+                .activeStudents(Math.toIntExact(((Number) coverage.get("activeStudents")).longValue()))
                 .totalAssignments(totalAssignments)
                 .completionRate(completionRate)
                 .averageScore(avgScore)
@@ -606,15 +617,24 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         }
     }
 
-    private List<Map<String, Object>> generateTimeSeriesData(String timeRange) {
-        List<Map<String, Object>> data = new ArrayList<>();
-        for (int i = 0; i < 7; i++) {
-            Map<String, Object> point = new HashMap<>();
-            point.put("date", "2024-12-" + (22 + i));
-            point.put("value", 80 + i * 2);
-            data.add(point);
+    private static List<Map<String, Object>> submissionSeries(
+            List<Map<String, Object>> rows, LocalDate firstDay, int days) {
+        Map<String, Map<String, Object>> byDate = new HashMap<>();
+        for (var row : rows) {
+            Object date = row.get("eventDate");
+            if (date != null) byDate.put(date.toString(), row);
         }
-        return data;
+        // 事件记录允许失败，零仅表示未查到对应事件。
+        List<Map<String, Object>> points = new ArrayList<>(days);
+        for (int i = 0; i < days; i++) {
+            String date = firstDay.plusDays(i).toString();
+            var row = byDate.get(date);
+            long first = row == null ? 0 : ((Number) row.get("firstSubmissions")).longValue();
+            long repeat = row == null ? 0 : ((Number) row.get("resubmissions")).longValue();
+            points.add(Map.of("date", date, "value", first + repeat, "metric", "recordedSubmissionEvents",
+                    "firstSubmissions", first, "resubmissions", repeat));
+        }
+        return points;
     }
 
     private Map<String, Object> generateActivityStats(Long courseId, String timeRange) {
