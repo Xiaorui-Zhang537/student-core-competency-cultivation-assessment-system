@@ -49,7 +49,7 @@
         </template>
       </filter-bar>
 
-      <div v-show="tab === 'users'">
+      <div v-if="visitedTabs.has('users')" v-show="tab === 'users'">
         <admin-user-table
           mode="users"
           :keyword="keyword"
@@ -59,7 +59,7 @@
           :allowRoleEdit="true"
         />
       </div>
-      <div v-show="tab === 'students'">
+      <div v-if="visitedTabs.has('students')" v-show="tab === 'students'">
         <admin-user-table
           mode="students"
           :keyword="keyword"
@@ -69,7 +69,7 @@
           :allowRoleEdit="false"
         />
       </div>
-      <div v-show="tab === 'teachers'">
+      <div v-if="visitedTabs.has('teachers')" v-show="tab === 'teachers'">
         <admin-user-table
           mode="teachers"
           :keyword="keyword"
@@ -112,6 +112,10 @@ const keyword = ref(String((route.query as any)?.q || ''))
 const status = ref(String((route.query as any)?.status || ''))
 const tab = ref<'users' | 'students' | 'teachers'>((String((route.query as any)?.tab || 'users') as any) || 'users')
 
+// 首次进入页签才挂载表格，保留已访问页签原有分页状态。
+const visitedTabs = ref(new Set([tab.value]))
+watch(tab, value => { visitedTabs.value.add(value) }, { flush: 'sync' })
+
 const statusOptions = [
   { label: String(t('admin.people.allStatus') || t('common.all') || '全部'), value: '' },
   { label: String(t('admin.people.userStatus.active') || 'active'), value: 'active' },
@@ -134,6 +138,9 @@ const failedKeys = computed(() => kpiKeys.filter(key => errors.value[key] !== un
 const kpiError = computed(() => errors.value[failedKeys.value[0]])
 let active = true
 const exporting = ref(false)
+let exportVersion = 0
+function invalidateExport() { ++exportVersion; exporting.value = false }
+watch([tab, keyword, status], invalidateExport, { flush: 'sync' })
 
 const kpis = computed(() => ([
   { label: t('admin.kpi.totalUsers') || '用户总数', value: totals.value.users ?? '—', tint: 'info' as const, icon: UsersIcon },
@@ -187,23 +194,29 @@ function retryFailedKpis() {
 }
 
 onMounted(() => { kpiKeys.forEach(key => { void loadKpi(key) }) })
-onBeforeUnmount(() => { active = false })
+onBeforeUnmount(() => { active = false; invalidateExport() })
 
 async function exportCsv() {
+  if (!active || exporting.value) return
+  const version = ++exportVersion
+  const currentTab = tab.value
+  const isCurrent = () => active && exportVersion === version
   exporting.value = true
   try {
-    const role = tab.value === 'students' ? 'student' : (tab.value === 'teachers' ? 'teacher' : undefined)
+    const role = currentTab === 'students' ? 'student' : (currentTab === 'teachers' ? 'teacher' : undefined)
     const blob = await adminApi.exportUsersCsv({
       keyword: keyword.value.trim() || undefined,
       status: status.value.trim() || undefined,
       role,
     })
-    downloadCsv(blob, `people_${tab.value}.csv`)
+    if (!isCurrent()) return
+    downloadCsv(blob, `people_${currentTab}.csv`)
     ui.showNotification({ type: 'success', title: 'OK', message: String(t('admin.tools.download') || '已下载') })
   } catch (e: any) {
+    if (!isCurrent()) return
     ui.showNotification({ type: 'error', title: String(t('common.error') || '错误'), message: e?.message || 'Failed' })
   } finally {
-    exporting.value = false
+    if (isCurrent()) exporting.value = false
   }
 }
 </script>
