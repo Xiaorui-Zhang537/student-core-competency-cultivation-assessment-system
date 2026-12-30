@@ -11,7 +11,7 @@
           </template>
           {{ t('common.refresh') || '刷新' }}
         </Button>
-        <Button size="sm" variant="success" :disabled="loading" @click="onExportCsv">
+        <Button size="sm" variant="success" :disabled="loading || exporting" @click="onExportCsv">
           <template #icon>
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 4-4m-4 4-4-4M4 17.5v1A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5v-1" />
@@ -19,7 +19,7 @@
           </template>
           {{ t('admin.tools.exportCsv') || '导出CSV' }}
         </Button>
-        <Button size="sm" variant="warning" :disabled="loading" @click="onExportZip">
+        <Button size="sm" variant="warning" :disabled="loading || exporting" @click="onExportZip">
           <template #icon>
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
               <path stroke-linecap="round" stroke-linejoin="round" d="M20.25 8.5V18a2 2 0 0 1-2 2H5.75a2 2 0 0 1-2-2V8.5m17-3.5H3.25m9.5 0v4m-3-2h6" />
@@ -48,6 +48,7 @@
       </template>
     </filter-bar>
 
+    <div v-if="exportError" role="alert" class="mb-3 text-sm text-red-600 dark:text-red-400">{{ exportError }}</div>
     <loading-overlay v-if="loading" :text="String(t('common.loading') || '加载中…')" />
     <error-state
       v-else-if="error"
@@ -207,7 +208,21 @@ const totalPages = ref(1)
 
 const q = ref('')
 const lessonId = ref<string>('')
+const exporting = ref(false)
+const exportError = ref<string | null>(null)
 let readVersion = 0
+let exportVersion = 0
+let disposed = false
+
+function currentFilters() {
+  return { q: q.value || undefined, lessonId: lessonId.value ? Number(lessonId.value) : undefined }
+}
+
+function invalidateExport() {
+  ++exportVersion
+  exporting.value = false
+  exportError.value = null
+}
 
 const lessonOptions = computed(() => {
   const opts = [{ label: String(t('common.all') || '全部'), value: '' }]
@@ -220,52 +235,56 @@ const lessonOptions = computed(() => {
 })
 
 async function reload() {
+  if (disposed) return
   const version = ++readVersion
+  const courseId = props.courseId
+  const size = pageSize.value
   loading.value = true
   error.value = null
   try {
-    const res: any = await adminApi.pageCourseLessonNotes(props.courseId, {
-      page: page.value,
-      size: pageSize.value,
-      q: q.value || undefined,
-      lessonId: lessonId.value ? Number(lessonId.value) : undefined,
+    const res: any = await adminApi.pageCourseLessonNotes(courseId, {
+      page: page.value, size, ...currentFilters(),
     })
-    if (version !== readVersion) return
-    items.value = res?.items || res?.data?.items || []
-    total.value = Number(res?.total || res?.data?.total || 0)
-    totalPages.value = Number(res?.totalPages || res?.data?.totalPages || Math.max(1, Math.ceil(total.value / Math.max(1, pageSize.value))))
+    if (disposed || version !== readVersion || courseId !== props.courseId) return
+    const data = res?.data ?? res
+    if (!Array.isArray(data?.items) || !Number.isSafeInteger(data.total) || data.total < 0
+      || data.items.some((it: any) => !it || typeof it !== 'object' || it.studentId == null || it.lessonId == null)
+      || (data.totalPages != null && (!Number.isSafeInteger(data.totalPages) || data.totalPages < 0))) {
+      throw new Error(String(t('common.error') || '加载失败'))
+    }
+    items.value = data.items
+    total.value = data.total
+    totalPages.value = Math.max(1, data.totalPages ?? Math.ceil(data.total / Math.max(1, size)))
   } catch (e: any) {
-    if (version === readVersion) error.value = e?.message || 'Failed to load'
+    if (!disposed && version === readVersion && courseId === props.courseId) error.value = e?.message || 'Failed to load'
   } finally {
-    if (version === readVersion) loading.value = false
+    if (!disposed && version === readVersion && courseId === props.courseId) loading.value = false
   }
 }
 
-async function onExportCsv() {
+async function exportNotes(format: 'csv' | 'zip') {
+  if (disposed || loading.value || exporting.value) return
+  const version = ++exportVersion
+  const courseId = props.courseId
+  const params = { courseId, ...currentFilters() }
+  const isCurrent = () => !disposed && version === exportVersion && courseId === props.courseId
+  exporting.value = true
+  exportError.value = null
   try {
-    const blob = await adminApi.exportCourseLessonNotesCsv({
-      courseId: props.courseId,
-      q: q.value || undefined,
-      lessonId: lessonId.value ? Number(lessonId.value) : undefined,
-    })
-    downloadCsv(blob as any, `course_${props.courseId}_lesson_notes.csv`)
+    const blob = format === 'csv'
+      ? await adminApi.exportCourseLessonNotesCsv(params)
+      : await adminApi.exportCourseLessonNotesZip(params)
+    if (!isCurrent()) return
+    if (format === 'csv') downloadCsv(blob, `course_${courseId}_lesson_notes.csv`)
+    else downloadBlobAsFile(blob, `course_${courseId}_lesson_notes.zip`)
   } catch (e: any) {
-    error.value = e?.message || String(t('common.error') || '导出失败')
+    if (isCurrent()) exportError.value = e?.message || String(t('common.error') || '导出失败')
+  } finally {
+    if (isCurrent()) exporting.value = false
   }
 }
-
-async function onExportZip() {
-  try {
-    const blob = await adminApi.exportCourseLessonNotesZip({
-      courseId: props.courseId,
-      q: q.value || undefined,
-      lessonId: lessonId.value ? Number(lessonId.value) : undefined,
-    })
-    downloadBlobAsFile(blob as any, `course_${props.courseId}_lesson_notes.zip`)
-  } catch (e: any) {
-    error.value = e?.message || String(t('common.error') || '导出失败')
-  }
-}
+function onExportCsv() { return exportNotes('csv') }
+function onExportZip() { return exportNotes('zip') }
 
 const modalOpen = ref(false)
 const selected = ref<AdminLessonNoteListItem | null>(null)
@@ -299,16 +318,35 @@ watch(
   (_value, _oldValue, onCleanup) => {
     // 筛选变化时即让旧响应失效，不等防抖结束。
     ++readVersion
+    invalidateExport()
+    closeModal()
     loading.value = true
     const timer = setTimeout(() => {
       page.value = 1
       reload()
     }, 300)
     onCleanup(() => clearTimeout(timer))
-  }
+  },
+  { flush: 'sync' }
 )
 
-onBeforeUnmount(() => { ++readVersion })
+watch(() => props.courseId, () => {
+  ++readVersion
+  invalidateExport()
+  closeModal()
+  items.value = []
+  total.value = 0
+  totalPages.value = 1
+  page.value = 1
+  const nextLesson = props.defaultLessonId == null ? '' : String(props.defaultLessonId)
+  // Reset the old course scope; the filter watcher performs the new read when changed.
+  if (q.value || lessonId.value !== nextLesson) {
+    q.value = ''
+    lessonId.value = nextLesson
+  } else reload()
+}, { flush: 'sync' })
+
+onBeforeUnmount(() => { disposed = true; ++readVersion; ++exportVersion })
 onMounted(reload)
 </script>
 
