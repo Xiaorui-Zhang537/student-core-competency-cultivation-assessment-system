@@ -11,6 +11,7 @@ public interface AdminOverviewCountsMapper {
     record UserCounts(long total, long students, long teachers, long admins) {}
     record CourseCounts(long total, long draft, long published, long archived) {}
     record GradeCounts(long a, long b, long c, long d, long e, long f) {}
+    record CommunityCounts(long posts, long comments) {}
 
     @Select("""
             SELECT COUNT(*) AS total,
@@ -31,6 +32,12 @@ public interface AdminOverviewCountsMapper {
             WHERE deleted = false
             """)
     CourseCounts countOverviewCourses();
+
+    @Select("""
+            SELECT (SELECT COUNT(1) FROM posts p WHERE p.deleted = false) AS posts,
+                   (SELECT COUNT(1) FROM post_comments c WHERE c.deleted = false) AS comments
+            """)
+    CommunityCounts countOverviewCommunity();
 
     @Select("""
             SELECT COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'A' THEN 1 END) AS a,

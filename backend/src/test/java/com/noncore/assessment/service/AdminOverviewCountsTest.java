@@ -63,8 +63,8 @@ class AdminOverviewCountsTest {
                                 + "(4,'admin',0),(5,null,0),(6,'guest',0),(7,'student',1),(8,'teacher',null)");
                         sql.execute("INSERT INTO courses VALUES ('DRAFT',0),('published',0),('published',0),"
                                 + "('archived',0),(null,0),('pending',0),('draft',1),('draft',null)");
-                        sql.execute("INSERT INTO posts VALUES (0),(1)");
-                        sql.execute("INSERT INTO post_comments VALUES (0),(0)");
+                        sql.execute("INSERT INTO posts VALUES (0),(1),(null)");
+                        sql.execute("INSERT INTO post_comments VALUES (0),(0),(1),(null)");
                         sql.execute("INSERT INTO behavior_events VALUES (1,CURRENT_TIMESTAMP),(1,CURRENT_TIMESTAMP)");
                         sql.execute("INSERT INTO grades VALUES (3,'A',0),(7,'C',0),(99,'D',0),"
                                 + "(1,'e',1),(1,'F',null),(2,null,0),(1,'',0),(2,'A+',0)");
@@ -81,7 +81,7 @@ class AdminOverviewCountsTest {
                     reads.count = 0;
                     reads.gradeCount = 0;
                     var result = service.getOverview(0);
-                    assertEquals(6, reads.count);
+                    assertEquals(5, reads.count);
                     assertEquals(1, reads.gradeCount);
                     assertEquals(7, result.get("daysActiveWindow"));
                     assertEquals(Map.of("total", seeded ? 6L : 0L, "students", seeded ? 2L : 0L,

@@ -46,11 +46,10 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
                 "published", courses.published(), "archived", courses.archived()));
 
         // 社区
-        long posts = safe(adminDashboardMapper.countPostsAll());
-        long comments = safe(adminDashboardMapper.countPostCommentsAll());
+        var community = overviewCounts.countOverviewCommunity();
         data.put("community", Map.of(
-                "posts", posts,
-                "comments", comments
+                "posts", community.posts(),
+                "comments", community.comments()
         ));
 
         // 活跃用户（按行为事件）
