@@ -1709,18 +1709,20 @@ const ticketTypeText = (type?: string) => {
   }
 }
 
+const ticketTimeFormatter = computed(() => new Intl.DateTimeFormat(locale.value || (isZh.value ? 'zh-CN' : 'en-US'), {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: !isZh.value
+}))
+
 const formatTicketTime = (value?: string) => {
   if (!value) return isZh.value ? '暂无' : 'N/A'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(locale.value || (isZh.value ? 'zh-CN' : 'en-US'), {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: !isZh.value
-  }).format(date)
+  return ticketTimeFormatter.value.format(date)
 }
 
 const isCurrentTicket = (id?: number) => Number(helpStore.ticketDetail?.ticket?.id || 0) === Number(id || 0)
