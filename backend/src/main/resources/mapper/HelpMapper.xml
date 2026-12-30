@@ -254,6 +254,10 @@
     WHERE ht.id = #{id}
   </select>
 
+  <select id="selectTicketTarget" resultType="com.noncore.assessment.mapper.HelpMapper$TicketTarget">
+    SELECT id, user_id AS userId FROM help_ticket WHERE id = #{id}
+  </select>
+
   <select id="pageTicketsForAdmin" resultMap="HelpTicketMap">
     SELECT
       ht.id, ht.user_id, ht.title, ht.description, ht.channel, ht.ticket_type, ht.priority, ht.source_role,

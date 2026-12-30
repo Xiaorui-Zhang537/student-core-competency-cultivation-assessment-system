@@ -136,6 +136,27 @@ class HelpTicketCreationTest {
     }
 
     @Test
+    void adminReplyAndStatusReturnFullTicketAfterNarrowPrecheck() {
+        db.update("INSERT INTO users VALUES (51,'synthetic-admin','admin')");
+        var created = tickets.createTicket(41L, "student", request("Initial question"));
+        var detail = tickets.adminReplyTicket(51L, "admin", created.getId(), "  Further details  ");
+        var ticket = detail.getTicket();
+        assertEquals("Test question", ticket.getTitle());
+        assertEquals("synthetic-student", ticket.getUsername());
+        assertEquals("synthetic-admin", ticket.getAssigneeName());
+        assertEquals(List.of("Initial question", "Further details"),
+                detail.getMessages().stream().map(m -> m.getContent()).toList());
+        assertEquals("in_progress", ticket.getStatus());
+        var resolved = tickets.updateTicketStatus(51L, created.getId(), " resolved ");
+        assertEquals("resolved", resolved.getStatus());
+        assertNotNull(resolved.getClosedAt());
+        assertEquals("Further details", resolved.getDescription());
+        assertThrows(BusinessException.class, () -> tickets.updateTicketStatus(51L, 999L, "open"));
+        assertThrows(BusinessException.class, () -> tickets.adminReplyTicket(51L, "admin", 999L, "Another message"));
+        assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM help_ticket_message", Integer.class));
+    }
+
+    @Test
     void blankContentStillRejectedBeforeWritingEitherRow() {
         assertThrows(BusinessException.class, () -> tickets.createTicket(41L, "student", request("  ")));
         assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM help_ticket", Integer.class));

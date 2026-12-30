@@ -253,7 +253,7 @@ public class HelpServiceImpl implements HelpService {
 
     @Override
     public HelpTicketDetailResponse adminReplyTicket(Long adminId, String adminRole, Long ticketId, String content) {
-        HelpTicket ticket = helpMapper.selectTicketById(ticketId);
+        var ticket = helpMapper.selectTicketTarget(ticketId);
         if (ticket == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "工单不存在");
         }
@@ -279,8 +279,7 @@ public class HelpServiceImpl implements HelpService {
 
     @Override
     public HelpTicket updateTicketStatus(Long adminId, Long ticketId, String status) {
-        HelpTicket ticket = helpMapper.selectTicketById(ticketId);
-        if (ticket == null) {
+        if (helpMapper.selectTicketTarget(ticketId) == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "工单不存在");
         }
         String resolvedStatus = normalizeStatus(status);
@@ -297,11 +296,11 @@ public class HelpServiceImpl implements HelpService {
         return new HelpTicketDetailResponse(ticket, helpMapper.listTicketMessages(ticket.getId()));
     }
 
-    private void notifyTicketOwner(HelpTicket ticket, Long adminId, String body) {
+    private void notifyTicketOwner(HelpMapper.TicketTarget ticket, Long adminId, String body) {
         try {
             String brief = body.length() > 80 ? body.substring(0, 80) + "..." : body;
             notificationService.sendNotification(
-                    ticket.getUserId(),
+                    ticket.userId(),
                     adminId,
                     "支持单有新回复",
                     brief,
@@ -309,7 +308,7 @@ public class HelpServiceImpl implements HelpService {
                     "helpTicketReply",
                     "normal",
                     "help_ticket",
-                    ticket.getId()
+                    ticket.id()
             );
         } catch (Exception ignore) {
         }

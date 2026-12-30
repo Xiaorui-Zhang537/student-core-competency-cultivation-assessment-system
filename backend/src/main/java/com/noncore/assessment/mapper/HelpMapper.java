@@ -59,6 +59,10 @@ public interface HelpMapper {
 
     HelpTicket selectTicketById(@Param("id") Long id);
 
+    record TicketTarget(Long id, Long userId) {}
+
+    TicketTarget selectTicketTarget(@Param("id") Long id);
+
     List<HelpTicket> pageTicketsForAdmin(@Param("status") String status,
                                          @Param("channel") String channel,
                                          @Param("priority") String priority,
