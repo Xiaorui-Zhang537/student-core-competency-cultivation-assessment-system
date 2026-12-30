@@ -72,6 +72,8 @@ public class StucoreGradePageBaseline {
                     pages++;
                     boolean hasWideColumns = sql.contains("G.FEEDBACK") || sql.contains("G.RUBRIC_JSON");
                     eq(!narrowGrade, hasWideColumns);
+                    if (JOINED && !(sql.contains("JOIN ASSIGNMENTS ") && sql.contains("JOIN COURSES ")
+                            && sql.contains("JOIN USERS "))) throw new AssertionError("Missing grade page joins");
                     var result = call.proceed();
                     var callback = afterPage;
                     afterPage = null;
@@ -192,9 +194,17 @@ public class StucoreGradePageBaseline {
     private static final boolean BATCHED = Arrays.stream(AssignmentMapper.class.getMethods())
             .anyMatch(method -> method.getName().equals("selectStudentGradeAssignments"));
 
+    // Archived JARs return Grade and still require metadata reads.
+    private static final boolean JOINED = Arrays.stream(GradeMapper.class.getMethods())
+            .anyMatch(method -> method.getName().equals("selectByStudentIdFiltered")
+                    && method.getGenericReturnType().getTypeName().contains(GradeListItem.class.getName()));
+
     record Form(String name, long student, Long course, int page, int size, int total, int count,
                 IntToLongFunction id, int assignmentReads, int teacherReads) {
-        private int reads(int distinctIds) { return BATCHED ? (distinctIds + 499) / 500 : distinctIds; }
+        private int reads(int distinctIds) {
+            if (JOINED) return 0;
+            return BATCHED ? (distinctIds + 499) / 500 : distinctIds;
+        }
         List<Integer> sql() { return List.of(1, count == 0 ? 0 : 1, reads(assignmentReads), reads(teacherReads)); }
     }
     private static PageResult<GradeListItem> verify(GradeService service, Reads reads, Form f) {
@@ -273,7 +283,7 @@ public class StucoreGradePageBaseline {
         try {
             reads.reset();
             reads.afterPage = () -> {
-                // Independent connection commits normal metadata edits after the page SQL and before lookup.
+                // Commit metadata edits just after the page SQL completes.
                 try (var writer = DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword());
                      var st = writer.createStatement()) {
                     writer.setAutoCommit(false);
@@ -285,11 +295,15 @@ public class StucoreGradePageBaseline {
             };
             var row = tx.execute(status -> service.getStudentGradesWithPagination(4001L, 1, 500, COURSE).getItems().get(0));
             eq(null, reads.afterPage);
-            eq(List.of(1, 1, 1, 1), reads.snapshot());
-            boolean latest = isolation == TransactionDefinition.ISOLATION_READ_COMMITTED;
+            eq(JOINED ? List.of(1, 1, 0, 0) : List.of(1, 1, 1, 1), reads.snapshot());
+            boolean latest = !JOINED && isolation == TransactionDefinition.ISOLATION_READ_COMMITTED;
             eq(latest ? "Updated fixture assignment" : "Fixture assignment 1", row.getAssignmentTitle());
             eq(latest ? "Updated fixture course" : "synthetic course", row.getCourseTitle());
             eq(latest ? "Updated fixture teacher" : "Named 1", row.getTeacherName());
+            var updated = service.getStudentGradesWithPagination(4001L, 1, 500, COURSE).getItems().get(0);
+            eq("Updated fixture assignment", updated.getAssignmentTitle());
+            eq("Updated fixture course", updated.getCourseTitle());
+            eq("Updated fixture teacher", updated.getTeacherName());
         } finally {
             reads.afterPage = null;
             jdbc.update("UPDATE assignments SET title='Fixture assignment 1' WHERE id=10001");
@@ -363,6 +377,14 @@ public class StucoreGradePageBaseline {
                 }
                 System.out.printf(Locale.ROOT, "PASS %s rows=%d total=%d count/page/assignment/user=%s medianLocalMs=%.3f%s%n",
                         f.name, f.count, f.total, f.sql(), elapsed[2] / 1_000_000.0, traffic);
+            }
+            if (JOINED) {
+                jdbc.update("UPDATE grades SET created_at=? WHERE student_id=4002", DAY);
+                for (int page = 1; page <= 3; page++) {
+                    int start = 20024 - (page - 1) * 8;
+                    verify(service, reads, new Form("ties", 4002, COURSE, page, 8, 24, 8, i -> start - i, 0, 0));
+                }
+                System.out.println("PASS equal timestamps: three stable pages");
             }
             if (mysql) {
                 for (int isolation : List.of(TransactionDefinition.ISOLATION_REPEATABLE_READ,

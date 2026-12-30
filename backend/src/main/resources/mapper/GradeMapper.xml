@@ -214,32 +214,44 @@
         LIMIT #{size} OFFSET #{offset}
     </select>
 
-    <!-- 仅供 GradeListItem 分页：保留返回字段，不读取长反馈和量表。
-         可选课程过滤及原有排序由 PageHelper 分页前使用。 -->
-    <select id="selectByStudentIdFiltered" resultMap="GradeResultMap">
-        SELECT
-            g.id,
-            g.student_id,
-            g.assignment_id,
-            g.submission_id,
-            g.score,
-            g.max_score,
-            g.percentage,
-            g.grade_level,
-            g.status,
-            g.updated_at,
-            g.published_at
+    <resultMap id="GradePageMap" type="com.noncore.assessment.dto.response.GradeListItem" autoMapping="false">
+        <id column="id" property="id"/>
+        <result column="student_id" property="studentId"/>
+        <result column="assignment_id" property="assignmentId"/>
+        <result column="submission_id" property="submissionId"/>
+        <result column="course_id" property="courseId"/>
+        <result column="assignment_title" property="assignmentTitle"/>
+        <result column="course_title" property="courseTitle"/>
+        <result column="teacher_name" property="teacherName"/>
+        <result column="score" property="score"/>
+        <result column="max_score" property="maxScore"/>
+        <result column="percentage" property="percentage"/>
+        <result column="grade_level" property="gradeLevel"/>
+        <result column="status" property="status"/>
+        <result column="graded_at" property="gradedAt"/>
+    </resultMap>
+
+    <!-- 只按主键关联显示字段，保留缺失资料的历史行。课程过滤与显示时的软删除规则分开。 -->
+    <select id="selectByStudentIdFiltered" resultMap="GradePageMap">
+        SELECT g.id, g.student_id, g.assignment_id, g.submission_id,
+               g.score, g.max_score, g.percentage, g.grade_level, g.status,
+               COALESCE(g.published_at, g.updated_at) AS graded_at,
+               a.course_id, a.title AS assignment_title, c.title AS course_title,
+               COALESCE(u.nickname, u.username) AS teacher_name
         FROM grades g
+        LEFT JOIN assignments a ON a.id = g.assignment_id AND a.deleted = false
+        LEFT JOIN courses c ON c.id = a.course_id
+        LEFT JOIN users u ON u.id = a.teacher_id AND u.deleted = false
         WHERE g.student_id = #{studentId}
           AND g.deleted = false
         <include refid="gradeScope"/>
         <if test="courseId != null">
           AND EXISTS (
-            SELECT 1 FROM assignments a
-            WHERE a.id = g.assignment_id AND a.course_id = #{courseId}
+            SELECT 1 FROM assignments scope_assignment
+            WHERE scope_assignment.id = g.assignment_id AND scope_assignment.course_id = #{courseId}
           )
         </if>
-        ORDER BY g.created_at DESC
+        ORDER BY g.created_at DESC, g.id DESC
     </select>
 
     <!-- 分页查询作业成绩 -->

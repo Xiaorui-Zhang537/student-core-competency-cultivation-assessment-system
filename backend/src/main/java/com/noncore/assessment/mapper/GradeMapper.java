@@ -1,5 +1,6 @@
 package com.noncore.assessment.mapper;
 
+import com.noncore.assessment.dto.response.GradeListItem;
 import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.mapper.projection.CourseStudentAverage;
 import com.noncore.assessment.mapper.projection.ReportGradeTotals;
@@ -104,7 +105,7 @@ public interface GradeMapper {
     /**
      * 根据学生ID查询成绩，支持可选课程过滤
      */
-    List<Grade> selectByStudentIdFiltered(@Param("studentId") Long studentId,
+    List<GradeListItem> selectByStudentIdFiltered(@Param("studentId") Long studentId,
                                           @Param("teacherId") Long teacherId, @Param("publishedOnly") boolean publishedOnly,
                                           @Param("courseId") Long courseId);
 
