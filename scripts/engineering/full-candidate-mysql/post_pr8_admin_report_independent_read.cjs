@@ -32,7 +32,7 @@ async function run(b,kind){
    assert.equal(u.searchParams.get('courseId'),'51');rc++;reqs.push('report:'+rc+':'+q)
    if(kind==='report'&&rc===1){await rpt.wait;return r.fulfill({status:503,json:{message:'Fixture report unavailable'}})}
    if(kind==='malformed'&&rc===1)return ok({items:null,total:0})
-   if(kind==='same-query'&&q==='B'){sc++;if(sc===1)await late.wait;if(sc===1&&!after)return r.fulfill({status:503,json:{message:'Fixture old same query'}});return ok(rowData('B:'+sc))}
+   if(kind==='same-query'&&q==='B'){const request=++sc;if(request===1)await late.wait;if(request===1&&!after)return r.fulfill({status:503,json:{message:'Fixture old same query'}});return ok(rowData('B:'+request))}
    return ok(rowData('Report '+rc))
  }
  return ok(/unread.*count/i.test(k)?0:[])
