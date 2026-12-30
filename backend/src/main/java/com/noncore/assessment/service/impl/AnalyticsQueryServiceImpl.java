@@ -181,6 +181,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
     @Override
     public ClassPerformanceResponse getClassPerformance(Long teacherId, Long courseId, String timeRange) {
+        if (teacherId == null || teacherId <= 0) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         logger.info("获取班级表现数据，教师ID: {}, 课程ID: {}, 时间范围: {}", teacherId, courseId, timeRange);
         Course course = courseMapper.selectCourseById(courseId);
         boolean isAdmin = isAdminUser(teacherId);
@@ -188,9 +189,23 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
         
-        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
-        Map<String, Object> gradeStats = gradeMapper.getCourseGradeStats(courseId);
-        List<Map<String, Object>> gradeDistribution = gradeMapper.getCourseGradeDistribution(courseId);
+        var snapshot = gradeMapper.selectClassGradeSnapshot(courseId, teacherId, isAdmin);
+        if (snapshot == null) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        int totalStudents = Math.toIntExact(((Number) snapshot.get("rosterSize")).longValue());
+        Map<String, Object> gradeStats = new LinkedHashMap<>();
+        for (String key : List.of("totalGrades", "averageScore", "highestScore", "lowestScore",
+                "totalStudents", "totalAssignments")) {
+            gradeStats.put(key, snapshot.get(key));
+        }
+        long total = ((Number) snapshot.get("totalGrades")).longValue();
+        List<Map<String, Object>> gradeDistribution = new ArrayList<>();
+        for (String level : List.of("A", "B", "C", "D", "F")) {
+            long count = ((Number) snapshot.get("count" + level)).longValue();
+            if (count == 0) continue;
+            BigDecimal percentage = BigDecimal.valueOf(count).movePointRight(2)
+                    .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
+            gradeDistribution.add(Map.of("gradeLevel", level, "count", count, "percentage", percentage));
+        }
         Map<String, Object> activityStats = generateActivityStats(courseId, timeRange);
         
         return ClassPerformanceResponse.builder()

@@ -158,6 +158,11 @@ public interface GradeMapper {
      */
     List<Map<String, Object>> getCourseGradeDistribution(@Param("courseId") Long courseId);
 
+    /** 课程失权返回 null，授权空班返回零统计。 */
+    Map<String, Object> selectClassGradeSnapshot(@Param("courseId") Long courseId,
+                                                @Param("actorId") Long actorId,
+                                                @Param("admin") boolean admin);
+
     /**
      * 获取课程成绩统计
      */
