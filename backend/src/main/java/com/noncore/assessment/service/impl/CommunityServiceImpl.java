@@ -368,14 +368,14 @@ public class CommunityServiceImpl implements CommunityService {
 
     @Override
     public PageResult<Post> searchPostsByTag(String tagName, int page, int size, Long userId) {
-        Tag tag = tagMapper.selectByName(tagName);
-        if (tag == null) {
+        Long tagId = tagMapper.selectIdByName(tagName);
+        if (tagId == null) {
             return PageResult.of(Collections.emptyList(), page, size, 0L, 0);
         }
 
         PageHelper.startPage(page, size);
         Map<String, Object> params = new HashMap<>();
-        List<Post> posts = postMapper.selectByTagId(tag.getId(), params);
+        List<Post> posts = postMapper.selectByTagId(tagId, params);
 
         PageInfo<Post> pageInfo = new PageInfo<>(posts);
         return PageResult.of(posts, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
@@ -437,9 +437,8 @@ public class CommunityServiceImpl implements CommunityService {
         }
 
         // 2. 找出已存在的标签和需要创建的新标签
-        List<Tag> existingTags = tagMapper.selectByNames(tagNames);
-        Map<String, Long> existingTagMap = existingTags.stream()
-                .collect(Collectors.toMap(Tag::getName, Tag::getId));
+        Map<String, Long> existingTagMap = tagMapper.selectIdentitiesByNames(tagNames).stream()
+                .collect(Collectors.toMap(TagMapper.TagIdentity::name, TagMapper.TagIdentity::id));
 
         List<Tag> newTagsToCreate = new ArrayList<>();
         for (String tagName : tagNames) {
