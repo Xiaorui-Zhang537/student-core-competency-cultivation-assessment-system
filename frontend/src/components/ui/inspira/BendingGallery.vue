@@ -462,7 +462,10 @@ class App {
   mediasImages: BendingGalleryItem[] = []
   screen!: { width: number; height: number }
   viewport!: { width: number; height: number }
-  raf: number = 0
+  private raf: number | null = null
+  private observer: IntersectionObserver | null = null
+  private visible = true
+  private destroyed = false
   boundOnResize!: () => void
   boundOnWheel!: (e: WheelEvent) => void
   boundOnTouchDown!: (e: MouseEvent | TouchEvent) => void
@@ -474,7 +477,7 @@ class App {
     this.container = container
     this.scroll = { ease: 0.05, current: 0, target: 0, last: 0 }
     this.onCheckDebounce = debounce(this.onCheck.bind(this), 200)
-    this.createRenderer(); this.createCamera(); this.createScene(); this.onResize(); this.createGeometry(); this.createMedias(items, bend, textColor, borderRadius, font); this.update(); this.addEventListeners()
+    this.createRenderer(); this.createCamera(); this.createScene(); this.onResize(); this.createGeometry(); this.createMedias(items, bend, textColor, borderRadius, font); this.startRendering(); this.addEventListeners()
   }
   createRenderer() {
     const desiredDpr = Math.min(Math.max(props.dpr || (typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1), 1), 3)
@@ -531,7 +534,38 @@ class App {
     this.viewport = { width, height }
     if (this.medias) { this.medias.forEach((media) => media.onResize({ screen: this.screen, viewport: this.viewport })) }
   }
-  update() { this.scroll.current = lerp(this.scroll.current, this.scroll.target, this.scroll.ease); const direction = this.scroll.current > this.scroll.last ? 'right' : 'left'; if (this.medias) { this.medias.forEach((media) => media.update(this.scroll, direction)) } this.renderer.render({ scene: this.scene, camera: this.camera }); this.scroll.last = this.scroll.current; this.raf = window.requestAnimationFrame(this.update.bind(this)) }
+  private startRendering() {
+    // Draw immediately as before; browsers without an observer keep the normal loop.
+    this.renderFrame()
+    if (typeof IntersectionObserver === 'undefined') return
+    this.observer = new IntersectionObserver(entries => {
+      if (this.destroyed || !entries.length) return
+      // One observed container; a rapid trip across the boundary can queue several entries.
+      this.visible = entries[entries.length - 1].isIntersecting
+      if (this.visible) this.scheduleFrame()
+      else this.cancelFrame()
+    })
+    this.observer.observe(this.container)
+  }
+  private cancelFrame() {
+    if (this.raf !== null) window.cancelAnimationFrame(this.raf)
+    this.raf = null
+  }
+  private scheduleFrame() {
+    if (this.visible && !this.destroyed && this.raf === null) {
+      this.raf = window.requestAnimationFrame(this.renderFrame)
+    }
+  }
+  private renderFrame = () => {
+    this.raf = null
+    if (!this.visible || this.destroyed) return
+    this.scroll.current = lerp(this.scroll.current, this.scroll.target, this.scroll.ease)
+    const direction = this.scroll.current > this.scroll.last ? 'right' : 'left'
+    this.medias.forEach(media => media.update(this.scroll, direction))
+    this.renderer.render({ scene: this.scene, camera: this.camera })
+    this.scroll.last = this.scroll.current
+    this.scheduleFrame()
+  }
   addEventListeners() {
     this.boundOnResize = this.onResize.bind(this)
     this.boundOnWheel = this.onWheel.bind(this)
@@ -562,7 +596,9 @@ class App {
     }
   }
   destroy() {
-    window.cancelAnimationFrame(this.raf)
+    this.destroyed = true
+    this.observer?.disconnect()
+    this.cancelFrame()
     window.removeEventListener('resize', this.boundOnResize)
       window.removeEventListener('wheel', this.boundOnWheel)
     const el = this.container
