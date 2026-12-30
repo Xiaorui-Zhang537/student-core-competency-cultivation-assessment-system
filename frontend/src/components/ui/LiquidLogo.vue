@@ -14,9 +14,9 @@
         <feTurbulence
           ref="turbRef"
           type="fractalNoise"
-          :baseFrequency="baseFrequency"
+          baseFrequency="0.012"
           :numOctaves="1"
-          :seed="seed"
+          seed="2"
           result="noise"
         />
         <feDisplacementMap :scale="displaceScale" in="SourceGraphic" in2="noise" xChannelSelector="R" yChannelSelector="G" />
@@ -55,9 +55,7 @@ const size = computed(() => props.size)
 const uid = String(Math.random()).slice(2)
 const filterId = `liquidFilter-${uid}`
 const clipId = `liquidClip-${uid}`
-const turbRef = ref<SVGFEComponentTransferElement | null>(null as any)
-const seed = ref(2)
-const baseFrequency = ref(0.012)
+const turbRef = ref<SVGFETurbulenceElement | null>(null)
 const displaceScale = computed(() => String(props.liquid))
 
 let raf = 0
@@ -67,14 +65,15 @@ function tick() {
   t += 0.016
   // 在 0.006 - 0.018 之间缓慢摆动（受 speed 影响）
   const bf = 0.012 + Math.sin(t * 1.4 * props.speed) * 0.006
-  baseFrequency.value = Number(bf.toFixed(4))
-  try {
-    const el = turbRef.value as any
-    if (el && typeof el.setAttribute === 'function') {
-      el.setAttribute('baseFrequency', String(baseFrequency.value))
-      el.setAttribute('seed', String(2 + Math.floor((Math.sin(t) + 1) * 2)))
-    }
-  } catch {}
+  const frequency = String(Number(bf.toFixed(4)))
+  const seed = String(2 + Math.floor((Math.sin(t) + 1) * 2))
+  const el = turbRef.value
+  // Only the animation writes these attributes after mount. Skip unchanged values
+  // rather than patching the SVG again through a reactive template render.
+  if (el) {
+    if (el.getAttribute('baseFrequency') !== frequency) el.setAttribute('baseFrequency', frequency)
+    if (el.getAttribute('seed') !== seed) el.setAttribute('seed', seed)
+  }
   raf = requestAnimationFrame(tick)
 }
 
