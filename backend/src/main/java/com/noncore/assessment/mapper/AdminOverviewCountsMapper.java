@@ -54,14 +54,15 @@ public interface AdminOverviewCountsMapper {
             """)
     GradeCounts countOverviewGradeLevels();
 
-    record ConversationCounts(long createdConversations, long activeUsers) {}
+    record AiUsageCounts(long createdConversations, long activeUsers, long messages) {}
 
     @Select("""
             SELECT COUNT(CASE WHEN c.created_at >= #{since} THEN 1 END) AS createdConversations,
-                   COUNT(DISTINCT c.user_id) AS activeUsers
+                   COUNT(DISTINCT c.user_id) AS activeUsers,
+                   (SELECT COUNT(1) FROM ai_messages m WHERE m.created_at >= #{since}) AS messages
             FROM ai_conversations c
             WHERE c.deleted = 0
               AND (c.updated_at >= #{since} OR c.created_at >= #{since})
             """)
-    ConversationCounts countConversationUsageSince(@Param("since") LocalDateTime since);
+    AiUsageCounts countAiUsageSince(@Param("since") LocalDateTime since);
 }

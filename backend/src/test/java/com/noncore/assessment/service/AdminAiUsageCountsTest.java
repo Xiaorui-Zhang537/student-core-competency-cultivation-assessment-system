@@ -59,8 +59,14 @@ class AdminAiUsageCountsTest {
                 var empty = service.getAiUsageOverview(-1, 0);
                 assertEquals(Map.of("days",30,"limit",20,"summary",
                         Map.of("conversationCount",0L,"activeUsers",0L,"messageCount",0L),"users",List.of()), empty);
+                assertEquals(2, reads.total);
                 var cutoff = LocalDateTime.now().minusDays(1).withNano(0);
                 String recent = "'" + cutoff + "'", old = "'" + cutoff.minusYears(4) + "'";
+                // The global message total does not require any qualifying conversation or owner.
+                stmt.execute("INSERT INTO ai_messages VALUES (6,NULL," + recent + "),(7,NULL,NULL)");
+                var messagesOnly = service.getAiUsageOverview(7, 1);
+                assertEquals(Map.of("conversationCount",0L,"activeUsers",0L,"messageCount",1L),messagesOnly.get("summary"));
+                assertEquals(List.of(),messagesOnly.get("users"));
                 stmt.execute("INSERT INTO users VALUES (1,'u1',NULL,NULL,NULL,'student',0),(2,'u2',NULL,NULL,NULL,'teacher',0)");
                 // Separate totals: repeated owner, updated-only, created-only, null owner/times and deleted rows.
                 stmt.execute(("INSERT INTO ai_conversations VALUES (1,1,%s,NULL,0),(2,1,%s,%s,0),(3,2,NULL,%s,0),"
@@ -73,15 +79,15 @@ class AdminAiUsageCountsTest {
                 assertEquals(Set.of("days","limit","summary","users"),result.keySet());
                 assertEquals(365,result.get("days"));
                 assertEquals(100,result.get("limit"));
-                assertEquals(Map.of("conversationCount",3L,"activeUsers",2L,"messageCount",4L),result.get("summary"));
+                assertEquals(Map.of("conversationCount",3L,"activeUsers",2L,"messageCount",5L),result.get("summary"));
                 var ranked = (List<?>) result.get("users");
                 assertEquals(2,ranked.size());
                 assertEquals(1L,((Map<?,?>)ranked.get(0)).get("userId"));
                 assertEquals(2L,((Map<?,?>)ranked.get(1)).get("userId"));
-                assertEquals(3,reads.total);
+                assertEquals(2,reads.total);
                 assertEquals(1,reads.conversationCounts);
-                assertEquals(new AdminOverviewCountsMapper.ConversationCounts(3L,2L), overview.countConversationUsageSince(cutoff));
-                assertEquals(new AdminOverviewCountsMapper.ConversationCounts(0L,0L), overview.countConversationUsageSince(cutoff.plusSeconds(1)));
+                assertEquals(new AdminOverviewCountsMapper.AiUsageCounts(3L,2L,5L), overview.countAiUsageSince(cutoff));
+                assertEquals(new AdminOverviewCountsMapper.AiUsageCounts(0L,0L,0L), overview.countAiUsageSince(cutoff.plusSeconds(1)));
             }
         }
     }
