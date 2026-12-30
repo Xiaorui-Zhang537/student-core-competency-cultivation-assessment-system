@@ -2,7 +2,6 @@ package com.noncore.assessment.service;
 
 import com.noncore.assessment.controller.NotificationController;
 import com.noncore.assessment.entity.Assignment;
-import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.service.impl.NotificationServiceImpl;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -29,6 +28,8 @@ class CourseNotificationRecipientsTest {
     void writesTheOriginalRecipientSequenceIncludingCompletedAndDuplicateEnrollments() throws Exception {
         var db = new UnpooledDataSource("org.h2.Driver", "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL", "sa", "");
         try (var conn = db.getConnection(); var sql = conn.createStatement()) {
+            sql.execute("CREATE TABLE courses(id BIGINT PRIMARY KEY,title VARCHAR,teacher_id BIGINT,deleted BOOLEAN)");
+            sql.execute("INSERT INTO courses VALUES (10,'Example',9,FALSE),(12,'Empty',9,FALSE)");
             sql.execute("CREATE TABLE users(id BIGINT PRIMARY KEY, deleted BOOLEAN)");
             sql.execute("CREATE TABLE enrollments(course_id BIGINT,student_id BIGINT,status VARCHAR,enrolled_at INT)");
             sql.execute("""
@@ -44,9 +45,10 @@ class CourseNotificationRecipientsTest {
                 """);
             var cfg = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
             cfg.addMapper(CourseNotificationRecipientMapper.class);
-            String file = "mapper/NotificationMapper.xml";
-            try (var in = Resources.getResourceAsStream(file)) {
-                new XMLMapperBuilder(in, cfg, file, cfg.getSqlFragments()).parse();
+            for (String file : List.of("mapper/NotificationMapper.xml", "mapper/CourseMapper.xml")) {
+                try (var in = Resources.getResourceAsStream(file)) {
+                    new XMLMapperBuilder(in, cfg, file, cfg.getSqlFragments()).parse();
+                }
             }
             try (var session = new SqlSessionFactoryBuilder().build(cfg).openSession()) {
                 var recipients = session.getMapper(CourseNotificationRecipientMapper.class);
@@ -59,8 +61,7 @@ class CourseNotificationRecipientsTest {
                         assertEquals("id", result.getMetaData().getColumnLabel(1).toLowerCase(java.util.Locale.ROOT));
                     }
                 }
-                var course = oneMethod(CourseMapper.class, "selectCourseById", args ->
-                        Course.builder().id((Long)args[0]).teacherId(9L).title("Example").build());
+                var course = session.getMapper(CourseMapper.class);
                 var assignment = oneMethod(AssignmentMapper.class, "selectAssignmentById", args ->
                         Assignment.builder().id((Long)args[0]).courseId(10L).title("Task").build());
                 var service = new NotificationServiceImpl(session.getMapper(NotificationMapper.class),

@@ -450,7 +450,7 @@ public class NotificationServiceImpl implements NotificationService {
             throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND, "作业不存在");
         }
 
-        Course course = courseMapper.selectCourseById(assignment.getCourseId());
+        var course = courseMapper.selectCourseRosterHeader(assignment.getCourseId());
         if (course == null) {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
@@ -461,7 +461,7 @@ public class NotificationServiceImpl implements NotificationService {
         String content = switch (type) {
             case "assignment_created" -> {
                 title = "新作业发布";
-                yield String.format("课程《%s》发布了新作业：%s", course.getTitle(), assignment.getTitle());
+                yield String.format("课程《%s》发布了新作业：%s", course.title(), assignment.getTitle());
             }
             case "assignment_updated" -> {
                 title = "作业更新";
@@ -477,7 +477,7 @@ public class NotificationServiceImpl implements NotificationService {
             }
         };
 
-        return batchSendNotification(studentIds, course.getTeacherId(), title, content,
+        return batchSendNotification(studentIds, course.teacherId(), title, content,
                                    "assignment", "academic", "normal", "assignment", assignmentId);
     }
 
@@ -485,7 +485,7 @@ public class NotificationServiceImpl implements NotificationService {
     public Map<String, Object> sendCourseNotification(Long courseId, String type, String customMessage) {
         logger.info("发送课程相关通知，课程ID: {}, 类型: {}", courseId, type);
 
-        Course course = courseMapper.selectCourseById(courseId);
+        var course = courseMapper.selectCourseRosterHeader(courseId);
         if (course == null) {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
@@ -496,15 +496,15 @@ public class NotificationServiceImpl implements NotificationService {
         String content = switch (type) {
             case "course_updated" -> {
                 title = "课程更新";
-                yield String.format("课程《%s》已更新，请查看最新内容", course.getTitle());
+                yield String.format("课程《%s》已更新，请查看最新内容", course.title());
             }
             case "new_lesson" -> {
                 title = "新课时发布";
-                yield String.format("课程《%s》发布了新的课时，快来学习吧！", course.getTitle());
+                yield String.format("课程《%s》发布了新的课时，快来学习吧！", course.title());
             }
             case "course_completed" -> {
                 title = "课程完成";
-                yield String.format("恭喜您完成了课程《%s》的学习！", course.getTitle());
+                yield String.format("恭喜您完成了课程《%s》的学习！", course.title());
             }
             default -> {
                 title = "课程通知";
@@ -512,7 +512,7 @@ public class NotificationServiceImpl implements NotificationService {
             }
         };
 
-        return batchSendNotification(studentIds, course.getTeacherId(), title, content,
+        return batchSendNotification(studentIds, course.teacherId(), title, content,
                                    "course", "academic", "normal", "course", courseId);
     }
 
