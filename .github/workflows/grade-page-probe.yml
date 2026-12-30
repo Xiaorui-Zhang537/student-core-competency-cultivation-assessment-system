@@ -1,0 +1,35 @@
+name: 成绩分页与并发读取的 H2 和 MySQL 隔离验收
+on:
+  push:
+    branches: [ci/grade-page-3b1cf0364]
+permissions:
+  contents: read
+jobs:
+  grade-publication:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3b1cf03643d98acec1fc6e68383e4625ffca7aaf
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: 验证分页查询与夹具并运行隔离 MySQL 8.4 和 Spring 事务测试
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 3b1cf03643d98acec1fc6e68383e4625ffca7aaf
+          export STUCORE_MYSQL_PASSWORD="$(openssl rand -hex 20)"
+          echo "::add-mask::$STUCORE_MYSQL_PASSWORD"
+          db=$(docker run -d --rm -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_USER=stucore_smoke -e MYSQL_PASSWORD="$STUCORE_MYSQL_PASSWORD" -e MYSQL_DATABASE=stucore_grade_page_narrow mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          export STUCORE_MYSQL_PORT=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          mvn -B -ntp -f backend/pom.xml -Dtest=PageProbeTest test
+          grep -Eq 'Tests run: 2, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*PageProbeTest.txt
