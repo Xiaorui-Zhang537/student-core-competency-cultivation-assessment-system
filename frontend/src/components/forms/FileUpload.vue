@@ -233,6 +233,7 @@ interface Props {
   disabled?: boolean
   showPreview?: boolean
   autoUpload?: boolean
+  confirmResponse?: (response: unknown) => boolean
   uploadUrl?: string
   uploadHeaders?: Record<string, string>
   uploadData?: Record<string, any>
@@ -477,8 +478,12 @@ const handleDrop = (event: DragEvent) => {
 }
 
 // 上传文件
-const uploadFiles = async (filesToUpload: FileWithMeta[] = files.value) => {
-  if (!props.uploadUrl) return
+const uploadFiles = async (
+  filesToUpload: FileWithMeta[] = files.value,
+  confirmResponse = props.confirmResponse
+) => {
+  const failed: File[] = []
+  if (!props.uploadUrl) return [...filesToUpload]
 
   uploading.value = true
 
@@ -511,7 +516,13 @@ const uploadFiles = async (filesToUpload: FileWithMeta[] = files.value) => {
       const response = await new Promise((resolve, reject) => {
         xhr.addEventListener('load', () => {
           if (xhr.status >= 200 && xhr.status < 300) {
-            resolve(JSON.parse(xhr.responseText))
+            try {
+              const body = JSON.parse(xhr.responseText)
+              if (confirmResponse && !confirmResponse(body)) throw new Error('未收到附件上传确认')
+              resolve(body)
+            } catch (e) {
+              reject(e)
+            }
           } else {
             reject(new Error(`上传失败: ${xhr.statusText}`))
           }
@@ -538,6 +549,7 @@ const uploadFiles = async (filesToUpload: FileWithMeta[] = files.value) => {
       emit('upload-success', response, file)
 
     } catch (err: any) {
+      failed.push(file)
       file.error = err.message
       file.uploading = false
       emit('upload-error', err.message, file)
@@ -546,6 +558,7 @@ const uploadFiles = async (filesToUpload: FileWithMeta[] = files.value) => {
 
   uploading.value = false
   progress.value = 0
+  return failed
 }
 
 // 暴露方法

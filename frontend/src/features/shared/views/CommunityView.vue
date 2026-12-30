@@ -272,8 +272,10 @@
       </div>
 
       <!-- Create Post Modal (GlassModal) -->
-      <glass-modal v-if="showCreatePostModal" :title="t('shared.community.modal.createTitle') as string" size="md" heightVariant="tall" @close="showCreatePostModal=false">
-        <form id="createPostForm" @submit.prevent="handleCreatePost" class="space-y-4">
+      <glass-modal v-if="showCreatePostModal" :title="t('shared.community.modal.createTitle') as string" size="md" heightVariant="tall" :show-close="!publishing" @close="closeCreatePost">
+        <form id="createPostForm" @submit.prevent="handleCreatePost">
+          <p v-if="createNotice" role="alert" class="mb-3 text-sm">{{ createNotice }}</p>
+          <fieldset class="space-y-4" :disabled="publishing || !!confirmedPostId" :inert="publishing || !!confirmedPostId">
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('shared.community.modal.title') }}</label>
               <glass-input v-model="newPost.title" :placeholder="t('shared.community.modal.title') as string" />
@@ -305,21 +307,23 @@
                 :upload-url="`${baseURL}/files/upload`"
                 :upload-headers="uploadHeaders"
                 :upload-data="postUploadData"
-                @upload-success="onPostUploadSuccess"
-                @upload-error="onPostUploadError"
+                :disabled="publishing || !!confirmedPostId"
+                @update:files="postFiles = [...$event]"
               />
             </div>
-          
+          </fieldset>
         </form>
         <template #footer>
-          <Button type="button" variant="secondary" @click="showCreatePostModal = false">{{ t('shared.community.modal.cancel') }}</Button>
-          <Button type="submit" form="createPostForm" variant="primary" :disabled="listBusy">{{ t('shared.community.modal.publish') }}</Button>
+          <Button type="button" variant="secondary" :disabled="publishing" @click="closeCreatePost">{{ t(confirmedPostId ? 'common.close' : 'shared.community.modal.cancel') }}</Button>
+          <Button type="submit" form="createPostForm" variant="primary" :disabled="publishing || (!confirmedPostId && listBusy)">{{ confirmedPostId ? writeLabel('retryAttachments') : t('shared.community.modal.publish') }}</Button>
         </template>
       </glass-modal>
 
       <!-- Edit Post Modal (GlassModal) -->
-      <glass-modal v-if="editModal.visible" :title="t('shared.community.modal.editTitle') as string" size="md" heightVariant="tall" @close="editModal.visible=false">
-        <form id="editPostForm" @submit.prevent="handleUpdatePost" class="space-y-4">
+      <glass-modal v-if="editModal.visible" :title="t('shared.community.modal.editTitle') as string" size="md" heightVariant="tall" :show-close="!savingEdit" @close="closeEditPost">
+        <form id="editPostForm" @submit.prevent="handleUpdatePost">
+          <p v-if="editUnconfirmed" role="alert" class="mb-3 text-sm">{{ writeLabel('editUnconfirmed') }}</p>
+          <fieldset class="space-y-4" :disabled="savingEdit" :inert="savingEdit">
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('shared.community.modal.title') }}</label>
               <glass-input v-model="editModal.form.title" />
@@ -350,10 +354,16 @@
                 :autoUpload="true"
                 :upload-url="`${baseURL}/files/upload`"
                 :upload-headers="uploadHeaders"
-                :upload-data="editUploadData"
-                @upload-success="onEditUploadSuccess"
+                :disabled="savingEdit || editFilesState === 'error'"
+                :key="editFileVisit"
+                v-bind="editFileUpload"
                 @upload-error="onPostUploadError"
               />
+              <p v-if="editFilesState === 'loading'" role="status" class="mt-3 text-sm">{{ t('common.loading') }}</p>
+              <div v-else-if="editFilesState === 'error'" class="mt-3">
+                <p role="alert" class="text-sm">{{ writeLabel(editDeleteUnconfirmed ? 'deleteUnconfirmed' : 'editFilesUnavailable') }}</p>
+                <Button size="sm" type="button" variant="outline" @click="refreshEditAttachments()">{{ t('common.retry') }}</Button>
+              </div>
               <div v-if="editAttachments.length" class="mt-3">
                 <h4 class="text-sm font-medium mb-2">{{ t('shared.community.modal.existingTitle') }}</h4>
                 <ul class="divide-y divide-gray-200 dark:divide-gray-700">
@@ -364,17 +374,17 @@
                     </div>
                     <div class="flex items-center gap-2">
                       <Button size="sm" variant="outline" type="button" @click="downloadEditAttachment(f)">{{ t('shared.community.modal.download') }}</Button>
-                      <Button size="sm" variant="danger" type="button" @click="deleteEditAttachment(f.id)">{{ t('shared.community.modal.delete') }}</Button>
+                      <Button size="sm" variant="danger" type="button" :disabled="editFilesState !== 'ready' || deletingFiles.has(String(f.id))" @click="deleteEditAttachment(f.id)">{{ t('shared.community.modal.delete') }}</Button>
                     </div>
                   </li>
                 </ul>
               </div>
             </div>
-          
+          </fieldset>
         </form>
         <template #footer>
-          <Button type="button" variant="secondary" @click="editModal.visible = false">{{ t('shared.community.modal.cancel') }}</Button>
-          <Button type="submit" :disabled="listBusy" form="editPostForm" variant="primary">{{ t('shared.community.modal.save') }}</Button>
+          <Button type="button" variant="secondary" :disabled="savingEdit" @click="closeEditPost">{{ t('shared.community.modal.cancel') }}</Button>
+          <Button type="submit" :disabled="listBusy || savingEdit" form="editPostForm" variant="primary">{{ t('shared.community.modal.save') }}</Button>
         </template>
       </glass-modal>
 
@@ -431,6 +441,7 @@ import ErrorState from '@/components/ui/ErrorState.vue'
 import FilterBar from '@/components/ui/filters/FilterBar.vue'
 
 import { useAuthStore } from '@/stores/auth';
+import { confirmedRecordId } from '@/features/shared/postWriteReceipt'
 import FileUpload from '@/components/forms/FileUpload.vue';
 import { baseURL } from '@/api/config';
 import { fileApi } from '@/api/file.api';
@@ -445,7 +456,25 @@ const communityStore = useCommunityStore();
 const authStore = useAuthStore();
 // @ts-ignore shim for vue-i18n types in this project
 import { useI18n } from 'vue-i18n'
-const { t, locale } = useI18n()
+const { t, locale } = useI18n({ useScope: 'global' })
+const { t: writeLabel } = useI18n({ useScope: 'local', messages: {
+  "en-US": {
+    "retryAttachments": "Retry attachments",
+    "deleteUnconfirmed": "Deletion was not confirmed. Check the attachment list before trying again.",
+    "editFilesUnavailable": "Could not load existing attachments.",
+    "editUnconfirmed": "Save not confirmed. Your edits are still here. Check the post before saving again.",
+    "createUnconfirmed": "No confirmation received. Your draft is still here. Check the post list before publishing again.",
+    "attachmentsUnconfirmed": "The post is published. These attachments may already be on it: {names}. Check the post before retrying."
+  },
+  "zh-CN": {
+    "retryAttachments": "重试附件",
+    "deleteUnconfirmed": "未收到删除确认。请先重新读取附件列表，再决定是否删除。",
+    "editFilesUnavailable": "未能读取此帖的已有附件。",
+    "editUnconfirmed": "未收到保存确认，编辑内容已保留。请先核对帖子，再决定是否重新保存。",
+    "createUnconfirmed": "未收到发帖确认，草稿已保留。请先查看帖子列表，再决定是否重新发布。",
+    "attachmentsUnconfirmed": "帖子已发布，以下附件未收到上传确认，但可能已经传上去了：{names}。重试前请先查看帖子。"
+  }
+} })
 
 
 const { posts, totalPosts, postsLoading, postsError, stats, hotTopics, activeUsers, loading } = storeToRefs(communityStore);
@@ -466,6 +495,11 @@ const safeStats = computed(() => ({
 }))
 
 const showCreatePostModal = ref(false);
+const publishing = ref(false);
+const confirmedPostId = ref<number | string>();
+const postFiles = ref<File[]>([]);
+const pendingUploads = ref<File[]>([]);
+const createNotice = ref('');
 const selectedTopicTag = ref('');
 const filterOptions = reactive<{ page: number; size: number; category: string; keyword: string; orderBy: 'latest' | 'hot' | 'comments' | 'likes' | 'views' }>({
   page: 1,
@@ -498,7 +532,12 @@ const adminBlock = reactive<{ visible: boolean; postId?: number; authorId?: numb
 const postUploader = ref();
 const postEditUploader = ref();
 const postUploadData = reactive<{ purpose: string; relatedId?: string | number }>({ purpose: 'community_post' });
-const editUploadData = reactive<{ purpose: string; relatedId?: string | number }>({ purpose: 'community_post' });
+const editFileVisit = ref(0)
+let editFileRead = 0
+const deletingFiles = reactive(new Set<string>())
+const confirmedFileDeletes = new Set<string>()
+const editDeleteUnconfirmed = ref(false)
+const editFilesState = ref<'loading' | 'ready' | 'error'>('loading')
 const editAttachments = ref<any[]>([]);
 const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
@@ -601,7 +640,15 @@ const askAiForPost = (post: any) => {
   router.push({ ...target, query: { q: content } })
 }
 
+const savingEdit = ref(false)
+const editUnconfirmed = ref(false)
+const closeEditPost = () => {
+  if (!savingEdit.value) editModal.visible = false
+}
+
 const onEditPost = (post: any) => {
+  if (savingEdit.value) return
+  editUnconfirmed.value = false
   editModal.visible = true
   editModal.form.id = post.id
   editModal.form.title = post.title
@@ -610,86 +657,170 @@ const onEditPost = (post: any) => {
   editModal.form.content = post.content
   editModal.form.tags = Array.isArray(post.tags) ? post.tags.map((t:any)=> String(t.name || t)) : []
   editModal.form.allowComments = Boolean((post as any).allowComments ?? true)
-  editUploadData.relatedId = post.id
-  refreshEditAttachments(post.id)
+  ++editFileVisit.value
+  deletingFiles.clear()
+  confirmedFileDeletes.clear()
+  editDeleteUnconfirmed.value = false
+  editAttachments.value = []
+  void refreshEditAttachments()
 }
 
 const handleUpdatePost = async () => {
-  if (!editModal.form.id) return
-  await communityStore.updatePost(editModal.form.id, {
-    title: editModal.form.title,
-    // 提交给后端中文分类（由稳定 id -> 中文标签）
-    category: categoryIdToLabel[editModal.form.category] || editModal.form.category,
-    content: editModal.form.content,
-    allowComments: editModal.form.allowComments,
-    tags: Array.isArray(editModal.form.tags) ? editModal.form.tags : [],
-  })
-  {
+  const { id, title, category, content, allowComments, tags } = editModal.form
+  if (!id || !editModal.visible || savingEdit.value || listClosed) return
+  savingEdit.value = true
+  editUnconfirmed.value = false
+  try {
+    const confirmed = await communityStore.updatePost(id, {
+      title, category: categoryIdToLabel[category] || category, content, allowComments,
+      tags: Array.isArray(tags) ? [...tags] : [],
+    }, () => !listClosed)
+    if (listClosed) return
+    if (!confirmed) {
+      editUnconfirmed.value = true
+      return
+    }
+    editModal.visible = false
     const { useUIStore } = await import('@/stores/ui')
-    const ui = useUIStore()
-    ui.showNotification({ type: 'success', title: t('shared.community.notify.postUpdatedTitle') as string, message: t('shared.community.notify.postUpdatedMsg') as string })
+    if (listClosed) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.postUpdatedTitle'), message: t('shared.community.notify.postUpdatedMsg') })
+    // 与编辑前一致，回到首页；只重读已提交的筛选，不发送搜索框里的草稿。
+    filterOptions.page = 1
+    void communityStore.refreshPostsPage(1)
+  } finally {
+    savingEdit.value = false
   }
-  editModal.visible = false
-  applyFilters()
+}
+
+const closeCreatePost = () => {
+  if (publishing.value) return
+  showCreatePostModal.value = false
+  createNotice.value = ''
+  postFiles.value = []
+  pendingUploads.value = []
+  if (confirmedPostId.value) {
+    // 只在附件处理完毕或用户明确关闭时刷新，列表包含最终确认的附件。
+    filterOptions.page = 1
+    void communityStore.refreshPostsPage(1)
+    confirmedPostId.value = undefined
+    delete postUploadData.relatedId
+    Object.assign(newPost, { title: '', content: '', tagsInput: '', tagSearch: '', selectedTags: [], category: 'study' })
+  }
 }
 
 const handleCreatePost = async () => {
-  const postData = {
-    title: newPost.title,
-    content: newPost.content,
-    // 提交给后端中文分类（由稳定 id -> 中文标签）
-    category: categoryIdToLabel[newPost.category] || newPost.category,
-    allowComments: true,
-    tags: Array.from(new Set([...(newPost.selectedTags || [])])),
-  };
-  
-  const created = await communityStore.createPost(postData);
-  if (created) {
-    const { useUIStore } = await import('@/stores/ui')
-    const ui = useUIStore()
-    ui.showNotification({ type: 'success', title: t('shared.community.notify.postCreatedTitle') as string, message: t('shared.community.notify.postCreatedMsg') as string })
-    const postId = (created as any)?.id || (created as any)?.data?.id;
-    if (postId && postUploader.value) {
-      postUploadData.relatedId = postId;
-      await postUploader.value.uploadFiles?.();
+  if (!showCreatePostModal.value || publishing.value || listClosed) return
+  publishing.value = true
+  createNotice.value = ''
+  let finished = false
+  try {
+    if (!confirmedPostId.value) {
+      const result = await communityStore.createPost({
+        title: newPost.title, content: newPost.content,
+        category: categoryIdToLabel[newPost.category] || newPost.category,
+        allowComments: true, tags: [...new Set(newPost.selectedTags)]
+      }, () => !listClosed)
+      if (listClosed) return
+      const id = confirmedRecordId(result)
+      if (!id) {
+        createNotice.value = writeLabel('createUnconfirmed')
+        return
+      }
+      confirmedPostId.value = id
+      postUploadData.relatedId = id
+      pendingUploads.value = [...postFiles.value]
+      const { useUIStore } = await import('@/stores/ui')
+      if (listClosed) return
+      useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.postCreatedTitle'), message: t('shared.community.notify.postCreatedMsg') })
     }
-    showCreatePostModal.value = false;
-    newPost.title = '';
-    newPost.content = '';
-    newPost.tagsInput = '';
-    newPost.tagSearch = '';
-    newPost.selectedTags = [];
-    newPost.category = 'study';
-    applyFilters(); // Refresh list
+    // 仅重试尚未确认的附件，不再提交已发布的正文或已成功的文件。
+    const failed: File[] = []
+    for (const file of pendingUploads.value) {
+      if (listClosed) return
+      const unconfirmed = await postUploader.value.uploadFiles([file], (r: unknown) => !!confirmedRecordId(r))
+      if (unconfirmed.length) failed.push(file)
+    }
+    if (listClosed) return
+    pendingUploads.value = failed
+    if (failed.length) {
+      createNotice.value = writeLabel('attachmentsUnconfirmed', { names: failed.map(f => f.name).join(', ') })
+      return
+    }
+    finished = true
+  } finally {
+    publishing.value = false
+    if (finished) closeCreatePost()
   }
-};
+}
 
-const onPostUploadSuccess = () => {
-  // 可选：提示成功
-};
 const onPostUploadError = (msg: string) => {
   console.error('帖子附件上传失败:', msg);
 };
 
-const refreshEditAttachments = async (postId: number | string) => {
-  const res: any = await fileApi.getRelatedFiles('community_post', postId);
-  editAttachments.value = res?.data || res || [];
-};
+const isCurrentFileVisit = (visit: number) =>
+  !listClosed && editModal.visible && editFileVisit.value === visit
 
-const onEditUploadSuccess = async () => {
-  if (editModal.form.id) {
-    await refreshEditAttachments(editModal.form.id);
+const refreshEditAttachments = async () => {
+  const visit = editFileVisit.value
+  const id = editModal.form.id
+  if (!id || !isCurrentFileVisit(visit)) return
+  const read = ++editFileRead
+  const isCurrent = () => read === editFileRead && isCurrentFileVisit(visit)
+  editFilesState.value = 'loading'
+  try {
+    const result: unknown = await fileApi.getRelatedFiles('community_post', id)
+    if (!isCurrent()) return
+    const files = result && typeof result === 'object' && 'data' in result ? result.data : result
+    // Never present an ambiguous row or an older snapshot as a fresh actionable list.
+    if (!Array.isArray(files) || files.some(file => confirmedRecordId(file) === undefined
+        || confirmedFileDeletes.has(String(file.id)))) throw new Error('Invalid or stale attachment list')
+    editAttachments.value = files
+    editDeleteUnconfirmed.value = false
+    editFilesState.value = 'ready'
+  } catch {
+    if (isCurrent()) editFilesState.value = 'error'
   }
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.attachmentUploadedTitle') as string, message: t('shared.community.notify.attachmentUploadedMsg') as string })
-};
+}
+
+// 锁定本次打开的帖子，多文件上传即使在编辑器关闭后结束，也不会改用下一帖的关联 ID。
+const editFileUpload = computed(() => {
+  const visit = editFileVisit.value
+  return {
+    uploadData: { purpose: 'community_post', relatedId: editModal.form.id },
+    confirmResponse: (response: unknown) => confirmedRecordId(response) !== undefined,
+    onUploadSuccess: async () => {
+      if (!isCurrentFileVisit(visit)) return
+      await refreshEditAttachments()
+      const { useUIStore } = await import('@/stores/ui')
+      if (isCurrentFileVisit(visit)) useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.attachmentUploadedTitle'), message: t('shared.community.notify.attachmentUploadedMsg') })
+    },
+  }
+})
 
 const deleteEditAttachment = async (fileId: number | string) => {
-  if (!editModal.form.id) return;
-  await fileApi.deleteFile(String(fileId));
-  await refreshEditAttachments(editModal.form.id);
-};
+  const visit = editFileVisit.value
+  const key = String(fileId)
+  if (!isCurrentFileVisit(visit) || editFilesState.value !== 'ready' || deletingFiles.has(key)
+      || !editAttachments.value.some(file => String(file.id) === key)) return
+  deletingFiles.add(key)
+  try {
+    const receipt: unknown = await fileApi.deleteFile(key)
+    if (!isCurrentFileVisit(visit)) return
+    // The endpoint returns ApiResponse<Void>. The client may unwrap its data to null.
+    if (receipt !== null && !(typeof receipt === 'object' && receipt && 'code' in receipt
+        && receipt.code === 200 && !('data' in receipt))) throw new Error('Missing delete receipt')
+    confirmedFileDeletes.add(key)
+    editAttachments.value = editAttachments.value.filter(file => String(file.id) !== key)
+    await refreshEditAttachments()
+  } catch {
+    if (!isCurrentFileVisit(visit)) return
+    ++editFileRead
+    editDeleteUnconfirmed.value = true
+    editFilesState.value = 'error'
+  } finally {
+    if (isCurrentFileVisit(visit)) deletingFiles.delete(key)
+  }
+}
 
 const downloadEditAttachment = async (f: any) => {
   await fileApi.downloadFile(f.id, f.originalName || f.fileName || `attachment_${f.id}`);

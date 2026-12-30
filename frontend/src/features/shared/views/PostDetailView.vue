@@ -210,6 +210,7 @@
         <div class="modal glass-thick p-6 max-w-2xl w-full mx-4 max-h-[80vh] overflow-y-auto" v-glass="{ strength: 'thick', interactive: true }">
           <h3 class="text-lg font-medium text-gray-900 dark:text-white mb-4">{{ t('shared.community.modal.editTitle') }}</h3>
           <form @submit.prevent="handleUpdateCurrentPost" class="space-y-4">
+            <p v-if="detailEditUnconfirmed" role="alert">{{ commentLabel('editFailed') }}</p>
             <div>
               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('shared.community.modal.title') }}</label>
               <glass-input v-model="editCurrent.form.title" />
@@ -252,8 +253,8 @@
               </div>
             </div>
             <div class="flex justify-end space-x-3 pt-4">
-              <Button type="button" variant="secondary" @click="editCurrent.visible = false">{{ t('shared.community.modal.cancel') }}</Button>
-              <Button type="submit" variant="indigo" :disabled="loading">{{ t('shared.community.modal.save') }}</Button>
+              <Button type="button" variant="secondary" :disabled="savingDetailEdit" @click="editCurrent.visible = false">{{ t('shared.community.modal.cancel') }}</Button>
+              <Button type="submit" variant="indigo" :disabled="loading || savingDetailEdit">{{ t('shared.community.modal.save') }}</Button>
             </div>
           </form>
         </div>
@@ -306,8 +307,8 @@ const { t, locale } = useI18n({ useScope: 'global' })
 const { t: commentLabel } = useI18n({
   useScope: 'local',
   messages: {
-    'en-US': { readFailed: 'Could not load comments.', postLoadFailed: 'Could not load this post.', attachmentListLoadFailed: 'Could not load attachments.', attachmentDownloadFailed: 'Could not download this file.' },
-    'zh-CN': { readFailed: '评论加载失败。', postLoadFailed: '暂时无法加载此帖子。', attachmentListLoadFailed: '暂时无法加载附件。', attachmentDownloadFailed: '此附件下载失败。' },
+    'en-US': { editFailed: 'Save not confirmed. Your edits are still here. Check the post before saving again.', readFailed: 'Could not load comments.', postLoadFailed: 'Could not load this post.', attachmentListLoadFailed: 'Could not load attachments.', attachmentDownloadFailed: 'Could not download this file.' },
+    'zh-CN': { editFailed: '未收到保存确认，编辑内容已保留。请先核对帖子，再决定是否重新保存。', readFailed: '评论加载失败。', postLoadFailed: '暂时无法加载此帖子。', attachmentListLoadFailed: '暂时无法加载附件。', attachmentDownloadFailed: '此附件下载失败。' },
   },
 })
 const isDark = computed(() => document.documentElement.classList.contains('dark'))
@@ -420,7 +421,9 @@ const adminBlock = reactive<{ visible: boolean; reason: string }>({
 })
 
 const openEditCurrentPost = () => {
-  if (!currentPost.value) return
+  if (!currentPost.value || savingDetailEdit.value) return
+  ++detailEditVisit
+  detailEditUnconfirmed.value = false
   editCurrent.visible = true
   editCurrent.form.title = currentPost.value.title
   // 将后端中文分类转换为前端英文 id（保持选项值稳定）
@@ -431,19 +434,35 @@ const openEditCurrentPost = () => {
   refreshDetailEditAttachments()
 }
 
+let detailEditVisit = 0
+const savingDetailEdit = ref(false)
+const detailEditUnconfirmed = ref(false)
 const handleUpdateCurrentPost = async () => {
   const id = activePostId.value
-  if (!id) return
-  await communityStore.updatePost(id, {
-    title: editCurrent.form.title,
-    // 提交给后端中文分类（由稳定 id -> 中文标签）
-    category: categoryIdToLabel[editCurrent.form.category] || editCurrent.form.category,
-    content: editCurrent.form.content,
-    allowComments: editCurrent.form.allowComments,
-  })
-  if (commentsClosed || routePostId.value !== id || !await readCurrentPost(id)) return
-  await refreshMainAttachments()
-  if (!commentsClosed && routePostId.value === id) editCurrent.visible = false
+  if (!id || !editCurrent.visible || savingDetailEdit.value || commentsClosed) return
+  const visit = detailEditVisit
+  const isCurrent = () => visit === detailEditVisit && !commentsClosed && routePostId.value === id
+  savingDetailEdit.value = true
+  detailEditUnconfirmed.value = false
+  try {
+    const confirmed = await communityStore.updatePost(id, {
+      title: editCurrent.form.title,
+      category: categoryIdToLabel[editCurrent.form.category] || editCurrent.form.category,
+      content: editCurrent.form.content,
+      allowComments: editCurrent.form.allowComments,
+    }, isCurrent)
+    if (!isCurrent()) return
+    if (!confirmed) {
+      detailEditUnconfirmed.value = true
+      return
+    }
+    // Confirmed writes are never retried to repair a failed detail GET.
+    editCurrent.visible = false
+    currentPost.value = null
+    await loadInitialPost()
+  } finally {
+    if (isCurrent()) savingDetailEdit.value = false
+  }
 }
 
 function pad2(n: number) { return String(n).padStart(2, '0') }
@@ -476,6 +495,8 @@ const retryPostDetail = () => {
 onMounted(loadInitialPost);
 watch(routePostId, (id, previous) => {
   if (commentsClosed || !id || id === previous) return;
+  ++detailEditVisit;
+  savingDetailEdit.value = false;
   ++commentsRead;
   ++previewListVersion;
   releasePreviews();

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { communityApi } from '@/api/community.api';
+import { confirmedRecordId } from '@/features/shared/postWriteReceipt';
 import { handleApiCall } from '@/utils/api-handler';
 import { useUIStore } from './ui';
 import { i18n } from '@/i18n';
@@ -158,18 +159,17 @@ export const useCommunityStore = defineStore('community', () => {
   };
 
   // 创建与列表刷新分别确认；读取失败不能触发再次发帖。
-  const createPost = async (data: PostCreationRequest) => {
-    const response = await handleApiCall(
-      () => communityApi.createPost(data),
-      uiStore,
-      '发布帖子失败'
-    );
-    if (response) {
-      await fetchPosts({}); // Refresh posts list
+  // A stale visit must not report a write failure in a different post's view.
+  const writeForVisit = async <T>(request: () => Promise<T>, isCurrent: () => boolean) => {
+    try { return await request(); }
+    catch (error) {
+      if (isCurrent()) throw error;
+      return null;
     }
-    return (response as any)?.id ? response : { data: response };
   };
-  
+  const createPost = (data: PostCreationRequest, isCurrent: () => boolean) =>
+    handleApiCall(() => writeForVisit(() => communityApi.createPost(data), isCurrent), uiStore, '发布帖子失败');
+
   const toggleLikePost = async (id: number) => {
     const response = await handleApiCall(
       () => communityApi.likePost(id),
@@ -209,22 +209,15 @@ export const useCommunityStore = defineStore('community', () => {
     return { removedFromPage };
   }
 
-  const updatePost = async (id: number, data: Partial<PostCreationRequest>) => {
+  const updatePost = async (id: number, data: Partial<PostCreationRequest>, isCurrent: () => boolean) => {
     const response = await handleApiCall(
-      () => communityApi.updatePost(id, data as any),
+      () => writeForVisit(() => communityApi.updatePost(id, data), isCurrent),
       uiStore,
       '编辑帖子失败'
     );
-    if (response) {
-      // 列表中同步更新
-      const idx = posts.value.findIndex(p => p.id === id)
-      if (idx >= 0) {
-        posts.value[idx] = { ...posts.value[idx], ...(response as any) }
-      }
-      if (currentPost.value?.id === id) {
-        currentPost.value = { ...(currentPost.value as any), ...(response as any) } as Post
-      }
-    }
+    // A PUT receipt is not a complete post or list row; refresh only after it matches.
+    const returned = confirmedRecordId(response);
+    return returned !== undefined && String(returned) === String(id);
   }
 
   const fetchComments = async (postId: number, params: { page?: number; size?: number; orderBy?: 'time' | 'hot'; parentId?: number }, isCurrent = () => true) => {
