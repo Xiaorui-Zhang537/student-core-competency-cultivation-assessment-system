@@ -780,9 +780,9 @@ const handleDeleteAssignment = async (assignment: Assignment) => {
   };
 
 const handleCourseFilterChange = () => {
-  const base: any = { page: currentPage.value, size: pageSize.value }
+  const base: Parameters<typeof assignmentApi.getAssignments>[0] = { page: currentPage.value, size: pageSize.value }
   if (selectedCourseId.value) base.courseId = selectedCourseId.value
-  if (searchText.value) base.search = searchText.value
+  if (searchText.value) base.keyword = searchText.value
   if (statusFilter.value) base.status = statusFilter.value
   assignmentStore.fetchAssignments(base)
 };
