@@ -1,0 +1,138 @@
+diff --git a/frontend/src/features/admin/views/ToolsView.vue b/frontend/src/features/admin/views/ToolsView.vue
+index 8fe6ce54..ce561f37 100644
+--- a/frontend/src/features/admin/views/ToolsView.vue
++++ b/frontend/src/features/admin/views/ToolsView.vue
+@@ -710,10 +710,14 @@
+               <div class="text-xs text-subtle">{{ helpArticleListSummary }}</div>
+             </div>
+ 
+-            <div v-if="helpArticleLoading && adminHelpArticles.length === 0" class="text-sm text-subtle py-8 text-center">
++            <div v-if="helpArticleLoading && !helpArticleConfirmed" role="status" class="text-sm text-subtle py-8 text-center">
+               {{ copy.support.loading }}
+             </div>
+-            <div v-else-if="adminHelpArticles.length === 0" class="text-sm text-subtle py-8 text-center">
++            <div v-else-if="helpArticleError" role="alert" class="flex items-center justify-between gap-2 text-sm py-4">
++              <span>{{ helpArticleError }}</span>
++              <Button size="sm" variant="outline" @click="fetchAdminHelpArticles">{{ isZh ? '重试' : 'Retry' }}</Button>
++            </div>
++            <div v-else-if="helpArticleConfirmed && adminHelpArticles.length === 0" class="text-sm text-subtle py-8 text-center">
+               {{ copy.helpDocs.empty }}
+             </div>
+ 
+@@ -782,7 +786,7 @@
+ </template>
+ 
+ <script setup lang="ts">
+-import { computed, onMounted, reactive, ref, watch } from 'vue'
++import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+ import { useRoute } from 'vue-router'
+ import { useI18n } from 'vue-i18n'
+ import PageHeader from '@/components/ui/PageHeader.vue'
+@@ -1273,7 +1277,11 @@ const ticketLoading = ref(false)
+ const ticketDetailLoading = ref(false)
+ const searchingRecipients = ref(false)
+ const replyingTicket = ref(false)
+-const helpArticleLoading = ref(false)
++const helpArticleLoading = ref(true)
++const helpArticleConfirmed = ref(false)
++const helpArticleError = ref('')
++let helpArticleReadVersion = 0
++let helpArticleActive = true
+ const savingHelpArticle = ref(false)
+ const deletingHelpArticleId = ref<number | null>(null)
+ const creatingHelpCategory = ref(false)
+@@ -1425,7 +1433,7 @@ const ticketCounts = computed(() => {
+   }
+   return counts
+ })
+-const helpArticleListSummary = computed(() => `${copy.value.helpDocs.listSummary}: ${adminHelpArticles.value.length}`)
++const helpArticleListSummary = computed(() => `${copy.value.helpDocs.listSummary}: ${helpArticleConfirmed.value ? adminHelpArticles.value.length : '—'}`)
+ 
+ const broadcastAudienceValue = computed(() => {
+   if (broadcastTargetType.value === 'all') return copy.value.broadcast.allAudienceValue
+@@ -1667,24 +1675,38 @@ const saveHelpCategory = async () => {
+   }
+ }
+ 
++const cancelHelpArticleTimer = () => {
++  if (helpArticleFilterTimer !== null) clearTimeout(helpArticleFilterTimer)
++  helpArticleFilterTimer = null
++}
++
+ const fetchAdminHelpArticles = async () => {
++  if (!helpArticleActive) return
++  cancelHelpArticleTimer()
++  const version = ++helpArticleReadVersion
++  const current = () => helpArticleActive && version === helpArticleReadVersion
+   helpArticleLoading.value = true
++  helpArticleError.value = ''
+   try {
+-    adminHelpArticles.value = await helpApi.adminListArticles({
++    const rows = await helpApi.adminListArticles({
+       q: helpArticleFilters.q.trim() || undefined,
+       categoryId: helpArticleFilters.categoryId || undefined,
+       published: helpArticleFilters.published === 'published'
+         ? true
+         : (helpArticleFilters.published === 'draft' ? false : undefined)
+     })
++    if (!current()) return
++    if (!Array.isArray(rows) || rows.some(row => !row || row.id == null || typeof row.title !== 'string')) {
++      throw new Error(copy.value.helpDocs.loadError)
++    }
++    adminHelpArticles.value = rows
++    helpArticleConfirmed.value = true
+   } catch (error: any) {
+-    ui.showNotification({
+-      type: 'error',
+-      title: copy.value.common.errorTitle,
+-      message: error?.message || copy.value.helpDocs.loadError
+-    })
++    if (!current()) return
++    helpArticleConfirmed.value = false
++    helpArticleError.value = error?.message || copy.value.helpDocs.loadError
+   } finally {
+-    helpArticleLoading.value = false
++    if (current()) helpArticleLoading.value = false
+   }
+ }
+ 
+@@ -1930,9 +1952,9 @@ onMounted(async () => {
+   await Promise.all([
+     fetchTickets(true),
+     fetchHelpCategories(),
+-    fetchAiModelVisibility()
++    fetchAiModelVisibility(),
++    fetchAdminHelpArticles()
+   ])
+-  await fetchAdminHelpArticles()
+ })
+ 
+ watch(
+@@ -1985,10 +2007,24 @@ watch(
+ watch(
+   () => [helpArticleFilters.categoryId, helpArticleFilters.published, helpArticleFilters.q],
+   () => {
+-    if (helpArticleFilterTimer) clearTimeout(helpArticleFilterTimer)
++    ++helpArticleReadVersion
++    cancelHelpArticleTimer()
++    helpArticleConfirmed.value = false
++    helpArticleError.value = ''
++    helpArticleLoading.value = true
++    adminHelpArticles.value = []
+     helpArticleFilterTimer = setTimeout(() => {
+-      fetchAdminHelpArticles()
++      helpArticleFilterTimer = null
++      void fetchAdminHelpArticles()
+     }, 220)
+-  }
++  },
++  { flush: 'sync' }
+ )
++
++onBeforeUnmount(() => {
++  helpArticleActive = false
++  ++helpArticleReadVersion
++  cancelHelpArticleTimer()
++})
++
+ </script>
