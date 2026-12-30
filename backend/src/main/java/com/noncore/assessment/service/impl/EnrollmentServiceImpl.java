@@ -24,6 +24,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.List;
 
@@ -162,12 +163,12 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         logger.info("退课成功: courseId={}, studentId={}", courseId, studentId);
         // 通知教师：学生退出课程
         try {
-            Course course = courseMapper.selectCourseById(courseId);
-            if (course != null && course.getTeacherId() != null) {
+            var course = courseMapper.selectCourseRosterHeader(courseId);
+            if (course != null && course.teacherId() != null) {
                 User student = userMapper.selectUserById(studentId);
                 String sName = student != null ? (student.getNickname() != null ? student.getNickname() : student.getUsername()) : "#" + studentId;
-                notificationService.sendNotification(course.getTeacherId(), studentId,
-                    "学生退课", sName + " 退出了课程《" + course.getTitle() + "》",
+                notificationService.sendNotification(course.teacherId(), studentId,
+                    "学生退课", sName + " 退出了课程《" + course.title() + "》",
                     "course", "academic", "low", "course", courseId);
             }
         } catch (Exception e) { logger.warn("发送退课通知失败: {}", e.getMessage()); }
@@ -206,8 +207,8 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
         // 通知被移除的学生
         try {
-            Course course = courseMapper.selectCourseById(courseId);
-            String cTitle = course != null ? course.getTitle() : "#" + courseId;
+            var course = courseMapper.selectCourseRosterHeader(courseId);
+            String cTitle = course != null ? course.title() : "#" + courseId;
             notificationService.sendNotification(studentId, teacherId,
                 "课程移除", "你已被移出课程《" + cTitle + "》",
                 "course", "academic", "normal", "course", courseId);
@@ -224,7 +225,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
 
         // 1. 一次性查询出已注册的学生
-        List<Long> alreadyEnrolledIds = enrollmentMapper.selectEnrolledStudentIds(courseId, studentIds);
+        var alreadyEnrolledIds = new HashSet<>(enrollmentMapper.selectEnrolledStudentIds(courseId, studentIds));
 
         // 2. 在内存中过滤出需要新注册的学生
         List<Long> toEnrollIds = studentIds.stream()
@@ -255,8 +256,8 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         logger.info("成功添加 {} 名学生到课程 {}", toEnrollIds.size(), courseId);
         // 通知被添加的学生
         try {
-            Course course = courseMapper.selectCourseById(courseId);
-            String cTitle = course != null ? course.getTitle() : "#" + courseId;
+            var course = courseMapper.selectCourseRosterHeader(courseId);
+            String cTitle = course != null ? course.title() : "#" + courseId;
             notificationService.batchSendNotification(toEnrollIds, teacherId,
                 "加入课程", "你已被添加到课程《" + cTitle + "》",
                 "course", "academic", "normal", "course", courseId);
