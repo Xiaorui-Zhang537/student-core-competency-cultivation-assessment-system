@@ -1,0 +1,68 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java
+index 8dc79a02..ed82186c 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java
+@@ -11,6 +11,7 @@ public interface AdminOverviewCountsMapper {
+     record UserCounts(long total, long students, long teachers, long admins) {}
+     record CourseCounts(long total, long draft, long published, long archived) {}
+     record GradeCounts(long a, long b, long c, long d, long e, long f) {}
++    record CommunityCounts(long posts, long comments) {}
+ 
+     @Select("""
+             SELECT COUNT(*) AS total,
+@@ -32,6 +33,12 @@ public interface AdminOverviewCountsMapper {
+             """)
+     CourseCounts countOverviewCourses();
+ 
++    @Select("""
++            SELECT (SELECT COUNT(1) FROM posts p WHERE p.deleted = false) AS posts,
++                   (SELECT COUNT(1) FROM post_comments c WHERE c.deleted = false) AS comments
++            """)
++    CommunityCounts countOverviewCommunity();
++
+     @Select("""
+             SELECT COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'A' THEN 1 END) AS a,
+                    COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'B' THEN 1 END) AS b,
+diff --git a/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java
+index f1832961..eefeda76 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java
+@@ -46,11 +46,10 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
+                 "published", courses.published(), "archived", courses.archived()));
+ 
+         // 社区
+-        long posts = safe(adminDashboardMapper.countPostsAll());
+-        long comments = safe(adminDashboardMapper.countPostCommentsAll());
++        var community = overviewCounts.countOverviewCommunity();
+         data.put("community", Map.of(
+-                "posts", posts,
+-                "comments", comments
++                "posts", community.posts(),
++                "comments", community.comments()
+         ));
+ 
+         // 活跃用户（按行为事件）
+diff --git a/backend/src/test/java/com/noncore/assessment/service/AdminOverviewCountsTest.java b/backend/src/test/java/com/noncore/assessment/service/AdminOverviewCountsTest.java
+index afdfa184..e393a010 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/AdminOverviewCountsTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/AdminOverviewCountsTest.java
+@@ -63,8 +63,8 @@ class AdminOverviewCountsTest {
+                                 + "(4,'admin',0),(5,null,0),(6,'guest',0),(7,'student',1),(8,'teacher',null)");
+                         sql.execute("INSERT INTO courses VALUES ('DRAFT',0),('published',0),('published',0),"
+                                 + "('archived',0),(null,0),('pending',0),('draft',1),('draft',null)");
+-                        sql.execute("INSERT INTO posts VALUES (0),(1)");
+-                        sql.execute("INSERT INTO post_comments VALUES (0),(0)");
++                        sql.execute("INSERT INTO posts VALUES (0),(1),(null)");
++                        sql.execute("INSERT INTO post_comments VALUES (0),(0),(1),(null)");
+                         sql.execute("INSERT INTO behavior_events VALUES (1,CURRENT_TIMESTAMP),(1,CURRENT_TIMESTAMP)");
+                         sql.execute("INSERT INTO grades VALUES (3,'A',0),(7,'C',0),(99,'D',0),"
+                                 + "(1,'e',1),(1,'F',null),(2,null,0),(1,'',0),(2,'A+',0)");
+@@ -81,7 +81,7 @@ class AdminOverviewCountsTest {
+                     reads.count = 0;
+                     reads.gradeCount = 0;
+                     var result = service.getOverview(0);
+-                    assertEquals(6, reads.count);
++                    assertEquals(5, reads.count);
+                     assertEquals(1, reads.gradeCount);
+                     assertEquals(7, result.get("daysActiveWindow"));
+                     assertEquals(Map.of("total", seeded ? 6L : 0L, "students", seeded ? 2L : 0L,
