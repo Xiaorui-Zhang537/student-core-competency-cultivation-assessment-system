@@ -49,31 +49,31 @@
         </template>
       </filter-bar>
 
-      <div v-if="visitedTabs.has('users')" v-show="tab === 'users'">
+      <div v-if="tableFilters.users" v-show="tab === 'users'">
         <admin-user-table
           mode="users"
-          :keyword="keyword"
-          :status="status"
+          :keyword="tableFilters.users.keyword"
+          :status="tableFilters.users.status"
           roleFixed=""
           :allowCreate="true"
           :allowRoleEdit="true"
         />
       </div>
-      <div v-if="visitedTabs.has('students')" v-show="tab === 'students'">
+      <div v-if="tableFilters.students" v-show="tab === 'students'">
         <admin-user-table
           mode="students"
-          :keyword="keyword"
-          :status="status"
+          :keyword="tableFilters.students.keyword"
+          :status="tableFilters.students.status"
           roleFixed="student"
           :allowCreate="false"
           :allowRoleEdit="false"
         />
       </div>
-      <div v-if="visitedTabs.has('teachers')" v-show="tab === 'teachers'">
+      <div v-if="tableFilters.teachers" v-show="tab === 'teachers'">
         <admin-user-table
           mode="teachers"
-          :keyword="keyword"
-          :status="status"
+          :keyword="tableFilters.teachers.keyword"
+          :status="tableFilters.teachers.status"
           roleFixed="teacher"
           :allowCreate="false"
           :allowRoleEdit="false"
@@ -108,13 +108,23 @@ const router = useRouter()
 const counts = useAdminCounts()
 const ui = useUIStore()
 
-const keyword = ref(String((route.query as any)?.q || ''))
-const status = ref(String((route.query as any)?.status || ''))
-const tab = ref<'users' | 'students' | 'teachers'>((String((route.query as any)?.tab || 'users') as any) || 'users')
+type PeopleTab = 'users' | 'students' | 'teachers'
+function readTab(value: unknown): PeopleTab {
+  return value === 'teachers' || value === 'students' ? value : 'users'
+}
+function readFilters() {
+  return { tab: readTab(route.query.tab), keyword: String(route.query.q || ''), status: String(route.query.status || '') }
+}
+const initial = readFilters()
+const keyword = ref(initial.keyword)
+const status = ref(initial.status)
+const tab = ref(initial.tab)
 
-// 首次进入页签才挂载表格，保留已访问页签原有分页状态。
-const visitedTabs = ref(new Set([tab.value]))
-watch(tab, value => { visitedTabs.value.add(value) }, { flush: 'sync' })
+// 只给当前表格应用筛选。隐藏的表格保留分页，重新打开时再同步。
+const tableFilters = ref<Partial<Record<PeopleTab, { keyword: string; status: string }>>>({})
+watch([tab, keyword, status], ([key, keyword, status]) => {
+  tableFilters.value[key] = { keyword, status }
+}, { immediate: true })
 
 const statusOptions = [
   { label: String(t('admin.people.allStatus') || t('common.all') || '全部'), value: '' },
@@ -150,7 +160,10 @@ const kpis = computed(() => ([
 ]))
 
 function syncQuery() {
-  router.replace({
+  if (route.name !== 'AdminPeople') return
+  const current = readFilters()
+  if (current.tab === tab.value && current.keyword === keyword.value && current.status === status.value) return
+  void router.replace({
     path: '/admin/people',
     query: {
       ...route.query,
@@ -161,16 +174,18 @@ function syncQuery() {
   })
 }
 
-function onPickTab(v: any) {
-  tab.value = String(v) as any
-  syncQuery()
+function onPickTab(value: unknown) {
+  tab.value = readTab(value)
 }
 
-watch([keyword, status], () => syncQuery(), { deep: false })
-watch(() => route.query, (q) => {
-  const nextTab = String((q as any)?.tab || tab.value) as any
-  if (nextTab && nextTab !== tab.value) tab.value = nextTab
-}, { deep: true })
+watch([tab, keyword, status], syncQuery)
+watch(() => route.query, () => {
+  if (route.name !== 'AdminPeople') return
+  const next = readFilters()
+  tab.value = next.tab
+  keyword.value = next.keyword
+  status.value = next.status
+})
 
 async function loadKpi(key: KpiKey) {
   if (!active || pendingKeys.value.has(key)) return
