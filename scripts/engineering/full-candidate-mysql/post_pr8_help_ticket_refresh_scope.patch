@@ -1,0 +1,69 @@
+diff --git a/frontend/src/features/shared/views/HelpView.vue b/frontend/src/features/shared/views/HelpView.vue
+index 494850b8b8b90996e5ed45ddd98f01e943c8effa..b2c91cd1748863250ef1479f54f3a4283c91b60c 100644
+--- a/frontend/src/features/shared/views/HelpView.vue
++++ b/frontend/src/features/shared/views/HelpView.vue
+@@ -680,12 +680,15 @@
+                       </div>
+                       <Button size="sm" variant="outline" @click="helpStore.fetchMyTickets()">
+                         <ArrowPathIcon class="w-4 h-4 mr-2" />
+-                        {{ t('shared.common.latest') || '最新' }}
++                        {{ helpStore.ticketListFailed ? t('common.retry') : (t('shared.common.latest') || '最新') }}
+                       </Button>
+                     </div>
+                   </template>
+ 
+-                  <div v-if="helpStore.tickets.length === 0" class="text-sm text-subtle">
++                  <p v-if="helpStore.ticketListFailed" role="alert" class="mb-3 text-sm text-error">
++                    {{ isZh ? '工单列表未能刷新，点「重试」可重新加载。' : 'Could not refresh your tickets. Select Retry to reload the list.' }}
++                  </p>
++                  <div v-if="!helpStore.ticketListFailed && helpStore.tickets.length === 0" class="text-sm text-subtle">
+                     {{ t('shared.common.empty') || '暂无内容' }}
+                   </div>
+ 
+@@ -1641,7 +1644,7 @@ async function focusTicketFromRoute() {
+ 
+   try {
+     // The ticket list and the requested discussion are independent reads.
+-    helpStore.fetchMyTickets().catch(() => {})
++    helpStore.fetchMyTickets()
+     if (!(await openTicketDetail(rawTicketId))) return
+     await nextTick()
+     if (activeSection.value !== 'support' || !isCurrentTicket(rawTicketId)) return
+@@ -1826,7 +1829,7 @@ onMounted(() => {
+   // 初始加载热门文章
+   helpStore.searchArticles(undefined, undefined, undefined, 'hot').catch(() => {})
+   if (authStore.isAuthenticated && !Number(route.query.ticketId)) {
+-    helpStore.fetchMyTickets().catch(() => {})
++    helpStore.fetchMyTickets()
+   }
+   // 恢复分区：优先 query.section，其次 hash
+   try {
+diff --git a/frontend/src/stores/help.ts b/frontend/src/stores/help.ts
+index 9eb3e1c03589d258f72b54c70a25b9448a062832..04f1e8aa7a04740fcde17d4fa7109bd8970155c8 100644
+--- a/frontend/src/stores/help.ts
++++ b/frontend/src/stores/help.ts
+@@ -12,6 +12,7 @@ export const useHelpStore = defineStore('help', {
+     pendingVotes: new Set<number>(),
+     tickets: [] as HelpTicket[],
+     ticketListVersion: 0,
++    ticketListFailed: false,
+     ticketDetail: null as HelpTicketDetail | null,
+     ticketDetailVersion: 0,
+     requestedTicketId: null as number | null,
+@@ -68,9 +69,13 @@ export const useHelpStore = defineStore('help', {
+       const version = ++this.ticketListVersion
+       try {
+         const tickets = await helpApi.myTickets()
+-        if (version === this.ticketListVersion) this.tickets = tickets
+-      } catch (error) {
+-        if (version === this.ticketListVersion) throw error
++        if (version === this.ticketListVersion) {
++          this.tickets = tickets
++          this.ticketListFailed = false
++        }
++      } catch {
++        // A failed refresh must not undo an acknowledged create/reply or clear its row.
++        if (version === this.ticketListVersion) this.ticketListFailed = true
+       }
+     },
+     invalidateTicketDetail(id: number | null = null) {
