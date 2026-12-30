@@ -32,7 +32,7 @@ jobs:
           handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
           active_main=ffce5af22f1422e205ca1027818a445e82e51c8a
           baseline=ae531fcb4eab1fef3bfd8526d7c1b408e9e5d1a8
-          expected_baseline_tree=3ea41238bc6bb833f7d1d3142f69d22802740c6e
+          expected_baseline_tree=005c1c5e11089e37a124f694c66bd6fd70f15e18
           expected_candidate_tree=3ea41238bc6bb833f7d1d3142f69d22802740c6e
           git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$active_main" "$baseline"
           test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
