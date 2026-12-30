@@ -1,0 +1,133 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/TeacherProfileRankMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/TeacherProfileRankMapper.java
+index fa477ad2bd2c0f72363c20d8ee4fa29101ce66cd..226b21e3553c0411f507ec09638249ed8f8cc901 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/TeacherProfileRankMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/TeacherProfileRankMapper.java
+@@ -1,25 +1,31 @@
+ package com.noncore.assessment.mapper;
+ 
++import com.noncore.assessment.mapper.projection.TeacherProfileRankCounts;
+ import org.apache.ibatis.annotations.Mapper;
+ import org.apache.ibatis.annotations.Param;
+ import org.apache.ibatis.annotations.Select;
+ 
+ import java.math.BigDecimal;
+-import java.util.List;
+ 
+ @Mapper
+ public interface TeacherProfileRankMapper {
+     @Select("""
+-        SELECT COALESCE(AVG(g.score), 0) AS peer_average
++        SELECT COUNT(peer_average) AS totalRanked,
++               COUNT(CASE WHEN peer_average > #{targetAverage} THEN 1 END) AS higherCount
+         FROM (
+-            SELECT e.student_id
+-            FROM courses c JOIN enrollments e ON e.course_id = c.id
+-            WHERE c.teacher_id = #{teacherId} AND c.deleted = FALSE AND e.status = 'active'
+-            UNION
+-            SELECT CAST(#{studentId} AS DECIMAL(20,0)) AS student_id
+-        ) peers
+-        LEFT JOIN grades g ON g.student_id = peers.student_id AND g.status = 'published' AND g.deleted = FALSE
+-        GROUP BY peers.student_id
++            SELECT COALESCE(AVG(g.score), 0) AS peer_average
++            FROM (
++                SELECT e.student_id
++                FROM courses c JOIN enrollments e ON e.course_id = c.id
++                WHERE c.teacher_id = #{teacherId} AND c.deleted = FALSE AND e.status = 'active'
++                UNION
++                SELECT CAST(#{studentId} AS DECIMAL(20,0)) AS student_id
++            ) peers
++            LEFT JOIN grades g ON g.student_id = peers.student_id AND g.status = 'published' AND g.deleted = FALSE
++            GROUP BY peers.student_id
++        ) ranked
+         """)
+-    List<BigDecimal> selectAverages(@Param("teacherId") Long teacherId, @Param("studentId") Long studentId);
++    TeacherProfileRankCounts selectCounts(@Param("teacherId") Long teacherId,
++                                          @Param("studentId") Long studentId,
++                                          @Param("targetAverage") BigDecimal targetAverage);
+ }
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/TeacherProfileRankCounts.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/TeacherProfileRankCounts.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa220b39b2b7f162632e0a29e16a89dad1e413a8
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/TeacherProfileRankCounts.java
+@@ -0,0 +1,5 @@
++package com.noncore.assessment.mapper.projection;
++
++/** Counts for the teacher's ranking cohort at the time of the ranking read. */
++public record TeacherProfileRankCounts(int totalRanked, int higherCount) {
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+index 8c15ee2b8ed1fe30cf78d4045ee5663c23f4761d..e0afb13776d1530f171cf15b88f4122452005f3c 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+@@ -113,19 +113,10 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+         Double percentile = null;
+         if (avg != null) {
+             // 单独读取排名快照；档案显示的目标均分仍以上面的首次读取为准。
+-            int higherCount = 0;
+-            int totalRanked = 0;
+-            for (BigDecimal peerAverage : profileRankMapper.selectAverages(teacherId, studentId)) {
+-                if (peerAverage != null) {
+-                    totalRanked++;
+-                    if (peerAverage.compareTo(avg) > 0) {
+-                        higherCount++;
+-                    }
+-                }
+-            }
+-
++            var counts = profileRankMapper.selectCounts(teacherId, studentId, avg);
++            int totalRanked = counts.totalRanked();
+             if (totalRanked > 0) {
+-                rank = higherCount + 1;
++                rank = counts.higherCount() + 1;
+                 percentile = totalRanked <= 1
+                         ? 100.0
+                         : round2(((totalRanked - rank) * 100.0) / (totalRanked - 1));
+diff --git a/backend/src/test/java/com/noncore/assessment/service/TeacherProfileRankReadTest.java b/backend/src/test/java/com/noncore/assessment/service/TeacherProfileRankReadTest.java
+index 27a94887f688c22b6fdc378366d250e263daf9d4..15218b5f2a8d16357303f23cd33bc801d798ab11 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/TeacherProfileRankReadTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/TeacherProfileRankReadTest.java
+@@ -1,6 +1,7 @@
+ package com.noncore.assessment.service;
+ 
+ import com.noncore.assessment.mapper.projection.StudentCourseMembership;
++import com.noncore.assessment.mapper.projection.TeacherProfileRankCounts;
+ import com.noncore.assessment.entity.User;
+ import com.noncore.assessment.mapper.*;
+ import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
+@@ -50,9 +51,10 @@ class TeacherProfileRankReadTest {
+             config.addMapper(TeacherProfileRankMapper.class);
+             try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
+                 var mapper = session.getMapper(TeacherProfileRankMapper.class);
+-                var decimals = mapper.selectAverages(9L,11L).stream().sorted().map(BigDecimal::stripTrailingZeros).toList();
+-                assertEquals(List.of(BigDecimal.ZERO, new BigDecimal("80.01"), new BigDecimal("80.01"),
+-                        new BigDecimal("80.015")), decimals);
++                assertEquals(new TeacherProfileRankCounts(4, 1),
++                        mapper.selectCounts(9L,11L,new BigDecimal("80.010")));
++                assertEquals(new TeacherProfileRankCounts(4, 0),
++                        mapper.selectCounts(9L,11L,new BigDecimal("80.015")));
+                 var service = new TeacherStudentServiceImpl(
+                         stub(UserMapper.class, m -> User.builder().id(11L).username("synthetic").build()),
+                         stub(EnrollmentMapper.class, m -> null),
+@@ -61,17 +63,17 @@ class TeacherProfileRankReadTest {
+                             return new BigDecimal("80.01");
+                         }),
+                         null, stub(LessonProgressMapper.class, m -> null),null,null,null,null,null,
+-                        (teacher, target) -> {
++                        (teacher, target, average) -> {
+                             // 独立连接在档案平均分读取之后发布新成绩，第二次读取不能复用旧均分。
+                             sql.update("UPDATE grades SET score=90 WHERE student_id=11");
+-                            return mapper.selectAverages(teacher,target);
++                            return mapper.selectCounts(teacher,target,average);
+                         }, id -> List.of(new StudentCourseMembership(1L,9L)));
+                 var profile = service.getStudentProfile(9L,11L);
+                 assertEquals(80.01,profile.getAverageScore());
+                 assertEquals(3,profile.getRank());
+                 assertEquals(33.33,profile.getPercentile());
+-                assertEquals(List.of(BigDecimal.ZERO),mapper.selectAverages(123L,18L).stream()
+-                        .map(BigDecimal::stripTrailingZeros).toList());
++                assertEquals(new TeacherProfileRankCounts(1, 0),
++                        mapper.selectCounts(123L,18L,BigDecimal.ZERO));
+             }
+         } finally {
+             db.shutdown();
