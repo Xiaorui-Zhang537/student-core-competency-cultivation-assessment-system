@@ -1,0 +1,58 @@
+diff --git a/frontend/src/features/teacher/views/AssignmentSubmissionsView.vue b/frontend/src/features/teacher/views/AssignmentSubmissionsView.vue
+index 6485a336f5c73bd1debd0dd1adce6877f43c93ed..06a1dc47b73609e9971ad48957211fea1a6da251 100644
+--- a/frontend/src/features/teacher/views/AssignmentSubmissionsView.vue
++++ b/frontend/src/features/teacher/views/AssignmentSubmissionsView.vue
+@@ -75,7 +75,7 @@
+     <div v-else>
+       <card v-if="errorMessage" padding="md" tint="danger" class="text-center">
+         <p class="mb-3">{{ errorMessage }}</p>
+-         <Button variant="info" @click="fetch(true)">
++         <Button variant="info" @click="fetch(metadataUnavailable)">
+            <arrow-path-icon class="w-4 h-4 mr-2" />
+            {{ t('teacher.submissions.retry') }}
+          </Button>
+@@ -304,21 +304,19 @@ async function retryRoster() {
+   }
+ }
+ 
+-async function fetch(retryMissingMetadata = false) {
++async function fetch(loadMetadata = false) {
+   if (!activeView) return
+   const version = ++loadVersion
+   rosterRetrying.value = false
+   loading.value = true
+   errorMessage.value = ''
++  // 只有课程名单依赖作业元数据；提交、统计和成绩可以同时开始读取。
++  const metadata = loadMetadata ? readAssignmentMetadata(version) : undefined
+   try {
+-    if (retryMissingMetadata && metadataUnavailable.value) {
+-      await readAssignmentMetadata(version)
+-      if (version !== loadVersion) return
+-    }
+     const [res, newStats, roster, grades] = await Promise.all([
+       submissionApi.getSubmissionsByAssignment(assignmentId, { page: 1, size: 1000 }),
+       loadSubmissionStats(),
+-      loadCourseRoster(),
++      metadata ? metadata.then(() => activeView && version === loadVersion ? loadCourseRoster() : undefined) : loadCourseRoster(),
+       loadAssignmentGrades(),
+     ])
+     if (version !== loadVersion) return
+@@ -331,6 +329,8 @@ async function fetch(retryMissingMetadata = false) {
+     if (newStats !== undefined) stats.value = newStats
+     else ui.showNotification({ type: 'error', title: t('teacher.submissions.notify.statsLoadFailed'), message: t('teacher.submissions.notify.statsLoadFailedMsg') })
+   } catch (e: any) {
++    // 保留原时序：先确定元数据是否需要重试，再显示该次读取的错误。
++    await metadata
+     if (version === loadVersion) errorMessage.value = e?.message || (t('teacher.submissions.errors.fetch') as string)
+   } finally {
+     if (version === loadVersion) loading.value = false
+@@ -510,8 +510,7 @@ async function readAssignmentMetadata(version: number) {
+ 
+ onMounted(async () => {
+   debouncedSearchText.value = String(searchText.value || '').trim().toLowerCase()
+-  await readAssignmentMetadata(loadVersion)
+-  await fetch()
++  await fetch(true)
+ });
+ 
+ onUnmounted(() => {
