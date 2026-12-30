@@ -1,0 +1,34 @@
+diff --git a/frontend/src/components/ui/CursorTrailLayer.vue b/frontend/src/components/ui/CursorTrailLayer.vue
+index c155528d9c6c8180bc0c9f7c67399df441bacd83..b823e0337d70a4ac43d6a5ce418c0cfada40d79e 100644
+--- a/frontend/src/components/ui/CursorTrailLayer.vue
++++ b/frontend/src/components/ui/CursorTrailLayer.vue
+@@ -6,12 +6,17 @@
+   </div>
+ </template>
+ 
++<script lang="ts">
++import { defineAsyncComponent } from 'vue'
++
++const FluidCursor = defineAsyncComponent(() => import('./FluidCursor.vue'))
++const SmoothCursor = defineAsyncComponent(() => import('./SmoothCursor.vue'))
++const TailedCursor = defineAsyncComponent(() => import('./TailedCursor.vue'))
++</script>
++
+ <script setup lang="ts">
+ import { computed } from 'vue'
+ import { useUIStore } from '@/stores/ui'
+-import TailedCursor from '@/components/ui/TailedCursor.vue'
+-import FluidCursor from '@/components/ui/FluidCursor.vue'
+-import SmoothCursor from '@/components/ui/SmoothCursor.vue'
+ 
+ const ui = useUIStore()
+ 
+@@ -19,7 +24,7 @@ const current = computed(() => {
+   if (ui.cursorTrailMode === 'fluid') return FluidCursor
+   if (ui.cursorTrailMode === 'smooth') return SmoothCursor
+   if (ui.cursorTrailMode === 'tailed') return TailedCursor
+-  return null as any
++  return null
+ })
+ </script>
+ 
