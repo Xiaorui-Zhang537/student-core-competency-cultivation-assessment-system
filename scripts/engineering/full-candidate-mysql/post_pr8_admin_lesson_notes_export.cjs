@@ -80,7 +80,7 @@ async function run(b,scenario){
   }else if(scenario==='malformed'){
    malformed=true;await input.fill('Bad')
    if(after)await main.getByRole('alert').waitFor()
-   else await main.locator('table').getByText('暂无数据').waitFor()
+   else {await main.locator('table td[colspan="5"]').waitFor();assert.equal(await text('Seed row').count(),0)}
    if(after){malformed=false;await main.getByRole('alert').getByRole('button',{name:'重试'}).click();await text('Bad row').waitFor()}
   }
   assert.deepEqual(writes,[]);assert.deepEqual(external,[]);assert.deepEqual(errors,[])

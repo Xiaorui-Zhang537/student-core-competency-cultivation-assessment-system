@@ -91,7 +91,7 @@ jobs:
           cd "$kit/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
           export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
-          test "$(git hash-object "$kit/post_pr8_admin_lesson_notes_export.cjs")" = e1a9a976863d8c84c463e894cbdd393a25bbc28b
+          test "$(git hash-object "$kit/post_pr8_admin_lesson_notes_export.cjs")" = 5bfb33b4e9ac07a8485aaa3fbfaf57d2ad3abfbf
           timeout --kill-after=5s 300s node "$kit/post_pr8_admin_lesson_notes_export.cjs" "$root/old/frontend/dist" before
           timeout --kill-after=5s 300s node "$kit/post_pr8_admin_lesson_notes_export.cjs" "$root/app/frontend/dist" after
           timeout --kill-after=5s 300s node "$kit/admin-lesson-notes-read-order.cjs" "$root/app/frontend/dist" after
