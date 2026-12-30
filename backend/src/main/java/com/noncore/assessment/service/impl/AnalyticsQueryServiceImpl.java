@@ -101,6 +101,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
     @Override
     public CourseAnalyticsResponse getCourseAnalytics(Long teacherId, Long courseId, String timeRange) {
+        if (teacherId == null || teacherId <= 0) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         logger.info("获取课程分析数据，教师ID: {}, 课程ID: {}, 时间范围: {}", teacherId, courseId, timeRange);
         Course course = courseMapper.selectCourseById(courseId);
         boolean isAdmin = isAdminUser(teacherId);
@@ -108,31 +109,18 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
 
-        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
-        int totalAssignments = assignmentMapper.countAnalyticsCourseAssignments(courseId);
+        var coverage = gradeMapper.selectCourseCoverage(courseId, teacherId, isAdmin);
+        if (coverage == null) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        int totalStudents = Math.toIntExact(((Number) coverage.get("rosterSize")).longValue());
+        int totalAssignments = Math.toIntExact(((Number) coverage.get("totalAssignments")).longValue());
+        long completedPairs = ((Number) coverage.get("completedPairs")).longValue();
+        BigDecimal avgScore = new BigDecimal(coverage.get("averageScore").toString());
         List<Map<String, Object>> timeSeriesData = generateTimeSeriesData(timeRange);
-
-        // 课程成绩统计（用于平均分与完成率计算）
-        Map<String, Object> gradeStats = gradeMapper.getCourseGradeStats(courseId);
-        BigDecimal avgScore = BigDecimal.ZERO;
-        long totalGrades = 0L;
-        if (gradeStats != null) {
-            Object avgObj = gradeStats.get("averageScore");
-            if (avgObj instanceof BigDecimal) {
-                avgScore = (BigDecimal) avgObj;
-            } else if (avgObj instanceof Number) {
-                avgScore = BigDecimal.valueOf(((Number) avgObj).doubleValue());
-            }
-            Object tg = gradeStats.get("totalGrades");
-            if (tg instanceof Number) {
-                totalGrades = ((Number) tg).longValue();
-            }
-        }
 
         BigDecimal completionRate = BigDecimal.ZERO;
         long denominator = (long) totalStudents * (long) totalAssignments;
         if (denominator > 0) {
-            completionRate = BigDecimal.valueOf(totalGrades)
+            completionRate = BigDecimal.valueOf(completedPairs)
                     .multiply(BigDecimal.valueOf(100))
                     .divide(BigDecimal.valueOf(denominator), 2, java.math.RoundingMode.HALF_UP);
         }

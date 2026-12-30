@@ -24,6 +24,11 @@ public interface GradeMapper {
     int countGradeContext(@Param("assignmentId") Long assignmentId, @Param("teacherId") Long teacherId,
                           @Param("studentId") Long studentId, @Param("submissionId") Long submissionId);
 
+    /** 按在册学生与作业去重统计完成数，均分仍取已发布历史成绩。 */
+    Map<String, Object> selectCourseCoverage(@Param("courseId") Long courseId,
+                                             @Param("actorId") Long actorId,
+                                             @Param("admin") boolean admin);
+
     int countTeacherCourse(@Param("teacherId") Long teacherId, @Param("courseId") Long courseId);
 
     List<Grade> selectScopedGrades(@Param("studentId") Long studentId, @Param("teacherId") Long teacherId,
