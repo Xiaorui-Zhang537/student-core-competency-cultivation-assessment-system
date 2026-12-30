@@ -27,14 +27,16 @@ def observe(port, db, logfile, side):
         (951001,'Fixture Alpha','alpha@example.test','unused','student','Alex','S01',NULL,NULL,'active',0),
         (951002,'Fixture Beta','beta@example.test','unused','student','  ',NULL,'T02',NULL,'active',0),
         (951003,'Fixture Deleted','gone@example.test','unused','student','Bad',NULL,NULL,NULL,'active',1),
-        (951004,'Fixture Gamma','gamma@example.test','unused','student','Alex',NULL,NULL,NULL,'active',0);
+        (951004,'Fixture Gamma','gamma@example.test','unused','student','Alex',NULL,NULL,NULL,'active',0),
+        (951005,'Fixture Delta','delta@example.test','unused','student','Delta',NULL,NULL,NULL,'active',0),
+        (951006,'Fixture Echo','echo@example.test','unused','student','Echo',NULL,NULL,NULL,'active',0);
       INSERT INTO enrollments(course_id,student_id,status,enrolled_at) VALUES
         (950001,951001,'active','2025-01-01 00:00:11'),(950001,951002,'completed','2025-01-01 00:00:10'),
-        (950001,951001,'active','2025-01-01 00:00:09'),(950200,951002,'active','2025-01-01 00:00:20'),
+        (950001,951005,'active','2025-01-01 00:00:09'),(950200,951002,'active','2025-01-01 00:00:20'),
         (950200,951001,'active','2025-01-01 00:00:12'),(950200,951004,'active','2025-01-01 00:00:12'),
         (950001,951003,'active','2025-01-01 00:00:30'),(950001,951004,'dropped','2025-01-01 00:00:50'),
         (950201,951001,'active','2025-01-01 00:00:40'),(950202,951002,'completed','2025-01-01 00:00:40'),
-        (950200,951002,'completed',NULL),(950200,951001,'active',NULL);
+        (950200,951005,'completed',NULL),(950200,951006,'active',NULL);
     """)
     pattern = r"(?m)^com\.noncore\.assessment\.mapper\.(CourseMapper\.selectTeacherContactCourses|UserMapper\.selectTeacherContactStudents|TeacherContactEnrollmentMapper\.selectByCourses)\s+==>\s+Preparing:\s*([^\n]+)"
     observations=[]
@@ -50,8 +52,8 @@ def observe(port, db, logfile, side):
         assert not ({950201,950202}&set(ids)),(side,label,ids)
         if label in ("all","blank","wildcard"):
             assert ids==[7,950200,950001],(side,label,ids)
-            assert [p["id"] for p in groups[-1]["students"]]==[951001,951002,951001]
-            assert [p["displayName"] for p in groups[-1]["students"]]==["Alex","Fixture Beta","Alex"]
+            assert [p["id"] for p in groups[-1]["students"]]==[951001,951002,951005]
+            assert [p["displayName"] for p in groups[-1]["students"]]==["Alex","Fixture Beta","Delta"]
             assert len(groups[1]["students"])==5
         elif label=="missing": assert not groups
         elif label=="seed": assert ids==[7]
