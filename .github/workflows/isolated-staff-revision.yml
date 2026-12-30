@@ -1,0 +1,38 @@
+name: 仅验证复核版本列就绪后的教师查分和导出
+on:
+  push:
+    branches: [ci/staff-revision-70b385be58]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 检查候选提交与 MySQL 范围
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mvn -B -ntp -f backend/pom.xml -Dtest=StaffSubmissionScopeTest test
+          dbname=scope_test
+          dbuser=scope_fixture
+          pwd_test=$(openssl rand -hex 24)
+          echo "::add-mask::$pwd_test"
+          db=$(docker run --rm -d -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE="$dbname" -e MYSQL_USER="$dbuser" -e MYSQL_PASSWORD="$pwd_test" mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          port=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          export SCOPE_TEST_PORT="$port" SCOPE_TEST_PASSWORD="$pwd_test"
+          mvn -B -ntp -f backend/pom.xml -Dtest=StaffSubmissionScopeTest test
+          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*StaffSubmissionScopeTest.txt

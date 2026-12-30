@@ -174,7 +174,31 @@
         WHERE id = #{id}
     </update>
 
-    <!-- 根据学生和作业查询成绩 -->
+    <!-- 已复核稿件必须匹配版本，打回记录只在仍处于打回状态时显示。 -->
+    <sql id="matchesSubmissionGrade">
+        g.submission_id = s.id AND g.student_id = s.student_id AND g.assignment_id = s.assignment_id
+        AND g.deleted = false AND s.submitted_at IS NOT NULL
+        AND (
+            (g.status IN ('draft', 'published') AND s.status IN ('submitted', 'late', 'graded', 'returned')
+             AND g.reviewed_submission_count &gt; 0 AND g.reviewed_submission_count = s.submission_count)
+            OR (g.status = 'returned' AND s.status = 'returned')
+        )
+    </sql>
+
+    <!-- ZIP 中的正文已经读出，须同时匹配读取时的版本与库中版本。 -->
+    <select id="selectSubmissionExportGrade" resultMap="GradeResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM grades g
+        WHERE g.student_id = #{studentId} AND g.assignment_id = #{assignmentId}
+          AND g.submission_id = #{submissionId} AND g.status IN ('draft', 'published')
+          AND EXISTS (
+              SELECT 1 FROM submissions s
+              WHERE s.id = #{submissionId} AND s.submission_count = #{submissionCount}
+                AND <include refid="matchesSubmissionGrade"/>
+          )
+        ORDER BY COALESCE(g.updated_at, g.created_at) DESC, g.created_at DESC, g.id DESC LIMIT 1
+    </select>
+
     <select id="selectByStudentAndAssignment" resultMap="GradeResultMap">
         SELECT <include refid="Base_Column_List"/>
         FROM grades

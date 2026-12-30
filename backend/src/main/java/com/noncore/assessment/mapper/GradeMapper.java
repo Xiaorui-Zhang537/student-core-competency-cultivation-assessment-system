@@ -21,6 +21,11 @@ import java.util.Map;
  */
 @Mapper
 public interface GradeMapper {
+    Grade selectSubmissionExportGrade(@Param("studentId") Long studentId,
+                                      @Param("assignmentId") Long assignmentId,
+                                      @Param("submissionId") Long submissionId,
+                                      @Param("submissionCount") Integer submissionCount);
+
     int countGradeContext(@Param("assignmentId") Long assignmentId, @Param("teacherId") Long teacherId,
                           @Param("studentId") Long studentId, @Param("submissionId") Long submissionId);
 

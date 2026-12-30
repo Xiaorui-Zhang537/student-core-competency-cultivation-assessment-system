@@ -303,8 +303,26 @@
         WHERE assignment_id = #{assignmentId}
     </select>
 
-    <!-- 获取提交的成绩详情：只为当前学生匹配到的成绩计算排名。 -->
+    <sql id="submissionMembers">
+        WITH course_members AS (
+            SELECT DISTINCT e.student_id
+            FROM submissions target
+            JOIN assignments task ON task.id = target.assignment_id AND task.deleted = false
+            JOIN courses course ON course.id = task.course_id AND course.deleted = false
+            JOIN enrollments e ON e.course_id = task.course_id
+            JOIN users member_user ON member_user.id = e.student_id AND member_user.deleted = false
+            WHERE target.id = #{submissionId} AND e.status IN ('active','completed','failed')
+        )
+    </sql>
+
+    <sql id="publishedPeers">
+        FROM grades p JOIN users peer_user ON peer_user.id = p.student_id AND peer_user.deleted = false
+        WHERE p.assignment_id = s.assignment_id AND p.deleted = false
+          AND p.status = 'published' AND p.score IS NOT NULL
+    </sql>
+
     <select id="selectSubmissionGrade" resultType="java.util.Map" useCache="false" flushCache="true">
+        <include refid="submissionMembers"/>
         SELECT
             s.id AS submission_id,
             a.id AS assignment_id,
@@ -325,30 +343,21 @@
             g.feedback,
             g.updated_at AS graded_at,
             COALESCE(t.nickname, t.username) AS teacher_name,
-            agg.avg_score,
-            (
-                SELECT NULLIF(COUNT(CASE WHEN e.status IN ('active','completed') THEN e.student_id END), 0)
-                FROM enrollments e
-                WHERE e.course_id = a.course_id
-            ) AS total_students,
-            CASE WHEN gx.id IS NOT NULL THEN 1 + (
-                SELECT COUNT(*) FROM grades gy
-                WHERE gy.assignment_id = gx.assignment_id AND gy.score IS NOT NULL AND gy.score > gx.score
+            (SELECT AVG(p.score) <include refid="publishedPeers"/>
+               AND (#{admin} = true OR p.student_id IN (SELECT student_id FROM course_members))) AS avg_score,
+            (SELECT NULLIF(COUNT(*), 0) FROM course_members) AS total_students,
+            CASE WHEN g.status = 'published' AND g.score IS NOT NULL THEN 1 + (
+                SELECT COUNT(*) <include refid="publishedPeers"/>
+                  AND (#{admin} = true OR p.student_id IN (SELECT student_id FROM course_members))
+                  AND p.score &gt; g.score
             ) END AS student_rank,
             u.avatar AS avatar
         FROM submissions s
                  LEFT JOIN assignments a ON s.assignment_id = a.id
                  LEFT JOIN courses c ON a.course_id = c.id
-                 LEFT JOIN grades g ON g.submission_id = s.id
+                 LEFT JOIN grades g ON <include refid="com.noncore.assessment.mapper.GradeMapper.matchesSubmissionGrade"/>
                  LEFT JOIN users t ON a.teacher_id = t.id
                  LEFT JOIN users u ON s.student_id = u.id
-                 LEFT JOIN (
-                    SELECT assignment_id, AVG(score) AS avg_score
-                    FROM grades
-                    WHERE score IS NOT NULL AND status = 'published'
-                    GROUP BY assignment_id
-                 ) agg ON agg.assignment_id = a.id
-                 LEFT JOIN grades gx ON gx.assignment_id = a.id AND gx.student_id = s.student_id
         WHERE s.id = #{submissionId} AND <include refid="staffSubmissionScope"/>
     </select>
 
