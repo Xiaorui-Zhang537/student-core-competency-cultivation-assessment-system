@@ -32,7 +32,8 @@ def observe(port, db, logfile, side):
         if label in ("edit","remove","stale-edit"):
             sql=re.findall(r"(?m)^com\.noncore\.assessment\.mapper\.LessonMapper\." + probe + r"\s+==>\s+Preparing:[ \t]*([^\r\n]+)",text)
             bindings=re.findall(r"(?m)^com\.noncore\.assessment\.mapper\.LessonMapper\." + probe + r"\s+==>\s+Parameters:[ \t]*([^\r\n]+)",text)
-            assert len(sql)==order.count(probe) and bindings==[f"{lesson}(Long)"]*len(sql),(side,label,sql,bindings)
+            # REUSE executor prepares once per transaction, but logs each physical bind/execution.
+            assert len(sql)==1 and bindings==[f"{lesson}(Long)"]*order.count(probe),(side,label,sql,bindings)
             parsed=re.fullmatch(r"select (.*?) from lessons where id = \? and deleted = false",sql[0].strip().lower()); assert parsed,sql
             fields=[n.strip() for n in parsed[1].split(",")]
             if side=="old": assert len(fields)==16 and {"description","content","course_id"}.issubset(fields)
