@@ -91,7 +91,7 @@ jobs:
           cd "$kit/browser-driver"
           npm ci --ignore-scripts --no-audit --no-fund
           export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
-          test "$(git hash-object "$kit/post_pr8_emoji_lifecycle.cjs")" = 658c1e506e87f908bd43c1578ea92cb3c4bfbdf8
+          test "$(git hash-object "$kit/post_pr8_emoji_lifecycle.cjs")" = 1fec63241ef02fc9c238457549450ba608a68baf
           timeout --kill-after=5s 300s node "$kit/post_pr8_emoji_lifecycle.cjs" "$root/old/frontend/dist" before
           timeout --kill-after=5s 300s node "$kit/post_pr8_emoji_lifecycle.cjs" "$root/app/frontend/dist" after
           timeout --kill-after=5s 300s node "$kit/post_pr8_admin_ticket_selection_scope.cjs" "$root/app/frontend/dist" after race draft manual
