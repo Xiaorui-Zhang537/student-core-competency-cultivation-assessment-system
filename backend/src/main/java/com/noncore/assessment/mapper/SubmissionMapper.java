@@ -35,6 +35,15 @@ public interface SubmissionMapper {
      */
     Submission selectSubmissionById(Long id);
 
+    Submission selectStaffSubmission(@Param("submissionId") Long submissionId,
+                                     @Param("actorId") Long actorId, @Param("admin") boolean admin);
+
+    List<Submission> selectStaffSubmissions(@Param("assignmentId") Long assignmentId,
+                                            @Param("actorId") Long actorId, @Param("admin") boolean admin);
+
+    boolean canReadSubmissionList(@Param("assignmentId") Long assignmentId,
+                                  @Param("actorId") Long actorId, @Param("admin") boolean admin);
+
     @Select("""
             SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path
             FROM submissions WHERE id = #{id} FOR UPDATE
@@ -143,7 +152,8 @@ public interface SubmissionMapper {
     /**
      * 获取提交的成绩详情
      */
-    Map<String, Object> selectSubmissionGrade(@Param("submissionId") Long submissionId);
+    Map<String, Object> selectSubmissionGrade(@Param("submissionId") Long submissionId,
+                                              @Param("actorId") Long actorId, @Param("admin") boolean admin);
 
     /**
      * 更新提交状态

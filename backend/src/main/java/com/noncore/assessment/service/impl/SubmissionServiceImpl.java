@@ -19,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -302,12 +303,10 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public Submission getSubmissionById(Long submissionId) {
+    public Submission getSubmissionById(Long submissionId, Long actorId, boolean admin) {
         logger.info("获取提交详情，ID: {}", submissionId);
-        Submission submission = submissionMapper.selectSubmissionById(submissionId);
-        if (submission == null) {
-            throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
-        }
+        Submission submission = submissionMapper.selectStaffSubmission(submissionId, actorId, admin);
+        if (submission == null) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         return submission;
     }
 
@@ -327,11 +326,16 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public PageResult<Submission> getAssignmentSubmissions(Long assignmentId, Integer page, Integer size) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<Submission> getAssignmentSubmissions(Long assignmentId, Integer page, Integer size, Long actorId, boolean admin) {
         logger.info("分页获取作业提交列表，作业ID: {}, 页码: {}, 每页大小: {}", assignmentId, page, size);
         PageHelper.startPage(page, size);
-        List<Submission> submissions = submissionMapper.selectByAssignmentId(assignmentId);
+        List<Submission> submissions = submissionMapper.selectStaffSubmissions(assignmentId, actorId, admin);
         PageInfo<Submission> pageInfo = new PageInfo<>(submissions);
+        // 计数与分页使用同一权限条件和快照。只有总数为零时才需区分空作业与无权访问。
+        if (pageInfo.getTotal() == 0 && !submissionMapper.canReadSubmissionList(assignmentId, actorId, admin)) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
         return PageResult.of(pageInfo.getList(), page, size, pageInfo.getTotal(), pageInfo.getPages());
     }
 
@@ -345,22 +349,16 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public void requireAssignmentTeacher(Long assignmentId, Long teacherId) {
-        Assignment assignment = assignmentMapper.selectAssignmentById(assignmentId);
-        if (teacherId == null || assignment == null || !teacherId.equals(assignment.getTeacherId())) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
-    }
-
-    @Override
     public Map<String, Object> getOwnSubmissionGrade(Long submissionId, Long studentId) {
         return gradeDetails(submissionMapper.selectOwnSubmissionGrade(submissionId, studentId));
     }
 
     @Override
-    public Map<String, Object> getSubmissionGrade(Long submissionId) {
+    public Map<String, Object> getSubmissionGrade(Long submissionId, Long actorId) {
         logger.info("获取提交成绩详情，提交ID: {}", submissionId);
-        return gradeDetails(submissionMapper.selectSubmissionGrade(submissionId));
+        Map<String, Object> grade = submissionMapper.selectSubmissionGrade(submissionId, actorId, false);
+        if (grade == null) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        return gradeDetails(grade);
     }
 
     private Map<String, Object> gradeDetails(Map<String, Object> grade) {
@@ -423,12 +421,9 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public byte[] exportSubmissionZip(Long submissionId) {
+    public byte[] exportSubmissionZip(Long submissionId, Long actorId, boolean admin) {
         logger.info("导出提交为ZIP，提交ID: {}", submissionId);
-        Submission submission = submissionMapper.selectSubmissionById(submissionId);
-        if (submission == null) {
-            throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
-        }
+        Submission submission = getSubmissionById(submissionId, actorId, admin);
         // 评分：优先从 grades 表取完整字段（含 strengths/improvements 等）
         Grade gradeEntity = null;
         try {

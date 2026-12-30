@@ -113,7 +113,8 @@ class StucoreSubmissionMixed {
         var grades = new ArrayList<Object[]>();
         for (int i = 0; i < CLASS_SIZE; i++) {
             long student = 2001 + i, submission = 50001 + i, grade = 60001 + i;
-            if (student != 2002) enrollment.add(new Object[]{7L, student});
+            // The shared fixture already enrolls both attachment and grading test accounts.
+            if (student != 2001 && student != 2002) enrollment.add(new Object[]{7L, student});
             submissions.add(new Object[]{submission, GRADED_ASSIGNMENT, student, "graded answer " + i});
             grades.add(new Object[]{grade, student, GRADED_ASSIGNMENT, submission, score(i), "synthetic feedback " + i});
         }
