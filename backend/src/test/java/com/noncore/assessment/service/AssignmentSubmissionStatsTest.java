@@ -34,10 +34,11 @@ class AssignmentSubmissionStatsTest {
                         (1058,3,'graded'),(1058,4,'late'),(1058,5,'rejected'),(1059,1,'graded')
                     """);
             var config = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), source));
-            String resource = "mapper/SubmissionMapper.xml";
-            try (var in = getClass().getClassLoader().getResourceAsStream(resource)) {
-                assertNotNull(in);
-                new XMLMapperBuilder(in, config, resource, config.getSqlFragments()).parse();
+            for (String resource : new String[]{"mapper/GradeMapper.xml", "mapper/SubmissionMapper.xml"}) {
+                try (var in = getClass().getClassLoader().getResourceAsStream(resource)) {
+                    assertNotNull(in);
+                    new XMLMapperBuilder(in, config, resource, config.getSqlFragments()).parse();
+                }
             }
             var sessions = new SqlSessionFactoryBuilder().build(config);
             try (var session = sessions.openSession()) {

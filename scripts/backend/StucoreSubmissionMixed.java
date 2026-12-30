@@ -126,12 +126,12 @@ class StucoreSubmissionMixed {
         }
         jdbc.batchUpdate("INSERT INTO enrollments (course_id, student_id, status) VALUES (?, ?, 'active')", enrollment);
         jdbc.batchUpdate("""
-                INSERT INTO submissions (id, assignment_id, student_id, content, status, submission_count)
-                VALUES (?, ?, ?, ?, 'graded', 1)
+                INSERT INTO submissions (id, assignment_id, student_id, content, status, submission_count, submitted_at)
+                VALUES (?, ?, ?, ?, 'graded', 1, NOW())
                 """, submissions);
         jdbc.batchUpdate("""
-                INSERT INTO grades (id, student_id, assignment_id, submission_id, score, feedback, max_score, status, deleted)
-                VALUES (?, ?, ?, ?, ?, ?, 100, 'published', FALSE)
+                INSERT INTO grades (id, student_id, assignment_id, submission_id, score, feedback, max_score, status, deleted, reviewed_submission_count, published_at)
+                VALUES (?, ?, ?, ?, ?, ?, 100, 'published', FALSE, 1, NOW())
                 """, grades);
         jdbc.update("UPDATE assignments SET submission_count = ? WHERE id = ?", CLASS_SIZE, GRADED_ASSIGNMENT);
         var result = new ArrayList<Read>();

@@ -166,16 +166,16 @@ public class GradeController extends BaseController {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
         if (hasRole("STUDENT")) {
-            var own = gradeService.getScopedGrades(studentId, null, true, null, assignmentId);
-            Grade visible = own.isEmpty() ? null : own.get(0);
-            if (visible == null) {
-                Grade state = gradeService.getStudentAssignmentGrade(studentId, assignmentId);
-                if (state != null && "returned".equals(state.getStatus())) {
-                    visible = new Grade();
-                    visible.setStatus("returned");
-                    visible.setResubmitUntil(state.getResubmitUntil());
-                    visible.setRegradeReason(state.getRegradeReason());
-                }
+            // 同一次查询判断当前稿的发布和打回状态，重交后不再读取上一稿的说明。
+            Grade state = gradeService.getStudentAssignmentGrade(studentId, assignmentId);
+            Grade visible = null;
+            if (state != null && "published".equals(state.getStatus())) {
+                visible = state;
+            } else if (state != null && "returned".equals(state.getStatus())) {
+                visible = new Grade();
+                visible.setStatus("returned");
+                visible.setResubmitUntil(state.getResubmitUntil());
+                visible.setRegradeReason(state.getRegradeReason());
             }
             return ResponseEntity.ok(ApiResponse.success(visible));
         }

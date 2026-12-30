@@ -195,6 +195,12 @@ public class ProfileMapperTest {
             assertEquals(1, mapper.selectByStudentIdFiltered(11L, null, true, 7L).size());
             assertEquals(2, mapper.selectByStudentIdFiltered(11L, 9L, false, null).size());
             assertEquals(0, mapper.selectByStudentIdFiltered(11L, 10L, false, null).size());
+            jdbc.update("UPDATE submissions SET submitted_at='2026-01-01',submission_count=1 WHERE id=1");
+            jdbc.update("UPDATE grades SET reviewed_submission_count=1 WHERE id=1");
+            assertEquals(0, controller.getStudentAssignmentGrade(11L, 1L).getBody().getData().getScore().signum());
+            jdbc.update("UPDATE submissions SET submission_count=2 WHERE id=1");
+            assertNull(controller.getStudentAssignmentGrade(11L, 1L).getBody().getData());
+            jdbc.update("UPDATE submissions SET submission_count=1,status='returned' WHERE id=1");
             jdbc.update("UPDATE grades SET status='returned',feedback='draft',regrade_reason='revise' WHERE id=1");
             session.clearCache();
             var returned = controller.getStudentAssignmentGrade(11L, 1L).getBody().getData();
@@ -202,6 +208,8 @@ public class ProfileMapperTest {
             assertEquals("revise", returned.getRegradeReason());
             assertNull(returned.getFeedback());
             assertNull(returned.getScore());
+            jdbc.update("UPDATE submissions SET status='submitted',submission_count=2 WHERE id=1");
+            assertNull(controller.getStudentAssignmentGrade(11L, 1L).getBody().getData());
             assertTrue(controller.getGradesByStudent(11L).getBody().getData().isEmpty());
             jdbc.update("UPDATE grades SET status='published' WHERE id=1");
             jdbc.update("UPDATE submissions SET status='submitted' WHERE id=1");
