@@ -34,11 +34,11 @@ def fixture(db):
         rows.append((aid, created, due, status, course, deleted))
         return aid
 
-    # Ensure first and last natural days have a visible numerator. Duplicate submissions to
-    # the same assignment count just once; two same-timestamp assignments remain distinct.
+    # First and last natural days have a numerator. Native DDL uniquely constrains
+    # (assignment, student); distinct assignments may share a submission timestamp.
     for day in (*ds.values(), today):
         aid = add()
-        subs.extend([(aid, midnight(day)), (aid, midnight(day))])
+        subs.extend([(aid, midnight(day)), (add(), midnight(day))])
     add(last(today))
     add(last(today))
     add(midnight(today+timedelta(days=1)))
