@@ -57,10 +57,8 @@ public class HelpServiceImpl implements HelpService {
                 .sort(request.getSort() == null ? 0 : request.getSort())
                 .build();
         helpMapper.insertCategory(category);
-        return helpMapper.listCategories().stream()
-                .filter(item -> Objects.equals(item.getId(), category.getId()))
-                .findFirst()
-                .orElse(category);
+        HelpCategory saved = helpMapper.getCategoryById(category.getId());
+        return saved != null ? saved : category;
     }
 
     @Override

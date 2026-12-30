@@ -14,6 +14,8 @@ import java.util.List;
 public interface HelpMapper {
     List<HelpCategory> listCategories();
 
+    HelpCategory getCategoryById(@Param("id") Long id);
+
     long countCategorySlug(@Param("slug") String slug, @Param("excludeId") Long excludeId);
 
     int insertCategory(HelpCategory category);

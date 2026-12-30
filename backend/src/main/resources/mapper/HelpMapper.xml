@@ -66,6 +66,12 @@
     ORDER BY sort ASC, id ASC
   </select>
 
+  <select id="getCategoryById" resultMap="HelpCategoryMap">
+    SELECT id, name, slug, sort, created_at, updated_at
+    FROM help_category
+    WHERE id = #{id}
+  </select>
+
   <select id="countCategorySlug" resultType="long">
     SELECT COUNT(1)
     FROM help_category
