@@ -150,33 +150,46 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
     @Override
     public AssignmentAnalyticsResponse getAssignmentAnalytics(Long teacherId, Long assignmentId) {
-        logger.info("获取作业分析数据，教师ID: {}, 作业ID: {}", teacherId, assignmentId);
+        if (teacherId == null || teacherId <= 0) {
+            throw new BusinessException(ErrorCode.ASSIGNMENT_ACCESS_DENIED);
+        }
         Assignment assignment = assignmentMapper.selectAssignmentById(assignmentId);
         if (assignment == null) {
             throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
         }
-        Course course = courseMapper.selectCourseById(assignment.getCourseId());
-        boolean isAdmin = isAdminUser(teacherId);
-        if (course == null || (!isAdmin && !teacherId.equals(course.getTeacherId()))) {
+        // 课程归属、作业归属和账号状态由同一条统计语句核验。
+        var rows = gradeMapper.selectAssignmentSnapshot(assignmentId, assignment.getCourseId(),
+                teacherId, isAdminUser(teacherId));
+        if (rows.isEmpty()) {
             throw new BusinessException(ErrorCode.ASSIGNMENT_ACCESS_DENIED);
         }
-        
-        List<Map<String, Object>> gradeDistribution = gradeMapper.getGradeDistribution(assignmentId);
-        BigDecimal averageScore = gradeMapper.calculateAssignmentAverageScore(assignmentId);
-        
-        AssignmentAnalyticsResponse.SubmissionStats submissionStats = AssignmentAnalyticsResponse.SubmissionStats.builder()
-            .totalSubmissions(35) // Simplified
-            .pendingGrading(8) // Simplified
-            .graded(27) // Simplified
-            .submissionRate(new BigDecimal("87.5")) // Simplified
-            .build();
+        var totals = rows.get(0);
+        int enrolled = Math.toIntExact(((Number) totals.get("rosterSize")).longValue());
+        int submitted = Math.toIntExact(((Number) totals.get("submitted")).longValue());
+        int graded = Math.toIntExact(((Number) totals.get("graded")).longValue());
+        BigDecimal rate = enrolled == 0 ? BigDecimal.ZERO : BigDecimal.valueOf(submitted * 100L)
+                .divide(BigDecimal.valueOf(enrolled), 2, RoundingMode.HALF_UP);
+        var stats = AssignmentAnalyticsResponse.SubmissionStats.builder()
+                .totalSubmissions(submitted)
+                .pendingGrading(submitted - graded)
+                .graded(graded)
+                .submissionRate(rate)
+                .build();
 
+        List<Map<String, Object>> distribution = new ArrayList<>();
+        for (var row : rows) {
+            if (row.get("gradeLevel") != null) {
+                distribution.add(Map.of("grade_level", row.get("gradeLevel"),
+                        "count", row.get("gradeCount"), "percentage", row.get("percentage")));
+            }
+        }
+        assignment.setSubmissionCount(submitted);
         return AssignmentAnalyticsResponse.builder()
-            .assignment(assignment)
-            .submissionStats(submissionStats)
-            .gradeDistribution(gradeDistribution)
-            .averageScore(averageScore != null ? averageScore : BigDecimal.ZERO)
-            .build();
+                .assignment(assignment)
+                .submissionStats(stats)
+                .gradeDistribution(distribution)
+                .averageScore(new BigDecimal(totals.get("averageScore").toString()))
+                .build();
     }
 
     @Override

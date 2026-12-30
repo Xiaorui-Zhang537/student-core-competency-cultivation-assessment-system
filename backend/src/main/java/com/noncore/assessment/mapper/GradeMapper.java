@@ -143,6 +143,12 @@ public interface GradeMapper {
     List<CourseStudentAverage> calculateCourseAverageScores(@Param("courseId") Long courseId,
                                                             @Param("studentIds") List<Long> studentIds);
 
+    /** 当前稿进度、历史发布分布与均分。无权限返回空列表。 */
+    List<Map<String, Object>> selectAssignmentSnapshot(@Param("assignmentId") Long assignmentId,
+                                                       @Param("courseId") Long courseId,
+                                                       @Param("actorId") Long actorId,
+                                                       @Param("admin") boolean admin);
+
     /**
      * 计算作业平均分
      */

@@ -335,6 +335,53 @@
         GROUP BY g.student_id
     </select>
 
+    <!-- 先确定最新稿再检查状态，避免退回或草稿让旧稿重新计入。 -->
+    <select id="selectAssignmentSnapshot" resultType="map" useCache="false" flushCache="true">
+        WITH roster AS (
+            SELECT DISTINCT e.student_id
+            FROM enrollments e JOIN users u ON u.id = e.student_id AND u.deleted = false
+            WHERE e.course_id = #{courseId} AND e.status IN ('active','completed','failed')
+        ), latest AS (
+            SELECT s.id, s.student_id, s.submission_count, s.submitted_at, s.status,
+                   ROW_NUMBER() OVER (PARTITION BY s.student_id ORDER BY s.created_at DESC, s.id DESC) AS seq
+            FROM submissions s WHERE s.assignment_id = #{assignmentId}
+        ), progress AS (
+            SELECT COUNT(DISTINCT r.student_id) AS rosterSize, COUNT(DISTINCT s.student_id) AS submitted,
+                   COUNT(DISTINCT g.student_id) AS graded
+            FROM roster r
+            LEFT JOIN latest s ON s.student_id = r.student_id AND s.seq = 1
+                AND s.submitted_at IS NOT NULL AND s.status IN ('submitted','late','graded')
+            LEFT JOIN grades g ON g.assignment_id = #{assignmentId} AND g.student_id = r.student_id
+                AND g.submission_id = s.id AND g.reviewed_submission_count = s.submission_count
+                AND g.reviewed_submission_count > 0 AND g.deleted = false
+                AND g.status = 'published' AND g.score IS NOT NULL
+        ), published AS (
+            SELECT COALESCE(g.percentage, 100.0 * g.score / NULLIF(g.max_score, 0)) AS pct,
+                   AVG(g.score) OVER () AS meanScore
+            FROM grades g JOIN users u ON u.id = g.student_id AND u.deleted = false
+            WHERE g.assignment_id = #{assignmentId} AND g.deleted = false
+              AND g.status = 'published' AND g.score IS NOT NULL
+              AND (#{admin} = true OR g.student_id IN (SELECT student_id FROM roster))
+        ), buckets AS (
+            SELECT CASE WHEN pct >= 90 THEN 'A' WHEN pct >= 80 THEN 'B'
+                        WHEN pct >= 70 THEN 'C' WHEN pct >= 60 THEN 'D'
+                        WHEN pct IS NULL THEN 'unknown' ELSE 'F' END AS gradeLevel,
+                   COUNT(*) AS gradeCount, MAX(meanScore) AS averageScore,
+                   ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 2) AS percentage
+            FROM published GROUP BY gradeLevel
+        )
+        SELECT p.rosterSize, p.submitted, p.graded, COALESCE(b.averageScore, 0) AS averageScore,
+               b.gradeLevel, b.gradeCount, b.percentage
+        FROM assignments a JOIN courses c ON c.id = a.course_id AND c.deleted = false
+        JOIN users viewer ON viewer.id = #{actorId} AND viewer.deleted = false AND viewer.status = 'active'
+        CROSS JOIN progress p LEFT JOIN buckets b ON 1 = 1
+        WHERE a.id = #{assignmentId} AND a.course_id = #{courseId} AND a.deleted = false AND viewer.id > 0
+          AND ((#{admin} = true AND LOWER(viewer.role) = 'admin')
+            OR (#{admin} = false AND LOWER(viewer.role) = 'teacher'
+                AND c.teacher_id = viewer.id AND a.teacher_id = viewer.id))
+        ORDER BY b.gradeLevel
+    </select>
+
     <!-- 计算作业平均分 -->
     <select id="calculateAssignmentAverageScore" resultType="java.math.BigDecimal">
         SELECT COALESCE(AVG(score), 0) as average_score
