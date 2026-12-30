@@ -28,6 +28,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 import java.util.UUID;
+import com.noncore.assessment.entity.Assignment;
+import com.noncore.assessment.entity.User;
+import com.noncore.assessment.mapper.AssignmentMapper;
+import com.noncore.assessment.mapper.UserMapper;
+import com.noncore.assessment.service.impl.AnalyticsQueryServiceImpl;
+import org.mybatis.spring.SqlSessionTemplate;
+import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class ProfileMapperTest {
@@ -129,6 +141,110 @@ public class ProfileMapperTest {
             assertNull(summary.students().get(12L).grade());
             return summary.students().get(11L);
         }
+    }
+
+    private GradeMapper assignmentFixture() {
+        jdbc.execute("ALTER TABLE users ADD COLUMN status VARCHAR(20) DEFAULT 'active'");
+        jdbc.execute("ALTER TABLE submissions ADD COLUMN created_at DATETIME");
+        jdbc.update("INSERT INTO users(id,role,deleted) VALUES (9,'teacher',0),(10,'teacher',0),(101,'admin',0)");
+        jdbc.update("UPDATE submissions SET submitted_at=NOW(), created_at='2026-01-01' WHERE id=1");
+        jdbc.update("UPDATE grades SET reviewed_submission_count=1 WHERE id=1");
+        factory.getConfiguration().setEnvironment(new Environment("assignment",
+                new SpringManagedTransactionFactory(), jdbc.getDataSource()));
+        return new SqlSessionTemplate(factory).getMapper(GradeMapper.class);
+    }
+
+    @Test
+    void assignmentStatsUseCurrentReviewButKeepPublishedHistorySeparate() {
+        var mapper = assignmentFixture();
+        var users = (UserMapper) Proxy.newProxyInstance(UserMapper.class.getClassLoader(),
+                new Class<?>[]{UserMapper.class}, (proxy, method, args) -> {
+                    assertEquals("selectUserById", method.getName());
+                    var user = new User();
+                    user.setRole(Long.valueOf(101).equals(args[0]) ? "admin" : "teacher");
+                    return user;
+                });
+        var assignments = (AssignmentMapper) Proxy.newProxyInstance(AssignmentMapper.class.getClassLoader(),
+                new Class<?>[]{AssignmentMapper.class}, (proxy, method, args) -> {
+                    assertEquals("selectAssignmentById", method.getName());
+                    var task = new Assignment();
+                    task.setCourseId(7L);
+                    task.setTeacherId(9L);
+                    task.setSubmissionCount(35);
+                    return task;
+                });
+        var service = new AnalyticsQueryServiceImpl(users, null, assignments, mapper, null, null, null, null, null);
+        jdbc.update("INSERT INTO users(id,role,deleted) VALUES (12,'student',0),(14,'student',0),"
+                + "(15,'student',1),(16,'student',0)");
+        jdbc.update("INSERT INTO enrollments VALUES (11,7,'active'),(14,7,'failed'),(15,7,'active'),(16,7,'dropped')");
+        jdbc.update("INSERT INTO submissions(id,student_id,assignment_id,status,submitted_at,submission_count,created_at)"
+                + " VALUES (4,12,1,'late',NOW(),2,'2026-01-01'),(5,14,1,'graded',NOW(),1,'2026-01-01'),"
+                + "(6,14,1,'draft',NULL,2,'2026-01-01'),(7,15,1,'submitted',NOW(),1,NOW()),"
+                + "(8,16,1,'submitted',NOW(),1,NOW())");
+        jdbc.update("INSERT INTO grades(id,student_id,assignment_id,submission_id,reviewed_submission_count,"
+                + "score,max_score,status,deleted) VALUES (4,12,1,4,1,9,10,'published',0),"
+                + "(5,12,1,4,2,8,10,'draft',0),(6,12,1,4,2,8,10,'published',1),"
+                + "(7,16,1,8,1,6,10,'published',0)");
+        var result = service.getAssignmentAnalytics(9L, 1L);
+        var stats = result.getSubmissionStats();
+        assertEquals(2, result.getAssignment().getSubmissionCount());
+        assertEquals(2, stats.getTotalSubmissions());
+        assertEquals(1, stats.getGraded());
+        assertEquals(1, stats.getPendingGrading());
+        assertEquals(new BigDecimal("66.67"), stats.getSubmissionRate());
+        assertEquals(4.5, result.getAverageScore().doubleValue());
+        assertEquals(List.of("A", "F"), result.getGradeDistribution().stream().map(b -> b.get("grade_level")).toList());
+        for (var bucket : result.getGradeDistribution()) {
+            assertEquals(1, ((Number) bucket.get("count")).intValue());
+            assertEquals(50, ((Number) bucket.get("percentage")).doubleValue());
+        }
+        assertEquals(5.0, service.getAssignmentAnalytics(101L, 1L).getAverageScore().doubleValue());
+        assertThrows(BusinessException.class, () -> service.getAssignmentAnalytics(null, 1L));
+        assertThrows(BusinessException.class, () -> service.getAssignmentAnalytics(10L, 1L));
+        assertTrue(mapper.selectAssignmentSnapshot(1L, 7L, 11L, true).isEmpty());
+        assertTrue(mapper.selectAssignmentSnapshot(1L, 8L, 9L, false).isEmpty());
+        jdbc.update("UPDATE assignments SET teacher_id=10 WHERE id=1");
+        assertThrows(BusinessException.class, () -> service.getAssignmentAnalytics(9L, 1L));
+        jdbc.update("UPDATE assignments SET teacher_id=9 WHERE id=1");
+        jdbc.update("UPDATE enrollments SET status='dropped'");
+        var empty = service.getAssignmentAnalytics(9L, 1L);
+        assertTrue(empty.getGradeDistribution().isEmpty());
+        assertEquals(0, empty.getSubmissionStats().getSubmissionRate().signum());
+        assertEquals(0, empty.getAverageScore().signum());
+        jdbc.update("UPDATE users SET status='disabled' WHERE id=101");
+        assertThrows(BusinessException.class, () -> service.getAssignmentAnalytics(101L, 1L));
+        jdbc.update("UPDATE courses SET teacher_id=10 WHERE id=7");
+        assertThrows(BusinessException.class, () -> service.getAssignmentAnalytics(9L, 1L));
+    }
+
+    @Test
+    void resubmissionChangesReviewProgressAtTheTransactionBoundary() {
+        var mapper = assignmentFixture();
+        var manager = new DataSourceTransactionManager(jdbc.getDataSource());
+        var writer = new TransactionTemplate(manager);
+        writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        var reader = new TransactionTemplate(manager);
+        for (int isolation : List.of(TransactionDefinition.ISOLATION_READ_COMMITTED,
+                TransactionDefinition.ISOLATION_REPEATABLE_READ)) {
+            jdbc.update("UPDATE submissions SET submission_count=1,status='graded' WHERE id=1");
+            reader.setIsolationLevel(isolation);
+            reader.executeWithoutResult(tx -> {
+                assertAssignmentReview(mapper, 1);
+                writer.executeWithoutResult(other ->
+                        jdbc.update("UPDATE submissions SET submission_count=2,status='submitted' WHERE id=1"));
+                assertAssignmentReview(mapper, isolation == TransactionDefinition.ISOLATION_READ_COMMITTED ? 0 : 1);
+            });
+            assertAssignmentReview(mapper, 0);
+        }
+    }
+
+    private static void assertAssignmentReview(GradeMapper mapper, int expected) {
+        var rows = mapper.selectAssignmentSnapshot(1L, 7L, 9L, false);
+        assertEquals(1, rows.size());
+        var row = rows.get(0);
+        assertEquals(1, ((Number) row.get("submitted")).intValue());
+        assertEquals(expected, ((Number) row.get("graded")).intValue());
+        assertEquals("F", row.get("gradeLevel"));
     }
 
     private GradeController grades(SqlSession session, long user, String role) {
