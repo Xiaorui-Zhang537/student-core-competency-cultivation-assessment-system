@@ -10,6 +10,7 @@ export const useHelpStore = defineStore('help', {
     articles: [] as HelpArticle[],
     article: null as HelpArticle | null,
     tickets: [] as HelpTicket[],
+    ticketListVersion: 0,
     ticketDetail: null as HelpTicketDetail | null,
     ticketDetailVersion: 0,
     requestedTicketId: null as number | null,
@@ -56,11 +57,18 @@ export const useHelpStore = defineStore('help', {
     },
     async submitTicket(payload: HelpTicketCreateRequest) {
       const t = await helpApi.createTicket(payload)
+      ++this.ticketListVersion
       this.tickets.unshift(t)
       return t
     },
     async fetchMyTickets() {
-      this.tickets = await helpApi.myTickets()
+      const version = ++this.ticketListVersion
+      try {
+        const tickets = await helpApi.myTickets()
+        if (version === this.ticketListVersion) this.tickets = tickets
+      } catch (error) {
+        if (version === this.ticketListVersion) throw error
+      }
     },
     invalidateTicketDetail(id: number | null = null) {
       ++this.ticketDetailVersion
@@ -86,6 +94,7 @@ export const useHelpStore = defineStore('help', {
       if (version === this.ticketDetailVersion) this.ticketDetail = detail
       const latest = detail?.ticket
       if (latest) {
+        ++this.ticketListVersion
         const idx = this.tickets.findIndex(x => x.id === id)
         if (idx >= 0) this.tickets[idx] = latest
         else this.tickets.unshift(latest)
@@ -94,6 +103,7 @@ export const useHelpStore = defineStore('help', {
     },
     async deleteTicket(id: number) {
       await helpApi.deleteTicket(id)
+      ++this.ticketListVersion
       this.tickets = this.tickets.filter(x => x.id !== id)
       if (this.requestedTicketId === id) this.invalidateTicketDetail()
     }
