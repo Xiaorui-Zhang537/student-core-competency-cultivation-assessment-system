@@ -43,6 +43,7 @@ async function run(browser, name) {
     errors = [],
     writes = []
   const courses = (name === 'admin-nocourses' ? [] : [70, 71]).map((id) => ({ id: String(id), title: 'Fixture course ' + id, progress: id }))
+  let detailReads = 0
   const profile = { id: 42, nickname: 'Fixture learner', mbti: 'INTJ' }
   const waitPaint = () =>
     p.evaluate(
