@@ -58,27 +58,23 @@
 
     <!-- 完成率只计有效名单与未删除作业的组合。原历史均分不按名单或作业删除状态过滤。 -->
     <select id="selectCourseCoverage" resultType="map" useCache="false" flushCache="true">
-        SELECT coverage.rosterSize, coverage.completedPairs,
+        WITH roster AS (
+            SELECT DISTINCT e.student_id
+            FROM enrollments e JOIN users u ON u.id = e.student_id
+            WHERE e.course_id = #{courseId} AND e.status IN ('active', 'completed') AND u.deleted = false
+        ), graded AS (
+            SELECT DISTINCT g.assignment_id, g.student_id
+            FROM grades g JOIN assignments a ON a.id = g.assignment_id
+            WHERE a.course_id = #{courseId} AND a.deleted = false
+              AND g.status = 'published' AND g.deleted = false AND g.score IS NOT NULL
+        )
+        SELECT (SELECT COUNT(*) FROM roster) AS rosterSize,
+               (SELECT COUNT(*) FROM graded WHERE student_id IN (SELECT student_id FROM roster)) AS completedPairs,
                (SELECT COUNT(*) FROM assignments a
                 WHERE a.course_id = c.id AND a.deleted = false) AS totalAssignments,
                (SELECT COALESCE(AVG(g.score), 0) FROM grades g JOIN assignments a ON a.id = g.assignment_id
                 WHERE a.course_id = c.id AND g.status = 'published' AND g.deleted = false) AS averageScore
         FROM courses c
-        CROSS JOIN (
-            SELECT COUNT(DISTINCT roster.student_id) AS rosterSize,
-                   COUNT(graded.assignment_id) AS completedPairs
-            FROM (
-                SELECT DISTINCT e.student_id
-                FROM enrollments e JOIN users u ON u.id = e.student_id
-                WHERE e.course_id = #{courseId} AND e.status IN ('active', 'completed') AND u.deleted = false
-            ) roster
-            LEFT JOIN (
-                SELECT DISTINCT g.student_id, g.assignment_id
-                FROM grades g JOIN assignments a ON a.id = g.assignment_id
-                WHERE a.course_id = #{courseId} AND a.deleted = false
-                  AND g.status = 'published' AND g.deleted = false AND g.score IS NOT NULL
-            ) graded ON graded.student_id = roster.student_id
-        ) coverage
         WHERE c.id = #{courseId} AND c.deleted = false AND #{actorId} > 0
           AND (#{admin} = true OR c.teacher_id = #{actorId})
     </select>
