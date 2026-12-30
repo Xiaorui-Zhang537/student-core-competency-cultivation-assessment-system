@@ -1,0 +1,33 @@
+diff --git a/frontend/src/features/admin/views/ToolsView.vue b/frontend/src/features/admin/views/ToolsView.vue
+index 7e9f867a5a46ed97bcbcebb57485390a93e0b72a..0fb981535b233028cc7b913321ad22005b7737b7 100644
+--- a/frontend/src/features/admin/views/ToolsView.vue
++++ b/frontend/src/features/admin/views/ToolsView.vue
+@@ -1585,18 +1585,20 @@ const senderSideText = (senderSide?: string) => {
+     : copy.value.support.messageUser
+ }
+ 
++const supportTimeFormatter = computed(() => new Intl.DateTimeFormat(isZh.value ? 'zh-CN' : 'en-US', {
++  year: 'numeric',
++  month: '2-digit',
++  day: '2-digit',
++  hour: '2-digit',
++  minute: '2-digit',
++  hour12: !isZh.value
++}))
++
+ const formatDateTime = (value?: string | null) => {
+   if (!value) return copy.value.common.notAvailable
+   const date = new Date(value)
+   if (Number.isNaN(date.getTime())) return value
+-  return new Intl.DateTimeFormat(isZh.value ? 'zh-CN' : 'en-US', {
+-    year: 'numeric',
+-    month: '2-digit',
+-    day: '2-digit',
+-    hour: '2-digit',
+-    minute: '2-digit',
+-    hour12: !isZh.value
+-  }).format(date)
++  return supportTimeFormatter.value.format(date)
+ }
+ 
+ const broadcastSentMessage = (successCount: number, failCount: number) => {
