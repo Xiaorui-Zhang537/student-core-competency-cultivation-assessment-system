@@ -1,0 +1,74 @@
+name: 成绩复核、报告权限与分页组合验证
+on:
+  push:
+    branches: [ci/grade-integration-fc6d0b686a]
+permissions:
+  contents: read
+jobs:
+  combination:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a140f64d39651bde902d5a0e1b2e4bfb2366703f
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 在隔离工作树应用两份独立改动并核对全部文件
+        run: |
+          set -euo pipefail
+          base=ffce5af22f1422e205ca1027818a445e82e51c8a
+          report=a6639fd135f0f63ffd22ecd426c9fd23abcd01ed
+          page=fc6d0b686a3b8cbebd70bcb019b599efb717f3be
+          test "$(git rev-parse HEAD)" = a140f64d39651bde902d5a0e1b2e4bfb2366703f
+          git fetch --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$base" "$report" "$page"
+          git diff --binary "$base" "$report" | git apply --index
+          git diff --binary "$base" "$page" | git apply --index
+          git diff --cached --check "$base"
+          git diff --exit-code
+          git diff --cached --name-only "$base" | while read -r path; do echo "$(git rev-parse ":$path") $path"; done > "$RUNNER_TEMP/paths.txt"
+          test "$(wc -l < "$RUNNER_TEMP/paths.txt")" = 21
+          echo "df385b8386cff7989f746b33ec0a710503d1da8a44eb952ab3349f46f639311a  $RUNNER_TEMP/paths.txt" | sha256sum -c -
+      - name: 全量后端及合成登录、提交和分数回读
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -f backend/pom.xml clean verify
+          archive=(backend/target/student-assessment-system-*.jar)
+          h2=("$HOME"/.m2/repository/com/h2database/h2/*/h2-*.jar)
+          test "${#archive[@]}" = 1
+          test "${#h2[@]}" = 1
+          bash scripts/assessment/smoke.sh "${archive[0]}" "${h2[0]}"
+      - name: 在三个空 MySQL 8.4 实例测试重交、发布事务、报告权限与成绩分页
+        run: |
+          set -euo pipefail
+          for target in weight report stucore; do
+            (
+              dbname="${target}_test"
+              dbuser="${target}_fixture"
+              if [[ $target == stucore ]]; then dbname=stucore_grade_page_narrow; dbuser=stucore_smoke; fi
+              pwd_test=$(openssl rand -hex 24)
+              echo "::add-mask::$pwd_test"
+              db=$(docker run --rm -d -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE="$dbname" -e MYSQL_USER="$dbuser" -e MYSQL_PASSWORD="$pwd_test" mysql:8.4)
+              trap 'docker stop "$db" >/dev/null' EXIT
+              port=$(docker port "$db" 3306/tcp | cut -d: -f2)
+              for i in {1..60}; do
+                if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+                sleep 2
+              done
+              docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+              case "$target" in
+                weight) export WEIGHT_TEST_PORT="$port" WEIGHT_TEST_PASSWORD="$pwd_test"; suite=GradeIsolationMysqlIT ;;
+                report) export REPORT_TEST_PORT="$port" REPORT_TEST_PASSWORD="$pwd_test"; suite=ReportRevisionVisibilityTest ;;
+                stucore)
+                  export STUCORE_MYSQL_PORT="$port" STUCORE_MYSQL_PASSWORD="$pwd_test"
+                  archive=(backend/target/student-assessment-system-*.jar)
+                  bash scripts/backend/smoke-grade-page.sh "${archive[0]}" --mysql --candidate --narrow-grade
+                  exit 0 ;;
+              esac
+              mvn -B -ntp -f backend/pom.xml -Dtest="$suite" test
+              grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*"$suite".txt
+            )
+          done
