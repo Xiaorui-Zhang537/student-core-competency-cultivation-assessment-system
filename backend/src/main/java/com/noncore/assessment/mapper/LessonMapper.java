@@ -26,6 +26,8 @@ public interface LessonMapper {
      */
     Lesson selectLessonById(Long id);
 
+    Long selectCourseIdForProgress(@Param("id") Long id);
+
     /**
      * 更新章节
      */

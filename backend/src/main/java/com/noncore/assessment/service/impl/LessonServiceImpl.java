@@ -175,8 +175,7 @@ public class LessonServiceImpl implements LessonService {
         // 确保 courseId 贯通（用于课程层面的聚合统计与筛选）
         Long courseId = null;
         try {
-            Lesson l = lessonMapper.selectLessonById(lessonId);
-            if (l != null) courseId = l.getCourseId();
+            courseId = lessonMapper.selectCourseIdForProgress(lessonId);
         } catch (Exception ignore) { }
         boolean completed = progress != null && progress.compareTo(new BigDecimal("100")) >= 0;
         if (existingProgress != null) {

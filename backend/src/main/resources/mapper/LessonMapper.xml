@@ -41,6 +41,10 @@
         WHERE id = #{id} AND deleted = false
     </select>
 
+    <select id="selectCourseIdForProgress" resultType="java.lang.Long">
+        SELECT course_id FROM lessons WHERE id = #{id} AND deleted = false
+    </select>
+
     <!-- 根据课程ID查询课时列表 -->
     <select id="selectLessonsByCourseId" parameterType="java.lang.Long" resultMap="LessonResultMap">
         SELECT <include refid="Base_Column_List"/>
