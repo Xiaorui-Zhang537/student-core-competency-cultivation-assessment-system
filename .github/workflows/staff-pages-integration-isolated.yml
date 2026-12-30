@@ -1,0 +1,241 @@
+name: 教职工提交权限与分页事务验收
+on:
+  push:
+    branches: [ci/staff-pages-e6a41a2631]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e6a41a26318c5b13d2f4471b473add9c273be6e8
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 检查候选提交与 MySQL 范围
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e6a41a26318c5b13d2f4471b473add9c273be6e8
+          dbname=scope_test
+          dbuser=scope_fixture
+          pwd_test=$(openssl rand -hex 24)
+          echo "::add-mask::$pwd_test"
+          db=$(docker run --rm -d -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE="$dbname" -e MYSQL_USER="$dbuser" -e MYSQL_PASSWORD="$pwd_test" mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          port=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          export SCOPE_TEST_PORT="$port" SCOPE_TEST_PASSWORD="$pwd_test"
+          mvn -B -ntp -f backend/pom.xml -Dtest=StaffSubmissionScopeTest test
+          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*StaffSubmissionScopeTest.txt
+  combination:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a140f64d39651bde902d5a0e1b2e4bfb2366703f
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 在隔离工作树整合开发分支与待审改动并核对全部文件
+        run: |
+          set -euo pipefail
+          base=ffce5af22f1422e205ca1027818a445e82e51c8a
+          preview=75f4105eec90643c9d0ba339a8362a87f6432bd7
+          staff=e6a41a26318c5b13d2f4471b473add9c273be6e8
+          revision=972445a592abbc9b0f51845e186fe5c173ffce16
+          class_activity=13d3221ddfd8e731763fbe8620cc002e6bf79d88
+          assignment=81ae900ee463f6129cc0f4a1e4975a2270c846d5
+          report=a6639fd135f0f63ffd22ecd426c9fd23abcd01ed
+          page=fc6d0b686a3b8cbebd70bcb019b599efb717f3be
+          activity=a0b22157cfad251614b9e7d8f1825d75183cefed
+          coverage=ec18d3a9a2ae8cfa92284e4ebb4a8029dfa7e4da
+          snapshot=9c447d84103fb676d394152979389bce8b042dad
+          test "$(git rev-parse HEAD)" = a140f64d39651bde902d5a0e1b2e4bfb2366703f
+          git fetch --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$base" "$report" "$page" "$snapshot" "$coverage" "$activity" "$assignment" "$class_activity" "$preview" "$revision" "$staff"
+          git diff --binary "$base" "$report" | git apply --index
+          git diff --binary "$base" "$page" | git apply --index
+          # The fixture already adds courses.deleted in the publication candidate.
+          git diff --binary "$base" "$snapshot" | sed '/^@@ -105,6 +117,7 @@/,/^@@ -115,6 +128,92 @@/{ /^@@ -115,6 +128,92 @@/!d; }' | git apply --index
+          # Shared imports and fixture column are already in the combined test.
+          git diff --binary "$base" "$coverage" | sed '/^@@ -5,6 +5,18 @@/,/^@@ -245,6 +258,95 @@/{ /^@@ -245,6 +258,95 @@/!d; }' | git apply --index
+          git diff --binary "$coverage" "$activity" | git apply --index
+          # Skip exactly the ten imports that the other test fixtures already supplied.
+          git diff --binary HEAD "$assignment" | sed '/^@@ -28,6 +28,18 @@/,/^@@ -131,6 +143,110 @@/{ s/^@@ -28,6 +28,18 @@/@@ -28,6 +28,8 @@/; /^+import /{ /[.]Assignment;/b; /[.]AssignmentMapper;/b; d; }; }' | git apply --index
+          # LocalDateTime is already imported by the course activity tests.
+          git diff -U2 --binary "$snapshot" "$class_activity" | sed '/^@@ -18,4 +18,5 @@/,/^@@ -129,6 +130,57 @@/{ /^@@ -129,6 +130,57 @@/!d; }' | git apply --index
+          git diff --binary "$base" "$preview" | git apply --index
+          git diff --binary HEAD "$revision" | git apply --index
+          git diff --binary "$base" "$staff" -- backend | git apply --index
+          # The course schema and course owner already match #15. Only append the two fixture statements.
+          fixture=scripts/backend/submission-jdbc-fixture.sql
+          git show "$staff:$fixture" | tail -n 2 >> "$fixture"
+          git add "$fixture"
+          git diff --cached --check "$base"
+          git diff --exit-code
+          git diff --cached --name-only "$base" | while read -r path; do echo "$(git rev-parse ":$path") $path"; done > "$RUNNER_TEMP/paths.txt"
+          test "$(wc -l < "$RUNNER_TEMP/paths.txt")" = 41
+          echo "33f26bd89e8ccb7674d682bc9eed0d36ff11ea106d3575642669c7c99f00c2e2  $RUNNER_TEMP/paths.txt" | sha256sum -c -
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 离线评测
+        run: python3 -B -m unittest discover -s scripts/assessment -v
+      - name: 前端单测、类型检查、构建与浏览器布局
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci
+          npm test
+          npm run build
+          npm run test:layout
+      - name: 在空 MySQL 8.4 核对 20000 条成绩执行计划
+        run: |
+          set -euo pipefail
+          dbname=class_test
+          dbuser=class_fixture
+          pwd_test=$(openssl rand -hex 24)
+          echo "::add-mask::$pwd_test"
+          db=$(docker run --rm -d -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE="$dbname" -e MYSQL_USER="$dbuser" -e MYSQL_PASSWORD="$pwd_test" mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          python3 - <<'PY' > "$RUNNER_TEMP/class.sql"
+          import xml.etree.ElementTree as ET
+          def render(mapper, name):
+              node = ET.parse(f'backend/src/main/resources/mapper/{mapper}Mapper.xml').find(f"select[@id='{name}']")
+              assert node is not None and len(node) == 0
+              return node.text.replace('#{assignmentId}', '1').replace('#{courseId}', '7').replace('#{actorId}', '9').replace('#{admin}', 'false').replace('#{watchSince}', "'2026-01-01'").replace('#{eventSince}', "'2026-01-02'").replace('#{until}', "'2026-02-01'")
+          from pathlib import Path
+          root=Path("backend/src/main/resources")
+          ddl=(root/"schema.sql").read_text().split("create table if not exists student_assessment_system.grades",1)[1].split(";",1)[0]
+          print("CREATE TABLE grades"+ddl+";")
+          print("INSERT INTO grades (student_id,assignment_id,score,max_score) VALUES (11,1002,0,100);")
+          print("SELECT 'initial_null',COUNT(*) FROM grades WHERE reviewed_submission_count IS NULL;")
+          migration=(root/"migrate_grade_review_version.sql").read_text()
+          print(migration)
+          print(migration)
+          print("SELECT 'revision_null',COUNT(*) FROM grades WHERE reviewed_submission_count IS NULL;")
+          print("RENAME TABLE grades TO fresh_grades;")
+          print("""
+          SELECT VERSION();
+          CREATE TABLE courses(id BIGINT PRIMARY KEY,teacher_id BIGINT,deleted BOOLEAN);
+          CREATE TABLE users(id BIGINT PRIMARY KEY,deleted BOOLEAN);
+          CREATE TABLE enrollments(student_id BIGINT,course_id BIGINT,status VARCHAR(20),KEY membership(course_id,student_id));
+          CREATE TABLE assignments(id BIGINT PRIMARY KEY,course_id BIGINT,teacher_id BIGINT,deleted BOOLEAN,KEY by_course(course_id));
+          CREATE TABLE grades(id BIGINT PRIMARY KEY,student_id BIGINT,assignment_id BIGINT,score DECIMAL(8,2),percentage DECIMAL(8,2),status VARCHAR(20),deleted BOOLEAN,KEY by_assignment(assignment_id,student_id));
+          INSERT INTO courses VALUES (7,9,0);
+          INSERT INTO users WITH RECURSIVE seq(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<1000) SELECT i,0 FROM seq;
+          INSERT INTO assignments SELECT id,7,9,0 FROM users WHERE id<=20;
+          INSERT INTO enrollments SELECT id,7,'active' FROM users;
+          INSERT INTO grades SELECT (u.id-1)*20+a.id,u.id,a.id,MOD(u.id,100),MOD(u.id,100),'published',0 FROM users u CROSS JOIN assignments a;
+          CREATE TABLE lessons (id BIGINT PRIMARY KEY, course_id BIGINT, deleted BOOLEAN);
+          CREATE TABLE lesson_progress(student_id BIGINT, course_id BIGINT,lesson_id BIGINT, status VARCHAR(32),watch_time INT,last_studied_at DATETIME, KEY progress_time(student_id,last_studied_at));
+          CREATE TABLE behavior_events(student_id BIGINT,course_id BIGINT,event_type VARCHAR(64),related_type VARCHAR(32),related_id BIGINT,occurred_at DATETIME, KEY course_time(course_id,occurred_at));
+          INSERT INTO lessons VALUES(1,7,0);
+          INSERT INTO lesson_progress SELECT id,7,1,NULL,5,'2026-01-01' FROM users WHERE id<=300;
+          INSERT INTO behavior_events SELECT student_id,7,IF(assignment_id<=10,'assignment_submit','assignment_resubmit'),'assignment',assignment_id,'2026-01-20' FROM grades;
+          ANALYZE TABLE grades,users,enrollments,assignments,lesson_progress,behavior_events;
+          """)
+          for mapper, name in [('User','countAnalyticsCourseStudents'),('Grade','getCourseGradeStats'),('Grade','getCourseGradeDistribution'),('Grade','selectCourseSnapshot')]:
+              sql = render(mapper, name)
+              print("SELECT '"+name+"';")
+              print(sql+";")
+              print("EXPLAIN ANALYZE "+sql+";")
+          print("""
+          ALTER TABLE users ADD COLUMN role VARCHAR(30) DEFAULT 'student', ADD COLUMN status VARCHAR(30) DEFAULT 'active';
+          INSERT INTO users(id,deleted,role) VALUES(1001,0,'teacher');
+          UPDATE courses SET teacher_id=1001;
+          UPDATE assignments SET teacher_id=1001;
+          ALTER TABLE grades ADD COLUMN max_score INT DEFAULT 100, ADD COLUMN submission_id BIGINT, ADD COLUMN reviewed_submission_count INT;
+          CREATE TABLE submissions(id BIGINT PRIMARY KEY,assignment_id BIGINT,student_id BIGINT,status VARCHAR(32),created_at DATETIME,submitted_at DATETIME,submission_count INT,UNIQUE(assignment_id,student_id));
+          INSERT INTO submissions SELECT id,assignment_id,student_id,IF(id<=16000,'submitted','draft'),NOW(),NOW(),IF(id<=8000,1,2) FROM grades;
+          UPDATE grades SET submission_id=id,reviewed_submission_count=1;
+          ANALYZE TABLE submissions,grades,users,enrollments;
+          """)
+          classroom=render("Grade","selectClassGradeSnapshot").replace("viewer.id = 9", "viewer.id = 1001").replace("a.teacher_id = 9", "a.teacher_id = 1001")
+          print(classroom+";")
+          print("EXPLAIN ANALYZE "+classroom+";")
+          task=render("Grade","selectAssignmentSnapshot").replace("viewer.id = 9","viewer.id = 1001")
+          print(task+";")
+          print("EXPLAIN ANALYZE "+task+";")
+          print("UPDATE submissions SET submission_count=2 WHERE id=1;")
+          print(task+";")
+          print("UPDATE assignments SET teacher_id=9; UPDATE courses SET teacher_id=9;")
+          print("INSERT INTO enrollments VALUES(1,7,'completed');")
+          print("UPDATE enrollments SET status='dropped' WHERE student_id=1000;")
+          print("UPDATE assignments SET deleted=1 WHERE id=20;")
+          print("UPDATE grades SET status='draft' WHERE id=1;")
+          print("INSERT INTO grades(id,student_id,assignment_id,score,percentage,status,deleted) VALUES(20001,1,2,0,0,'published',0);")
+          print(render("Grade","selectCourseSnapshot")+";")
+          print("UPDATE courses SET teacher_id=1001; UPDATE assignments SET teacher_id=1001;")
+          print(classroom+";")
+
+          PY
+          docker exec -i -e MYSQL_PWD="$pwd_test" "$db" mysql -h127.0.0.1 -u"$dbuser" -BNr "$dbname" < "$RUNNER_TEMP/class.sql" | tee "$RUNNER_TEMP/counts.txt"
+          grep -Eq '^initial_null[[:space:]]+1$' "$RUNNER_TEMP/counts.txt"
+          grep -Eq '^revision_null[[:space:]]+1$' "$RUNNER_TEMP/counts.txt"
+          grep -Eq '^20000[[:space:]]+49[.]50+[[:space:]]+99[.]00[[:space:]]+0[.]00[[:space:]]+1000[[:space:]]+20[[:space:]]+2000[[:space:]]+2000[[:space:]]+2000[[:space:]]+2000[[:space:]]+12000[[:space:]]+1000[[:space:]]+1[[:space:]]+10000[[:space:]]+10000$' "$RUNNER_TEMP/counts.txt"
+          grep -Eq '^1000[[:space:]]+20000[[:space:]]+20[[:space:]]+49[.]50+[[:space:]]+300[[:space:]]+2026-01-20[[:space:]]+10000[[:space:]]+10000$' "$RUNNER_TEMP/counts.txt"
+          grep -Eq '^999[[:space:]]+18980[[:space:]]+19[[:space:]]+49[.]499950[[:space:]]+300[[:space:]]+2026-01-20[[:space:]]+9990[[:space:]]+8991$' "$RUNNER_TEMP/counts.txt"
+          grep -Eq '^20000[[:space:]].*[[:space:]]999[[:space:]]+1[[:space:]]+9990[[:space:]]+8991$' "$RUNNER_TEMP/counts.txt"
+          for graded in 400 399; do
+            grep -Eq "^1000[[:space:]]+800[[:space:]]+$graded[[:space:]]+49[.]50+[[:space:]]+F[[:space:]]+600[[:space:]]+60[.]00+$" "$RUNNER_TEMP/counts.txt"
+          done
+      - name: 全量后端及合成登录、提交和分数回读
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -f backend/pom.xml clean verify
+          bash scripts/preview/check.sh
+          archive=(backend/target/student-assessment-system-*.jar)
+          h2=("$HOME"/.m2/repository/com/h2database/h2/*/h2-*.jar)
+          test "${#archive[@]}" = 1
+          test "${#h2[@]}" = 1
+          bash scripts/assessment/smoke.sh "${archive[0]}" "${h2[0]}"
+      - name: 检查发布事务、报告权限与成绩分页
+        run: |
+          set -euo pipefail
+          for target in scope weight report stucore; do
+            (
+              dbname="${target}_test"
+              dbuser="${target}_fixture"
+              if [[ $target == stucore ]]; then dbname=stucore_grade_page_narrow; dbuser=stucore_smoke; fi
+              pwd_test=$(openssl rand -hex 24)
+              echo "::add-mask::$pwd_test"
+              db=$(docker run --rm -d -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE="$dbname" -e MYSQL_USER="$dbuser" -e MYSQL_PASSWORD="$pwd_test" mysql:8.4)
+              trap 'docker stop "$db" >/dev/null' EXIT
+              port=$(docker port "$db" 3306/tcp | cut -d: -f2)
+              for i in {1..60}; do
+                if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+                sleep 2
+              done
+              docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+              case "$target" in
+                scope) export SCOPE_TEST_PORT="$port" SCOPE_TEST_PASSWORD="$pwd_test"; suite=StaffSubmissionScopeTest ;;
+                weight) export WEIGHT_TEST_PORT="$port" WEIGHT_TEST_PASSWORD="$pwd_test"; suite=GradeIsolationMysqlIT ;;
+                report) export REPORT_TEST_PORT="$port" REPORT_TEST_PASSWORD="$pwd_test"; suite=ReportRevisionVisibilityTest ;;
+                stucore)
+                  export STUCORE_MYSQL_PORT="$port" STUCORE_MYSQL_PASSWORD="$pwd_test"
+                  archive=(backend/target/student-assessment-system-*.jar)
+                  bash scripts/backend/smoke-grade-page.sh "${archive[0]}" --mysql --candidate --narrow-grade
+                  exit 0 ;;
+              esac
+              mvn -B -ntp -f backend/pom.xml -Dtest="$suite" test
+              grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*"$suite".txt
+            )
+          done
+
