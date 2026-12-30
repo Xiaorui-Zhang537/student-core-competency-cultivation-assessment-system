@@ -163,7 +163,7 @@ import GlassTable from '@/components/ui/tables/GlassTable.vue'
 import { adminApi } from '@/api/admin.api'
 import type { Course } from '@/types/course'
 import AdminKpiRow from '@/features/admin/components/AdminKpiRow.vue'
-import { useAdminCounts } from '@/features/admin/composables/useAdminCounts'
+import { parseAdminCount, useAdminCounts } from '@/features/admin/composables/useAdminCounts'
 import { AcademicCapIcon, EyeIcon, PencilSquareIcon, CheckBadgeIcon, ArchiveBoxIcon } from '@heroicons/vue/24/outline'
 import FilterBar from '@/components/ui/filters/FilterBar.vue'
 import { useRouter } from 'vue-router'
@@ -233,10 +233,16 @@ async function loadStat(scope: StatScope, key: StatKey) {
   }
 }
 
-function reloadStats(query?: string, difficulty?: string) {
-  stats.value = { query, difficulty, initialLoading: true, totals: {}, failed: new Set() }
+function reloadStats(query: string | undefined, difficulty: string | undefined, listStatus: string | undefined, listTotal: unknown) {
+  // 列表和统计使用同一分页数据源；当前筛选口径完全一致时，复用已经确认的 total。
+  const count = parseAdminCount(listTotal)
+  const matchingKey = !listStatus ? 'total' : statKeys.find(key => key !== 'total' && key === listStatus)
+  const confirmedKey = count !== undefined ? matchingKey : undefined
+  const totals: Partial<Record<StatKey, number>> = {}
+  if (confirmedKey !== undefined && count !== undefined) totals[confirmedKey] = count
+  stats.value = { query, difficulty, initialLoading: true, totals, failed: new Set() }
   const scope = stats.value
-  void Promise.all(statKeys.map(key => loadStat(scope, key))).then(() => {
+  void Promise.all(statKeys.filter(key => key !== confirmedKey).map(key => loadStat(scope, key))).then(() => {
     if (scope === stats.value) scope.initialLoading = false
   })
 }
@@ -279,6 +285,7 @@ async function reload() {
   const version = ++loadVersion
   const q = query.value || undefined
   const diff = difficulty.value || undefined
+  const listStatus = status.value || undefined
   loading.value = true
   error.value = null
   try {
@@ -286,7 +293,7 @@ async function reload() {
       page: page.value,
       size: pageSize.value,
       query: q,
-      status: status.value || undefined,
+      status: listStatus,
       difficulty: diff,
     })
     if (version !== loadVersion) return
@@ -294,7 +301,7 @@ async function reload() {
     total.value = Number(res?.total || 0)
     totalPages.value = Number(res?.totalPages || 1)
     // 课程概览卡片：按当前 query 维度统计（不受 status filter 影响）
-    reloadStats(q, diff)
+    reloadStats(q, diff, listStatus, res?.total)
   } catch (e: any) {
     if (version !== loadVersion) return
     error.value = e?.message || 'Failed to load'

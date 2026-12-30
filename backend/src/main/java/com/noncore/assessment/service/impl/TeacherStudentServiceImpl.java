@@ -113,19 +113,10 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         Double percentile = null;
         if (avg != null) {
             // 单独读取排名快照；档案显示的目标均分仍以上面的首次读取为准。
-            int higherCount = 0;
-            int totalRanked = 0;
-            for (BigDecimal peerAverage : profileRankMapper.selectAverages(teacherId, studentId)) {
-                if (peerAverage != null) {
-                    totalRanked++;
-                    if (peerAverage.compareTo(avg) > 0) {
-                        higherCount++;
-                    }
-                }
-            }
-
+            var counts = profileRankMapper.selectCounts(teacherId, studentId, avg);
+            int totalRanked = counts.totalRanked();
             if (totalRanked > 0) {
-                rank = higherCount + 1;
+                rank = counts.higherCount() + 1;
                 percentile = totalRanked <= 1
                         ? 100.0
                         : round2(((totalRanked - rank) * 100.0) / (totalRanked - 1));

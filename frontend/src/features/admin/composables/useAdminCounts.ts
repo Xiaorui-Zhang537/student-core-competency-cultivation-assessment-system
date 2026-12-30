@@ -23,6 +23,12 @@ async function cachedCount(key: string, fetcher: () => Promise<number>, ttlMs = 
 
 export class InvalidAdminCountError extends Error {}
 
+// 严格区分未确认总数与合法零值，列表与独立统计采用同一规则。
+export function parseAdminCount(raw: unknown): number | undefined {
+  const value = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+}
+
 async function strictCachedCount(key: string, fetchTotal: () => Promise<unknown>, invalidMessage: string, ttlMs = 12_000): Promise<number> {
   const session = localStorage.getItem('token')
   const now = Date.now()
@@ -32,10 +38,8 @@ async function strictCachedCount(key: string, fetchTotal: () => Promise<unknown>
   pendingStrictCounts.set(key, request)
   try {
     const raw = await fetchTotal()
-    const value = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw
-    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
-      throw new InvalidAdminCountError(invalidMessage)
-    }
+    const value = parseAdminCount(raw)
+    if (value === undefined) throw new InvalidAdminCountError(invalidMessage)
     if (localStorage.getItem('token') !== session) throw new InvalidAdminCountError(invalidMessage)
     if (pendingStrictCounts.get(key) === request) countCache.set(key, { at: now, value, session })
     return value

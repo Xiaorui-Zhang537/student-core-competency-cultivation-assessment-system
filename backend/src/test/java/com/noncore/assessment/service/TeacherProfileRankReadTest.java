@@ -1,6 +1,7 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.mapper.projection.StudentCourseMembership;
+import com.noncore.assessment.mapper.projection.TeacherProfileRankCounts;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.service.impl.TeacherStudentServiceImpl;
@@ -50,9 +51,10 @@ class TeacherProfileRankReadTest {
             config.addMapper(TeacherProfileRankMapper.class);
             try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
                 var mapper = session.getMapper(TeacherProfileRankMapper.class);
-                var decimals = mapper.selectAverages(9L,11L).stream().sorted().map(BigDecimal::stripTrailingZeros).toList();
-                assertEquals(List.of(BigDecimal.ZERO, new BigDecimal("80.01"), new BigDecimal("80.01"),
-                        new BigDecimal("80.015")), decimals);
+                assertEquals(new TeacherProfileRankCounts(4, 1),
+                        mapper.selectCounts(9L,11L,new BigDecimal("80.010")));
+                assertEquals(new TeacherProfileRankCounts(4, 0),
+                        mapper.selectCounts(9L,11L,new BigDecimal("80.015")));
                 var service = new TeacherStudentServiceImpl(
                         stub(UserMapper.class, m -> User.builder().id(11L).username("synthetic").build()),
                         stub(EnrollmentMapper.class, m -> null),
@@ -61,17 +63,17 @@ class TeacherProfileRankReadTest {
                             return new BigDecimal("80.01");
                         }),
                         null, stub(LessonProgressMapper.class, m -> null),null,null,null,null,null,
-                        (teacher, target) -> {
+                        (teacher, target, average) -> {
                             // 独立连接在档案平均分读取之后发布新成绩，第二次读取不能复用旧均分。
                             sql.update("UPDATE grades SET score=90 WHERE student_id=11");
-                            return mapper.selectAverages(teacher,target);
+                            return mapper.selectCounts(teacher,target,average);
                         }, id -> List.of(new StudentCourseMembership(1L,9L)));
                 var profile = service.getStudentProfile(9L,11L);
                 assertEquals(80.01,profile.getAverageScore());
                 assertEquals(3,profile.getRank());
                 assertEquals(33.33,profile.getPercentile());
-                assertEquals(List.of(BigDecimal.ZERO),mapper.selectAverages(123L,18L).stream()
-                        .map(BigDecimal::stripTrailingZeros).toList());
+                assertEquals(new TeacherProfileRankCounts(1, 0),
+                        mapper.selectCounts(123L,18L,BigDecimal.ZERO));
             }
         } finally {
             db.shutdown();
