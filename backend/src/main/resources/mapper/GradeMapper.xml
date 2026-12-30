@@ -57,7 +57,7 @@
     </select>
 
     <!-- 完成率只计有效名单与未删除作业的组合。原历史均分不按名单或作业删除状态过滤。 -->
-    <select id="selectCourseCoverage" resultType="map" useCache="false" flushCache="true">
+    <select id="selectCourseSnapshot" resultType="map" useCache="false" flushCache="true">
         WITH roster AS (
             SELECT DISTINCT e.student_id
             FROM enrollments e JOIN users u ON u.id = e.student_id
@@ -67,14 +67,32 @@
             FROM grades g JOIN assignments a ON a.id = g.assignment_id
             WHERE a.course_id = #{courseId} AND a.deleted = false
               AND g.status = 'published' AND g.deleted = false AND g.score IS NOT NULL
+        ), daily AS (
+            SELECT CAST(b.occurred_at AS DATE) AS eventDate,
+                   COUNT(CASE WHEN b.event_type = 'assignment_submit' THEN 1 END) AS firstSubmissions,
+                   COUNT(CASE WHEN b.event_type = 'assignment_resubmit' THEN 1 END) AS resubmissions
+            FROM behavior_events b JOIN roster r ON r.student_id = b.student_id
+            JOIN assignments a ON a.id = b.related_id AND a.course_id = b.course_id
+            WHERE b.course_id = #{courseId} AND b.related_type = 'assignment'
+              AND b.event_type IN ('assignment_submit', 'assignment_resubmit')
+              AND b.occurred_at >= #{eventSince} AND b.occurred_at &lt;= #{until}
+              AND a.deleted = false AND (#{admin} = true OR a.teacher_id = #{actorId})
+            GROUP BY CAST(b.occurred_at AS DATE)
         )
         SELECT (SELECT COUNT(*) FROM roster) AS rosterSize,
                (SELECT COUNT(*) FROM graded WHERE student_id IN (SELECT student_id FROM roster)) AS completedPairs,
                (SELECT COUNT(*) FROM assignments a
-                WHERE a.course_id = c.id AND a.deleted = false) AS totalAssignments,
+                WHERE a.course_id = #{courseId} AND a.deleted = false) AS totalAssignments,
                (SELECT COALESCE(AVG(g.score), 0) FROM grades g JOIN assignments a ON a.id = g.assignment_id
-                WHERE a.course_id = c.id AND g.status = 'published' AND g.deleted = false) AS averageScore
-        FROM courses c
+                WHERE a.course_id = #{courseId} AND g.status = 'published' AND g.deleted = false) AS averageScore,
+               (SELECT COUNT(DISTINCT lp.student_id)
+                FROM lesson_progress lp JOIN roster r ON r.student_id = lp.student_id
+                JOIN lessons l ON l.id = lp.lesson_id AND l.course_id = lp.course_id
+                WHERE lp.course_id = #{courseId} AND l.deleted = false
+                  AND lp.watch_time > 0 AND (lp.status IS NULL OR lp.status != 'deleted')
+                  AND lp.last_studied_at >= #{watchSince} AND lp.last_studied_at &lt;= #{until}) AS activeStudents,
+               d.eventDate, d.firstSubmissions, d.resubmissions
+        FROM courses c LEFT JOIN daily d ON 1 = 1
         WHERE c.id = #{courseId} AND c.deleted = false AND #{actorId} > 0
           AND (#{admin} = true OR c.teacher_id = #{actorId})
     </select>

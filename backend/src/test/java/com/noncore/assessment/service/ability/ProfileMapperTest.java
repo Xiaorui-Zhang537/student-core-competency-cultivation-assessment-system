@@ -17,6 +17,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import com.noncore.assessment.service.impl.GradeServiceImpl;
 import java.util.Map;
 import com.noncore.assessment.exception.BusinessException;
@@ -258,9 +259,55 @@ public class ProfileMapperTest {
         assertNull(profile(null).evidence().percent());
     }
 
+    private void activityTables() {
+        jdbc.execute("CREATE TABLE lessons(id BIGINT, course_id BIGINT, deleted BOOLEAN)");
+        jdbc.execute("CREATE TABLE lesson_progress(student_id BIGINT, lesson_id BIGINT, course_id BIGINT,"
+                + " watch_time INT, status VARCHAR(32), last_studied_at DATETIME)");
+        jdbc.execute("CREATE TABLE behavior_events(student_id BIGINT, course_id BIGINT, related_id BIGINT,"
+                + " related_type VARCHAR(32), event_type VARCHAR(64), occurred_at DATETIME)");
+        jdbc.update("INSERT INTO lessons VALUES(1,7,false),(2,7,true),(3,8,false)");
+    }
+
+    @Test
+    void courseSnapshotIsScopedAndIncludesBothTimeBoundaries() {
+        activityTables();
+        jdbc.update("INSERT INTO enrollments VALUES(11,7,'completed')");
+        jdbc.update("INSERT INTO users(id,role,deleted) VALUES (12,'student',0)");
+        jdbc.update("UPDATE assignments SET teacher_id=10 WHERE id=2");
+        var end = LocalDateTime.of(2026, 2, 1, 12, 0);
+        var start = end.minusDays(6).toLocalDate().atStartOfDay();
+        jdbc.update("INSERT INTO lesson_progress VALUES(11,1,7,1,NULL,?),(11,1,7,9,'done',?),"
+                + "(12,2,7,1,NULL,?),(12,3,7,1,NULL,?),(12,1,7,1,'deleted',?),(12,1,7,0,NULL,?),"
+                + "(12,1,7,10,NULL,?),(12,1,7,10,NULL,?)",
+                end.minusDays(7), end, end, end, end, end, end.plusSeconds(1), end.minusDays(7).minusSeconds(1));
+        jdbc.update("INSERT INTO behavior_events VALUES "
+                + "(11,7,1,'assignment','assignment_submit',?),(11,7,1,'assignment','assignment_resubmit',?),"
+                + "(11,7,1,'assignment','assignment_submit',?),(11,7,1,'assignment','assignment_resubmit',?),"
+                + "(11,7,2,'assignment','assignment_submit',?),(11,7,3,'assignment','assignment_submit',?),"
+                + "(11,7,1,'lesson','assignment_submit',?),(14,7,1,'assignment','assignment_submit',?)",
+                start, end, start.minusSeconds(1), end.plusSeconds(1), end, end, end, end);
+        try (var session = factory.openSession()) {
+            var mapper = session.getMapper(GradeMapper.class);
+            var rows = mapper.selectCourseSnapshot(7L, 9L, false, end.minusDays(7), start, end);
+            assertEquals(2, rows.size());
+            for (var row : rows) {
+                assertEquals(1, ((Number) row.get("activeStudents")).intValue());
+                assertEquals(2, ((Number) row.get("rosterSize")).intValue());
+                boolean first = row.get("eventDate").toString().equals("2026-01-26");
+                assertEquals(first ? "2026-01-26" : "2026-02-01", row.get("eventDate").toString());
+                assertEquals(first ? 1 : 0, ((Number) row.get("firstSubmissions")).intValue());
+                assertEquals(first ? 0 : 1, ((Number) row.get("resubmissions")).intValue());
+            }
+            var admin = mapper.selectCourseSnapshot(7L, 101L, true, end.minusDays(7), start, end);
+            assertEquals(2, admin.stream().mapToInt(r -> ((Number) r.get("firstSubmissions")).intValue()).sum());
+            assertTrue(mapper.selectCourseSnapshot(7L, 10L, false, end.minusDays(7), start, end).isEmpty());
+        }
+    }
+
     @Test
     void courseCoverageCountsPairsWithoutChangingTheHistoricalMean() {
         var db = jdbc.getDataSource();
+        activityTables();
         factory.getConfiguration().setEnvironment(new Environment("coverage", new SpringManagedTransactionFactory(), db));
         var grades = new SqlSessionTemplate(factory).getMapper(GradeMapper.class);
         var course = new Course();
@@ -290,6 +337,21 @@ public class ProfileMapperTest {
         assertEquals(new BigDecimal("100.00"), report.getCompletionRate());
         assertEquals(0, new BigDecimal("75.4").compareTo(report.getAverageScore()));
 
+        assertEquals(0, report.getActiveStudents());
+        assertEquals(7, report.getTimeSeriesData().size());
+        assertTrue(report.getTimeSeriesData().stream().allMatch(point -> point.get("value").equals(0L)));
+        var yesterday = LocalDateTime.now().minusDays(1).withNano(0);
+        jdbc.update("INSERT INTO lesson_progress VALUES (11,1,7,30,NULL,?)", yesterday);
+        jdbc.update("INSERT INTO behavior_events VALUES (11,7,1,'assignment','assignment_submit',?),"
+                + "(11,7,1,'assignment','assignment_resubmit',?)", yesterday, yesterday);
+        var month = service.getCourseAnalytics(9L, 7L, "last_30_days");
+        assertEquals(1, month.getActiveStudents());
+        assertEquals(30, month.getTimeSeriesData().size());
+        assertEquals(List.of(Map.of("date", yesterday.toLocalDate().toString(), "value", 2L,
+                        "metric", "recordedSubmissionEvents", "firstSubmissions", 1L, "resubmissions", 1L)),
+                month.getTimeSeriesData().stream().filter(point -> !point.get("value").equals(0L)).toList());
+        assertEquals(90, service.getCourseAnalytics(9L, 7L, "90d").getTimeSeriesData().size());
+
         // Duplicate enrollment and multiple scores for one task cannot cover another missing task.
         jdbc.update("INSERT INTO enrollments VALUES (11,7,'active')");
         jdbc.update("UPDATE grades SET status='draft' WHERE id=2");
@@ -316,8 +378,11 @@ public class ProfileMapperTest {
     @Test
     void courseCoverageUsesOneRosterAndGradeSnapshotPerRead() {
         var db = jdbc.getDataSource();
+        activityTables();
         factory.getConfiguration().setEnvironment(new Environment("coverage", new SpringManagedTransactionFactory(), db));
         var grades = new SqlSessionTemplate(factory).getMapper(GradeMapper.class);
+        jdbc.update("INSERT INTO lesson_progress VALUES(11,1,7,10,NULL,'2026-01-28 10:00:00')");
+        jdbc.update("INSERT INTO behavior_events VALUES(11,7,1,'assignment','assignment_submit','2026-01-28 10:00:00')");
         var manager = new DataSourceTransactionManager(db);
         var writer = new TransactionTemplate(manager);
         writer.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -328,19 +393,27 @@ public class ProfileMapperTest {
             jdbc.update("UPDATE enrollments SET status='active' WHERE student_id=11");
             reader.setIsolationLevel(isolation);
             reader.executeWithoutResult(tx -> {
-                assertCoverage(grades.selectCourseCoverage(7L, 9L, false), false);
+                assertCoverage(readCoverage(grades), false);
                 writer.executeWithoutResult(other -> {
                     jdbc.update("UPDATE grades SET status='published' WHERE id=2");
                     jdbc.update("UPDATE enrollments SET status='dropped' WHERE student_id=11");
                 });
-                assertCoverage(grades.selectCourseCoverage(7L, 9L, false),
+                assertCoverage(readCoverage(grades),
                         isolation == TransactionDefinition.ISOLATION_READ_COMMITTED);
             });
-            assertCoverage(grades.selectCourseCoverage(7L, 9L, false), true);
+            assertCoverage(readCoverage(grades), true);
         }
     }
 
+    private static Map<String, Object> readCoverage(GradeMapper grades) {
+        var end = LocalDateTime.of(2026, 2, 1, 12, 0);
+        return grades.selectCourseSnapshot(7L, 9L, false, end.minusDays(7),
+                end.minusDays(6).toLocalDate().atStartOfDay(), end).get(0);
+    }
+
     private static void assertCoverage(Map<String, Object> row, boolean changed) {
+        assertEquals(changed ? 0 : 1, ((Number) row.get("activeStudents")).intValue());
+        assertEquals(changed ? null : "2026-01-28", java.util.Objects.toString(row.get("eventDate"), null));
         assertEquals(changed ? 0 : 1, ((Number) row.get("rosterSize")).intValue());
         assertEquals(changed ? 0 : 1, ((Number) row.get("completedPairs")).intValue());
         assertEquals(changed ? 4 : 0, ((Number) row.get("averageScore")).doubleValue());
