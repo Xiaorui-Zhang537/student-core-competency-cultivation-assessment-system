@@ -156,6 +156,8 @@ class StucoreSubmissionAttachments {
         if (file <= 0) throw new AssertionError("retry has no file ID");
         StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 0);
         eq(related(http, port, assignment, STUDENT), Map.of(filename, file));
+        eq(related(http, port, assignment, TEACHER), Map.of());
+        eq(related(http, port, assignment, 2002), Map.of());
         var submit = request(port, "/assignments/" + assignment + "/submit", STUDENT)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(

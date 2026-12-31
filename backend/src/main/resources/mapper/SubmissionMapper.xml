@@ -101,13 +101,17 @@
         JOIN users u ON u.id = s.student_id
     </sql>
 
-    <!-- 只展示当前稿件的上传记录，不返回服务器路径或内部存储名。 -->
-    <select id="selectSubmissionFiles" resultType="com.noncore.assessment.entity.FileRecord"
-            useCache="false" flushCache="true">
-        SELECT f.id, f.original_name AS originalName, f.file_size AS fileSize,
+    <sql id="submissionFileFields">
+        f.id, f.original_name AS originalName, f.file_size AS fileSize,
                f.file_type AS fileType, f.mime_type AS mimeType, f.uploader_id AS uploaderId,
                f.related_type AS relatedType, f.related_id AS relatedId,
                f.download_count AS downloadCount, f.created_at AS createdAt
+    </sql>
+
+    <!-- 只展示当前稿件的上传记录，不返回服务器路径或内部存储名。 -->
+    <select id="selectSubmissionFiles" resultType="com.noncore.assessment.entity.FileRecord"
+            useCache="false" flushCache="true">
+        SELECT <include refid="submissionFileFields"/>
         <include refid="staffSubmissionSource"/>
         JOIN file_records f ON f.related_type = 'submission' AND f.related_id = s.id
              AND f.uploader_id = s.student_id
@@ -118,7 +122,19 @@
               AND LOWER(u.role) = 'student' AND u.status = 'active' AND a.deleted = false AND c.deleted = false)
              OR (#{student} = false AND <include refid="staffSubmissionScope"/>)
           )
-        ORDER BY f.created_at DESC, f.id DESC
+        UNION ALL
+        SELECT <include refid="submissionFileFields"/>
+        FROM file_records f
+        JOIN assignments a ON a.id = f.related_id AND a.deleted = false
+        JOIN courses c ON c.id = a.course_id AND c.deleted = false
+        JOIN users u ON u.id = f.uploader_id AND u.deleted = false
+        WHERE #{student} = true AND u.id = #{actorId} AND LOWER(u.role) = 'student' AND u.status = 'active'
+          AND f.related_type = 'submission' AND f.related_id = #{submissionId}
+          AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id
+                      AND e.student_id = u.id AND e.status = 'active')
+          <!-- 预上传使用作业 ID。编号重合时优先保留正式提交的可见范围。 -->
+          AND NOT EXISTS (SELECT 1 FROM submissions existing WHERE existing.id = #{submissionId})
+        ORDER BY createdAt DESC, id DESC
     </select>
 
     <select id="selectStaffSubmission" resultMap="SubmissionResultMap" useCache="false" flushCache="true">
