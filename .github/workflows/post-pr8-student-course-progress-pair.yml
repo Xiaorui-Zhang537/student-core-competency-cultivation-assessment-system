@@ -1,0 +1,79 @@
+name: Post-PR8 student progress duration pair
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-student-course-progress-pair.yml'
+      - 'scripts/engineering/diagnostics/student-course-progress-read-shape/course-progress-pair.py'
+      - 'scripts/engineering/diagnostics/student-course-progress-read-shape/course-progress.patch'
+permissions:
+  contents: read
+jobs:
+  progress-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Pin and materialize exact baseline, candidate and disposable validation kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          d="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/student-course-progress-read-shape"
+          test "$(git hash-object "$d/course-progress-pair.py")" = c76b7dba7fa32a48f20d06fca238444d3881b72a
+          test "$(git hash-object "$d/course-progress.patch")" = f940828ba3319ea1e0247a3479f613a9a6cea712
+          root="$RUNNER_TEMP/post-pr8-student-course-progress-pair"
+          mkdir -p "$root/git" "$root/verify"
+          git -C "$root/git" init -q
+          product=fa22b9488b3ce6165496164a3dd85d18c65ad7ee
+          kitrev=e4356341ed7e601a0395bfb46fdeb10845820ce4
+          kitpath=scripts/engineering/full-candidate-mysql
+          git -C "$root/git" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$product" "$kitrev"
+          test "$(git -C "$root/git" rev-parse "$product^{tree}")" = e3e3c73a23def2fafa04623faf53a352e2d64cbd
+          test "$(git -C "$root/git" rev-parse "$product:backend")" = 8e06dcf04cfe379ef295780fd560858b53dd3311
+          test "$(git -C "$root/git" rev-parse "$kitrev:$kitpath")" = ba209405880ade67911019946b271b129eaf6c98
+          git -C "$root/git" archive "$kitrev" "$kitpath" | tar -x -C "$root/verify"
+          git -C "$root/git" worktree add --quiet --detach "$root/baseline" "$product"
+          git -C "$root/git" worktree add --quiet --detach "$root/candidate" "$product"
+          git -C "$root/candidate" apply --index --check "$d/course-progress.patch"
+          git -C "$root/candidate" apply --index "$d/course-progress.patch"
+          got=$(git -C "$root/candidate" write-tree)
+          test "$got" = cb76e907a9a3949d0589f3dad682431c634c2340
+          test "$(git -C "$root/candidate" rev-parse "$got:backend")" = a0846db3f25e823eb02277eb6ff377397af31395
+          echo "PASS exact base $product, base tree e3e3c73a23def2fafa04623faf53a352e2d64cbd, candidate tree $got, candidate backend a0846db3f25e823eb02277eb6ff377397af31395"
+      - name: Clean verify base and candidate; separate JARs
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-student-course-progress-pair"
+          grep -Eq '^JAVA_VERSION="17([.]|")' "$JAVA_HOME/release"
+          for mode in baseline candidate; do
+            mvn -B -ntp "-Dmaven.repo.local=$root/maven" -f "$root/$mode/backend/pom.xml" clean verify
+            sha256sum "$root/$mode/backend/target/student-assessment-system-1.0.5.jar" | cut -d ' ' -f1 > "$root/$mode.sha256"
+          done
+      - name: Separate native MySQL + exact owned JVMs, raw JSON and mapper-order equality
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-student-course-progress-pair"
+          d="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/student-course-progress-read-shape"
+          export PYTHONPATH="$root/verify/scripts/engineering/full-candidate-mysql"
+          image=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image"
+          iid=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image")
+          [[ "$iid" =~ ^sha256:[a-f0-9]{64}$ ]]
+          for mode in baseline candidate; do
+            timeout --kill-after=45s 500s python3 -B -u "$d/course-progress-pair.py" run --mode "$mode" \
+              --jar "$root/$mode/backend/target/student-assessment-system-1.0.5.jar" --sha256 "$(cat "$root/$mode.sha256")" \
+              --java "$JAVA_HOME/bin/java" --mysql-image "$iid" --out "$root/$mode.json"
+          done
+          python3 -B -u "$d/course-progress-pair.py" compare "$root/baseline.json" "$root/candidate.json"
