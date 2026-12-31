@@ -107,7 +107,7 @@ final class StucoreSubmissionLogin {
             registry.registerBeanDefinition("submissionController", new RootBeanDefinition(SubmissionController.class,
                     () -> new SubmissionController(submissions, null, profiles)));
             registry.registerBeanDefinition("fileController", new RootBeanDefinition(FileController.class,
-                    () -> new FileController(files, null, profiles)));
+                    () -> new FileController(files, null, profiles, submissions)));
             registry.registerBeanDefinition("gradeController", new RootBeanDefinition(GradeController.class,
                     () -> new GradeController(grades, profiles)));
             if (notifications != null) {

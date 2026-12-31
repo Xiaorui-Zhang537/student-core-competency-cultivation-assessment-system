@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Submission;
+import com.noncore.assessment.entity.FileRecord;
 import com.noncore.assessment.mapper.projection.AssignmentSubmissionCounts;
 import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
 import org.apache.ibatis.annotations.Mapper;
@@ -187,4 +188,9 @@ public interface SubmissionMapper {
     java.util.List<java.util.Map<String, Object>> selectDailySubmissionCount(@Param("studentId") Long studentId,
                                                                             @Param("start") java.time.LocalDateTime start,
                                                                             @Param("end") java.time.LocalDateTime end);
+
+    List<FileRecord> selectSubmissionFiles(@Param("submissionId") Long submissionId,
+                                           @Param("actorId") Long actorId,
+                                           @Param("student") boolean student,
+                                           @Param("admin") boolean admin);
 } 

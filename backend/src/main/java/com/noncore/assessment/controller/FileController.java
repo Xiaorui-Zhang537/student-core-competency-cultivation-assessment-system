@@ -7,6 +7,7 @@ import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.service.FileStorageService;
 import com.noncore.assessment.service.UserService;
+import com.noncore.assessment.service.SubmissionService;
 import com.noncore.assessment.util.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,6 +41,7 @@ import java.util.Objects;
 public class FileController extends BaseController {
 
     private final FileStorageService fileStorageService;
+    private final SubmissionService submissionService;
     private final BehaviorEventRecorder behaviorEventRecorder;
 
     /**
@@ -51,8 +53,9 @@ public class FileController extends BaseController {
 
     public FileController(FileStorageService fileStorageService,
                           BehaviorEventRecorder behaviorEventRecorder,
-                          UserService userService) {
+                          UserService userService, SubmissionService submissionService) {
         super(userService);
+        this.submissionService = submissionService;
         this.fileStorageService = fileStorageService;
         this.behaviorEventRecorder = behaviorEventRecorder;
     }
@@ -174,6 +177,13 @@ public class FileController extends BaseController {
     public ResponseEntity<ApiResponse<List<FileRecord>>> getRelatedFiles(
             @RequestParam("purpose") String purpose,
             @RequestParam("relatedId") Long relatedId) {
+        if ("submission".equalsIgnoreCase(purpose.strip())) {
+            if (!hasRole("STUDENT") && !hasRole("TEACHER") && !hasRole("ADMIN")) {
+                throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+            }
+            return ResponseEntity.ok(ApiResponse.success(submissionService.getSubmissionFiles(
+                    relatedId, getCurrentUserId(), hasRole("STUDENT"), hasRole("ADMIN"))));
+        }
         List<FileRecord> files = fileStorageService.getRelatedFiles(purpose, relatedId);
         return ResponseEntity.ok(ApiResponse.success(files));
     }

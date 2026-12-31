@@ -1,7 +1,7 @@
 name: 重交附件、归属和迁移验收
 on:
   push:
-    branches: [ci/attachments-5be8b12313]
+    branches: [ci/attachments-9b6f434a8b]
 permissions:
   contents: read
 jobs:
@@ -59,8 +59,8 @@ jobs:
           git diff --cached --check "$base"
           git diff --exit-code
           git diff --cached --name-only "$base" | while read -r path; do echo "$(git rev-parse ":$path") $path"; done > "$RUNNER_TEMP/paths.txt"
-          test "$(wc -l < "$RUNNER_TEMP/paths.txt")" = 51
-          echo "5be8b1231331c3a3c99696560d7f336977b87af75b9979bb53a121107c229dbc  $RUNNER_TEMP/paths.txt" | sha256sum -c -
+          test "$(wc -l < "$RUNNER_TEMP/paths.txt")" = 54
+          echo "9b6f434a8b7d9dcd81d40d5f70824ded197ce7c54ed6a7a43605ed1e9830eed1  $RUNNER_TEMP/paths.txt" | sha256sum -c -
       - name: 全量后端及合成登录、提交和分数回读
         run: |
           set -euo pipefail

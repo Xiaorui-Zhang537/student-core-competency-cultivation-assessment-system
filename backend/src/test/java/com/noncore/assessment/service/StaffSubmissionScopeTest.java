@@ -177,6 +177,29 @@ class StaffSubmissionScopeTest {
         return grade;
     }
 
+    private void checkAttachmentSelection() {
+        jdbc.execute("CREATE TABLE file_records(id BIGINT PRIMARY KEY,original_name VARCHAR(40),file_size BIGINT,"
+                + "file_type VARCHAR(30),mime_type VARCHAR(60),uploader_id BIGINT,related_type VARCHAR(32),"
+                + "related_id BIGINT,download_count INT,created_at TIMESTAMP NULL)");
+        jdbc.execute("INSERT INTO file_records(id,original_name,uploader_id,related_type,related_id) VALUES"
+                + "(1,'old',103,'submission',3),(11,'new',103,'submission',3),"
+                + "(12,'other',104,'submission',3),(13,'unrelated',103,'assignment',3)");
+        var service = context.getBean(SubmissionService.class);
+        assertEquals(2, service.getSubmissionFiles(3L, 9L, false, false).size());
+        jdbc.execute("UPDATE submissions SET attachment_ids='11,12,13' WHERE id=3");
+        var selected = service.getSubmissionFiles(3L, 103L, true, false);
+        assertEquals(1, selected.size());
+        assertEquals("new", selected.get(0).getOriginalName());
+        assertNull(selected.get(0).getFilePath());
+        assertEquals(1, service.getSubmissionFiles(3L, 9L, false, false).size());
+        assertEquals(1, service.getSubmissionFiles(3L, 11L, false, true).size());
+        assertTrue(service.getSubmissionFiles(3L, 104L, true, false).isEmpty());
+        assertTrue(service.getSubmissionFiles(3L, 10L, false, false).isEmpty());
+        assertTrue(service.getSubmissionFiles(3L, 9L, false, true).isEmpty());
+        jdbc.execute("UPDATE submissions SET attachment_ids='' WHERE id=3");
+        assertTrue(service.getSubmissionFiles(3L, 9L, false, false).isEmpty());
+    }
+
     private void checkRevision() throws Exception {
         jdbc.update("INSERT INTO grades(id,assignment_id,student_id,submission_id,status,score,reviewed_submission_count,deleted,published_at)"
                 + " VALUES(30,1,103,3,'published',75,1,false,NOW())");
@@ -211,6 +234,7 @@ class StaffSubmissionScopeTest {
         var second = controller.getAssignmentSubmissions(1L, 2, 2).getBody().getData();
         assertEquals(List.of(2L, 1L), second.getItems().stream().map(Submission::getId).toList());
         assertEquals(0L, controller.getAssignmentSubmissions(2L, 1, 2).getBody().getData().getTotal());
+        checkAttachmentSelection();
         checkRevision();
         for (long id : List.of(5L, 6L, 7L, 8L, 9L)) {
             denied(() -> controller.getSubmissionById(id));

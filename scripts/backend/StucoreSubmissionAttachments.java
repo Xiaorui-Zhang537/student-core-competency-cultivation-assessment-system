@@ -111,6 +111,10 @@ class StucoreSubmissionAttachments {
             var saved = data(http.send(retry, HttpResponse.BodyHandlers.ofString()));
             eq(saved.path("id").asLong(), submission);
             eq(saved.path("submissionCount").asInt(), revision);
+            var expected = revision == 4 ? Map.<String, Long>of() : Map.of("revised.txt", replacement);
+            eq(related(http, port, submission, STUDENT), expected);
+            eq(related(http, port, submission, TEACHER), expected);
+            eq(related(http, port, submission, 2002), Map.of());
             checkZip(http, port, submission, revision == 4 ? Map.of() : Map.of("revised.txt", "new revision"));
             StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
         }

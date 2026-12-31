@@ -68,5 +68,6 @@ INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, a
   (1312, 7, 9, 'HTTP comparison 1312', FALSE, 'published', 'normal'),
   (1313, 7, 9, 'HTTP comparison 1313', FALSE, 'published', 'normal'),
   (1314, 7, 9, 'HTTP comparison 1314', FALSE, 'published', 'normal');
+UPDATE users SET role='student', status='active' WHERE id IN (2001,2002);
 UPDATE users SET role='teacher', status='active' WHERE id=9;
 INSERT INTO enrollments (course_id, student_id, status) VALUES (7, 2001, 'active');

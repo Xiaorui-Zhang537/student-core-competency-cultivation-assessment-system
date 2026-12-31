@@ -1,11 +1,13 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.entity.Submission;
+import com.noncore.assessment.entity.FileRecord;
 import com.noncore.assessment.util.PageResult;
 import com.noncore.assessment.dto.request.SubmissionRequest;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
+import java.util.List;
 
 /**
  * 作业提交服务接口
@@ -144,4 +146,6 @@ public interface SubmissionService {
      * @return 已完成数据库读取的压缩任务，调用方在事务结束后同步执行
      */
     PreparedZip prepareSubmissionZip(Long submissionId, Long actorId, boolean admin);
+
+    List<FileRecord> getSubmissionFiles(Long submissionId, Long actorId, boolean student, boolean admin);
 } 

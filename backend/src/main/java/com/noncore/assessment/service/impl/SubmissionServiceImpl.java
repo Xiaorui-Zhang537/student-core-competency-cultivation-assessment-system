@@ -166,7 +166,10 @@ public class SubmissionServiceImpl implements SubmissionService {
             work.setFilePath(primary.getFilePath());
         }
         if (replaceFiles) {
-            work.setAttachmentIds(SubmissionAttachments.encode(ids));
+            String selection = SubmissionAttachments.encode(ids);
+            // TEXT 最多存放 65535 字节，ID 和逗号均为 ASCII。
+            if (selection.length() > 65535) throw new BusinessException(ErrorCode.INVALID_PARAMETER, "附件清单过长");
+            work.setAttachmentIds(selection);
             if (ids.isEmpty()) {
                 work.setFilePath(null);
                 work.setFileName(null);
@@ -552,5 +555,11 @@ public class SubmissionServiceImpl implements SubmissionService {
             logger.error("导出ZIP失败，submissionId={}", submission.getId(), e);
             throw new BusinessException(ErrorCode.OPERATION_FAILED, "导出失败");
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FileRecord> getSubmissionFiles(Long submissionId, Long actorId, boolean student, boolean admin) {
+        return submissionMapper.selectSubmissionFiles(submissionId, actorId, student, admin);
     }
 } 
