@@ -466,6 +466,11 @@ public class ProfileMapperTest {
         assertEquals("F", row.get("gradeLevel"));
     }
 
+    @Test
+    void gradePublicationIndexPreservesLatestGrade() throws Exception {
+        GradePublicationIndexCheck.verify(jdbc.getDataSource(), mysql);
+    }
+
     private GradeController grades(SqlSession session, long user, String role) {
         var mapper = session.getMapper(GradeMapper.class);
         var service = new GradeServiceImpl(mapper, null, null, null, null,

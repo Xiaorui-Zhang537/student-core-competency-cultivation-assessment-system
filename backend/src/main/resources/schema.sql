@@ -644,6 +644,9 @@ create index idx_grade_status
 create index idx_grade_student_created
     on student_assessment_system.grades (student_id, created_at);
 
+create index idx_grade_publication
+    on student_assessment_system.grades (student_id, assignment_id, status, deleted, published_at, id);
+
 create index idx_grades_created_at
     on student_assessment_system.grades (created_at);
 
