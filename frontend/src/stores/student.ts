@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
+import { i18n } from '@/i18n';
 import { studentApi } from '@/api/student.api';
 import type { StudentDashboardData, StudentCourse } from '@/types/student';
 import { useUIStore } from './ui';
@@ -25,6 +26,8 @@ export const useStudentStore = defineStore('student', () => {
   };
 
   const dashboardData = ref<StudentDashboardData>(defaultDashboardData);
+  // The raw aggregate stays intact for other store consumers. Only the dashboard uses these verified rows.
+  const dashboardUpcomingAssignments = ref<StudentDashboardData['upcomingAssignments']>([]);
   const hasDashboardSnapshot = ref(false);
   const dashboardReadFailed = ref(false);
   const myCourses = ref<StudentCourse[]>([]);
@@ -36,15 +39,30 @@ export const useStudentStore = defineStore('student', () => {
   let myCoursesLoadVersion = 0;
 
   // Actions
-  const fetchDashboardData = async (canStartFallback: () => boolean = () => true) => {
+  const fetchDashboardData = async (
+    isActive: () => boolean = () => true,
+    confirmAssignments?: (
+      rows: StudentDashboardData['upcomingAssignments']
+    ) => Promise<StudentDashboardData['upcomingAssignments']>,
+  ) => {
     const loadVersion = ++dashboardLoadVersion;
-    const response = await handleApiCall(
-      () => studentApi.getDashboardData(),
-      uiStore,
-      '获取仪表盘数据失败'
-    );
-    // 从其他页面返回时，旧请求仍可能在途。不要让它启动备用查询或覆盖本轮数据。
-    if (loadVersion !== dashboardLoadVersion) return;
+    const current = () => loadVersion === dashboardLoadVersion && (!confirmAssignments || isActive());
+    // The dashboard owns its spinner and inline retry. A late completion must not
+    // finish another screen's global loading or leave a toast on the new screen.
+    const read = async <T>(request: () => Promise<T>, fallbackMessage: string) => {
+      if (!confirmAssignments) return handleApiCall(request, uiStore, fallbackMessage);
+      try {
+        return await request();
+      } catch (error) {
+        if (current()) {
+          const message = (error as { message?: string } | null)?.message || fallbackMessage;
+          uiStore.showNotification({ type: 'error', title: i18n.global.t('app.notifications.error.title'), message });
+        }
+        return null;
+      }
+    };
+    const response = await read(() => studentApi.getDashboardData(), '获取仪表盘数据失败');
+    if (!current()) return;
     if (response === null) {
       dashboardReadFailed.value = true;
       return;
@@ -91,13 +109,12 @@ export const useStudentStore = defineStore('student', () => {
       // Fallback：若后端 recentCourses 为空，则回退到分页我的课程接口
       if (!mapped.activeCourses || mapped.activeCourses.length === 0) {
         // 页面已离开：保留上一次完整快照，不为旧页面新发补查。
-        if (!canStartFallback()) return;
-        const paged = await handleApiCall(
+        if (!isActive()) return;
+        const paged = await read(
           () => studentApi.getMyCourses({ page: 1, size: 5 }),
-          uiStore,
           '获取我的课程失败'
         );
-        if (loadVersion !== dashboardLoadVersion) return;
+        if (!current()) return;
         if (paged) {
           const items = (paged as any)?.items ?? (Array.isArray(paged) ? paged : []);
           const fallbackCourses = (items || []).slice(0, 5).map((c: any) => ({
@@ -113,7 +130,19 @@ export const useStudentStore = defineStore('student', () => {
         }
       }
 
+      // Publish one complete dashboard: the last successful snapshot stays available on failure.
+      let verified = mapped.upcomingAssignments;
+      if (confirmAssignments) {
+        try {
+          verified = await confirmAssignments(mapped.upcomingAssignments);
+        } catch {
+          if (current()) dashboardReadFailed.value = true;
+          return;
+        }
+        if (!current()) return;
+      }
       dashboardData.value = { ...defaultDashboardData, ...mapped };
+      dashboardUpcomingAssignments.value = verified;
       hasDashboardSnapshot.value = true;
       dashboardReadFailed.value = false;
     }
@@ -173,6 +202,7 @@ export const useStudentStore = defineStore('student', () => {
 
   return {
     dashboardData,
+    dashboardUpcomingAssignments,
     hasDashboardSnapshot,
     dashboardReadFailed,
     myCourses,

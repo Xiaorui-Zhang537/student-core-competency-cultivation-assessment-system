@@ -3,7 +3,7 @@
     <page-header :title="t('student.dashboard.title')" :subtitle="t('student.dashboard.subtitle')" />
 
     <!-- Loading State -->
-    <loading-overlay v-if="studentStore.loading" :text="String(t('student.dashboard.loading'))" />
+    <loading-overlay v-if="dashboardLoading" :text="String(t('student.dashboard.loading'))" />
 
     <error-state
       v-else-if="studentStore.dashboardReadFailed"
@@ -14,7 +14,7 @@
     />
 
     <!-- Main Content -->
-    <div v-if="!studentStore.loading && (!studentStore.dashboardReadFailed || studentStore.hasDashboardSnapshot)" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+    <div v-if="!dashboardLoading && (!studentStore.dashboardReadFailed || studentStore.hasDashboardSnapshot)" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
       <!-- Top KPI Cards (full width) -->
       <div class="lg:col-span-3">
         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-2">
@@ -101,9 +101,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, computed, watch } from 'vue'
+import { onBeforeUnmount, onMounted, computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useUIStore } from '@/stores/ui'
 import { useStudentStore } from '@/stores/student'
 import { useI18n } from 'vue-i18n'
 import StartCard from '@/components/ui/StartCard.vue'
@@ -112,15 +111,13 @@ import PageHeader from '@/components/ui/PageHeader.vue'
 import Card from '@/components/ui/Card.vue'
 import Progress from '@/components/ui/Progress.vue'
 import SpringCalendar from '@/components/ui/SpringCalendar.vue'
-import { useSubmissionStore } from '@/stores/submission'
-import { createDashboardSubmissionChecks } from '../utils/dashboardSubmissionChecks'
+import { submissionApi } from '@/api/submission.api'
+import { confirmUpcomingAssignments } from '../utils/dashboardSubmissionChecks'
 import Button from '@/components/ui/Button.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
 import LoadingOverlay from '@/components/ui/LoadingOverlay.vue'
 
-const uiStore = useUIStore()
 const studentStore = useStudentStore()
-const submissionStore = useSubmissionStore()
 const { t } = useI18n()
 const router = useRouter()
 
@@ -132,34 +129,10 @@ const isOverdue = (dueDate?: string) => {
   return Date.now() >= d.getTime()
 }
 
-// 工具函数：是否已提交或已评分
-const isSubmittedOrGraded = (assignmentId: string) => {
-  try {
-    const sub = submissionStore.submissions.get(String(assignmentId)) as any
-    if (!sub) return false
-    const status = String(sub.status || '').toUpperCase()
-    const hasContent = !!String(sub.content || '').trim()
-    const hasFiles = Array.isArray(sub.fileIds) && sub.fileIds.length > 0
-    const hasSubmittedAt = !!sub.submittedAt
-    // 认为有任何有效提交内容即为已提交；评分状态直接排除
-    if (status === 'GRADED') return true
-    if (status === 'SUBMITTED' || status === 'LATE') return true
-    return hasContent || hasFiles || hasSubmittedAt
-  } catch {
-    return false
-  }
-}
-
-// 过滤：仅显示未提交且未过期的作业
-const upcomingAssignments = computed(() => {
-  const base = (studentStore.dashboardData?.upcomingAssignments) || []
-  return base.filter((a: any) => {
-    const due = a?.dueDate
-    if (isOverdue(due)) return false
-    if (isSubmittedOrGraded(String(a?.id))) return false
-    return true
-  })
-})
+// Submission status was verified for this snapshot; expiry still uses the local clock.
+const upcomingAssignments = computed(() =>
+  studentStore.dashboardUpcomingAssignments.filter(row => !isOverdue(row.dueDate))
+)
 const activeCourses = computed(() => (studentStore.dashboardData?.activeCourses) || [])
 const recentGrades = computed(() => (studentStore.dashboardData?.recentGrades) || [])
 const overallProgress = computed(() => Number(studentStore.dashboardData?.overallProgress || 0))
@@ -213,23 +186,21 @@ const getScoreColor = (score: number) => {
 
 let dashboardActive = true
 let dashboardInFlight = false
+const dashboardLoading = ref(true)
 const loadDashboard = async () => {
   if (!dashboardActive || dashboardInFlight) return
   dashboardInFlight = true
+  dashboardLoading.value = true
   try {
-    await studentStore.fetchDashboardData(() => dashboardActive)
+    await studentStore.fetchDashboardData(
+      () => dashboardActive,
+      rows => confirmUpcomingAssignments(rows, submissionApi.getSubmissionForAssignment),
+    )
   } finally {
     dashboardInFlight = false
+    if (dashboardActive) dashboardLoading.value = false
   }
 }
 onMounted(loadDashboard)
 onBeforeUnmount(() => { dashboardActive = false })
-
-// 拉取即将到期作业对应的提交记录，便于准确过滤（避免显示已提交或已评分）
-const checkDashboardSubmissions = createDashboardSubmissionChecks(submissionStore.fetchSubmissionForAssignment)
-watch(
-  () => studentStore.dashboardData?.upcomingAssignments,
-  checkDashboardSubmissions,
-  { immediate: true }
-)
 </script>
