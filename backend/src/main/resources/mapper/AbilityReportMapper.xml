@@ -79,13 +79,13 @@
             report_period_start, report_period_end, dimension_scores, trends_analysis,
             achievements, improvement_areas, recommendations, ai_history_id,
             generated_by, is_published, created_at, published_at,
-            course_id, assignment_id, submission_id
+            course_id, assignment_id, submission_id, source_submission_count
         ) VALUES (
                      #{studentId}, #{reportType}, #{title}, #{overallScore},
                      #{reportPeriodStart}, #{reportPeriodEnd}, #{dimensionScores}, #{trendsAnalysis},
                      #{achievements}, #{improvementAreas}, #{recommendations}, #{aiHistoryId},
                      #{generatedBy}, #{isPublished}, NOW(), #{publishedAt},
-                     #{courseId}, #{assignmentId}, #{submissionId}
+                     #{courseId}, #{assignmentId}, #{submissionId}, #{sourceSubmissionCount}
                  )
     </insert>
 
@@ -155,12 +155,18 @@
         </constructor>
     </resultMap>
 
-    <!-- 重交复用提交 ID。秒级时间相等时无法区分旧稿，仅首次提交允许同秒。 -->
+    <!-- 新报告必须匹配归档时的稿件版本。仅历史报告沿用原时间判断。 -->
     <sql id="currentReportSubmission">
         s.student_id=r.student_id AND s.assignment_id=r.assignment_id
         AND s.status IN ('submitted','late','graded','returned')
-        AND (r.created_at &gt; s.submitted_at
-             OR (s.submission_count=1 AND (s.submitted_at IS NULL OR r.created_at=s.submitted_at)))
+        AND (
+            (r.source_submission_count &gt; 0 AND r.source_submission_count=s.submission_count
+             AND r.created_at &gt;= s.submitted_at)
+            OR (r.source_submission_count IS NULL AND (
+                r.created_at &gt; s.submitted_at
+                OR (s.submission_count=1 AND (s.submitted_at IS NULL OR r.created_at=s.submitted_at))
+            ))
+        )
         AND EXISTS (SELECT 1 FROM assignments linked
                     WHERE linked.id=s.assignment_id AND linked.deleted=false
                       AND (r.course_id IS NULL OR linked.course_id=r.course_id))

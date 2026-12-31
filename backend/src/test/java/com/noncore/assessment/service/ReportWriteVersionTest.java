@@ -53,7 +53,7 @@ public class ReportWriteVersionTest {
         sql.execute("CREATE TABLE submissions(id BIGINT PRIMARY KEY, student_id BIGINT, assignment_id BIGINT,"
                 + "status VARCHAR(32), submission_count INT, submitted_at DATETIME)");
         sql.execute("CREATE TABLE ability_reports(id BIGINT AUTO_INCREMENT PRIMARY KEY, student_id BIGINT, assignment_id BIGINT,"
-                + "course_id BIGINT, submission_id BIGINT, report_type VARCHAR(32), is_published BOOLEAN, created_at DATETIME,"
+                + "course_id BIGINT, submission_id BIGINT, source_submission_count INT, report_type VARCHAR(32), is_published BOOLEAN, created_at DATETIME,"
                 + "title TEXT, overall_score DECIMAL, report_period_start DATE, report_period_end DATE,"
                 + "dimension_scores TEXT, trends_analysis TEXT, achievements TEXT, improvement_areas TEXT,"
                 + "recommendations TEXT, ai_history_id BIGINT, generated_by VARCHAR(32), published_at DATETIME)");
@@ -95,7 +95,12 @@ public class ReportWriteVersionTest {
         var saved = api.createReportFromAiJson(body).getBody().getData();
         assertNotNull(saved.getId());
         assertEquals(100L, saved.getSubmissionId());
+        assertEquals(2, sql.queryForObject("SELECT source_submission_count FROM ability_reports WHERE id=?",
+                Integer.class, saved.getId()));
+        assertFalse(new ObjectMapper().findAndRegisterModules().valueToTree(saved).has("sourceSubmissionCount"));
         assertNotNull(api.createReportFromAi(7L, "{}", null, 1L, 11L, null, null, null).getBody().getData().getId());
+        assertNull(sql.queryForObject("SELECT source_submission_count FROM ability_reports WHERE assignment_id=11",
+                Integer.class));
         if (mysql) {
             assertIndependentArchives(db, sql, mapper, api);
         }

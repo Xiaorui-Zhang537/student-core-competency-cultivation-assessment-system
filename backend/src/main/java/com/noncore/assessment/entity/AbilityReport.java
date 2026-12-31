@@ -1,6 +1,7 @@
 package com.noncore.assessment.entity;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -82,6 +83,11 @@ public class AbilityReport {
     private Long courseId;
     private Long assignmentId;
     private Long submissionId;
+
+    /** 仅由服务端在归档事务中核验和写入，不接受客户端指定。 */
+    @JsonIgnore
+    private Integer sourceSubmissionCount;
+
     @Schema(description = "关联AI批改历史ID", example = "123")
     private Long aiHistoryId;
 

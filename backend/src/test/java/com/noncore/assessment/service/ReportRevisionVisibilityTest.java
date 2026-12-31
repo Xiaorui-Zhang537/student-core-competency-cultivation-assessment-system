@@ -13,7 +13,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class ReportRevisionVisibilityTest {
+public class ReportRevisionVisibilityTest {
     private static DriverManagerDataSource fixture() {
         var db = new DriverManagerDataSource();
         String port = System.getenv("REPORT_TEST_PORT");
@@ -45,7 +45,10 @@ class ReportRevisionVisibilityTest {
 
     @Test
     void reusingSubmissionIdCannotRestoreEarlierOrAmbiguousFeedback() throws Exception {
-        var db = fixture();
+        verifyVisibility(fixture(), System.getenv("REPORT_TEST_PORT") != null);
+    }
+
+    public static void verifyVisibility(DriverManagerDataSource db, boolean mysql) throws Exception {
         var sql = new JdbcTemplate(db);
         sql.execute("CREATE TABLE assignments(id BIGINT PRIMARY KEY, course_id BIGINT, deleted BOOLEAN)");
         sql.execute("CREATE TABLE submissions(id BIGINT PRIMARY KEY, student_id BIGINT, assignment_id BIGINT,"
@@ -62,6 +65,15 @@ class ReportRevisionVisibilityTest {
         sql.execute("INSERT INTO grades VALUES(7,10,100,'published',0,'2026-01-01 10:00:01','2026-01-01 10:00:00')");
         sql.execute("INSERT INTO ability_reports(id,student_id,assignment_id,course_id,submission_id,report_type,"
                 + "is_published,created_at) VALUES(2,7,10,1,100,'ai',1,'2026-01-01 10:00:00')");
+        if (mysql) {
+            var migration = new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                    new ClassPathResource("migrate_report_submission_revision.sql"));
+            migration.execute(db);
+            migration.execute(db);
+        } else {
+            sql.execute("ALTER TABLE ability_reports ADD COLUMN source_submission_count INT NULL");
+        }
+        assertNull(sql.queryForObject("SELECT source_submission_count FROM ability_reports WHERE id=2", Integer.class));
         var factory = new SqlSessionFactoryBean();
         factory.setDataSource(db);
         factory.setMapperLocations(new ClassPathResource("mapper/AbilityReportMapper.xml"));
@@ -70,6 +82,23 @@ class ReportRevisionVisibilityTest {
         check(reports, true, true);
         sql.update("UPDATE submissions SET submission_count=2");
         check(reports, false, false);
+        sql.update("UPDATE ability_reports SET source_submission_count=2");
+        check(reports, true, true);
+        sql.update("UPDATE grades SET published_at='2026-01-01 10:00:00'");
+        check(reports, false, true);
+        sql.update("UPDATE grades SET published_at='2026-01-01 10:00:01'");
+        sql.update("UPDATE ability_reports SET is_published=0");
+        check(reports, false, true);
+        sql.update("UPDATE ability_reports SET is_published=1");
+        sql.update("UPDATE submissions SET submission_count=3");
+        check(reports, false, false);
+        // A later report timestamp must not override evidence that this is an earlier revision.
+        sql.update("UPDATE ability_reports SET created_at='2026-01-01 10:00:02'");
+        check(reports, false, false);
+        sql.update("UPDATE submissions SET submission_count=2");
+        sql.update("UPDATE ability_reports SET source_submission_count=0");
+        check(reports, false, false);
+        sql.update("UPDATE ability_reports SET source_submission_count=NULL");
         sql.update("UPDATE grades SET published_at=NULL");
         sql.update("UPDATE ability_reports SET created_at='2026-01-01 10:00:02'");
         check(reports, false, true);

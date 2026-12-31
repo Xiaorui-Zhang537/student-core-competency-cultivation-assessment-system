@@ -91,7 +91,7 @@ public class ProfileMapperTest {
                     + "a_score INT,b_score INT,c_score INT,d_score INT,e_score INT)");
         }
         jdbc.execute("CREATE TABLE ability_reports(id BIGINT,student_id BIGINT,assignment_id BIGINT,course_id BIGINT,"
-                + "submission_id BIGINT,created_at TIMESTAMP,report_type VARCHAR(255),is_published INT,dimension_scores VARCHAR(255),trends_analysis VARCHAR(255))");
+                + "submission_id BIGINT,created_at TIMESTAMP,report_type VARCHAR(255),is_published INT,dimension_scores VARCHAR(255),trends_analysis VARCHAR(255),source_submission_count INT)");
         jdbc.execute("INSERT INTO courses VALUES(7,9),(8,10)");
         jdbc.execute("INSERT INTO assignments VALUES(1,7),(2,7),(3,8)");
         jdbc.execute("INSERT INTO enrollments VALUES(11,7,'active'),(12,7,'completed'),(13,8,'active')");
@@ -125,6 +125,12 @@ public class ProfileMapperTest {
         // The report fixture owns its schema. Do not reuse or change the profile tables.
         var reportDb = emptyFixture();
         com.noncore.assessment.service.ReportWriteVersionTest.verifyReportTransactions(reportDb, mysql);
+    }
+
+    @Test
+    void reportVersionMigrationAndVisibility() throws Exception {
+        var reportDb = emptyFixture();
+        com.noncore.assessment.service.ReportRevisionVisibilityTest.verifyVisibility(reportDb, mysql);
     }
 
     private CourseProfiles.Student profile(List<Long> filter) {

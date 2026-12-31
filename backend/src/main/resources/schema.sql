@@ -135,6 +135,7 @@ create table if not exists student_assessment_system.ability_reports
     course_id           bigint                                                                           null comment '课程ID',
     assignment_id       bigint                                                                           null comment '作业ID',
     submission_id       bigint                                                                           null comment '提交ID',
+    source_submission_count int                                                                         null comment '归档时核验的提交次数，历史未知为 NULL',
     ai_history_id       bigint                                                                           null comment 'AI批改历史ID'
 )
     comment '能力报告表' charset = utf8mb4;
