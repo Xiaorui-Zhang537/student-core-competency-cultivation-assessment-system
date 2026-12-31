@@ -128,7 +128,22 @@ public class ProfileMapperTest {
 
     @Test
     void gradePublicationIndexPreservesLatestGrade() throws Exception {
+        jdbc.update("INSERT INTO grades(id,student_id,assignment_id,submission_id,score,max_score,deleted,status,"
+                + "published_at,created_at,updated_at) "
+                + "SELECT 4,11,1,1,8,10,0,'draft',NULL,created_at,updated_at FROM grades WHERE id=1");
+        jdbc.update("UPDATE grades SET created_at='2026-01-01',updated_at=NULL WHERE assignment_id=1");
+        assertLatestGrade(4L);
         GradePublicationIndexCheck.verify(jdbc.getDataSource(), mysql);
+        assertLatestGrade(4L);
+        jdbc.update("UPDATE grades SET updated_at='2026-01-02' WHERE id=1");
+        assertLatestGrade(1L);
+    }
+
+    private void assertLatestGrade(long expected) {
+        try (var session = factory.openSession()) {
+            var grade = session.getMapper(GradeMapper.class).selectByStudentAndAssignment(11L, 1L);
+            assertEquals(expected, grade.getId());
+        }
     }
 
     private GradeController grades(SqlSession session, long user, String role) {
