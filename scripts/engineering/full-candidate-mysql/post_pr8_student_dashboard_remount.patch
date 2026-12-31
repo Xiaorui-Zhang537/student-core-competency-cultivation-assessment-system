@@ -1,0 +1,278 @@
+diff --git a/frontend/src/features/student/utils/dashboardSubmissionChecks.ts b/frontend/src/features/student/utils/dashboardSubmissionChecks.ts
+index 9b80273..37a3fc4 100644
+--- a/frontend/src/features/student/utils/dashboardSubmissionChecks.ts
++++ b/frontend/src/features/student/utils/dashboardSubmissionChecks.ts
+@@ -1,25 +1,25 @@
+-/** Within one dashboard mount, share pending lookups and retry failures on the next refresh. */
+-export function createDashboardSubmissionChecks(check: (assignmentId: string) => Promise<boolean>) {
+-  const completed = new Set<string>()
+-  const inFlight = new Map<string, Promise<void>>()
++import type { StudentDashboardData } from '@/types/student'
++import type { Submission } from '@/types/submission'
+ 
+-  return async (assignments: readonly { id?: string | number | null }[] | null | undefined) => {
+-    const ids = new Set((Array.isArray(assignments) ? assignments : [])
+-      .map(row => String(row?.id ?? '').trim())
+-      .filter(Boolean))
+-    const checks: Promise<void>[] = []
+-    for (const id of ids) {
+-      if (completed.has(id)) continue
+-      let pending = inFlight.get(id)
+-      if (!pending) {
+-        pending = Promise.resolve()
+-          .then(() => check(id))
+-          .then(ok => { if (ok) completed.add(id) }, () => { /* retry on a future refresh */ })
+-          .finally(() => { inFlight.delete(id) })
+-        inFlight.set(id, pending)
+-      }
+-      checks.push(pending)
+-    }
+-    await Promise.all(checks)
+-  }
++type Assignments = StudentDashboardData['upcomingAssignments']
++
++function hasSubmitted(submission: Submission | null): boolean {
++  if (!submission) return false
++  const status = String(submission.status || '').toUpperCase()
++  return ['SUBMITTED', 'LATE', 'GRADED'].includes(status) ||
++    !!String(submission.content || '').trim() ||
++    (Array.isArray(submission.fileIds) && submission.fileIds.length > 0) || !!submission.submittedAt
++}
++
++/** Check only this aggregate's IDs. Never interpret a failed lookup as a missing submission. */
++export async function confirmUpcomingAssignments(
++  rows: Assignments,
++  read: (id: string) => Promise<Submission | null>,
++): Promise<Assignments> {
++  const ids = [...new Set(rows.map(row => String(row.id ?? '').trim()).filter(Boolean))]
++  const submitted = new Set<string>()
++  await Promise.all(ids.map(async id => {
++    if (hasSubmitted(await read(id))) submitted.add(id)
++  }))
++  return rows.filter(row => !submitted.has(String(row.id ?? '').trim()))
+ }
+diff --git a/frontend/src/features/student/views/DashboardView.vue b/frontend/src/features/student/views/DashboardView.vue
+index 6392692..c26a5b6 100644
+--- a/frontend/src/features/student/views/DashboardView.vue
++++ b/frontend/src/features/student/views/DashboardView.vue
+@@ -3,7 +3,7 @@
+     <page-header :title="t('student.dashboard.title')" :subtitle="t('student.dashboard.subtitle')" />
+ 
+     <!-- Loading State -->
+-    <loading-overlay v-if="studentStore.loading" :text="String(t('student.dashboard.loading'))" />
++    <loading-overlay v-if="dashboardLoading" :text="String(t('student.dashboard.loading'))" />
+ 
+     <error-state
+       v-else-if="studentStore.dashboardReadFailed"
+@@ -14,7 +14,7 @@
+     />
+ 
+     <!-- Main Content -->
+-    <div v-if="!studentStore.loading && (!studentStore.dashboardReadFailed || studentStore.hasDashboardSnapshot)" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
++    <div v-if="!dashboardLoading && (!studentStore.dashboardReadFailed || studentStore.hasDashboardSnapshot)" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+       <!-- Top KPI Cards (full width) -->
+       <div class="lg:col-span-3">
+         <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 mb-2">
+@@ -101,9 +101,8 @@
+ </template>
+ 
+ <script setup lang="ts">
+-import { onBeforeUnmount, onMounted, computed, watch } from 'vue'
++import { onBeforeUnmount, onMounted, computed, ref } from 'vue'
+ import { useRouter } from 'vue-router'
+-import { useUIStore } from '@/stores/ui'
+ import { useStudentStore } from '@/stores/student'
+ import { useI18n } from 'vue-i18n'
+ import StartCard from '@/components/ui/StartCard.vue'
+@@ -112,15 +111,13 @@ import PageHeader from '@/components/ui/PageHeader.vue'
+ import Card from '@/components/ui/Card.vue'
+ import Progress from '@/components/ui/Progress.vue'
+ import SpringCalendar from '@/components/ui/SpringCalendar.vue'
+-import { useSubmissionStore } from '@/stores/submission'
+-import { createDashboardSubmissionChecks } from '../utils/dashboardSubmissionChecks'
++import { submissionApi } from '@/api/submission.api'
++import { confirmUpcomingAssignments } from '../utils/dashboardSubmissionChecks'
+ import Button from '@/components/ui/Button.vue'
+ import ErrorState from '@/components/ui/ErrorState.vue'
+ import LoadingOverlay from '@/components/ui/LoadingOverlay.vue'
+ 
+-const uiStore = useUIStore()
+ const studentStore = useStudentStore()
+-const submissionStore = useSubmissionStore()
+ const { t } = useI18n()
+ const router = useRouter()
+ 
+@@ -132,34 +129,10 @@ const isOverdue = (dueDate?: string) => {
+   return Date.now() >= d.getTime()
+ }
+ 
+-// 工具函数：是否已提交或已评分
+-const isSubmittedOrGraded = (assignmentId: string) => {
+-  try {
+-    const sub = submissionStore.submissions.get(String(assignmentId)) as any
+-    if (!sub) return false
+-    const status = String(sub.status || '').toUpperCase()
+-    const hasContent = !!String(sub.content || '').trim()
+-    const hasFiles = Array.isArray(sub.fileIds) && sub.fileIds.length > 0
+-    const hasSubmittedAt = !!sub.submittedAt
+-    // 认为有任何有效提交内容即为已提交；评分状态直接排除
+-    if (status === 'GRADED') return true
+-    if (status === 'SUBMITTED' || status === 'LATE') return true
+-    return hasContent || hasFiles || hasSubmittedAt
+-  } catch {
+-    return false
+-  }
+-}
+-
+-// 过滤：仅显示未提交且未过期的作业
+-const upcomingAssignments = computed(() => {
+-  const base = (studentStore.dashboardData?.upcomingAssignments) || []
+-  return base.filter((a: any) => {
+-    const due = a?.dueDate
+-    if (isOverdue(due)) return false
+-    if (isSubmittedOrGraded(String(a?.id))) return false
+-    return true
+-  })
+-})
++// Submission status was verified for this snapshot; expiry still uses the local clock.
++const upcomingAssignments = computed(() =>
++  studentStore.dashboardUpcomingAssignments.filter(row => !isOverdue(row.dueDate))
++)
+ const activeCourses = computed(() => (studentStore.dashboardData?.activeCourses) || [])
+ const recentGrades = computed(() => (studentStore.dashboardData?.recentGrades) || [])
+ const overallProgress = computed(() => Number(studentStore.dashboardData?.overallProgress || 0))
+@@ -213,23 +186,21 @@ const getScoreColor = (score: number) => {
+ 
+ let dashboardActive = true
+ let dashboardInFlight = false
++const dashboardLoading = ref(true)
+ const loadDashboard = async () => {
+   if (!dashboardActive || dashboardInFlight) return
+   dashboardInFlight = true
++  dashboardLoading.value = true
+   try {
+-    await studentStore.fetchDashboardData(() => dashboardActive)
++    await studentStore.fetchDashboardData(
++      () => dashboardActive,
++      rows => confirmUpcomingAssignments(rows, submissionApi.getSubmissionForAssignment),
++    )
+   } finally {
+     dashboardInFlight = false
++    if (dashboardActive) dashboardLoading.value = false
+   }
+ }
+ onMounted(loadDashboard)
+ onBeforeUnmount(() => { dashboardActive = false })
+-
+-// 拉取即将到期作业对应的提交记录，便于准确过滤（避免显示已提交或已评分）
+-const checkDashboardSubmissions = createDashboardSubmissionChecks(submissionStore.fetchSubmissionForAssignment)
+-watch(
+-  () => studentStore.dashboardData?.upcomingAssignments,
+-  checkDashboardSubmissions,
+-  { immediate: true }
+-)
+ </script>
+diff --git a/frontend/src/stores/student.ts b/frontend/src/stores/student.ts
+index 075fcea..b9927c3 100644
+--- a/frontend/src/stores/student.ts
++++ b/frontend/src/stores/student.ts
+@@ -1,5 +1,6 @@
+ import { defineStore } from 'pinia';
+ import { ref, computed } from 'vue';
++import { i18n } from '@/i18n';
+ import { studentApi } from '@/api/student.api';
+ import type { StudentDashboardData, StudentCourse } from '@/types/student';
+ import { useUIStore } from './ui';
+@@ -25,6 +26,8 @@ export const useStudentStore = defineStore('student', () => {
+   };
+ 
+   const dashboardData = ref<StudentDashboardData>(defaultDashboardData);
++  // The raw aggregate stays intact for other store consumers. Only the dashboard uses these verified rows.
++  const dashboardUpcomingAssignments = ref<StudentDashboardData['upcomingAssignments']>([]);
+   const hasDashboardSnapshot = ref(false);
+   const dashboardReadFailed = ref(false);
+   const myCourses = ref<StudentCourse[]>([]);
+@@ -36,15 +39,30 @@ export const useStudentStore = defineStore('student', () => {
+   let myCoursesLoadVersion = 0;
+ 
+   // Actions
+-  const fetchDashboardData = async (canStartFallback: () => boolean = () => true) => {
++  const fetchDashboardData = async (
++    isActive: () => boolean = () => true,
++    confirmAssignments?: (
++      rows: StudentDashboardData['upcomingAssignments']
++    ) => Promise<StudentDashboardData['upcomingAssignments']>,
++  ) => {
+     const loadVersion = ++dashboardLoadVersion;
+-    const response = await handleApiCall(
+-      () => studentApi.getDashboardData(),
+-      uiStore,
+-      '获取仪表盘数据失败'
+-    );
+-    // 从其他页面返回时，旧请求仍可能在途。不要让它启动备用查询或覆盖本轮数据。
+-    if (loadVersion !== dashboardLoadVersion) return;
++    const current = () => loadVersion === dashboardLoadVersion && (!confirmAssignments || isActive());
++    // The dashboard owns its spinner and inline retry. A late completion must not
++    // finish another screen's global loading or leave a toast on the new screen.
++    const read = async <T>(request: () => Promise<T>, fallbackMessage: string) => {
++      if (!confirmAssignments) return handleApiCall(request, uiStore, fallbackMessage);
++      try {
++        return await request();
++      } catch (error) {
++        if (current()) {
++          const message = (error as { message?: string } | null)?.message || fallbackMessage;
++          uiStore.showNotification({ type: 'error', title: i18n.global.t('app.notifications.error.title'), message });
++        }
++        return null;
++      }
++    };
++    const response = await read(() => studentApi.getDashboardData(), '获取仪表盘数据失败');
++    if (!current()) return;
+     if (response === null) {
+       dashboardReadFailed.value = true;
+       return;
+@@ -91,13 +109,12 @@ export const useStudentStore = defineStore('student', () => {
+       // Fallback：若后端 recentCourses 为空，则回退到分页我的课程接口
+       if (!mapped.activeCourses || mapped.activeCourses.length === 0) {
+         // 页面已离开：保留上一次完整快照，不为旧页面新发补查。
+-        if (!canStartFallback()) return;
+-        const paged = await handleApiCall(
++        if (!isActive()) return;
++        const paged = await read(
+           () => studentApi.getMyCourses({ page: 1, size: 5 }),
+-          uiStore,
+           '获取我的课程失败'
+         );
+-        if (loadVersion !== dashboardLoadVersion) return;
++        if (!current()) return;
+         if (paged) {
+           const items = (paged as any)?.items ?? (Array.isArray(paged) ? paged : []);
+           const fallbackCourses = (items || []).slice(0, 5).map((c: any) => ({
+@@ -113,7 +130,19 @@ export const useStudentStore = defineStore('student', () => {
+         }
+       }
+ 
++      // Publish one complete dashboard: the last successful snapshot stays available on failure.
++      let verified = mapped.upcomingAssignments;
++      if (confirmAssignments) {
++        try {
++          verified = await confirmAssignments(mapped.upcomingAssignments);
++        } catch {
++          if (current()) dashboardReadFailed.value = true;
++          return;
++        }
++        if (!current()) return;
++      }
+       dashboardData.value = { ...defaultDashboardData, ...mapped };
++      dashboardUpcomingAssignments.value = verified;
+       hasDashboardSnapshot.value = true;
+       dashboardReadFailed.value = false;
+     }
+@@ -173,6 +202,7 @@ export const useStudentStore = defineStore('student', () => {
+ 
+   return {
+     dashboardData,
++    dashboardUpcomingAssignments,
+     hasDashboardSnapshot,
+     dashboardReadFailed,
+     myCourses,
