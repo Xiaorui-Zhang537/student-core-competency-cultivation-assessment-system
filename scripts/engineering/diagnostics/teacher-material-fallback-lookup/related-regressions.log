@@ -1,0 +1,43 @@
+== post_pr8_teacher_course_ancillary_reads.cjs
+HELD after normal {"assignmentGets":1,"chapterGets":1}
+PASS after normal {"reads":["course_material","course_video","L","F23","A","C"],"nonGET":0}
+HELD after failure {"assignmentGets":1,"chapterGets":1}
+PASS after failure {"reads":["course_material","course_video","L","F23","A","C","F23"],"nonGET":0}
+HELD after refresh {"assignmentGets":1,"chapterGets":1}
+PASS after refresh {"reads":["course_material","course_video","L","F23","A","C","L","F24"],"nonGET":0}
+HELD after leave {"assignmentGets":1,"chapterGets":1}
+PASS after leave {"reads":["course_material","course_video","L","F23","A","C"],"nonGET":0}
+== teacher-course-lessons-read.cjs
+PASS lesson list after 503 M→V→L→A→C→L→F23→F24
+PASS lesson list after reload M→V→L→A→C→L→F23→F24
+PASS lesson list after null M→V→L→A→C→L→F23→F24
+PASS lesson list after business M→V→L→A→C→L→F23→F24
+PASS lesson list after repeat M→V→L→A→C→L→L
+PASS lesson list after normal M→V→L→F23→F24→A→C
+PASS lesson list after wrapped M→V→L→F23→F24→A→C
+PASS lesson list after empty M→V→L→A→C
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    'M',
+    'V',
+    'L',
+    'F23',
+    'F24',
+-   'L',
+    'A',
+    'C',
+    'L',
++   'L'
+  ]
+
+    at run (/tmp/d31root16/evidence/scripts/engineering/full-candidate-mysql/teacher-course-lessons-read.cjs:91:12)
+    at async /tmp/d31root16/evidence/scripts/engineering/full-candidate-mysql/teacher-course-lessons-read.cjs:97:162 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [Array],
+  expected: [Array],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}

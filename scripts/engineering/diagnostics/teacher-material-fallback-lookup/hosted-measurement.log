@@ -1,0 +1,62 @@
+# Hosted exact run 52929405699, job 163868269774, actual success
+PASS exact 176 user paths unchanged; scoped material label fallback lookup only
+Verified baseline: b5bed2daf7ac798e1df8e810adbe4abcf3e9cb2b 81e6fdf904b5b243c69e3daf22cafd1e911253cb
+Verified candidate: a104d2aed54937678eb3141ecf13ec36403d62bf a104d2aed54937678eb3141ecf13ec36403d62bf
+# tests 20
+# pass 20
+# fail 0
+# tests 20
+# pass 20
+# fail 0
+3c7b6d233cdae1de1d789470778b4db06b87ee99367f1417ddfd8b5c82924492  /home/runner/work/_temp/post-pr8-teacher-material-fallback-lookup/old.frontend.sha256
+d3a27f05137c7b3c79f31618ad8d74c7880e4560825a6306726daeabd64326ee  /home/runner/work/_temp/post-pr8-teacher-material-fallback-lookup/app.frontend.sha256
+MEASURE before failure lessons 6 files/lesson 8 decoded-file id reads {"L":240,"G":0}
+PASS before failure 8 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE before failure lessons 6 files/lesson 32 decoded-file id reads {"L":3336,"G":0}
+PASS before failure 32 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE before failure lessons 6 files/lesson 64 decoded-file id reads {"L":12840,"G":0}
+PASS before failure 64 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE before failure lessons 6 files/lesson 1 decoded-file id reads {"L":6,"G":0}
+PASS before failure 1 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE before failure lessons 6 files/lesson 0 decoded-file id reads {"L":0,"G":0}
+PASS before failure 0 ready reads {"L":0,"G":0} mock uploads 0
+OBSERVE before ready to held refresh (includes other rendering) {"L":10008,"G":748}
+MEASURE before retained lessons 6 files/lesson 32 decoded-file id reads {"L":3336,"G":246}
+PASS before retained 32 ready reads {"L":0,"G":0} mock uploads 2
+MEASURE after failure lessons 6 files/lesson 8 decoded-file id reads {"L":48,"G":0}
+PASS after failure 8 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE after failure lessons 6 files/lesson 32 decoded-file id reads {"L":192,"G":0}
+PASS after failure 32 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE after failure lessons 6 files/lesson 64 decoded-file id reads {"L":384,"G":0}
+PASS after failure 64 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE after failure lessons 6 files/lesson 1 decoded-file id reads {"L":6,"G":0}
+PASS after failure 1 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE after failure lessons 6 files/lesson 0 decoded-file id reads {"L":0,"G":0}
+PASS after failure 0 ready reads {"L":0,"G":0} mock uploads 0
+OBSERVE after ready to held refresh (includes other rendering) {"L":576,"G":54}
+MEASURE after retained lessons 6 files/lesson 32 decoded-file id reads {"L":192,"G":0}
+PASS after retained 32 ready reads {"L":0,"G":0} mock uploads 2
+PASS after material-slow {"reads":["M","V","L","F","A","C"],"nonGET":0}
+PASS after video-slow {"reads":["M","V","L","F","A","C"],"nonGET":0}
+PASS after material-error {"reads":["M","V","L","F","A","C","M"],"nonGET":0}
+PASS after leave {"reads":["M","V"],"nonGET":0}
+PASS course libraries after materials M→V→L→F→A→C→M
+PASS course libraries after videos M→V→L→F→A→C→V
+PASS course libraries after both M→V→L→F→A→C→M→V
+PASS course libraries after empty M→V→L→F→A→C
+PASS course libraries after normal M→V→L→F→A→C
+PASS course libraries after leaveM M→V
+PASS course libraries after leaveV M→V
+PASS course libraries after overlap M→V→mock upload→M→L→F→A→C
+PASS after early {"lists":1,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after early-failure {"lists":2,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after early-pending-failure {"lists":2,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after early-pending-success {"lists":1,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after mount {"lists":2,"materials":[23,24],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after mount-failure {"lists":2,"materials":[23,24],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after pending {"lists":3,"materials":[10,23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after empty {"lists":4,"materials":[10,23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after normal {"reads":["course_material","course_video","L","F23","A","C"],"nonGET":0}
+PASS after failure {"reads":["course_material","course_video","L","F23","A","C","F23"],"nonGET":0}
+PASS after refresh {"reads":["course_material","course_video","L","F23","A","C","L","F24"],"nonGET":0}
+PASS after leave {"reads":["course_material","course_video","L","F23","A","C"],"nonGET":0}

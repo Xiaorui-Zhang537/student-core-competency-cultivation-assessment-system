@@ -1,0 +1,26 @@
+PASS lesson list after 503 M→V→L→A→C→L→F23→F24
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
+    'M',
+    'V',
+    'L',
+    'F23',
+    'F24',
+-   'L',
+    'A',
+    'C',
+    'L',
++   'L'
+  ]
+
+    at run (/tmp/d31root16/evidence/scripts/engineering/full-candidate-mysql/teacher-course-lessons-read.cjs:91:12)
+    at async /tmp/d31root16/evidence/scripts/engineering/full-candidate-mysql/teacher-course-lessons-read.cjs:97:162 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [Array],
+  expected: [Array],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}

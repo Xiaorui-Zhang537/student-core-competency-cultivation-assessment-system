@@ -1,0 +1,34 @@
+== post_pr8_teacher_course_library_parallel.cjs
+HELD MATERIAL after material-slow {"materials":1,"videos":1,"lesson":false}
+PASS after material-slow {"reads":["M","V","L","F","A","C"],"nonGET":0}
+HELD MATERIAL after video-slow {"materials":1,"videos":1,"lesson":false}
+PASS after video-slow {"reads":["M","V","L","F","A","C"],"nonGET":0}
+HELD MATERIAL after material-error {"materials":1,"videos":1,"lesson":false}
+PASS after material-error {"reads":["M","V","L","F","A","C","M"],"nonGET":0}
+HELD MATERIAL after leave {"materials":1,"videos":1,"lesson":false}
+PASS after leave {"reads":["M","V"],"nonGET":0}
+== post_pr8_teacher_course_library_regression.cjs
+PASS course libraries after materials M→V→L→F→A→C→M
+PASS course libraries after videos M→V→L→F→A→C→V
+PASS course libraries after both M→V→L→F→A→C→M→V
+PASS course libraries after empty M→V→L→F→A→C
+PASS course libraries after normal M→V→L→F→A→C
+PASS course libraries after leaveM M→V
+PASS course libraries after leaveV M→V
+PASS course libraries after overlap M→V→mock upload→M→L→F→A→C
+== teacher-lesson-refresh-order-pending.cjs
+PASS after early {"lists":1,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after early-failure {"lists":2,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after early-pending-failure {"lists":2,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after early-pending-success {"lists":1,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after mount {"lists":2,"materials":[23,24],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after mount-failure {"lists":2,"materials":[23,24],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after pending {"lists":3,"materials":[10,23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after empty {"lists":4,"materials":[10,23],"assignmentReads":1,"writes":[],"errors":[]}
+== teacher-lesson-refresh-order.cjs
+PASS after early {"lists":1,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after early-failure {"lists":2,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after mount {"lists":2,"materials":[23,24],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after mount-failure {"lists":2,"materials":[23,24],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after pending {"lists":3,"materials":[10,23],"assignmentReads":1,"writes":[],"errors":[]}
+PASS after empty {"lists":4,"materials":[10,23],"assignmentReads":1,"writes":[],"errors":[]}
