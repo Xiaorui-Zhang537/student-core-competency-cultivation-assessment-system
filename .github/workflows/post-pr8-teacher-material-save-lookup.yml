@@ -94,7 +94,7 @@ jobs:
           export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
           test "$(git hash-object "$kit/post_pr8_teacher_material_save_lookup.cjs")" = 9e85016eb2eb4ee96944ce9745122c0845e85eeb
           REQUIRE_ACTUAL_VUE=1 node "$kit/post_pr8_teacher_material_save_lookup.cjs" "$root/old/frontend" "$root/app/frontend"
-          test "$(git hash-object "$kit/post_pr8_teacher_material_save_browser.cjs")" = c4425c99470abe7111f17a4870c70774b40d8cd9
+          test "$(git hash-object "$kit/post_pr8_teacher_material_save_browser.cjs")" = 22797c826988fabc3bf77f54d63e56a654bb1c21
           timeout --kill-after=5s 300s node "$kit/post_pr8_teacher_material_save_browser.cjs" "$root/old/frontend/dist" before
           timeout --kill-after=5s 300s node "$kit/post_pr8_teacher_material_save_browser.cjs" "$root/app/frontend/dist" after
           test "$(git hash-object "$kit/post_pr8_teacher_material_fallback_lookup.cjs")" = 5a7308669980a76ced48b0d54b911fd112379cf7

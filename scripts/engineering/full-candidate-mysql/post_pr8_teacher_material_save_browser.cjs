@@ -46,7 +46,10 @@ async function run(br,n,kind){
   await wait(async()=>JSON.stringify(await names())===JSON.stringify(labels(bound)),'initial bindings')
   await frame(pg);await pg.evaluate(()=>{window.libraryIDReads=0})
   // Toggle off the last visible, already selected chip; hold the mocked PUT for a stable checkpoint.
-  await chips.last().click();await wait(()=>!!put,'one PUT');await frame(pg)
+  // Dense seeded selections can overflow the visible chip container beneath the sticky navigation.
+  // Dispatch on the real rendered chip for that stress case, not on the view model or a private handler.
+  if(n>=32)await chips.last().dispatchEvent('click');else await chips.last().click()
+  await wait(()=>!!put,'one PUT');await frame(pg)
   const reads=await pg.evaluate(()=>window.libraryIDReads);A.deepEqual(await names(),labels(selected))
   if(n>=8){if(mode==='before')A(reads>=n*(200-n),'expected old repeated decoded-file reads: '+reads);else A(reads<=2*library.length+40,'unexpected candidate decoded-file reads: '+reads)}
   await put.fulfill({json:{code:200,data:{}}});const attempts=['read-failure','partial'].includes(kind)?3:1
