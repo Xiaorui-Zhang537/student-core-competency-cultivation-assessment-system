@@ -319,6 +319,38 @@ public class ProfileMapperTest {
         com.noncore.assessment.service.ReportRevisionVisibilityTest.verifyVisibility(reportDb, mysql);
     }
 
+    @Test
+    void firstSubmissionInvalidatesNoSubmissionGradeAndItsAbilityScores() {
+        // Another student's work on this assignment and our work on another assignment do not count.
+        jdbc.update("UPDATE submissions SET student_id=12 WHERE id=1");
+        jdbc.update("UPDATE grades SET submission_id=NULL,score=7 WHERE id=1");
+        assertEquals(70.0, profile(null).grade());
+        jdbc.update("UPDATE grades SET reviewed_submission_count=1 WHERE id=1");
+        assertNull(profile(null).grade());
+        jdbc.update("UPDATE grades SET reviewed_submission_count=0 WHERE id=1");
+        var before = profile(null);
+        assertEquals(70.0, before.grade());
+        assertEquals(60.0, before.values().get(3));
+
+        jdbc.update("UPDATE submissions SET student_id=11,status='draft',submission_count=0 WHERE id=1");
+        var firstDraft = profile(List.of(1L));
+        assertNull(firstDraft.grade());
+        assertNull(firstDraft.values().get(3));
+        jdbc.update("UPDATE submissions SET status='submitted',submitted_at=NOW(),submission_count=1 WHERE id=1");
+        jdbc.update("UPDATE grades SET reviewed_submission_count=NULL WHERE id=1");
+        assertNull(profile(null).grade());
+
+        // A tied, older published row must not become a fallback when the latest row is stale.
+        jdbc.update("UPDATE submissions SET status='graded' WHERE id=1");
+        jdbc.update("UPDATE grades SET reviewed_submission_count=0,published_at=NOW() WHERE id=1");
+        jdbc.update("INSERT INTO grades(id,student_id,assignment_id,submission_id,score,max_score,deleted,status,"
+                + "published_at,created_at,reviewed_submission_count) "
+                + "SELECT 0,11,1,1,9,10,0,'published',published_at,created_at,1 FROM grades WHERE id=1");
+        assertNull(profile(null).grade());
+        jdbc.update("UPDATE grades SET submission_id=1,reviewed_submission_count=1,score=8 WHERE id=1");
+        assertEquals(80.0, profile(null).grade());
+    }
+
     private CourseProfiles.Student profile(List<Long> filter) {
         try (var session = factory.openSession()) {
             var profiles = new CourseProfiles();
