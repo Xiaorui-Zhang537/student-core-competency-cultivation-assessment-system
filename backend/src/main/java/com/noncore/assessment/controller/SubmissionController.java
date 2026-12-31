@@ -182,7 +182,7 @@ public class SubmissionController extends BaseController {
     @Operation(summary = "导出提交", description = "导出指定提交为ZIP压缩包")
     @PreAuthorize("hasAnyRole('TEACHER','ADMIN')")
     public ResponseEntity<byte[]> exportSubmission(@PathVariable Long submissionId) {
-        byte[] data = submissionService.exportSubmissionZip(submissionId, getCurrentUserId(), hasRole("ADMIN"));
+        byte[] data = submissionService.prepareSubmissionZip(submissionId, getCurrentUserId(), hasRole("ADMIN")).compress();
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
         headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"submission_" + submissionId + ".zip\"");

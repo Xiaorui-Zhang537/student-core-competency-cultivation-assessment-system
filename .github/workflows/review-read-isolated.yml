@@ -1,0 +1,126 @@
+name: 导出事务和单连接池验收
+on:
+  push:
+    branches: [ci/zip-tx-576e49b94b]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5adedeaddf5f18e1f35fa8c06b6164b8bba22ac3
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 检查候选提交与 MySQL 范围
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 5adedeaddf5f18e1f35fa8c06b6164b8bba22ac3
+          dbname=scope_test
+          dbuser=scope_fixture
+          pwd_test=$(openssl rand -hex 24)
+          echo "::add-mask::$pwd_test"
+          db=$(docker run --rm -d -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE="$dbname" -e MYSQL_USER="$dbuser" -e MYSQL_PASSWORD="$pwd_test" mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          port=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          export SCOPE_TEST_PORT="$port" SCOPE_TEST_PASSWORD="$pwd_test"
+          mvn -B -ntp -f backend/pom.xml -Dtest=SubmissionZipTransactionTest test
+          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*SubmissionZipTransactionTest.txt
+  combination:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a140f64d39651bde902d5a0e1b2e4bfb2366703f
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: 在隔离工作树整合开发分支与待审改动并核对全部文件
+        run: |
+          set -euo pipefail
+          base=ffce5af22f1422e205ca1027818a445e82e51c8a
+          preview=75f4105eec90643c9d0ba339a8362a87f6432bd7
+          review_base=1ed00135c0c5d5e4a9d391a4d60a8ec6473f686d
+          review=7ef4bdbe89a2c2cc1069309a9e978a0621cdf85a
+          archive_commit="$GITHUB_SHA"
+          staff=70b385be58297dee42c0815dca07effd47c060f6
+          revision=972445a592abbc9b0f51845e186fe5c173ffce16
+          class_activity=13d3221ddfd8e731763fbe8620cc002e6bf79d88
+          assignment=81ae900ee463f6129cc0f4a1e4975a2270c846d5
+          report=a6639fd135f0f63ffd22ecd426c9fd23abcd01ed
+          page=fc6d0b686a3b8cbebd70bcb019b599efb717f3be
+          activity=a0b22157cfad251614b9e7d8f1825d75183cefed
+          coverage=ec18d3a9a2ae8cfa92284e4ebb4a8029dfa7e4da
+          snapshot=9c447d84103fb676d394152979389bce8b042dad
+          test "$(git rev-parse HEAD)" = a140f64d39651bde902d5a0e1b2e4bfb2366703f
+          git fetch --no-tags --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" "$base" "$report" "$page" "$snapshot" "$coverage" "$activity" "$assignment" "$class_activity" "$preview" "$revision" "$staff" "$review_base" "$review" "$archive_commit"
+          git diff --binary "$base" "$report" | git apply --index
+          git diff --binary "$base" "$page" | git apply --index
+          # The fixture already adds courses.deleted in the publication candidate.
+          git diff --binary "$base" "$snapshot" | sed '/^@@ -105,6 +117,7 @@/,/^@@ -115,6 +128,92 @@/{ /^@@ -115,6 +128,92 @@/!d; }' | git apply --index
+          # Shared imports and fixture column are already in the combined test.
+          git diff --binary "$base" "$coverage" | sed '/^@@ -5,6 +5,18 @@/,/^@@ -245,6 +258,95 @@/{ /^@@ -245,6 +258,95 @@/!d; }' | git apply --index
+          git diff --binary "$coverage" "$activity" | git apply --index
+          # Skip exactly the ten imports that the other test fixtures already supplied.
+          git diff --binary HEAD "$assignment" | sed '/^@@ -28,6 +28,18 @@/,/^@@ -131,6 +143,110 @@/{ s/^@@ -28,6 +28,18 @@/@@ -28,6 +28,8 @@/; /^+import /{ /[.]Assignment;/b; /[.]AssignmentMapper;/b; d; }; }' | git apply --index
+          # LocalDateTime is already imported by the course activity tests.
+          git diff -U2 --binary "$snapshot" "$class_activity" | sed '/^@@ -18,4 +18,5 @@/,/^@@ -129,6 +130,57 @@/{ /^@@ -129,6 +130,57 @@/!d; }' | git apply --index
+          git diff --binary "$base" "$preview" | git apply --index
+          git diff --binary HEAD "$revision" | git apply --index
+          git diff --binary "$base" "$staff" -- backend scripts/backend/StucoreSubmissionMixed.java | git apply --index
+          # The course schema and course owner already match #15. Only append the two fixture statements.
+          fixture=scripts/backend/submission-jdbc-fixture.sql
+          git show "$staff:$fixture" | tail -n 2 >> "$fixture"
+          git add "$fixture"
+          git diff -U2 --binary "$review_base" "$review" | git apply --index
+          git diff --binary "$review" "$archive_commit" -- backend | git apply --index
+          git diff --cached --check "$base"
+          git diff --exit-code
+          git diff --cached --name-only "$base" | while read -r path; do echo "$(git rev-parse ":$path") $path"; done > "$RUNNER_TEMP/paths.txt"
+          test "$(wc -l < "$RUNNER_TEMP/paths.txt")" = 47
+          echo "576e49b94b4684e40086657eaa2192c00326273163c306fcf39e8d4a532639d1  $RUNNER_TEMP/paths.txt" | sha256sum -c -
+      - name: 全量后端及合成登录、提交和分数回读
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -f backend/pom.xml clean verify
+          grep -Eq 'Tests run: 3, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*SubmissionZipFilesTest.txt
+          bash scripts/preview/check.sh
+          archive=(backend/target/student-assessment-system-*.jar)
+          h2=("$HOME"/.m2/repository/com/h2database/h2/*/h2-*.jar)
+          test "${#archive[@]}" = 1
+          test "${#h2[@]}" = 1
+          bash scripts/assessment/smoke.sh "${archive[0]}" "${h2[0]}" | tee "$RUNNER_TEMP/results.txt"
+          grep -Fq 'PASS attachment multipart disk contents, student/teacher list, downloads and ZIP' "$RUNNER_TEMP/results.txt"
+          grep -Fq 'PASS current revision: return notice, resubmit, private draft and released grade' "$RUNNER_TEMP/results.txt"
+      - name: 检查候选提交与 MySQL 范围
+        run: |
+          set -euo pipefail
+          dbname=scope_test
+          dbuser=scope_fixture
+          pwd_test=$(openssl rand -hex 24)
+          echo "::add-mask::$pwd_test"
+          db=$(docker run --rm -d -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE="$dbname" -e MYSQL_USER="$dbuser" -e MYSQL_PASSWORD="$pwd_test" mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          port=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          export SCOPE_TEST_PORT="$port" SCOPE_TEST_PASSWORD="$pwd_test"
+          mvn -B -ntp -f backend/pom.xml -Dtest=SubmissionZipTransactionTest,StaffSubmissionScopeTest test
+          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*SubmissionZipTransactionTest.txt
+          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*StaffSubmissionScopeTest.txt
