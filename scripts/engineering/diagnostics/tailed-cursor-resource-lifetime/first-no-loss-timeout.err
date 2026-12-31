@@ -1,0 +1,6 @@
+page.waitForFunction: Timeout 12000ms exceeded.
+    at ready (/tmp/d31tetris20/tailed-cursor-paired.cjs:104:12)
+    at main (/tmp/d31tetris20/tailed-cursor-paired.cjs:142:38) {
+  log: [],
+  name: 'TimeoutError'
+}
