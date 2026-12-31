@@ -5,6 +5,7 @@ import com.noncore.assessment.dto.response.TeacherStudentActivityResponse.Recent
 import java.time.LocalDateTime;
 import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
 import com.noncore.assessment.mapper.projection.CourseCompletionRate;
+import com.noncore.assessment.mapper.projection.CourseProgressWatchTime;
 import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
 import com.noncore.assessment.mapper.projection.StudentDashboardWatchTime;
 import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
@@ -152,6 +153,9 @@ public interface LessonProgressMapper {
     int deleteByCourseId(@Param("courseId") Long courseId);
 
     Long calculateWeeklyStudyTime(@Param("studentId") Long studentId);
+
+    CourseProgressWatchTime selectCourseProgressWatchTime(@Param("studentId") Long studentId,
+                                                        @Param("courseId") Long courseId);
 
     /** 仪表盘一次读取全时段及近七天的观看时长。 */
     StudentDashboardWatchTime selectDashboardWatchTime(@Param("studentId") Long studentId);

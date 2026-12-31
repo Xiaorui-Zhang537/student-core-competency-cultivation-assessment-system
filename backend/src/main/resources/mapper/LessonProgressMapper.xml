@@ -41,6 +41,14 @@
         </constructor>
     </resultMap>
 
+    <resultMap id="CourseProgressWatchTimeMap"
+               type="com.noncore.assessment.mapper.projection.CourseProgressWatchTime">
+        <constructor>
+            <arg column="course_seconds" javaType="java.lang.Integer"/>
+            <arg column="weekly_seconds" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="StudentWeeklyWatchTimeMap"
                type="com.noncore.assessment.mapper.projection.StudentWeeklyWatchTime">
         <constructor>
@@ -166,13 +174,17 @@
     </select>
 
     <!-- 计算总学习时长 -->
-    <select id="calculateTotalStudyTime" resultType="int">
+    <sql id="TotalStudySeconds">
         SELECT COALESCE(SUM(watch_time), 0)
         FROM lesson_progress
         WHERE student_id = #{studentId}
         <if test="courseId != null">
             AND course_id = #{courseId}
         </if>
+    </sql>
+
+    <select id="calculateTotalStudyTime" resultType="int">
+        <include refid="TotalStudySeconds"/>
     </select>
 
     <!-- 计算整体进度 -->
@@ -378,11 +390,20 @@
     </delete>
 
     <!-- 计算学生最近一周学习时长 -->
-    <select id="calculateWeeklyStudyTime" resultType="long">
+    <sql id="WeeklyStudySeconds">
         SELECT COALESCE(SUM(watch_time), 0)
         FROM lesson_progress
         WHERE student_id = #{studentId}
           AND updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+    </sql>
+
+    <select id="calculateWeeklyStudyTime" resultType="long">
+        <include refid="WeeklyStudySeconds"/>
+    </select>
+
+    <select id="selectCourseProgressWatchTime" resultMap="CourseProgressWatchTimeMap">
+        SELECT (<include refid="TotalStudySeconds"/>) AS course_seconds,
+               (<include refid="WeeklyStudySeconds"/>) AS weekly_seconds
     </select>
 
     <select id="selectDashboardWatchTime" resultMap="StudentDashboardWatchTimeMap">

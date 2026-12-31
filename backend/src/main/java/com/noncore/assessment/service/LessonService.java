@@ -229,6 +229,9 @@ public interface LessonService {
     // ---- 学生进度聚合补充 ----
     /** 课程整体进度（0-100） */
     Double getOverallProgress(Long studentId, Long courseId);
+    record StudyMinutes(long courseMinutes, long weeklyMinutes) {}
+    /** 指定课程累计时长及学生跨课程最近七天时长（整分钟）。 */
+    StudyMinutes getCourseProgressStudyMinutes(Long studentId, Long courseId);
     /** 总学习时长（分钟） */
     Long getTotalStudyMinutes(Long studentId, Long courseId);
     /** 本周学习时长（分钟） */

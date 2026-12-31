@@ -1,6 +1,7 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.controller.StudentController;
+import com.noncore.assessment.mapper.projection.CourseProgressWatchTime;
 import com.noncore.assessment.mapper.projection.StudentCourseMembership;
 import com.noncore.assessment.mapper.*;
 import com.noncore.assessment.service.impl.LessonServiceImpl;
@@ -27,11 +28,10 @@ class StudyDurationMinutesTest {
             assertEquals(7L, args[0]);
             return switch (method) {
                 case "calculateCourseOverallProgress" -> BigDecimal.valueOf(50);
-                case "calculateTotalStudyTime" -> {
+                case "selectCourseProgressWatchTime" -> {
                     assertEquals(11L, args[1]);
-                    yield 3599;
+                    yield new CourseProgressWatchTime(3599, 61L);
                 }
-                case "calculateWeeklyStudyTime" -> 61L;
                 case "selectRecentStudiedLessons" -> List.of(Map.of("lessonTitle", "Fixture"));
                 default -> throw new AssertionError(method);
             };
@@ -47,6 +47,26 @@ class StudyDurationMinutesTest {
                 () -> assertEquals(11L, data.getCourseId()),
                 () -> assertEquals(50.0, data.getProgress()),
                 () -> assertEquals("Fixture", data.getLastStudiedLessonTitle()));
+    }
+
+    @Test
+    void courseProgressKeepsZeroResponseOnDurationReadFailure() {
+        var mapper = stub(LessonProgressMapper.class, (method, args) -> switch (method) {
+            case "calculateCourseOverallProgress" -> BigDecimal.valueOf(50);
+            case "selectCourseProgressWatchTime" -> throw new IllegalStateException("fixture");
+            default -> throw new AssertionError(method);
+        });
+        var lessons = new LessonServiceImpl(null, null, mapper, null, null);
+        var controller = new StudentController(null, null, null, null, null, lessons, null, null) {
+            @Override protected Long getCurrentUserId() { return 7L; }
+        };
+        var data = controller.getCourseProgress(11L).getBody().getData();
+        assertAll(
+                () -> assertEquals(11L, data.getCourseId()),
+                () -> assertEquals(0.0, data.getProgress()),
+                () -> assertEquals(0L, data.getTotalStudyMinutes()),
+                () -> assertEquals(0L, data.getWeeklyStudyMinutes()),
+                () -> assertEquals("", data.getLastStudiedLessonTitle()));
     }
 
     @Test

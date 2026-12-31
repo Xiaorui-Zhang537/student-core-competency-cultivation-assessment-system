@@ -402,6 +402,15 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    public StudyMinutes getCourseProgressStudyMinutes(Long studentId, Long courseId) {
+        var totals = lessonProgressMapper.selectCourseProgressWatchTime(studentId, courseId);
+        if (totals == null) return new StudyMinutes(0L, 0L);
+        return new StudyMinutes(
+                TimeUnit.SECONDS.toMinutes(Optional.ofNullable(totals.courseSeconds()).orElse(0)),
+                TimeUnit.SECONDS.toMinutes(Optional.ofNullable(totals.weeklySeconds()).orElse(0L)));
+    }
+
+    @Override
     public Long getTotalStudyMinutes(Long studentId, Long courseId) {
         int seconds = Optional.ofNullable(lessonProgressMapper.calculateTotalStudyTime(studentId, courseId)).orElse(0);
         return TimeUnit.SECONDS.toMinutes(seconds);
