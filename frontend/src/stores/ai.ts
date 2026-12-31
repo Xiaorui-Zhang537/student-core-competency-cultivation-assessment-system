@@ -49,8 +49,19 @@ export const useAIStore = defineStore('ai', () => {
   const searchQuery = ref('')
   const model = ref('volc/doubao-seed-2.0-lite')
 
-  const fetchConversations = async (params?: { q?: string; pinned?: boolean; archived?: boolean; page?: number; size?: number }) => {
-    const res: any = await handleApiCall(() => aiApi.listConversations(params), ui, '加载会话失败')
+  const fetchConversations = async (
+    params?: { q?: string; pinned?: boolean; archived?: boolean; page?: number; size?: number },
+    signal?: AbortSignal
+  ) => {
+    if (signal?.aborted) return
+    // 搜索意图变更时立即结束该次加载提示；迟到的响应仍由原请求消化，不再影响新页面。
+    const res: any = await handleApiCall(() => new Promise((resolve, reject) => {
+      const discard = () => resolve(null)
+      signal?.addEventListener('abort', discard, { once: true })
+      aiApi.listConversations(params).then(resolve, reject)
+        .finally(() => signal?.removeEventListener('abort', discard))
+    }), ui, '加载会话失败')
+    if (signal?.aborted) return
     const data = res?.data ?? res
     const raw = data?.items || data?.list || data || []
     // 语音会话已独立到“口语训练”模块；这里过滤掉历史遗留的“语音练习-*”自动会话，避免出现在 AI 助理的“我的会话”。
