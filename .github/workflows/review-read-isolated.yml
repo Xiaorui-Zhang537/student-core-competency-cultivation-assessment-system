@@ -1,0 +1,61 @@
+name: 候选附件恢复与数据库回归
+on:
+  push:
+    branches: [ci/verify-files-3621e40768]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 3621e4076827971bf7f53b596cf9f6756aee8057
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 验证候选构建和隔离恢复
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 3621e4076827971bf7f53b596cf9f6756aee8057
+          mvn -B -ntp -f backend/pom.xml -DskipTests package
+          archive=(backend/target/student-assessment-system-*.jar)
+          h2=("$HOME"/.m2/repository/com/h2database/h2/*/h2-*.jar)
+          STUCORE_HTTP_RESTORE=true STUCORE_HTTP_ATTACHMENT_ROLLBACK=true bash scripts/backend/smoke-submission-jdbc.sh "${archive[0]}" "${h2[0]}" --http | tee "$RUNNER_TEMP/recovery.txt"
+          grep -Fq 'PASS isolated backup/restore:' "$RUNNER_TEMP/recovery.txt"
+          grep -Fq 'PASS ZIP replacement, omitted list, explicit removal and retained history' "$RUNNER_TEMP/recovery.txt"
+      - name: 检查候选提交与 MySQL 范围
+        run: |
+          set -euo pipefail
+          dbname=scope_test
+          dbuser=scope_fixture
+          pwd_test=$(openssl rand -hex 24)
+          echo "::add-mask::$pwd_test"
+          db=$(docker run --rm -d -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE="$dbname" -e MYSQL_USER="$dbuser" -e MYSQL_PASSWORD="$pwd_test" mysql:8.4)
+          trap 'docker stop "$db" >/dev/null' EXIT
+          port=$(docker port "$db" 3306/tcp | cut -d: -f2)
+          for i in {1..60}; do
+            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
+            sleep 2
+          done
+          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          migrated=$( {
+            echo 'CREATE TABLE submissions(id BIGINT PRIMARY KEY); INSERT INTO submissions VALUES(1);'
+            cat backend/src/main/resources/migrate_submission_attachment_ids.sql
+            cat backend/src/main/resources/migrate_submission_attachment_ids.sql
+            echo "SELECT COUNT(*) FROM submissions WHERE id=1 AND attachment_ids IS NULL;"
+            echo "INSERT INTO submissions VALUES (2,'2,3'), (3,'');"
+            echo "SELECT GROUP_CONCAT(id ORDER BY id) FROM submissions WHERE attachment_ids IS NOT NULL;"
+            echo 'DROP TABLE submissions;'
+          } | docker exec -i -e MYSQL_PWD="$pwd_test" "$db" mysql -h127.0.0.1 -u"$dbuser" -BNr "$dbname" )
+          test "$(echo "$migrated" | tail -n 2 | head -n 1)" = 1
+          test "$(echo "$migrated" | tail -n 1)" = '2,3'
+          echo 'PASS two migrations, legacy null, replacement and empty list'
+          export SCOPE_TEST_PORT="$port" SCOPE_TEST_PASSWORD="$pwd_test"
+          mvn -B -ntp -f backend/pom.xml -Dtest=SubmissionZipTransactionTest,StaffSubmissionScopeTest test
+          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*SubmissionZipTransactionTest.txt
+          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*StaffSubmissionScopeTest.txt
