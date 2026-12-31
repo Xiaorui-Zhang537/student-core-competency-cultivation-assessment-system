@@ -19,6 +19,7 @@
         <result property="studentId" column="student_id"/>
         <result property="content" column="content"/>
         <result property="fileName" column="file_name"/>
+        <result property="attachmentIds" column="attachment_ids"/>
         <result property="filePath" column="file_path"/>
         <result property="submissionCount" column="submission_count"/>
         <result property="status" column="status"/>
@@ -42,10 +43,10 @@
     <!-- 插入提交记录 -->
     <insert id="insertSubmission" parameterType="com.noncore.assessment.entity.Submission" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO submissions (
-            assignment_id, student_id, content, file_name, file_path,
+            assignment_id, student_id, content, file_name, file_path, attachment_ids,
             submission_count, status, submitted_at, is_late, created_at, updated_at
         ) VALUES (
-                     #{assignmentId}, #{studentId}, #{content}, #{fileName}, #{filePath},
+                     #{assignmentId}, #{studentId}, #{content}, #{fileName}, #{filePath}, #{attachmentIds},
                      #{submissionCount}, #{status}, #{submittedAt}, #{isLate}, #{createdAt}, #{updatedAt}
                  )
     </insert>
@@ -65,6 +66,92 @@
         WHERE s.id = #{id}
     </select>
 
+    <!-- 角色由认证上下文传入，并用当前账户状态和课程、作业归属复核。 -->
+    <sql id="staffAssignmentScope">
+        a.deleted = false AND c.deleted = false AND #{actorId} &gt; 0
+        AND EXISTS (
+            SELECT 1 FROM users viewer
+            WHERE viewer.id = #{actorId} AND viewer.deleted = false AND viewer.status = 'active'
+              AND ((#{admin} = true AND LOWER(viewer.role) = 'admin')
+                OR (#{admin} = false AND LOWER(viewer.role) = 'teacher'
+                    AND a.teacher_id = viewer.id AND c.teacher_id = viewer.id))
+        )
+    </sql>
+
+    <sql id="staffSubmissionScope">
+        <include refid="staffAssignmentScope"/>
+        AND u.deleted = false AND s.submitted_at IS NOT NULL
+        AND s.status IN ('submitted', 'late', 'graded', 'returned')
+        AND (#{admin} = true OR EXISTS (
+            SELECT 1 FROM enrollments e
+            WHERE e.course_id = c.id AND e.student_id = s.student_id
+              AND e.status IN ('active', 'completed', 'failed')
+        ))
+    </sql>
+
+    <select id="canReadSubmissionList" resultType="boolean" useCache="false" flushCache="true">
+        SELECT COUNT(*) FROM assignments a JOIN courses c ON c.id = a.course_id
+        WHERE a.id = #{assignmentId} AND <include refid="staffAssignmentScope"/>
+    </select>
+
+    <sql id="staffSubmissionSource">
+        FROM submissions s
+        JOIN assignments a ON a.id = s.assignment_id
+        JOIN courses c ON c.id = a.course_id
+        JOIN users u ON u.id = s.student_id
+    </sql>
+
+    <sql id="submissionFileFields">
+        f.id, f.original_name AS originalName, f.file_size AS fileSize,
+               f.file_type AS fileType, f.mime_type AS mimeType, f.uploader_id AS uploaderId,
+               f.related_type AS relatedType, f.related_id AS relatedId,
+               f.download_count AS downloadCount, f.created_at AS createdAt
+    </sql>
+
+    <!-- 只展示当前稿件的上传记录，不返回服务器路径或内部存储名。 -->
+    <select id="selectSubmissionFiles" resultType="com.noncore.assessment.entity.FileRecord"
+            useCache="false" flushCache="true">
+        SELECT <include refid="submissionFileFields"/>
+        <include refid="staffSubmissionSource"/>
+        JOIN file_records f ON f.related_type = 'submission' AND f.related_id = s.id
+             AND f.uploader_id = s.student_id
+        WHERE s.id = #{submissionId}
+          AND (s.attachment_ids IS NULL OR LOCATE(CONCAT(',', f.id, ','), CONCAT(',', s.attachment_ids, ',')) > 0)
+          AND (
+             (#{student} = true AND u.id = #{actorId} AND u.deleted = false
+              AND LOWER(u.role) = 'student' AND u.status = 'active' AND a.deleted = false AND c.deleted = false)
+             OR (#{student} = false AND <include refid="staffSubmissionScope"/>)
+          )
+        UNION ALL
+        SELECT <include refid="submissionFileFields"/>
+        FROM file_records f
+        JOIN assignments a ON a.id = f.related_id AND a.deleted = false
+        JOIN courses c ON c.id = a.course_id AND c.deleted = false
+        JOIN users u ON u.id = f.uploader_id AND u.deleted = false
+        WHERE #{student} = true AND u.id = #{actorId} AND LOWER(u.role) = 'student' AND u.status = 'active'
+          AND f.related_type = 'submission' AND f.related_id = #{submissionId}
+          AND EXISTS (SELECT 1 FROM enrollments e WHERE e.course_id = c.id
+                      AND e.student_id = u.id AND e.status = 'active')
+          <!-- 预上传使用作业 ID。编号重合时优先保留正式提交的可见范围。 -->
+          AND NOT EXISTS (SELECT 1 FROM submissions existing WHERE existing.id = #{submissionId})
+        ORDER BY createdAt DESC, id DESC
+    </select>
+
+    <select id="selectStaffSubmission" resultMap="SubmissionResultMap" useCache="false" flushCache="true">
+        SELECT <include refid="Base_Column_List"/>, s.attachment_ids, a.title AS assignment_title,
+               COALESCE(u.nickname, u.username) AS student_name, c.title AS course_name, u.avatar AS avatar
+        <include refid="staffSubmissionSource"/>
+        WHERE s.id = #{submissionId} AND <include refid="staffSubmissionScope"/>
+    </select>
+
+    <select id="selectStaffSubmissions" resultMap="SubmissionResultMap" useCache="false" flushCache="true">
+        SELECT <include refid="Base_Column_List"/>,
+               COALESCE(u.nickname, u.username) AS student_name, u.avatar AS avatar
+        <include refid="staffSubmissionSource"/>
+        WHERE s.assignment_id = #{assignmentId} AND <include refid="staffSubmissionScope"/>
+        ORDER BY s.created_at DESC, s.id DESC
+    </select>
+
     <!-- 更新提交记录 -->
     <update id="updateSubmission" parameterType="com.noncore.assessment.entity.Submission">
         UPDATE submissions
@@ -72,6 +159,7 @@
             content = #{content},
             file_name = #{fileName},
             file_path = #{filePath},
+            attachment_ids = #{attachmentIds},
             submission_count = #{submissionCount},
             status = #{status},
             submitted_at = #{submittedAt},
@@ -88,7 +176,7 @@
     <!-- 根据作业ID和学生ID查询提交 -->
     <select id="selectByAssignmentAndStudent" resultMap="SubmissionResultMap">
         SELECT
-        <include refid="Base_Column_List"/>,
+        <include refid="Base_Column_List"/>, s.attachment_ids,
         a.title AS assignment_title,
         c.title AS course_name,
         u.avatar AS avatar
@@ -187,10 +275,9 @@
     </select>
 
     <sql id="releasedSubmissionGrade">
-        LEFT JOIN grades g ON g.submission_id=s.id AND g.assignment_id=s.assignment_id
-             AND g.student_id=s.student_id AND g.deleted=false AND g.status='published'
-             AND s.status='graded' AND (s.submitted_at IS NULL
-                 OR s.submitted_at &lt;= COALESCE(g.published_at,g.created_at))
+        LEFT JOIN grades g ON <include refid="com.noncore.assessment.mapper.GradeMapper.matchesSubmissionGrade"/>
+             AND g.status='published' AND s.status='graded'
+             AND s.submitted_at &lt;= COALESCE(g.published_at, g.created_at)
     </sql>
 
     <!-- 学生只能查看本人的提交，教师草稿、已退回和已重交的成绩均不参与展示。 -->
@@ -253,8 +340,26 @@
         WHERE assignment_id = #{assignmentId}
     </select>
 
-    <!-- 获取提交的成绩详情：只为当前学生匹配到的成绩计算排名。 -->
-    <select id="selectSubmissionGrade" resultType="java.util.Map">
+    <sql id="submissionMembers">
+        WITH course_members AS (
+            SELECT DISTINCT e.student_id
+            FROM submissions target
+            JOIN assignments task ON task.id = target.assignment_id AND task.deleted = false
+            JOIN courses course ON course.id = task.course_id AND course.deleted = false
+            JOIN enrollments e ON e.course_id = task.course_id
+            JOIN users member_user ON member_user.id = e.student_id AND member_user.deleted = false
+            WHERE target.id = #{submissionId} AND e.status IN ('active','completed','failed')
+        )
+    </sql>
+
+    <sql id="publishedPeers">
+        FROM grades p JOIN users peer_user ON peer_user.id = p.student_id AND peer_user.deleted = false
+        WHERE p.assignment_id = s.assignment_id AND p.deleted = false
+          AND p.status = 'published' AND p.score IS NOT NULL
+    </sql>
+
+    <select id="selectSubmissionGrade" resultType="java.util.Map" useCache="false" flushCache="true">
+        <include refid="submissionMembers"/>
         SELECT
             s.id AS submission_id,
             a.id AS assignment_id,
@@ -275,31 +380,22 @@
             g.feedback,
             g.updated_at AS graded_at,
             COALESCE(t.nickname, t.username) AS teacher_name,
-            agg.avg_score,
-            (
-                SELECT NULLIF(COUNT(CASE WHEN e.status IN ('active','completed') THEN e.student_id END), 0)
-                FROM enrollments e
-                WHERE e.course_id = a.course_id
-            ) AS total_students,
-            CASE WHEN gx.id IS NOT NULL THEN 1 + (
-                SELECT COUNT(*) FROM grades gy
-                WHERE gy.assignment_id = gx.assignment_id AND gy.score IS NOT NULL AND gy.score > gx.score
+            (SELECT AVG(p.score) <include refid="publishedPeers"/>
+               AND (#{admin} = true OR p.student_id IN (SELECT student_id FROM course_members))) AS avg_score,
+            (SELECT NULLIF(COUNT(*), 0) FROM course_members) AS total_students,
+            CASE WHEN g.status = 'published' AND g.score IS NOT NULL THEN 1 + (
+                SELECT COUNT(*) <include refid="publishedPeers"/>
+                  AND (#{admin} = true OR p.student_id IN (SELECT student_id FROM course_members))
+                  AND p.score &gt; g.score
             ) END AS student_rank,
             u.avatar AS avatar
         FROM submissions s
                  LEFT JOIN assignments a ON s.assignment_id = a.id
                  LEFT JOIN courses c ON a.course_id = c.id
-                 LEFT JOIN grades g ON g.submission_id = s.id
+                 LEFT JOIN grades g ON <include refid="com.noncore.assessment.mapper.GradeMapper.matchesSubmissionGrade"/>
                  LEFT JOIN users t ON a.teacher_id = t.id
                  LEFT JOIN users u ON s.student_id = u.id
-                 LEFT JOIN (
-                    SELECT assignment_id, AVG(score) AS avg_score
-                    FROM grades
-                    WHERE score IS NOT NULL AND status = 'published'
-                    GROUP BY assignment_id
-                 ) agg ON agg.assignment_id = a.id
-                 LEFT JOIN grades gx ON gx.assignment_id = a.id AND gx.student_id = s.student_id
-        WHERE s.id = #{submissionId}
+        WHERE s.id = #{submissionId} AND <include refid="staffSubmissionScope"/>
     </select>
 
     <!-- 更新提交状态 -->

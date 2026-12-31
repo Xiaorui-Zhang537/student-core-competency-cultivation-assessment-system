@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -101,6 +102,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
     @Override
     public CourseAnalyticsResponse getCourseAnalytics(Long teacherId, Long courseId, String timeRange) {
+        if (teacherId == null || teacherId <= 0) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         logger.info("获取课程分析数据，教师ID: {}, 课程ID: {}, 时间范围: {}", teacherId, courseId, timeRange);
         Course course = courseMapper.selectCourseById(courseId);
         boolean isAdmin = isAdminUser(teacherId);
@@ -108,31 +110,28 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
 
-        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
-        int totalAssignments = assignmentMapper.countAnalyticsCourseAssignments(courseId);
-        List<Map<String, Object>> timeSeriesData = generateTimeSeriesData(timeRange);
-
-        // 课程成绩统计（用于平均分与完成率计算）
-        Map<String, Object> gradeStats = gradeMapper.getCourseGradeStats(courseId);
-        BigDecimal avgScore = BigDecimal.ZERO;
-        long totalGrades = 0L;
-        if (gradeStats != null) {
-            Object avgObj = gradeStats.get("averageScore");
-            if (avgObj instanceof BigDecimal) {
-                avgScore = (BigDecimal) avgObj;
-            } else if (avgObj instanceof Number) {
-                avgScore = BigDecimal.valueOf(((Number) avgObj).doubleValue());
-            }
-            Object tg = gradeStats.get("totalGrades");
-            if (tg instanceof Number) {
-                totalGrades = ((Number) tg).longValue();
-            }
-        }
+        int days = switch (timeRange == null ? "" : timeRange.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "month", "last_30_days", "30d" -> 30;
+            case "last_90_days", "90d" -> 90;
+            default -> 7;
+        };
+        // 活跃人数按近 N 天滚动统计，趋势按含今天的 N 个服务端自然日统计。
+        LocalDateTime until = LocalDateTime.now();
+        LocalDate firstDay = until.toLocalDate().minusDays(days - 1L);
+        var rows = gradeMapper.selectCourseSnapshot(courseId, teacherId, isAdmin,
+                until.minusDays(days), firstDay.atStartOfDay(), until);
+        if (rows.isEmpty()) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        var coverage = rows.get(0);
+        int totalStudents = Math.toIntExact(((Number) coverage.get("rosterSize")).longValue());
+        int totalAssignments = Math.toIntExact(((Number) coverage.get("totalAssignments")).longValue());
+        long completedPairs = ((Number) coverage.get("completedPairs")).longValue();
+        BigDecimal avgScore = new BigDecimal(coverage.get("averageScore").toString());
+        List<Map<String, Object>> timeSeriesData = submissionSeries(rows, firstDay, days);
 
         BigDecimal completionRate = BigDecimal.ZERO;
         long denominator = (long) totalStudents * (long) totalAssignments;
         if (denominator > 0) {
-            completionRate = BigDecimal.valueOf(totalGrades)
+            completionRate = BigDecimal.valueOf(completedPairs)
                     .multiply(BigDecimal.valueOf(100))
                     .divide(BigDecimal.valueOf(denominator), 2, java.math.RoundingMode.HALF_UP);
         }
@@ -140,7 +139,7 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         return CourseAnalyticsResponse.builder()
                 .course(course)
                 .totalStudents(totalStudents)
-                .activeStudents((int) Math.round(totalStudents * 0.85)) // 可后续用真实活跃度替换
+                .activeStudents(Math.toIntExact(((Number) coverage.get("activeStudents")).longValue()))
                 .totalAssignments(totalAssignments)
                 .completionRate(completionRate)
                 .averageScore(avgScore)
@@ -150,37 +149,51 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
 
     @Override
     public AssignmentAnalyticsResponse getAssignmentAnalytics(Long teacherId, Long assignmentId) {
-        logger.info("获取作业分析数据，教师ID: {}, 作业ID: {}", teacherId, assignmentId);
+        if (teacherId == null || teacherId <= 0) {
+            throw new BusinessException(ErrorCode.ASSIGNMENT_ACCESS_DENIED);
+        }
         Assignment assignment = assignmentMapper.selectAssignmentById(assignmentId);
         if (assignment == null) {
             throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
         }
-        Course course = courseMapper.selectCourseById(assignment.getCourseId());
-        boolean isAdmin = isAdminUser(teacherId);
-        if (course == null || (!isAdmin && !teacherId.equals(course.getTeacherId()))) {
+        // 课程归属、作业归属和账号状态由同一条统计语句核验。
+        var rows = gradeMapper.selectAssignmentSnapshot(assignmentId, assignment.getCourseId(),
+                teacherId, isAdminUser(teacherId));
+        if (rows.isEmpty()) {
             throw new BusinessException(ErrorCode.ASSIGNMENT_ACCESS_DENIED);
         }
-        
-        List<Map<String, Object>> gradeDistribution = gradeMapper.getGradeDistribution(assignmentId);
-        BigDecimal averageScore = gradeMapper.calculateAssignmentAverageScore(assignmentId);
-        
-        AssignmentAnalyticsResponse.SubmissionStats submissionStats = AssignmentAnalyticsResponse.SubmissionStats.builder()
-            .totalSubmissions(35) // Simplified
-            .pendingGrading(8) // Simplified
-            .graded(27) // Simplified
-            .submissionRate(new BigDecimal("87.5")) // Simplified
-            .build();
+        var totals = rows.get(0);
+        int enrolled = Math.toIntExact(((Number) totals.get("rosterSize")).longValue());
+        int submitted = Math.toIntExact(((Number) totals.get("submitted")).longValue());
+        int graded = Math.toIntExact(((Number) totals.get("graded")).longValue());
+        BigDecimal rate = enrolled == 0 ? BigDecimal.ZERO : BigDecimal.valueOf(submitted * 100L)
+                .divide(BigDecimal.valueOf(enrolled), 2, RoundingMode.HALF_UP);
+        var stats = AssignmentAnalyticsResponse.SubmissionStats.builder()
+                .totalSubmissions(submitted)
+                .pendingGrading(submitted - graded)
+                .graded(graded)
+                .submissionRate(rate)
+                .build();
 
+        List<Map<String, Object>> distribution = new ArrayList<>();
+        for (var row : rows) {
+            if (row.get("gradeLevel") != null) {
+                distribution.add(Map.of("grade_level", row.get("gradeLevel"),
+                        "count", row.get("gradeCount"), "percentage", row.get("percentage")));
+            }
+        }
+        assignment.setSubmissionCount(submitted);
         return AssignmentAnalyticsResponse.builder()
-            .assignment(assignment)
-            .submissionStats(submissionStats)
-            .gradeDistribution(gradeDistribution)
-            .averageScore(averageScore != null ? averageScore : BigDecimal.ZERO)
-            .build();
+                .assignment(assignment)
+                .submissionStats(stats)
+                .gradeDistribution(distribution)
+                .averageScore(new BigDecimal(totals.get("averageScore").toString()))
+                .build();
     }
 
     @Override
     public ClassPerformanceResponse getClassPerformance(Long teacherId, Long courseId, String timeRange) {
+        if (teacherId == null || teacherId <= 0) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         logger.info("获取班级表现数据，教师ID: {}, 课程ID: {}, 时间范围: {}", teacherId, courseId, timeRange);
         Course course = courseMapper.selectCourseById(courseId);
         boolean isAdmin = isAdminUser(teacherId);
@@ -188,10 +201,34 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
             throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
         }
         
-        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
-        Map<String, Object> gradeStats = gradeMapper.getCourseGradeStats(courseId);
-        List<Map<String, Object>> gradeDistribution = gradeMapper.getCourseGradeDistribution(courseId);
-        Map<String, Object> activityStats = generateActivityStats(courseId, timeRange);
+        int days = switch (timeRange == null ? "" : timeRange.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "week", "last_7_days", "7d" -> 7;
+            case "last_90_days", "90d" -> 90;
+            default -> 30;
+        };
+        // 观看按滚动窗口，交稿按含今天的自然日。起止时刻来自同一次取时。
+        LocalDateTime until = LocalDateTime.now();
+        LocalDateTime watchSince = until.minusDays(days);
+        LocalDateTime eventSince = until.toLocalDate().minusDays(days - 1L).atStartOfDay();
+        var snapshot = gradeMapper.selectClassGradeSnapshot(courseId, teacherId, isAdmin,
+                watchSince, eventSince, until);
+        if (snapshot == null) throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED);
+        int totalStudents = Math.toIntExact(((Number) snapshot.get("rosterSize")).longValue());
+        Map<String, Object> gradeStats = new LinkedHashMap<>();
+        for (String key : List.of("totalGrades", "averageScore", "highestScore", "lowestScore",
+                "totalStudents", "totalAssignments")) {
+            gradeStats.put(key, snapshot.get(key));
+        }
+        long total = ((Number) snapshot.get("totalGrades")).longValue();
+        List<Map<String, Object>> gradeDistribution = new ArrayList<>();
+        for (String level : List.of("A", "B", "C", "D", "F")) {
+            long count = ((Number) snapshot.get("count" + level)).longValue();
+            if (count == 0) continue;
+            BigDecimal percentage = BigDecimal.valueOf(count).movePointRight(2)
+                    .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP);
+            gradeDistribution.add(Map.of("gradeLevel", level, "count", count, "percentage", percentage));
+        }
+        Map<String, Object> activityStats = classActivityStats(snapshot, watchSince, eventSince, until);
         
         return ClassPerformanceResponse.builder()
             .course(course)
@@ -618,23 +655,45 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
         }
     }
 
-    private List<Map<String, Object>> generateTimeSeriesData(String timeRange) {
-        List<Map<String, Object>> data = new ArrayList<>();
-        for (int i = 0; i < 7; i++) {
-            Map<String, Object> point = new HashMap<>();
-            point.put("date", "2024-12-" + (22 + i));
-            point.put("value", 80 + i * 2);
-            data.add(point);
+    private static List<Map<String, Object>> submissionSeries(
+            List<Map<String, Object>> rows, LocalDate firstDay, int days) {
+        Map<String, Map<String, Object>> byDate = new HashMap<>();
+        for (var row : rows) {
+            Object date = row.get("eventDate");
+            if (date != null) byDate.put(date.toString(), row);
         }
-        return data;
+        // 事件记录允许失败，零仅表示未查到对应事件。
+        List<Map<String, Object>> points = new ArrayList<>(days);
+        for (int i = 0; i < days; i++) {
+            String date = firstDay.plusDays(i).toString();
+            var row = byDate.get(date);
+            long first = row == null ? 0 : ((Number) row.get("firstSubmissions")).longValue();
+            long repeat = row == null ? 0 : ((Number) row.get("resubmissions")).longValue();
+            points.add(Map.of("date", date, "value", first + repeat, "metric", "recordedSubmissionEvents",
+                    "firstSubmissions", first, "resubmissions", repeat));
+        }
+        return points;
     }
 
-    private Map<String, Object> generateActivityStats(Long courseId, String timeRange) {
-        Map<String, Object> stats = new HashMap<>();
-        stats.put("loginCount", 156);
-        stats.put("lessonsViewed", 89);
-        stats.put("assignmentsSubmitted", 45);
-        stats.put("averageSessionTime", 25); // minutes
+    private static Map<String, Object> classActivityStats(Map<String, Object> snapshot,
+                                                          LocalDateTime watchSince,
+                                                          LocalDateTime eventSince,
+                                                          LocalDateTime until) {
+        long first = ((Number) snapshot.get("firstSubmissions")).longValue();
+        long repeat = ((Number) snapshot.get("resubmissions")).longValue();
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("lessonsViewed", snapshot.get("lessonsViewed"));
+        stats.put("watchSince", watchSince.toString());
+        stats.put("assignmentsSubmitted", first + repeat);
+        stats.put("firstSubmissions", first);
+        stats.put("resubmissions", repeat);
+        stats.put("submissionSource", "recordedSubmissionEvents");
+        stats.put("submissionSince", eventSince.toLocalDate().toString());
+        stats.put("until", until.toString());
+        // 登录和会话缺少课程级记录。显式列出不可用项，兼容省略 null 的序列化设置。
+        stats.put("loginCount", null);
+        stats.put("averageSessionTime", null);
+        stats.put("unavailableMetrics", List.of("loginCount", "averageSessionTime"));
         return stats;
     }
 

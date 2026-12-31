@@ -135,6 +135,7 @@ create table if not exists student_assessment_system.ability_reports
     course_id           bigint                                                                           null comment '课程ID',
     assignment_id       bigint                                                                           null comment '作业ID',
     submission_id       bigint                                                                           null comment '提交ID',
+    source_submission_count int                                                                         null comment '归档时核验的提交次数，历史未知为 NULL',
     ai_history_id       bigint                                                                           null comment 'AI批改历史ID'
 )
     comment '能力报告表' charset = utf8mb4;
@@ -626,6 +627,7 @@ create table if not exists student_assessment_system.grades
     updated_at     timestamp                               default CURRENT_TIMESTAMP null on update CURRENT_TIMESTAMP comment '更新时间',
     submission_id  bigint                                                            null comment '提交ID',
     grader_id      bigint                                                            null comment '评分人ID',
+    reviewed_submission_count int                                                    null comment '复核时的提交次数，历史未核验为 NULL',
     resubmit_until timestamp                                                         null
 )
     comment '成绩表' charset = utf8mb4;
@@ -1181,6 +1183,7 @@ create table if not exists student_assessment_system.submissions
     student_id       bigint                                                                                 not null comment '学生ID',
     content          text                                                                                   null comment '作业内容',
     file_path        varchar(500)                                                                           null comment '文件路径',
+    attachment_ids   text null comment '本次提交附件ID，逗号分隔，NULL为历史记录',
     file_name        varchar(200)                                                                           null comment '文件名',
     file_size        int                                                                                    null comment '文件大小（字节）',
     submission_count int                                                          default 1                 null comment '提交次数',

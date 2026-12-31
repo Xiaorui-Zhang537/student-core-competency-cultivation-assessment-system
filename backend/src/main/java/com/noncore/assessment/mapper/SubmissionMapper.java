@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Submission;
+import com.noncore.assessment.entity.FileRecord;
 import com.noncore.assessment.mapper.projection.AssignmentSubmissionCounts;
 import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
 import org.apache.ibatis.annotations.Mapper;
@@ -35,8 +36,17 @@ public interface SubmissionMapper {
      */
     Submission selectSubmissionById(Long id);
 
+    Submission selectStaffSubmission(@Param("submissionId") Long submissionId,
+                                     @Param("actorId") Long actorId, @Param("admin") boolean admin);
+
+    List<Submission> selectStaffSubmissions(@Param("assignmentId") Long assignmentId,
+                                            @Param("actorId") Long actorId, @Param("admin") boolean admin);
+
+    boolean canReadSubmissionList(@Param("assignmentId") Long assignmentId,
+                                  @Param("actorId") Long actorId, @Param("admin") boolean admin);
+
     @Select("""
-            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path
+            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path, attachment_ids
             FROM submissions WHERE id = #{id} FOR UPDATE
             """)
     @ResultMap("SubmissionResultMap")
@@ -44,7 +54,7 @@ public interface SubmissionMapper {
 
     // 唯一键冲突后读取并发写入的记录，不复用事务快照。
     @Select("""
-            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path, created_at
+            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path, attachment_ids, created_at
             FROM submissions
             WHERE assignment_id = #{assignmentId} AND student_id = #{studentId}
             FOR UPDATE
@@ -143,7 +153,8 @@ public interface SubmissionMapper {
     /**
      * 获取提交的成绩详情
      */
-    Map<String, Object> selectSubmissionGrade(@Param("submissionId") Long submissionId);
+    Map<String, Object> selectSubmissionGrade(@Param("submissionId") Long submissionId,
+                                              @Param("actorId") Long actorId, @Param("admin") boolean admin);
 
     /**
      * 更新提交状态
@@ -177,4 +188,9 @@ public interface SubmissionMapper {
     java.util.List<java.util.Map<String, Object>> selectDailySubmissionCount(@Param("studentId") Long studentId,
                                                                             @Param("start") java.time.LocalDateTime start,
                                                                             @Param("end") java.time.LocalDateTime end);
+
+    List<FileRecord> selectSubmissionFiles(@Param("submissionId") Long submissionId,
+                                           @Param("actorId") Long actorId,
+                                           @Param("student") boolean student,
+                                           @Param("admin") boolean admin);
 } 

@@ -56,6 +56,47 @@
         </if>
     </select>
 
+    <!-- 完成率只计有效名单与未删除作业的组合。原历史均分不按名单或作业删除状态过滤。 -->
+    <select id="selectCourseSnapshot" resultType="map" useCache="false" flushCache="true">
+        WITH roster AS (
+            SELECT DISTINCT e.student_id
+            FROM enrollments e JOIN users u ON u.id = e.student_id
+            WHERE e.course_id = #{courseId} AND e.status IN ('active', 'completed') AND u.deleted = false
+        ), graded AS (
+            SELECT DISTINCT g.assignment_id, g.student_id
+            FROM grades g JOIN assignments a ON a.id = g.assignment_id
+            WHERE a.course_id = #{courseId} AND a.deleted = false
+              AND g.status = 'published' AND g.deleted = false AND g.score IS NOT NULL
+        ), daily AS (
+            SELECT CAST(b.occurred_at AS DATE) AS eventDate,
+                   COUNT(CASE WHEN b.event_type = 'assignment_submit' THEN 1 END) AS firstSubmissions,
+                   COUNT(CASE WHEN b.event_type = 'assignment_resubmit' THEN 1 END) AS resubmissions
+            FROM behavior_events b JOIN roster r ON r.student_id = b.student_id
+            JOIN assignments a ON a.id = b.related_id AND a.course_id = b.course_id
+            WHERE b.course_id = #{courseId} AND b.related_type = 'assignment'
+              AND b.event_type IN ('assignment_submit', 'assignment_resubmit')
+              AND b.occurred_at >= #{eventSince} AND b.occurred_at &lt;= #{until}
+              AND a.deleted = false AND (#{admin} = true OR a.teacher_id = #{actorId})
+            GROUP BY CAST(b.occurred_at AS DATE)
+        )
+        SELECT (SELECT COUNT(*) FROM roster) AS rosterSize,
+               (SELECT COUNT(*) FROM graded WHERE student_id IN (SELECT student_id FROM roster)) AS completedPairs,
+               (SELECT COUNT(*) FROM assignments a
+                WHERE a.course_id = #{courseId} AND a.deleted = false) AS totalAssignments,
+               (SELECT COALESCE(AVG(g.score), 0) FROM grades g JOIN assignments a ON a.id = g.assignment_id
+                WHERE a.course_id = #{courseId} AND g.status = 'published' AND g.deleted = false) AS averageScore,
+               (SELECT COUNT(DISTINCT lp.student_id)
+                FROM lesson_progress lp JOIN roster r ON r.student_id = lp.student_id
+                JOIN lessons l ON l.id = lp.lesson_id AND l.course_id = lp.course_id
+                WHERE lp.course_id = #{courseId} AND l.deleted = false
+                  AND lp.watch_time > 0 AND (lp.status IS NULL OR lp.status != 'deleted')
+                  AND lp.last_studied_at >= #{watchSince} AND lp.last_studied_at &lt;= #{until}) AS activeStudents,
+               d.eventDate, d.firstSubmissions, d.resubmissions
+        FROM courses c LEFT JOIN daily d ON 1 = 1
+        WHERE c.id = #{courseId} AND c.deleted = false AND #{actorId} > 0
+          AND (#{admin} = true OR c.teacher_id = #{actorId})
+    </select>
+
     <select id="countTeacherCourse" resultType="int">
         SELECT COUNT(*) FROM courses WHERE id=#{courseId} AND teacher_id=#{teacherId}
     </select>
@@ -174,7 +215,52 @@
         WHERE id = #{id}
     </update>
 
-    <!-- 根据学生和作业查询成绩 -->
+    <!-- 已复核稿件必须匹配版本，打回记录只在仍处于打回状态时显示。 -->
+    <sql id="matchesSubmissionGrade">
+        g.submission_id = s.id AND g.student_id = s.student_id AND g.assignment_id = s.assignment_id
+        AND g.deleted = false AND s.submitted_at IS NOT NULL
+        AND (
+            (g.status IN ('draft', 'published') AND s.status IN ('submitted', 'late', 'graded', 'returned')
+             AND g.reviewed_submission_count &gt; 0 AND g.reviewed_submission_count = s.submission_count)
+            OR (g.status = 'returned' AND s.status = 'returned'
+                AND (g.reviewed_submission_count IS NULL OR g.reviewed_submission_count = s.submission_count))
+        )
+    </sql>
+
+    <!-- 仅限当前作业入口。历史成绩查询、重交资格判断仍用原方法。 -->
+    <select id="selectCurrentAssignmentGrade" resultMap="GradeResultMap" useCache="false" flushCache="true">
+        SELECT <include refid="Base_Column_List"/> FROM grades g
+        WHERE g.student_id = #{studentId} AND g.assignment_id = #{assignmentId} AND g.deleted = false
+          AND g.status IN ('draft', 'published', 'returned')
+          AND (
+              (g.submission_id IS NULL AND g.reviewed_submission_count = 0 AND NOT EXISTS (
+                  SELECT 1 FROM submissions s
+                  WHERE s.student_id = g.student_id AND s.assignment_id = g.assignment_id
+              ))
+              OR EXISTS (
+                  SELECT 1 FROM submissions s
+                  WHERE s.id = g.submission_id AND <include refid="matchesSubmissionGrade"/>
+                    AND (g.status != 'published' OR (s.status = 'graded'
+                         AND s.submitted_at &lt;= COALESCE(g.published_at, g.created_at)))
+              )
+          )
+        ORDER BY COALESCE(g.updated_at, g.created_at) DESC, g.created_at DESC, g.id DESC LIMIT 1
+    </select>
+
+    <!-- ZIP 中的正文已经读出，须同时匹配读取时的版本与库中版本。 -->
+    <select id="selectSubmissionExportGrade" resultMap="GradeResultMap">
+        SELECT <include refid="Base_Column_List"/>
+        FROM grades g
+        WHERE g.student_id = #{studentId} AND g.assignment_id = #{assignmentId}
+          AND g.submission_id = #{submissionId} AND g.status IN ('draft', 'published')
+          AND EXISTS (
+              SELECT 1 FROM submissions s
+              WHERE s.id = #{submissionId} AND s.submission_count = #{submissionCount}
+                AND <include refid="matchesSubmissionGrade"/>
+          )
+        ORDER BY COALESCE(g.updated_at, g.created_at) DESC, g.created_at DESC, g.id DESC LIMIT 1
+    </select>
+
     <select id="selectByStudentAndAssignment" resultMap="GradeResultMap">
         SELECT <include refid="Base_Column_List"/>
         FROM grades
@@ -214,32 +300,44 @@
         LIMIT #{size} OFFSET #{offset}
     </select>
 
-    <!-- 仅供 GradeListItem 分页：保留返回字段，不读取长反馈和量表。
-         可选课程过滤及原有排序由 PageHelper 分页前使用。 -->
-    <select id="selectByStudentIdFiltered" resultMap="GradeResultMap">
-        SELECT
-            g.id,
-            g.student_id,
-            g.assignment_id,
-            g.submission_id,
-            g.score,
-            g.max_score,
-            g.percentage,
-            g.grade_level,
-            g.status,
-            g.updated_at,
-            g.published_at
+    <resultMap id="GradePageMap" type="com.noncore.assessment.dto.response.GradeListItem" autoMapping="false">
+        <id column="id" property="id"/>
+        <result column="student_id" property="studentId"/>
+        <result column="assignment_id" property="assignmentId"/>
+        <result column="submission_id" property="submissionId"/>
+        <result column="course_id" property="courseId"/>
+        <result column="assignment_title" property="assignmentTitle"/>
+        <result column="course_title" property="courseTitle"/>
+        <result column="teacher_name" property="teacherName"/>
+        <result column="score" property="score"/>
+        <result column="max_score" property="maxScore"/>
+        <result column="percentage" property="percentage"/>
+        <result column="grade_level" property="gradeLevel"/>
+        <result column="status" property="status"/>
+        <result column="graded_at" property="gradedAt"/>
+    </resultMap>
+
+    <!-- 只按主键关联显示字段，保留缺失资料的历史行。课程过滤与显示时的软删除规则分开。 -->
+    <select id="selectByStudentIdFiltered" resultMap="GradePageMap">
+        SELECT g.id, g.student_id, g.assignment_id, g.submission_id,
+               g.score, g.max_score, g.percentage, g.grade_level, g.status,
+               COALESCE(g.published_at, g.updated_at) AS graded_at,
+               a.course_id, a.title AS assignment_title, c.title AS course_title,
+               COALESCE(u.nickname, u.username) AS teacher_name
         FROM grades g
+        LEFT JOIN assignments a ON a.id = g.assignment_id AND a.deleted = false
+        LEFT JOIN courses c ON c.id = a.course_id
+        LEFT JOIN users u ON u.id = a.teacher_id AND u.deleted = false
         WHERE g.student_id = #{studentId}
           AND g.deleted = false
         <include refid="gradeScope"/>
         <if test="courseId != null">
           AND EXISTS (
-            SELECT 1 FROM assignments a
-            WHERE a.id = g.assignment_id AND a.course_id = #{courseId}
+            SELECT 1 FROM assignments scope_assignment
+            WHERE scope_assignment.id = g.assignment_id AND scope_assignment.course_id = #{courseId}
           )
         </if>
-        ORDER BY g.created_at DESC
+        ORDER BY g.created_at DESC, g.id DESC
     </select>
 
     <!-- 分页查询作业成绩 -->
@@ -335,6 +433,53 @@
         GROUP BY g.student_id
     </select>
 
+    <!-- 先确定最新稿再检查状态，避免退回或草稿让旧稿重新计入。 -->
+    <select id="selectAssignmentSnapshot" resultType="map" useCache="false" flushCache="true">
+        WITH roster AS (
+            SELECT DISTINCT e.student_id
+            FROM enrollments e JOIN users u ON u.id = e.student_id AND u.deleted = false
+            WHERE e.course_id = #{courseId} AND e.status IN ('active','completed','failed')
+        ), latest AS (
+            SELECT s.id, s.student_id, s.submission_count, s.submitted_at, s.status,
+                   ROW_NUMBER() OVER (PARTITION BY s.student_id ORDER BY s.created_at DESC, s.id DESC) AS seq
+            FROM submissions s WHERE s.assignment_id = #{assignmentId}
+        ), progress AS (
+            SELECT COUNT(DISTINCT r.student_id) AS rosterSize, COUNT(DISTINCT s.student_id) AS submitted,
+                   COUNT(DISTINCT g.student_id) AS graded
+            FROM roster r
+            LEFT JOIN latest s ON s.student_id = r.student_id AND s.seq = 1
+                AND s.submitted_at IS NOT NULL AND s.status IN ('submitted','late','graded')
+            LEFT JOIN grades g ON g.assignment_id = #{assignmentId} AND g.student_id = r.student_id
+                AND g.submission_id = s.id AND g.reviewed_submission_count = s.submission_count
+                AND g.reviewed_submission_count > 0 AND g.deleted = false
+                AND g.status = 'published' AND g.score IS NOT NULL
+        ), published AS (
+            SELECT COALESCE(g.percentage, 100.0 * g.score / NULLIF(g.max_score, 0)) AS pct,
+                   AVG(g.score) OVER () AS meanScore
+            FROM grades g JOIN users u ON u.id = g.student_id AND u.deleted = false
+            WHERE g.assignment_id = #{assignmentId} AND g.deleted = false
+              AND g.status = 'published' AND g.score IS NOT NULL
+              AND (#{admin} = true OR g.student_id IN (SELECT student_id FROM roster))
+        ), buckets AS (
+            SELECT CASE WHEN pct >= 90 THEN 'A' WHEN pct >= 80 THEN 'B'
+                        WHEN pct >= 70 THEN 'C' WHEN pct >= 60 THEN 'D'
+                        WHEN pct IS NULL THEN 'unknown' ELSE 'F' END AS gradeLevel,
+                   COUNT(*) AS gradeCount, MAX(meanScore) AS averageScore,
+                   ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 2) AS percentage
+            FROM published GROUP BY gradeLevel
+        )
+        SELECT p.rosterSize, p.submitted, p.graded, COALESCE(b.averageScore, 0) AS averageScore,
+               b.gradeLevel, b.gradeCount, b.percentage
+        FROM assignments a JOIN courses c ON c.id = a.course_id AND c.deleted = false
+        JOIN users viewer ON viewer.id = #{actorId} AND viewer.deleted = false AND viewer.status = 'active'
+        CROSS JOIN progress p LEFT JOIN buckets b ON 1 = 1
+        WHERE a.id = #{assignmentId} AND a.course_id = #{courseId} AND a.deleted = false AND viewer.id > 0
+          AND ((#{admin} = true AND LOWER(viewer.role) = 'admin')
+            OR (#{admin} = false AND LOWER(viewer.role) = 'teacher'
+                AND c.teacher_id = viewer.id AND a.teacher_id = viewer.id))
+        ORDER BY b.gradeLevel
+    </select>
+
     <!-- 计算作业平均分 -->
     <select id="calculateAssignmentAverageScore" resultType="java.math.BigDecimal">
         SELECT COALESCE(AVG(score), 0) as average_score
@@ -378,6 +523,51 @@
         WHERE a.course_id = #{courseId}
           AND g.status = 'published'
           AND g.deleted = false
+    </select>
+
+    <!-- 名单沿用 countAnalyticsCourseStudents 的口径。成绩按原始百分比分档，空百分比仍归 F。 -->
+    <select id="selectClassGradeSnapshot" resultType="map" useCache="false" flushCache="true">
+        WITH roster AS (
+            SELECT DISTINCT e.student_id
+            FROM enrollments e JOIN users u ON u.id = e.student_id AND u.deleted = false
+            WHERE e.course_id = #{courseId} AND e.status IN ('active', 'completed')
+        ), submissions_in_window AS (
+            SELECT COUNT(CASE WHEN b.event_type = 'assignment_submit' THEN 1 END) AS firstSubmissions,
+                   COUNT(CASE WHEN b.event_type = 'assignment_resubmit' THEN 1 END) AS resubmissions
+            FROM behavior_events b JOIN roster r ON r.student_id = b.student_id
+            JOIN assignments a ON a.id = b.related_id AND a.course_id = b.course_id
+            WHERE b.course_id = #{courseId} AND b.related_type = 'assignment'
+              AND b.event_type IN ('assignment_submit', 'assignment_resubmit')
+              AND b.occurred_at >= #{eventSince} AND b.occurred_at &lt;= #{until}
+              AND a.deleted = false AND (#{admin} = true OR a.teacher_id = #{actorId})
+        )
+        SELECT totals.*, (SELECT COUNT(*) FROM roster) AS rosterSize,
+               (SELECT COUNT(DISTINCT lp.lesson_id)
+                FROM lesson_progress lp JOIN roster r ON r.student_id = lp.student_id
+                JOIN lessons l ON l.id = lp.lesson_id AND l.course_id = lp.course_id
+                WHERE lp.course_id = #{courseId} AND l.deleted = false
+                  AND lp.watch_time > 0 AND (lp.status IS NULL OR lp.status != 'deleted')
+                  AND lp.last_studied_at >= #{watchSince} AND lp.last_studied_at &lt;= #{until}) AS lessonsViewed,
+               activity.firstSubmissions, activity.resubmissions
+        FROM courses c
+        JOIN users viewer ON viewer.id = #{actorId} AND viewer.deleted = false AND viewer.status = 'active'
+        CROSS JOIN submissions_in_window activity
+        CROSS JOIN (
+            SELECT COUNT(*) AS totalGrades, COALESCE(AVG(g.score), 0) AS averageScore,
+                   COALESCE(MAX(g.score), 0) AS highestScore, COALESCE(MIN(g.score), 0) AS lowestScore,
+                   COUNT(DISTINCT g.student_id) AS totalStudents,
+                   COUNT(DISTINCT g.assignment_id) AS totalAssignments,
+                   COUNT(CASE WHEN g.percentage >= 90 THEN 1 END) AS countA,
+                   COUNT(CASE WHEN g.percentage >= 80 AND g.percentage &lt; 90 THEN 1 END) AS countB,
+                   COUNT(CASE WHEN g.percentage >= 70 AND g.percentage &lt; 80 THEN 1 END) AS countC,
+                   COUNT(CASE WHEN g.percentage >= 60 AND g.percentage &lt; 70 THEN 1 END) AS countD,
+                   COUNT(CASE WHEN g.percentage &lt; 60 OR g.percentage IS NULL THEN 1 END) AS countF
+            FROM grades g JOIN assignments a ON a.id = g.assignment_id
+            WHERE a.course_id = #{courseId} AND g.status = 'published' AND g.deleted = false
+        ) totals
+        WHERE c.id = #{courseId} AND c.deleted = false AND viewer.id > 0
+          AND ((#{admin} = true AND LOWER(viewer.role) = 'admin')
+            OR (#{admin} = false AND LOWER(viewer.role) = 'teacher' AND c.teacher_id = viewer.id))
     </select>
 
     <!-- 获取课程成绩分布 -->

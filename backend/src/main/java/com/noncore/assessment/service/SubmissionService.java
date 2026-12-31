@@ -1,11 +1,13 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.entity.Submission;
+import com.noncore.assessment.entity.FileRecord;
 import com.noncore.assessment.util.PageResult;
 import com.noncore.assessment.dto.request.SubmissionRequest;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Map;
+import java.util.List;
 
 /**
  * 作业提交服务接口
@@ -16,7 +18,6 @@ import java.util.Map;
  * @since 2024-12-28
  */
 public interface SubmissionService {
-    void requireAssignmentTeacher(Long assignmentId, Long teacherId);
     Map<String, Object> getOwnSubmissionGrade(Long submissionId, Long studentId);
 
 
@@ -52,7 +53,7 @@ public interface SubmissionService {
      * @param submissionId 提交ID
      * @return 提交详情
      */
-    Submission getSubmissionById(Long submissionId);
+    Submission getSubmissionById(Long submissionId, Long actorId, boolean admin);
 
     /**
      * 获取学生的某个作业提交
@@ -74,14 +75,14 @@ public interface SubmissionService {
     PageResult<Submission> getStudentSubmissions(Long studentId, Integer page, Integer size);
 
     /**
-     * 获取作业的所有提交
+     * 获取当前教师或管理员可见的正式提交
      *
      * @param assignmentId 作业ID
      * @param page 页码
      * @param size 每页大小
      * @return 分页结果
      */
-    PageResult<Submission> getAssignmentSubmissions(Long assignmentId, Integer page, Integer size);
+    PageResult<Submission> getAssignmentSubmissions(Long assignmentId, Integer page, Integer size, Long actorId, boolean admin);
 
     /**
      * 获取学生的成绩列表
@@ -99,7 +100,7 @@ public interface SubmissionService {
      * @param submissionId 提交ID
      * @return 成绩详情
      */
-    Map<String, Object> getSubmissionGrade(Long submissionId);
+    Map<String, Object> getSubmissionGrade(Long submissionId, Long actorId);
 
     /**
      * 更新提交状态
@@ -133,11 +134,18 @@ public interface SubmissionService {
      */
     Map<String, Object> getSubmissionStatistics(Long assignmentId);
 
+    @FunctionalInterface
+    interface PreparedZip {
+        byte[] compress();
+    }
+
     /**
      * 导出提交为ZIP（包含提交文本、附件与评分摘要）
      *
      * @param submissionId 提交ID
-     * @return ZIP字节数组
+     * @return 已完成数据库读取的压缩任务，调用方在事务结束后同步执行
      */
-    byte[] exportSubmissionZip(Long submissionId);
+    PreparedZip prepareSubmissionZip(Long submissionId, Long actorId, boolean admin);
+
+    List<FileRecord> getSubmissionFiles(Long submissionId, Long actorId, boolean student, boolean admin);
 } 

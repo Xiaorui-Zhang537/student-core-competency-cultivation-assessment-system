@@ -50,7 +50,7 @@ export const abilityApi = {
     return api.get('/ability/teacher/report/latest', { params });
   },
   // Teacher create report from AI
-  createReportFromAi: (payload: { studentId: string|number; normalizedJson: string; title?: string; courseId?: string|number; assignmentId?: string|number; submissionId?: string|number; aiHistoryId?: string|number }): Promise<any> => {
+  createReportFromAi: (payload: { studentId: string|number; normalizedJson: string; title?: string; courseId?: string|number; assignmentId?: string|number; submissionId?: string|number; submissionCount?: number; aiHistoryId?: string|number }): Promise<any> => {
     // 使用 JSON body 避免URL过长与CORS代理异常
     return api.post('/ability/teacher/report/from-ai', payload)
   },

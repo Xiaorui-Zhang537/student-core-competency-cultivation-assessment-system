@@ -77,6 +77,7 @@ public enum ErrorCode {
     
     // 成绩相关 (1500-1599)
     GRADE_NOT_FOUND(1500, "成绩记录不存在"),
+    GRADE_REVIEW_CHANGED(1501, "无法确认当前评分对象或提交版本，请刷新后重新复核"),
     
     // 章节相关 (1600-1699)
     LESSON_NOT_FOUND(1600, "章节不存在"),

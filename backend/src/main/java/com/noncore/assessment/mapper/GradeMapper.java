@@ -1,5 +1,6 @@
 package com.noncore.assessment.mapper;
 
+import com.noncore.assessment.dto.response.GradeListItem;
 import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.mapper.projection.CourseStudentAverage;
 import com.noncore.assessment.mapper.projection.ReportGradeTotals;
@@ -21,8 +22,24 @@ import java.util.Map;
  */
 @Mapper
 public interface GradeMapper {
+    Grade selectCurrentAssignmentGrade(@Param("studentId") Long studentId,
+                                       @Param("assignmentId") Long assignmentId);
+
+    Grade selectSubmissionExportGrade(@Param("studentId") Long studentId,
+                                      @Param("assignmentId") Long assignmentId,
+                                      @Param("submissionId") Long submissionId,
+                                      @Param("submissionCount") Integer submissionCount);
+
     int countGradeContext(@Param("assignmentId") Long assignmentId, @Param("teacherId") Long teacherId,
                           @Param("studentId") Long studentId, @Param("submissionId") Long submissionId);
+
+    /** 概览与每日记录共用一个读快照。无事件的课程也返回一行，失权返回空列表。 */
+    List<Map<String, Object>> selectCourseSnapshot(@Param("courseId") Long courseId,
+                                                   @Param("actorId") Long actorId,
+                                                   @Param("admin") boolean admin,
+                                                   @Param("watchSince") LocalDateTime watchSince,
+                                                   @Param("eventSince") LocalDateTime eventSince,
+                                                   @Param("until") LocalDateTime until);
 
     int countTeacherCourse(@Param("teacherId") Long teacherId, @Param("courseId") Long courseId);
 
@@ -104,7 +121,7 @@ public interface GradeMapper {
     /**
      * 根据学生ID查询成绩，支持可选课程过滤
      */
-    List<Grade> selectByStudentIdFiltered(@Param("studentId") Long studentId,
+    List<GradeListItem> selectByStudentIdFiltered(@Param("studentId") Long studentId,
                                           @Param("teacherId") Long teacherId, @Param("publishedOnly") boolean publishedOnly,
                                           @Param("courseId") Long courseId);
 
@@ -143,6 +160,12 @@ public interface GradeMapper {
     List<CourseStudentAverage> calculateCourseAverageScores(@Param("courseId") Long courseId,
                                                             @Param("studentIds") List<Long> studentIds);
 
+    /** 当前稿进度、历史发布分布与均分。无权限返回空列表。 */
+    List<Map<String, Object>> selectAssignmentSnapshot(@Param("assignmentId") Long assignmentId,
+                                                       @Param("courseId") Long courseId,
+                                                       @Param("actorId") Long actorId,
+                                                       @Param("admin") boolean admin);
+
     /**
      * 计算作业平均分
      */
@@ -157,6 +180,14 @@ public interface GradeMapper {
      * 获取课程成绩分布
      */
     List<Map<String, Object>> getCourseGradeDistribution(@Param("courseId") Long courseId);
+
+    /** 班级成绩和活动共用一个读快照，失权返回 null，授权空班返回零统计。 */
+    Map<String, Object> selectClassGradeSnapshot(@Param("courseId") Long courseId,
+                                                 @Param("actorId") Long actorId,
+                                                 @Param("admin") boolean admin,
+                                                 @Param("watchSince") LocalDateTime watchSince,
+                                                 @Param("eventSince") LocalDateTime eventSince,
+                                                 @Param("until") LocalDateTime until);
 
     /**
      * 获取课程成绩统计

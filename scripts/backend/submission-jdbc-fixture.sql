@@ -8,7 +8,7 @@ CREATE TABLE users (
   grade VARCHAR(50), email_verified BOOLEAN DEFAULT FALSE, deleted BOOLEAN DEFAULT FALSE,
   created_at TIMESTAMP, updated_at TIMESTAMP
 );
-CREATE TABLE courses (id BIGINT PRIMARY KEY, title VARCHAR(200));
+CREATE TABLE courses (id BIGINT PRIMARY KEY, title VARCHAR(200), teacher_id BIGINT, deleted BOOLEAN DEFAULT FALSE);
 CREATE TABLE assignments (
   id BIGINT PRIMARY KEY, course_id BIGINT NOT NULL, teacher_id BIGINT NOT NULL, title VARCHAR(200) NOT NULL,
   description TEXT, requirements TEXT, max_score DECIMAL(5,2), due_date TIMESTAMP, allow_late BOOLEAN,
@@ -18,7 +18,7 @@ CREATE TABLE assignments (
 );
 CREATE TABLE submissions (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, assignment_id BIGINT NOT NULL, student_id BIGINT NOT NULL,
-  content TEXT, file_name VARCHAR(200), file_path VARCHAR(500), submission_count INT, status VARCHAR(20) NOT NULL,
+  content TEXT, file_name VARCHAR(200), file_path VARCHAR(500), attachment_ids TEXT, submission_count INT, status VARCHAR(20) NOT NULL,
   submitted_at TIMESTAMP, is_late BOOLEAN, created_at TIMESTAMP, updated_at TIMESTAMP,
   UNIQUE (assignment_id, student_id), FOREIGN KEY (assignment_id) REFERENCES assignments(id)
 );
@@ -32,12 +32,12 @@ CREATE TABLE grades (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, student_id BIGINT, assignment_id BIGINT, submission_id BIGINT, grader_id BIGINT,
   score DECIMAL(5,2), max_score DECIMAL(5,2), percentage DECIMAL(5,2), grade_level VARCHAR(10), feedback TEXT,
   status VARCHAR(20), strengths TEXT, improvements TEXT, allow_resubmit BOOLEAN, resubmit_until TIMESTAMP,
-  rubric_json TEXT, regrade_reason TEXT, created_at TIMESTAMP, updated_at TIMESTAMP, published_at TIMESTAMP, deleted BOOLEAN
+  reviewed_submission_count INT, rubric_json TEXT, regrade_reason TEXT, created_at TIMESTAMP, updated_at TIMESTAMP, published_at TIMESTAMP, deleted BOOLEAN
 );
 CREATE TABLE enrollments (course_id BIGINT NOT NULL, student_id BIGINT NOT NULL, status VARCHAR(20));
 INSERT INTO users (id, username) VALUES (9, 'synthetic teacher'), (2001, 'synthetic student'), (2002, 'synthetic graded student');
 INSERT INTO enrollments (course_id, student_id, status) VALUES (7, 2002, 'active');
-INSERT INTO courses (id, title) VALUES (7, 'synthetic course');
+INSERT INTO courses (id, title, teacher_id) VALUES (7, 'synthetic course', 9);
 INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, assignment_type) VALUES
   (1, 7, 9, 'serial assertions', FALSE, 'published', 'normal'),
   (2, 7, 9, 'draft promotion rollback', FALSE, 'published', 'normal'),
@@ -68,3 +68,6 @@ INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, a
   (1312, 7, 9, 'HTTP comparison 1312', FALSE, 'published', 'normal'),
   (1313, 7, 9, 'HTTP comparison 1313', FALSE, 'published', 'normal'),
   (1314, 7, 9, 'HTTP comparison 1314', FALSE, 'published', 'normal');
+UPDATE users SET role='student', status='active' WHERE id IN (2001,2002);
+UPDATE users SET role='teacher', status='active' WHERE id=9;
+INSERT INTO enrollments (course_id, student_id, status) VALUES (7, 2001, 'active');

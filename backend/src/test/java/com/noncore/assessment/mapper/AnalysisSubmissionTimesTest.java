@@ -42,9 +42,10 @@ class AnalysisSubmissionTimesTest {
                     """);
             sql.execute("INSERT INTO submissions (id, assignment_id, student_id) VALUES (201, 10, 8)");
             var config = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
-            String xml = "mapper/SubmissionMapper.xml";
-            try (var stream = Resources.getResourceAsStream(xml)) {
-                new XMLMapperBuilder(stream, config, xml, config.getSqlFragments()).parse();
+            for (String xml : new String[]{"mapper/GradeMapper.xml", "mapper/SubmissionMapper.xml"}) {
+                try (var stream = Resources.getResourceAsStream(xml)) {
+                    new XMLMapperBuilder(stream, config, xml, config.getSqlFragments()).parse();
+                }
             }
             try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
                 var mapper = session.getMapper(SubmissionMapper.class);

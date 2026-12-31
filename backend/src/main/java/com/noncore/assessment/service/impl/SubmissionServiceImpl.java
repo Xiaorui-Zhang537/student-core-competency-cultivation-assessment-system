@@ -19,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -29,9 +30,6 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 
@@ -84,7 +82,7 @@ public class SubmissionServiceImpl implements SubmissionService {
                 throw new BusinessException(ErrorCode.OPERATION_FAILED, "附件未保存，作业提交已取消");
             }
         }
-        saveSubmission(prepared, upload, upload == null ? List.of() : List.of(upload.getId()));
+        saveSubmission(prepared, upload, upload == null ? List.of() : List.of(upload.getId()), upload != null);
 
         // 通知课程教师：学生提交了作业
         try {
@@ -121,7 +119,7 @@ public class SubmissionServiceImpl implements SubmissionService {
         if (!ids.isEmpty() && (primary == null || !studentId.equals(primary.getUploaderId()))) {
             throw new BusinessException(ErrorCode.FILE_PERMISSION_DENIED);
         }
-        saveSubmission(prepared, primary, ids);
+        saveSubmission(prepared, primary, ids, request != null && request.getFileIds() != null);
         return prepared.submission();
     }
 
@@ -161,13 +159,23 @@ public class SubmissionServiceImpl implements SubmissionService {
         return new PreparedWork(assignment, work, fresh, draft);
     }
 
-    private void saveSubmission(PreparedWork prepared, FileRecord primary, List<Long> ids) {
+    private void saveSubmission(PreparedWork prepared, FileRecord primary, List<Long> ids, boolean replaceFiles) {
         Submission work = prepared.submission();
         if (primary != null) {
             work.setFileName(primary.getOriginalName());
             work.setFilePath(primary.getFilePath());
         }
-        persistSubmission(work, prepared.fresh(), prepared.promoteDraft(), primary != null);
+        if (replaceFiles) {
+            String selection = SubmissionAttachments.encode(ids);
+            // TEXT 最多存放 65535 字节，ID 和逗号均为 ASCII。
+            if (selection.length() > 65535) throw new BusinessException(ErrorCode.INVALID_PARAMETER, "附件清单过长");
+            work.setAttachmentIds(selection);
+            if (ids.isEmpty()) {
+                work.setFilePath(null);
+                work.setFileName(null);
+            }
+        }
+        persistSubmission(work, prepared.fresh(), prepared.promoteDraft(), replaceFiles);
         // 重绑会校验每个上传人。失败必须回滚提交、作业计数和附件关联。
         if (!ids.isEmpty()) fileStorageService.relinkFilesTo(ids, "submission", work.getId(), work.getStudentId());
         logger.info("作业提交成功，提交ID: {}", work.getId());
@@ -228,6 +236,7 @@ public class SubmissionServiceImpl implements SubmissionService {
         submission.setSubmittedAt(LocalDateTime.now());
         submission.setUpdatedAt(submission.getSubmittedAt());
         if (!attachmentUpdated) {
+            submission.setAttachmentIds(current.getAttachmentIds());
             submission.setFileName(current.getFileName());
             submission.setFilePath(current.getFilePath());
         }
@@ -302,12 +311,10 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public Submission getSubmissionById(Long submissionId) {
+    public Submission getSubmissionById(Long submissionId, Long actorId, boolean admin) {
         logger.info("获取提交详情，ID: {}", submissionId);
-        Submission submission = submissionMapper.selectSubmissionById(submissionId);
-        if (submission == null) {
-            throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
-        }
+        Submission submission = submissionMapper.selectStaffSubmission(submissionId, actorId, admin);
+        if (submission == null) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         return submission;
     }
 
@@ -327,11 +334,16 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public PageResult<Submission> getAssignmentSubmissions(Long assignmentId, Integer page, Integer size) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<Submission> getAssignmentSubmissions(Long assignmentId, Integer page, Integer size, Long actorId, boolean admin) {
         logger.info("分页获取作业提交列表，作业ID: {}, 页码: {}, 每页大小: {}", assignmentId, page, size);
         PageHelper.startPage(page, size);
-        List<Submission> submissions = submissionMapper.selectByAssignmentId(assignmentId);
+        List<Submission> submissions = submissionMapper.selectStaffSubmissions(assignmentId, actorId, admin);
         PageInfo<Submission> pageInfo = new PageInfo<>(submissions);
+        // 计数与分页使用同一权限条件和快照。只有总数为零时才需区分空作业与无权访问。
+        if (pageInfo.getTotal() == 0 && !submissionMapper.canReadSubmissionList(assignmentId, actorId, admin)) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
         return PageResult.of(pageInfo.getList(), page, size, pageInfo.getTotal(), pageInfo.getPages());
     }
 
@@ -345,22 +357,16 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public void requireAssignmentTeacher(Long assignmentId, Long teacherId) {
-        Assignment assignment = assignmentMapper.selectAssignmentById(assignmentId);
-        if (teacherId == null || assignment == null || !teacherId.equals(assignment.getTeacherId())) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
-    }
-
-    @Override
     public Map<String, Object> getOwnSubmissionGrade(Long submissionId, Long studentId) {
         return gradeDetails(submissionMapper.selectOwnSubmissionGrade(submissionId, studentId));
     }
 
     @Override
-    public Map<String, Object> getSubmissionGrade(Long submissionId) {
+    public Map<String, Object> getSubmissionGrade(Long submissionId, Long actorId) {
         logger.info("获取提交成绩详情，提交ID: {}", submissionId);
-        return gradeDetails(submissionMapper.selectSubmissionGrade(submissionId));
+        Map<String, Object> grade = submissionMapper.selectSubmissionGrade(submissionId, actorId, false);
+        if (grade == null) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        return gradeDetails(grade);
     }
 
     private Map<String, Object> gradeDetails(Map<String, Object> grade) {
@@ -423,17 +429,16 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public byte[] exportSubmissionZip(Long submissionId) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PreparedZip prepareSubmissionZip(Long submissionId, Long actorId, boolean admin) {
         logger.info("导出提交为ZIP，提交ID: {}", submissionId);
-        Submission submission = submissionMapper.selectSubmissionById(submissionId);
-        if (submission == null) {
-            throw new BusinessException(ErrorCode.SUBMISSION_NOT_FOUND);
-        }
+        Submission submission = getSubmissionById(submissionId, actorId, admin);
         // 评分：优先从 grades 表取完整字段（含 strengths/improvements 等）
         Grade gradeEntity = null;
         try {
             if (submission.getStudentId() != null && submission.getAssignmentId() != null) {
-                gradeEntity = gradeMapper.selectByStudentAndAssignment(submission.getStudentId(), submission.getAssignmentId());
+                gradeEntity = gradeMapper.selectSubmissionExportGrade(submission.getStudentId(),
+                        submission.getAssignmentId(), submissionId, submission.getSubmissionCount());
             }
         } catch (Exception e) {
             logger.warn("获取成绩实体失败，继续导出提交内容。submissionId={}", submissionId, e);
@@ -451,18 +456,25 @@ public class SubmissionServiceImpl implements SubmissionService {
             logger.warn("获取AI报告失败，继续仅导出提交/附件/评分。submissionId={}", submissionId, e);
         }
 
-        try (ByteArrayOutputStream baos = new ByteArrayOutputStream(); ZipOutputStream zos = new ZipOutputStream(baos)) {
-            // 小工具：安全的 zip entry 文件名（防止 ../ 与绝对路径）
-            java.util.function.Function<String, String> safeName = (raw) -> {
-                String s = raw == null ? "" : raw.trim();
-                if (s.isEmpty()) return "unknown";
-                // 只保留文件名，不允许路径
-                try { s = Paths.get(s).getFileName().toString(); } catch (Exception ignored) {}
-                s = s.replace('\\', '_').replace('/', '_');
-                while (s.contains("..")) s = s.replace("..", "_");
-                return s.isEmpty() ? "unknown" : s;
-            };
+        // 与正文、评分及报告共用一个快照。文件读取和压缩不占用数据库连接。
+        List<FileRecord> files = null;
+        try {
+            files = fileStorageService.getRelatedFiles("submission", submissionId);
+        } catch (Exception e) {
+            logger.warn("读取附件列表失败，继续导出其他内容。submissionId={}", submissionId, e);
+        }
+        return preparedZip(submission, gradeEntity, aiReport,
+                SubmissionAttachments.selected(submission.getAttachmentIds(), submission.getStudentId(), files));
+    }
 
+    private static PreparedZip preparedZip(Submission submission, Grade grade, AbilityReport report,
+                                            List<FileRecord> files) {
+        return () -> compressZip(submission, grade, report, files);
+    }
+
+    private static byte[] compressZip(Submission submission, Grade gradeEntity, AbilityReport aiReport,
+                                      List<FileRecord> files) {
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream(); ZipOutputStream zos = new ZipOutputStream(baos)) {
             // 元数据
             String metaJson = "{" +
                     "\"submissionId\":" + submission.getId() + "," +
@@ -527,47 +539,27 @@ public class SubmissionServiceImpl implements SubmissionService {
                 zos.closeEntry();
             }
 
-            // 附件：打包提交关联的所有文件（file_records: purpose=submission, relatedId=submissionId）
-            try {
-                List<FileRecord> files = fileStorageService.getRelatedFiles("submission", submissionId);
-                java.util.Map<String, Integer> used = new java.util.HashMap<>();
-                if (files != null) {
-                    for (FileRecord f : files) {
-                        if (f == null || f.getFilePath() == null) continue;
-                        String name = safeName.apply(f.getOriginalName());
-                        // 去重：同名文件追加序号
-                        int idx = used.getOrDefault(name, 0);
-                        used.put(name, idx + 1);
-                        String finalName = (idx <= 0) ? name : (name + "(" + idx + ")");
-                        Path fp = Paths.get(f.getFilePath());
-                        if (!Files.exists(fp)) continue;
-                        zos.putNextEntry(new ZipEntry("files/" + finalName));
-                        zos.write(Files.readAllBytes(fp));
-                        zos.closeEntry();
-                    }
+            var attachments = new SubmissionZipFiles(zos);
+            if (files != null) {
+                for (FileRecord file : files) {
+                    if (file != null) attachments.add(file.getFilePath(), file.getOriginalName());
                 }
-            } catch (Exception e) {
-                logger.warn("打包提交附件失败，继续导出其他内容。submissionId={}", submissionId, e);
             }
-
-            // 兼容旧字段：submissions.file_path 单文件（若存在且未被关联文件覆盖）
-            try {
-                if (submission.getFilePath() != null && !submission.getFilePath().isBlank()) {
-                    Path fp = Paths.get(submission.getFilePath());
-                    if (Files.exists(fp)) {
-                        String name = safeName.apply(submission.getFileName() != null ? submission.getFileName() : fp.getFileName().toString());
-                        zos.putNextEntry(new ZipEntry("files/" + name));
-                        zos.write(Files.readAllBytes(fp));
-                        zos.closeEntry();
-                    }
-                }
-            } catch (Exception ignored) {}
+            if (submission.getAttachmentIds() == null) {
+                attachments.addLegacy(submission.getFilePath(), submission.getFileName());
+            }
 
             zos.finish();
             return baos.toByteArray();
         } catch (Exception e) {
-            logger.error("导出ZIP失败，submissionId={}", submissionId, e);
+            logger.error("导出ZIP失败，submissionId={}", submission.getId(), e);
             throw new BusinessException(ErrorCode.OPERATION_FAILED, "导出失败");
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FileRecord> getSubmissionFiles(Long submissionId, Long actorId, boolean student, boolean admin) {
+        return submissionMapper.selectSubmissionFiles(submissionId, actorId, student, admin);
     }
 } 

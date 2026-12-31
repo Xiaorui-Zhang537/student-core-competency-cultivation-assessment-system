@@ -72,7 +72,7 @@ public class GradeController extends BaseController {
     public ResponseEntity<ApiResponse<Grade>> createGrade(@Valid @RequestBody Grade grade) {
         grade.setId(null);
         prepareGrade(grade, null);
-        Grade createdGrade = gradeService.createGrade(grade);
+        Grade createdGrade = gradeService.upsertGradeAndMaybePublish(grade, false, getCurrentUserId(), hasRole("ADMIN"));
         return ResponseEntity.ok(ApiResponse.success(createdGrade));
     }
 
@@ -95,7 +95,8 @@ public class GradeController extends BaseController {
     @Operation(summary = "更新成绩", description = "更新成绩信息")
     public ResponseEntity<ApiResponse<Grade>> updateGrade(@PathVariable Long id, @Valid @RequestBody Grade grade) {
         prepareGrade(grade, id);
-        Grade updatedGrade = gradeService.updateGrade(id, grade);
+        grade.setId(id);
+        Grade updatedGrade = gradeService.upsertGradeAndMaybePublish(grade, false, getCurrentUserId(), hasRole("ADMIN"));
         return ResponseEntity.ok(ApiResponse.success(updatedGrade));
     }
 
@@ -165,16 +166,16 @@ public class GradeController extends BaseController {
             throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
         if (hasRole("STUDENT")) {
-            var own = gradeService.getScopedGrades(studentId, null, true, null, assignmentId);
-            Grade visible = own.isEmpty() ? null : own.get(0);
-            if (visible == null) {
-                Grade state = gradeService.getStudentAssignmentGrade(studentId, assignmentId);
-                if (state != null && "returned".equals(state.getStatus())) {
-                    visible = new Grade();
-                    visible.setStatus("returned");
-                    visible.setResubmitUntil(state.getResubmitUntil());
-                    visible.setRegradeReason(state.getRegradeReason());
-                }
+            // 同一次查询判断当前稿的发布和打回状态，重交后不再读取上一稿的说明。
+            Grade state = gradeService.getStudentAssignmentGrade(studentId, assignmentId);
+            Grade visible = null;
+            if (state != null && "published".equals(state.getStatus())) {
+                visible = state;
+            } else if (state != null && "returned".equals(state.getStatus())) {
+                visible = new Grade();
+                visible.setStatus("returned");
+                visible.setResubmitUntil(state.getResubmitUntil());
+                visible.setRegradeReason(state.getRegradeReason());
             }
             return ResponseEntity.ok(ApiResponse.success(visible));
         }
@@ -187,8 +188,9 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "批量评分", description = "批量为学生作业评分")
     public ResponseEntity<ApiResponse<Map<String, Object>>> batchGrading(@RequestBody List<Grade> grades) {
+        if (grades == null || grades.isEmpty()) throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         for (Grade grade : grades) prepareGrade(grade, grade == null ? null : grade.getId());
-        Map<String, Object> result = gradeService.batchGrading(grades);
+        Map<String, Object> result = gradeService.batchGrading(grades, getCurrentUserId(), hasRole("ADMIN"));
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 
@@ -269,8 +271,7 @@ public class GradeController extends BaseController {
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
     @Operation(summary = "发布成绩", description = "发布指定成绩")
     public ResponseEntity<ApiResponse<Void>> publishGrade(@PathVariable Long id) {
-        checkGrade(id);
-        gradeService.publishGrade(id);
+        gradeService.publishGrade(id, getCurrentUserId(), hasRole("ADMIN"));
         return ResponseEntity.ok(ApiResponse.success());
     }
 
@@ -376,7 +377,7 @@ public class GradeController extends BaseController {
         if (feedback == null || feedback.trim().isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
-        gradeService.addGradeFeedback(id, feedback);
+        gradeService.addGradeFeedback(id, feedback, getCurrentUserId(), hasRole("ADMIN"));
         return ResponseEntity.ok(ApiResponse.success());
     }
 
@@ -393,7 +394,7 @@ public class GradeController extends BaseController {
         if (newScore == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
-        gradeService.regrade(id, newScore, reason);
+        gradeService.regrade(id, newScore, reason, getCurrentUserId(), hasRole("ADMIN"));
         return ResponseEntity.ok(ApiResponse.success());
     }
 

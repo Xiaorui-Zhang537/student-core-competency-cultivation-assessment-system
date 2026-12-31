@@ -135,7 +135,7 @@ class StucoreSubmissionHttp {
                 if (login == null) {
                     factory.registerSingleton("submissionController", new SubmissionController(service, null, users));
                     if (grades != null) factory.registerSingleton("gradeController", new GradeController(grades, users));
-                    if (files != null) factory.registerSingleton("fileController", new FileController(files, null, users));
+                    if (files != null) factory.registerSingleton("fileController", new FileController(files, null, users, service));
                 }
                 if (files != null) factory.registerSingleton("multipartResolver",
                         new org.springframework.web.multipart.support.StandardServletMultipartResolver());

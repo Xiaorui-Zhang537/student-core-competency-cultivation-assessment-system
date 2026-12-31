@@ -26,29 +26,12 @@ public interface GradeService {
 
 
     /**
-     * 创建成绩记录
-     *
-     * @param grade 成绩信息
-     * @return 创建的成绩记录
-     */
-    Grade createGrade(Grade grade);
-
-    /**
      * 根据ID获取成绩详情
      *
      * @param gradeId 成绩ID
      * @return 成绩详情
      */
     Grade getGradeById(Long gradeId);
-
-    /**
-     * 更新成绩信息
-     *
-     * @param gradeId 成绩ID
-     * @param grade 成绩信息
-     * @return 更新后的成绩
-     */
-    Grade updateGrade(Long gradeId, Grade grade);
 
     /**
      * 删除成绩记录
@@ -108,7 +91,7 @@ public interface GradeService {
      * @param grades 成绩列表
      * @return 操作结果
      */
-    Map<String, Object> batchGrading(List<Grade> grades);
+    Map<String, Object> batchGrading(List<Grade> grades, Long actorId, boolean admin);
 
     /**
      * 计算学生平均分
@@ -175,7 +158,7 @@ public interface GradeService {
      * @param gradeId 成绩ID
      * @return 操作结果
      */
-    boolean publishGrade(Long gradeId);
+    boolean publishGrade(Long gradeId, Long actorId, boolean admin);
 
     /**
      * 批量发布成绩
@@ -242,7 +225,7 @@ public interface GradeService {
      * @param gradeId  成绩ID
      * @param feedback 评语内容
      */
-    void addGradeFeedback(Long gradeId, String feedback);
+    void addGradeFeedback(Long gradeId, String feedback, Long actorId, boolean admin);
 
     /**
      * 重新评分
@@ -251,7 +234,7 @@ public interface GradeService {
      * @param newScore 新分数
      * @param reason   重评原因
      */
-    void regrade(Long gradeId, BigDecimal newScore, String reason);
+    void regrade(Long gradeId, BigDecimal newScore, String reason, Long actorId, boolean admin);
 
     /**
      * 获取成绩历史记录
@@ -276,7 +259,7 @@ public interface GradeService {
      * @param publishImmediately 是否立即发布
      * @return 最新成绩
      */
-    Grade upsertGradeAndMaybePublish(Grade grade, boolean publishImmediately);
+    Grade upsertGradeAndMaybePublish(Grade grade, boolean publishImmediately, Long actorId, boolean admin);
 
     /**
      * 打回重做：设置状态为 returned，并可设置重交截止时间。

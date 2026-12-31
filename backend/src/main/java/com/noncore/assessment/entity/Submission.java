@@ -26,6 +26,9 @@ public class Submission {
     private Long studentId;
     private String content; // 提交内容
     private String fileName; // 提交文件名
+    // null 保留旧版附件语义，空串表示本次明确清空。
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String attachmentIds;
     private String filePath; // 文件存储路径
     @Builder.Default
     private Integer submissionCount = 1; // 第几次提交
