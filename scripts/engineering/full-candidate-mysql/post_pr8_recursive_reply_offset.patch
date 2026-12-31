@@ -1,0 +1,162 @@
+diff --git a/frontend/src/components/comments/CommentThread.vue b/frontend/src/components/comments/CommentThread.vue
+index c6af168114ac9f0ac9c93ea4c85f4697024eec20..ebc0aa51f6af5a068683b06c26a4954e5f60c09e 100644
+--- a/frontend/src/components/comments/CommentThread.vue
++++ b/frontend/src/components/comments/CommentThread.vue
+@@ -128,7 +128,7 @@
+       </div>
+ 
+       <!-- 子评论列表（递归） -->
+-      <div class="mt-4 pl-4 border-l border-gray-200 dark:border-gray-600" v-if="replies.items.length || failedReplyPage !== null">
++      <div class="mt-4 pl-4 border-l border-gray-200 dark:border-gray-600" v-if="replies.items.length || replies.total > 0 || failedReplyPage !== null">
+         <CommentThread
+           v-for="rc in replies.items"
+           :key="rc.id"
+@@ -218,6 +218,10 @@ const deletingSelf = ref(false)
+ const replies = ref<{ items: any[]; page: number; size: number; total: number }>({ items: [], page: 0, size: 10, total: 0 })
+ const repliesLoading = ref(false)
+ const failedReplyPage = ref<number | null>(null)
++// After a delete the old offset is no longer valid. Stage the requested prefix
++// separately so surviving rows stay visible, including when a repair page fails.
++let repair: { target: number; items: any[]; removed: Set<string>; seen: Set<string>; total?: number } | null = null
++let activeReplyPage: number | null = null
+ let replyRead = 0
+ let disposed = false
+ const safeLikeCount = computed(() => {
+@@ -276,45 +280,83 @@ function validReplyId(id: unknown): boolean {
+       || (typeof id === 'string' && /^[1-9]\d*$/.test(id))
+ }
+ 
++type ReplyPage = Awaited<ReturnType<typeof import('@/api/community.api').communityApi.getCommentsByPostId>>
++function parseReplyPage(res: ReplyPage, postId: number, parentId: unknown) {
++  const total = typeof res?.total === 'string' && /^\d+$/.test(res.total) ? Number(res.total) : res?.total
++  if (!Array.isArray(res?.items) || !Number.isSafeInteger(total) || total < 0
++      || res.items.some(row => !row || !validReplyId(row.id) || String(row.id) === String(parentId)
++          || (row.postId != null && String(row.postId) !== String(postId))
++          || (row.parentId != null && String(row.parentId) !== String(parentId)))) {
++    throw new Error('Invalid reply page')
++  }
++  const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true'
++  const toNum = (v: any) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, n) : 0 }
++  const items = res.items.map((c: any) => ({
++    ...c,
++    likeCount: toNum(c.likeCount ?? c.likesCount ?? 0),
++    isLiked: toBool(c.isLiked ?? c.liked ?? false),
++    author: c.author || (c.authorUsername || c.author_display_name
++      ? { username: c.authorUsername || c.author_username, nickname: c.authorNickname || c.author_nickname, avatar: c.authorAvatar || c.author_avatar }
++      : undefined),
++  }))
++  return { items, total }
++}
++
+ const loadReplies = async (page: number, supersede = false) => {
+-  // 每个评论独立分页；刷新第一页时，先前分页的结果不能再追加。
+   if (disposed || (repliesLoading.value && !supersede)) return
++  if (supersede) repair = null
+   const request = ++replyRead
+   const postId = props.postId, parentId = props.comment.id
++  const size = replies.value.size
+   repliesLoading.value = true
++  activeReplyPage = page
+   try {
+     const { communityApi } = await import('@/api/community.api')
+-    if (request !== replyRead) return
+-    const res = await communityApi.getCommentsByPostId(postId, { page, size: replies.value.size, parentId })
+-    if (request !== replyRead) return
+-    const total = typeof res?.total === 'string' && /^\d+$/.test(res.total) ? Number(res.total) : res?.total
+-    if (!Array.isArray(res?.items) || !Number.isSafeInteger(total) || total < 0
+-        || res.items.some(row => !row || !validReplyId(row.id) || String(row.id) === String(parentId)
+-            || (row.postId != null && String(row.postId) !== String(postId))
+-            || (row.parentId != null && String(row.parentId) !== String(parentId)))) {
+-      throw new Error('Invalid reply page')
+-    }
+-    const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true'
+-    const toNum = (v: any) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, n) : 0 }
+-    const items = res.items.map((c: any) => ({
+-      ...c,
+-      likeCount: toNum(c.likeCount ?? c.likesCount ?? 0),
+-      isLiked: toBool(c.isLiked ?? c.liked ?? false),
+-      author: c.author || (c.authorUsername || c.author_display_name
+-        ? { username: c.authorUsername || c.author_username, nickname: c.authorNickname || c.author_nickname, avatar: c.authorAvatar || c.author_avatar }
+-        : undefined),
+-    }))
+-    replies.value = {
+-      items: page === 1 ? items : [...replies.value.items, ...items],
+-      page,
+-      size: replies.value.size,
+-      total
++    while (request === replyRead) {
++      activeReplyPage = page
++      const res = await communityApi.getCommentsByPostId(postId, { page, size, parentId })
++      if (request !== replyRead) return
++      const { items, total } = parseReplyPage(res, postId, parentId)
++      if (repair) {
++        // A repeated or just-deleted ID is not a corrected prefix. Leave this
++        // page retryable rather than duplicating or resurrecting a visible row.
++        const { removed, seen } = repair
++        const ids = items.map(row => String(row.id))
++        // PageHelper may clamp the requested page if another author removes rows.
++        // In that case the staged offsets no longer agree: Retry starts at page one.
++        if ((res.page != null && Number(res.page) !== page)
++            || (page > 1 && ((page - 1) * size >= total || repair.total !== total || ids.some(id => seen.has(id))))) {
++          repair.items = []
++          seen.clear()
++          repair.total = undefined
++          page = 1
++          throw new Error('Reply offsets changed')
++        }
++        if (items.length !== Math.min(size, Math.max(0, total - (page - 1) * size))
++            || new Set(ids).size !== ids.length || ids.some(id => removed.has(id))) throw new Error('Invalid reply prefix')
++        repair.total = total
++        for (const id of ids) seen.add(id)
++        repair.items.push(...items)
++        if (page < repair.target && page * size < total) {
++          page++
++          continue
++        }
++      }
++      replies.value = {
++        items: repair ? repair.items : page === 1 ? items : [...replies.value.items, ...items],
++        page, size, total,
++      }
++      repair = null
++      failedReplyPage.value = null
++      break
+     }
+-    failedReplyPage.value = null
+   } catch {
+     if (request === replyRead) failedReplyPage.value = page
+   } finally {
+-    if (request === replyRead) repliesLoading.value = false
++    if (request === replyRead) {
++      activeReplyPage = null
++      repliesLoading.value = false
++    }
+   }
+ }
+ 
+@@ -327,9 +369,22 @@ const retryReplies = () => {
+ }
+ 
+ const handleChildDeleted = async (id: number) => {
+-  // 从本地移除已删除的子回复
+-  replies.value.items = replies.value.items.filter(i => i.id !== id)
+-  replies.value.total = Math.max(0, replies.value.total - 1)
++  const current = replies.value
++  const survivors = current.items.filter(row => String(row.id) !== String(id))
++  if (survivors.length === current.items.length) return
++  const needsRepair = current.items.length < current.total || activeReplyPage !== null || failedReplyPage.value !== null || repair !== null
++  current.items = survivors
++  current.total = Math.max(0, current.total - 1)
++  if (!needsRepair) return
++
++  const target = Math.max(1, current.page, activeReplyPage ?? 0, failedReplyPage.value ?? 0, repair?.target ?? 0)
++  ++replyRead
++  repliesLoading.value = false
++  failedReplyPage.value = null
++  const removed = repair?.removed ?? new Set<string>()
++  removed.add(String(id))
++  repair = { target, items: [], removed, seen: new Set() }
++  await loadReplies(1)
+ }
+ 
+ const handleDeleteSelf = async () => {
