@@ -1,0 +1,11 @@
+PASS before catalog date rows 1 en-US Asia/Hong_Kong edges false {"direct":6,"constructed":0,"format":0,"batches":3,"selfMs":54.10000000020955} network own,catalog
+PASS before catalog date rows 1 en-US America/Los_Angeles edges false {"direct":6,"constructed":0,"format":0,"batches":3,"selfMs":7.900000000023283} network own,catalog
+PASS before catalog date rows 10 en-US Asia/Hong_Kong edges false {"direct":60,"constructed":0,"format":0,"batches":12,"selfMs":39.50000000023283} network own,catalog
+PASS before catalog date rows 10 en-US America/Los_Angeles edges false {"direct":60,"constructed":0,"format":0,"batches":12,"selfMs":7.099999999976717} network own,catalog
+PASS before catalog date rows 20 en-US Asia/Hong_Kong edges false {"direct":120,"constructed":0,"format":0,"batches":22,"selfMs":49.10000000009313} network own,catalog
+PASS before catalog date rows 20 en-US America/Los_Angeles edges false {"direct":120,"constructed":0,"format":0,"batches":22,"selfMs":31.600000000209548} network own,catalog
+PASS before catalog date rows 4 en-US Asia/Hong_Kong edges true {"direct":18,"constructed":0,"format":0,"batches":5,"selfMs":15.899999999906868} network own,catalog
+PASS before catalog date rows 4 en-US America/Los_Angeles edges true {"direct":18,"constructed":0,"format":0,"batches":5,"selfMs":2.6000000000931323} network own,catalog
+PASS before same page language switch en→zh, no English native date formatting
+PASS before catalog date rows 4 zh-CN Asia/Hong_Kong edges true {"direct":0,"constructed":0,"format":0,"batches":0,"selfMs":0} network own,catalog
+PASS before catalog date rows 4 zh-CN America/Los_Angeles edges true {"direct":0,"constructed":0,"format":0,"batches":0,"selfMs":0} network own,catalog

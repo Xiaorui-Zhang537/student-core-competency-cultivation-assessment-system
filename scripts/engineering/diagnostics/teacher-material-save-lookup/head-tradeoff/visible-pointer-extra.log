@@ -1,0 +1,4 @@
+REAL POINTER 32 0
+PASS compiled after success 32 selected after removal; optimistic decoded library ID reads 201 traffic PUT,GET
+REAL POINTER 64 12
+PASS compiled after success 64 selected after removal; optimistic decoded library ID reads 201 traffic PUT,GET
