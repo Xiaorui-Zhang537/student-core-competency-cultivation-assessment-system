@@ -194,6 +194,14 @@
                r.d_score AS itemD, r.e_score AS itemE
         FROM enrollments e
         LEFT JOIN published g ON g.student_id=e.student_id AND g.rn=1
+            <!-- Check after ranking so an obsolete no-submission grade cannot expose an older grade. -->
+            AND (g.submission_id IS NOT NULL OR (
+                (g.reviewed_submission_count IS NULL OR g.reviewed_submission_count=0)
+                AND NOT EXISTS (
+                    SELECT 1 FROM submissions current_work
+                    WHERE current_work.assignment_id=g.assignment_id AND current_work.student_id=g.student_id
+                )
+            ))
             <if test="start != null"> AND COALESCE(g.published_at,g.created_at) &gt;= #{start}</if>
             <if test="end != null"> AND COALESCE(g.published_at,g.created_at) &lt;= #{end}</if>
         LEFT JOIN submissions s ON s.id=g.submission_id AND s.student_id=g.student_id
