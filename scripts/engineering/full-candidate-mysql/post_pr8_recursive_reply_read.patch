@@ -1,0 +1,131 @@
+diff --git a/frontend/src/components/comments/CommentThread.vue b/frontend/src/components/comments/CommentThread.vue
+index bf6ade3..c6af168 100644
+--- a/frontend/src/components/comments/CommentThread.vue
++++ b/frontend/src/components/comments/CommentThread.vue
+@@ -128,7 +128,7 @@
+       </div>
+ 
+       <!-- 子评论列表（递归） -->
+-      <div class="mt-4 pl-4 border-l border-gray-200 dark:border-gray-600" v-if="replies.items.length">
++      <div class="mt-4 pl-4 border-l border-gray-200 dark:border-gray-600" v-if="replies.items.length || failedReplyPage !== null">
+         <CommentThread
+           v-for="rc in replies.items"
+           :key="rc.id"
+@@ -138,7 +138,11 @@
+           :post-title="props.postTitle"
+           @deleted="handleChildDeleted"
+         />
+-        <Button v-if="replies.items.length < replies.total" variant="ghost" size="sm" class="mt-3" :disabled="repliesLoading" @click="loadMoreReplies">{{ t('shared.community.detail.more') }}</Button>
++        <div v-if="failedReplyPage !== null" class="mt-3 flex items-center gap-2">
++          <span role="alert" class="text-sm text-error">{{ replyReadFailureLabel }}</span>
++          <Button variant="ghost" size="sm" :disabled="repliesLoading" @click="retryReplies">{{ t('common.retry') }}</Button>
++        </div>
++        <Button v-else-if="replies.items.length < replies.total" variant="ghost" size="sm" class="mt-3" :disabled="repliesLoading" @click="loadMoreReplies">{{ t('shared.community.detail.more') }}</Button>
+       </div>
+     </div>
+   </div>
+@@ -202,7 +206,8 @@ const emit = defineEmits<{ (e: 'deleted', id: number): void }>()
+ const authStore = useAuthStore()
+ const communityStore = useCommunityStore()
+ const router = useRouter()
+-const { t } = useI18n()
++const { t, locale } = useI18n()
++const replyReadFailureLabel = computed(() => String(locale?.value).startsWith('zh') ? '回复加载失败。' : 'Could not load replies.')
+ 
+ function displayUserName(u: any): string { return resolveUserDisplayName(u) || String(u?.nickname || u?.username || '') }
+ 
+@@ -212,6 +217,7 @@ const postingReply = ref(false)
+ const deletingSelf = ref(false)
+ const replies = ref<{ items: any[]; page: number; size: number; total: number }>({ items: [], page: 0, size: 10, total: 0 })
+ const repliesLoading = ref(false)
++const failedReplyPage = ref<number | null>(null)
+ let replyRead = 0
+ let disposed = false
+ const safeLikeCount = computed(() => {
+@@ -259,26 +265,38 @@ const submitReply = async () => {
+       replyContent.value = ''
+       showReplyBox.value = false
+     }
+-    await loadReplies(true)
++    await loadReplies(1, true)
+   } finally {
+     postingReply.value = false
+   }
+ }
+ 
+-const loadReplies = async (reset = false) => {
++function validReplyId(id: unknown): boolean {
++  return (typeof id === 'number' && Number.isSafeInteger(id) && id > 0)
++      || (typeof id === 'string' && /^[1-9]\d*$/.test(id))
++}
++
++const loadReplies = async (page: number, supersede = false) => {
+   // 每个评论独立分页；刷新第一页时，先前分页的结果不能再追加。
+-  if (disposed || (!reset && repliesLoading.value)) return
++  if (disposed || (repliesLoading.value && !supersede)) return
+   const request = ++replyRead
++  const postId = props.postId, parentId = props.comment.id
+   repliesLoading.value = true
+   try {
+-    const nextPage = reset ? 1 : replies.value.page + 1
+     const { communityApi } = await import('@/api/community.api')
+     if (request !== replyRead) return
+-    const res = await communityApi.getCommentsByPostId(props.postId, { page: nextPage, size: replies.value.size, parentId: props.comment.id })
++    const res = await communityApi.getCommentsByPostId(postId, { page, size: replies.value.size, parentId })
+     if (request !== replyRead) return
++    const total = typeof res?.total === 'string' && /^\d+$/.test(res.total) ? Number(res.total) : res?.total
++    if (!Array.isArray(res?.items) || !Number.isSafeInteger(total) || total < 0
++        || res.items.some(row => !row || !validReplyId(row.id) || String(row.id) === String(parentId)
++            || (row.postId != null && String(row.postId) !== String(postId))
++            || (row.parentId != null && String(row.parentId) !== String(parentId)))) {
++      throw new Error('Invalid reply page')
++    }
+     const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true'
+     const toNum = (v: any) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, n) : 0 }
+-    const items = (res.items || []).map((c: any) => ({
++    const items = res.items.map((c: any) => ({
+       ...c,
+       likeCount: toNum(c.likeCount ?? c.likesCount ?? 0),
+       isLiked: toBool(c.isLiked ?? c.liked ?? false),
+@@ -286,22 +304,26 @@ const loadReplies = async (reset = false) => {
+         ? { username: c.authorUsername || c.author_username, nickname: c.authorNickname || c.author_nickname, avatar: c.authorAvatar || c.author_avatar }
+         : undefined),
+     }))
+-    const total = res.total || 0
+     replies.value = {
+-      items: reset ? items : [...replies.value.items, ...items],
+-      page: nextPage,
++      items: page === 1 ? items : [...replies.value.items, ...items],
++      page,
+       size: replies.value.size,
+       total
+     }
+-  } catch (error) {
+-    if (request === replyRead) throw error
++    failedReplyPage.value = null
++  } catch {
++    if (request === replyRead) failedReplyPage.value = page
+   } finally {
+     if (request === replyRead) repliesLoading.value = false
+   }
+ }
+ 
+ const loadMoreReplies = async () => {
+-  await loadReplies(false)
++  await loadReplies(replies.value.page + 1)
++}
++
++const retryReplies = () => {
++  if (failedReplyPage.value !== null) return loadReplies(failedReplyPage.value)
+ }
+ 
+ const handleChildDeleted = async (id: number) => {
+@@ -325,7 +347,7 @@ const handleDeleteSelf = async () => {
+   }
+ }
+ 
+-onMounted(() => loadReplies(true))
++onMounted(() => loadReplies(1))
+ onBeforeUnmount(() => {
+   disposed = true
+   ++replyRead
