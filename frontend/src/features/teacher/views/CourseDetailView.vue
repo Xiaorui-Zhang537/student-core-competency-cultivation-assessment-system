@@ -953,16 +953,29 @@ function onContentInput(l: any) {
   debounceLesson(`c_${l.id}`, () => saveContent(l));
 }
 
-function materialNamesFor(l: any): string {
-  if (!Array.isArray(l._materialFileIds) || l._materialFileIds.length === 0) return ''
-  const names: string[] = []
-  for (const id of l._materialFileIds) {
-    const fromLesson = Array.isArray(l._materialFiles) ? l._materialFiles.find((m:any)=> String(m.id)===String(id)) : null
-    const f = fromLesson || materials.value.find((m: any) => String(m.id) === String(id))
-    if (f) names.push(f.originalName || f.fileName || `#${id}`)
-    else names.push(`#${id}`)
+// 资料库未就绪时显示已确认的节次绑定；重复键沿用原列表首次命中。
+function firstMaterialById(files: any[]) {
+  const index = new Map<string, any>()
+  for (const file of files) {
+    const key = String(file.id)
+    if (!index.has(key)) index.set(key, file)
   }
-  return names.join(', ')
+  return index
+}
+const libraryMaterialById = computed(() => firstMaterialById(materials.value))
+
+function materialNamesFor(l: any): string {
+  const ids = l._materialFileIds
+  if (!Array.isArray(ids) || !ids.length) return ''
+  const files = Array.isArray(l._materialFiles) ? l._materialFiles : []
+  // 单个绑定保持早停；多个绑定只遍历一次本节资料。
+  const local = ids.length > 1 ? firstMaterialById(files) : undefined
+  return ids.map((id: any) => {
+    const key = String(id)
+    const fromLesson = local ? local.get(key) : files.find((f: any) => String(f.id) === key)
+    const file = fromLesson || libraryMaterialById.value.get(key)
+    return file?.originalName || file?.fileName || `#${id}`
+  }).join(', ')
 }
 function materialNamesTitle(l: any): string {
   return materialNamesFor(l)
