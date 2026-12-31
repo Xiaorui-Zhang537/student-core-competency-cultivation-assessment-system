@@ -133,11 +133,16 @@ public interface SubmissionService {
      */
     Map<String, Object> getSubmissionStatistics(Long assignmentId);
 
+    @FunctionalInterface
+    interface PreparedZip {
+        byte[] compress();
+    }
+
     /**
      * 导出提交为ZIP（包含提交文本、附件与评分摘要）
      *
      * @param submissionId 提交ID
-     * @return ZIP字节数组
+     * @return 已完成数据库读取的压缩任务，调用方在事务结束后同步执行
      */
-    byte[] exportSubmissionZip(Long submissionId);
+    PreparedZip prepareSubmissionZip(Long submissionId);
 } 
