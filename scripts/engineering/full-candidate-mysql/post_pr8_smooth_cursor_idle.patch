@@ -1,0 +1,92 @@
+diff --git a/frontend/src/components/ui/SmoothCursor.vue b/frontend/src/components/ui/SmoothCursor.vue
+index cc1ea480b43631ab18af5b0e7e33672c7b2845a6..52f0221300da88b748dea44e9e3d7f61c986520c 100644
+--- a/frontend/src/components/ui/SmoothCursor.vue
++++ b/frontend/src/components/ui/SmoothCursor.vue
+@@ -28,7 +28,9 @@ const props = withDefaults(defineProps<{
+ const wrapRef = ref<HTMLDivElement | null>(null)
+ const cursorComponent = shallowRef<any>(props.cursor || DefaultCursor)
+ 
+-let rafId = 0
++const maxStepSeconds = 0.032
++let rafId: number | null = null
++let painted = false
+ let targetX = 0
+ let targetY = 0
+ 
+@@ -39,14 +41,30 @@ let vy = 0
+ 
+ let lastTs = 0
+ 
++function wake() {
++  if (rafId !== null || !wrapRef.value) return
++  // Resume from this rendering interval, not the full time spent asleep.
++  const t = document.timeline?.currentTime
++  lastTs = typeof t === 'number' ? t : performance.now()
++  rafId = requestAnimationFrame(step)
++}
++
+ function onMove(e: MouseEvent) {
++  if (targetX === e.clientX && targetY === e.clientY) return
+   targetX = e.clientX
+   targetY = e.clientY
+-  if (!lastTs) lastTs = performance.now()
++  wake()
++}
++
++// If the longest allowed step rounds back to the same number, every shorter
++// positive step does too. A small nonzero velocity alone is not enough:
++// its angle can still change after the position looks stationary.
++function fixedForMaxStep(value: number, rate: number) {
++  return Object.is(value + rate * maxStepSeconds, value)
+ }
+ 
+ function step(ts: number) {
+-  const dt = Math.min(0.032, (ts - lastTs) / 1000 || 0.016)
++  const dt = Math.min(maxStepSeconds, (ts - lastTs) / 1000 || 0.016)
+   lastTs = ts
+   const { damping, stiffness, mass, restDelta } = props.springConfig!
+ 
+@@ -60,21 +78,30 @@ function step(ts: number) {
+   const ax = (-k * dx - c * vx) / m
+   const ay = (-k * dy - c * vy) / m
+ 
++  const x0 = x, y0 = y, vx0 = vx, vy0 = vy
+   vx += ax * dt
+   vy += ay * dt
+   x += vx * dt
+   y += vy * dt
+ 
+-  const angle = Math.atan2(vy, vx)
+-
+-  if (wrapRef.value) {
++  const unchanged = Object.is(x, x0) && Object.is(y, y0) && Object.is(vx, vx0) && Object.is(vy, vy0)
++  if (wrapRef.value && (!painted || !unchanged)) {
++    const angle = Math.atan2(vy, vx)
+     wrapRef.value.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${angle}rad)`
++    painted = true
+   }
+ 
+   const atRest = Math.abs(dx) < restDelta && Math.abs(dy) < restDelta && Math.abs(vx) < restDelta && Math.abs(vy) < restDelta
+-  rafId = requestAnimationFrame(step)
++  if (unchanged && atRest && fixedForMaxStep(x, vx) && fixedForMaxStep(y, vy)
++      && fixedForMaxStep(vx, ax) && fixedForMaxStep(vy, ay)) {
++    rafId = null
++  } else {
++    rafId = requestAnimationFrame(step)
++  }
+ }
+ 
++watch(() => props.springConfig, wake, { deep: true })
++
+ onMounted(() => {
+   document.documentElement.classList.add('cursor-none')
+   window.addEventListener('mousemove', onMove, { passive: true })
+@@ -84,7 +111,7 @@ onMounted(() => {
+ onUnmounted(() => {
+   document.documentElement.classList.remove('cursor-none')
+   window.removeEventListener('mousemove', onMove)
+-  cancelAnimationFrame(rafId)
++  if (rafId !== null) cancelAnimationFrame(rafId)
+ })
+ 
+ watch(() => props.cursor, (c) => {
