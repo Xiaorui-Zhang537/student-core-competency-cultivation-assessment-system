@@ -476,6 +476,7 @@ public class AbilityServiceImpl implements AbilityService {
                             submissionId, studentId, assignmentId, courseId, teacherId, submissionCount))) {
                 throw new BusinessException(ErrorCode.OPERATION_FAILED, "无法确认当前提交版本，请刷新后重新批改");
             }
+            report.setSourceSubmissionCount(submissionCount);
         } else if (submissionCount != null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "提交版本缺少提交ID");
         } else if (assignmentId != null && (teacherId == null || !assignmentId.equals(
