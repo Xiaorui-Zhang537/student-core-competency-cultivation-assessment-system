@@ -1,0 +1,15 @@
+2026-12-31T17:13:31.3157585Z [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.936 s -- in com.noncore.assessment.service.TeacherActivityCommunityTest
+2026-12-31T17:13:31.3415614Z [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+2026-12-31T17:13:32.2033108Z [INFO] BUILD SUCCESS
+2026-12-31T17:13:39.8412439Z PASS offline preflight: verified JAR ddb49e8ba81e85f6b26bf5b38cce384a62e975646dc31cf654e80effe4fd0bfe; packaged native DDL has 46 table names
+2026-12-31T17:13:50.8944742Z PASS isolated server: MySQL 8.4.13, empty app schema
+2026-12-31T17:13:52.8659833Z PASS native MySQL DDL loaded: 46 tables
+2026-12-31T17:13:52.9879811Z PASS packaged native MySQL schema and synthetic role seed
+2026-12-31T17:14:01.2018404Z PASS empty PostMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:14:01.2019434Z PASS empty PostCommentMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:14:01.3345968Z PASS both-tied PostMapper: 1 bounded SELECT, 1 JDBC row(s), 19 result columns
+2026-12-31T17:14:01.3346750Z PASS both-tied PostCommentMapper: 1 bounded SELECT, 1 JDBC row(s), 14 result columns
+2026-12-31T17:14:01.4152880Z PASS public own-post list returns full 32768-byte body, one published row and exact pagination count
+2026-12-31T17:14:01.5185916Z PASS expired PostMapper: 1 bounded SELECT, 1 JDBC row(s), 19 result columns
+2026-12-31T17:14:01.5186541Z PASS expired PostCommentMapper: 1 bounded SELECT, 1 JDBC row(s), 14 result columns
+2026-12-31T17:14:01.5187356Z PASS preserved ask/answer equal-time ordering, no SQL cutoff, Java UTF-16 prefix, hidden non-deleted reply and excluded draft/deleted rows
