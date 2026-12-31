@@ -1,0 +1,47 @@
+2026-12-31T11:06:57.9665387Z PASS exact 176 user paths unchanged; scoped frontend paths
+2026-12-31T11:06:58.0935094Z Verified baseline: 6cef18532faf51999dc43b0f80d2fcc440f39831 1245eb580144504f19bd0dd36725e5863161380d
+2026-12-31T11:06:58.0935966Z Verified candidate: 3f1cf6d516a81310195ea62c1651fc7413e66605 3f1cf6d516a81310195ea62c1651fc7413e66605
+2026-12-31T11:07:07.2153546Z # tests 20
+2026-12-31T11:07:07.2154000Z # pass 20
+2026-12-31T11:07:07.3567078Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2026-12-31T11:07:37.7202258Z # tests 20
+2026-12-31T11:07:37.7202829Z # pass 20
+2026-12-31T11:07:37.8828918Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2026-12-31T11:08:07.4112593Z 1015ecc6d9a22e35ef3e5dc291ee6723366fad0d7004d2f9c3fc78d201e9cec1  /home/runner/work/_temp/post-pr8-assistant-conversation-read-lifecycle/old.frontend.sha256
+2026-12-31T11:08:07.4248020Z 15142b54a7e1990651eb812f89bc6a57dfcdba35f440b849da2b831ebed7a155  /home/runner/work/_temp/post-pr8-assistant-conversation-read-lifecycle/app.frontend.sha256
+2026-12-31T11:08:27.0242114Z {"role":"student","scenario":"search","mode":"before","ops":["list:","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover","clear-query"],"result":{"duringNewDebounce":["Wrong search"],"afterLateFailure":[],"staleToast":1},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:29.8165519Z {"role":"student","scenario":"leave-debounce","mode":"before","ops":["list:","memory","list:abandoned"],"result":{"afterExit":["list:abandoned"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:32.4653272Z {"role":"student","scenario":"leave-catalog","mode":"before","ops":["catalog","list:","memory"],"result":{"postExitLists":1,"postExitMemory":1},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:34.3330989Z {"role":"student","scenario":"leave-list","mode":"before","ops":["list:","memory"],"result":{"postExitMemory":1},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:37.0937003Z {"role":"student","scenario":"leave-memory","mode":"before","ops":["list:","memory"],"result":{"writes":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:40.1875178Z {"role":"student","scenario":"reentry","mode":"before","ops":["list:","list:","memory","memory"],"result":{"reentered":["Previous visit"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:43.2443719Z {"role":"student","scenario":"cached-reentry","mode":"before","ops":["list:","memory","list:","memory"],"result":{"cachePending":["Alpine","Harbour","Willow"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:45.6649744Z {"role":"student","scenario":"catalog-search","mode":"before","ops":["catalog","list:early","list:","memory"],"result":{"extraInitialList":1},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:48.3906587Z {"role":"student","scenario":"catalog-reentry","mode":"before","ops":["catalog","catalog","list:","memory","list:","memory"],"result":{"selected":"Option A"},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:56.4202076Z {"role":"teacher","scenario":"search","mode":"before","ops":["list:","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover","clear-query"],"result":{"duringNewDebounce":["Wrong search"],"afterLateFailure":[],"staleToast":1},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:08:59.0909865Z {"role":"teacher","scenario":"leave-debounce","mode":"before","ops":["list:","memory","list:abandoned"],"result":{"afterExit":["list:abandoned"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:01.5481815Z {"role":"teacher","scenario":"leave-catalog","mode":"before","ops":["catalog","list:","memory"],"result":{"postExitLists":1,"postExitMemory":1},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:03.1588683Z {"role":"teacher","scenario":"leave-list","mode":"before","ops":["list:","memory"],"result":{"postExitMemory":1},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:05.3824184Z {"role":"teacher","scenario":"leave-memory","mode":"before","ops":["list:","memory"],"result":{"writes":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:07.8559650Z {"role":"teacher","scenario":"reentry","mode":"before","ops":["list:","list:","memory","memory"],"result":{"reentered":["Previous visit"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:10.5536171Z {"role":"teacher","scenario":"cached-reentry","mode":"before","ops":["list:","memory","list:","memory"],"result":{"cachePending":["Alpine","Harbour","Willow"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:12.5198097Z {"role":"teacher","scenario":"catalog-search","mode":"before","ops":["catalog","list:early","list:","memory"],"result":{"extraInitialList":1},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:15.5790437Z {"role":"teacher","scenario":"catalog-reentry","mode":"before","ops":["catalog","catalog","list:","memory","list:","memory"],"result":{"selected":"Option A"},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:24.6622393Z {"role":"student","scenario":"search","mode":"after","ops":["list:","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover","clear-query"],"result":{"duringNewDebounce":["Alpine","Harbour","Willow"],"afterLateFailure":["Latest"],"staleToast":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:27.4112331Z {"role":"student","scenario":"leave-debounce","mode":"after","ops":["list:","memory"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:29.2711622Z {"role":"student","scenario":"leave-catalog","mode":"after","ops":["catalog"],"result":{"postExitLists":0,"postExitMemory":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:31.0271725Z {"role":"student","scenario":"leave-list","mode":"after","ops":["list:"],"result":{"postExitMemory":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:34.1313577Z {"role":"student","scenario":"leave-memory","mode":"after","ops":["list:","memory"],"result":{"writes":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:36.7059853Z {"role":"student","scenario":"reentry","mode":"after","ops":["list:","list:","memory"],"result":{"reentered":["Current visit"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:38.9332811Z {"role":"student","scenario":"cached-reentry","mode":"after","ops":["list:","memory","list:","memory"],"result":{"cachePending":["Alpine","Harbour","Willow"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:40.7629731Z {"role":"student","scenario":"catalog-search","mode":"after","ops":["catalog","list:early","memory"],"result":{"extraInitialList":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:43.6384769Z {"role":"student","scenario":"catalog-reentry","mode":"after","ops":["catalog","catalog","list:","memory"],"result":{"selected":"Option B"},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:51.2051027Z {"role":"teacher","scenario":"search","mode":"after","ops":["list:","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover","clear-query"],"result":{"duringNewDebounce":["Alpine","Harbour","Willow"],"afterLateFailure":["Latest"],"staleToast":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:53.0541427Z {"role":"teacher","scenario":"leave-debounce","mode":"after","ops":["list:","memory"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:55.0476108Z {"role":"teacher","scenario":"leave-catalog","mode":"after","ops":["catalog"],"result":{"postExitLists":0,"postExitMemory":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:56.5927671Z {"role":"teacher","scenario":"leave-list","mode":"after","ops":["list:"],"result":{"postExitMemory":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:09:58.8128095Z {"role":"teacher","scenario":"leave-memory","mode":"after","ops":["list:","memory"],"result":{"writes":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:10:01.3363510Z {"role":"teacher","scenario":"reentry","mode":"after","ops":["list:","list:","memory"],"result":{"reentered":["Current visit"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:10:04.0188868Z {"role":"teacher","scenario":"cached-reentry","mode":"after","ops":["list:","memory","list:","memory"],"result":{"cachePending":["Alpine","Harbour","Willow"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:10:05.6014402Z {"role":"teacher","scenario":"catalog-search","mode":"after","ops":["catalog","list:early","memory"],"result":{"extraInitialList":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+2026-12-31T11:10:08.3188551Z {"role":"teacher","scenario":"catalog-reentry","mode":"after","ops":["catalog","catalog","list:","memory"],"result":{"selected":"Option B"},"pageErrors":0,"unexpected":0,"staticIconStubs":0}

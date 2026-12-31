@@ -1,0 +1,18 @@
+{"role":"student","scenario":"search","mode":"after","ops":["list:","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover","clear-query"],"result":{"duringNewDebounce":["Alpine","Harbour","Willow"],"afterLateFailure":["Latest"],"staleToast":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-debounce","mode":"after","ops":["list:","memory"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-catalog","mode":"after","ops":["catalog"],"result":{"postExitLists":0,"postExitMemory":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-list","mode":"after","ops":["list:"],"result":{"postExitMemory":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-memory","mode":"after","ops":["list:","memory"],"result":{"writes":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"reentry","mode":"after","ops":["list:","list:","memory"],"result":{"reentered":["Current visit"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"cached-reentry","mode":"after","ops":["list:","memory","list:","memory"],"result":{"cachePending":["Alpine","Harbour","Willow"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"catalog-search","mode":"after","ops":["catalog","list:early","memory"],"result":{"extraInitialList":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"catalog-reentry","mode":"after","ops":["catalog","catalog","list:","memory"],"result":{"selected":"Option B"},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"search","mode":"after","ops":["list:","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover","clear-query"],"result":{"duringNewDebounce":["Alpine","Harbour","Willow"],"afterLateFailure":["Latest"],"staleToast":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-debounce","mode":"after","ops":["list:","memory"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-catalog","mode":"after","ops":["catalog"],"result":{"postExitLists":0,"postExitMemory":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-list","mode":"after","ops":["list:"],"result":{"postExitMemory":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-memory","mode":"after","ops":["list:","memory"],"result":{"writes":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"reentry","mode":"after","ops":["list:","list:","memory"],"result":{"reentered":["Current visit"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"cached-reentry","mode":"after","ops":["list:","memory","list:","memory"],"result":{"cachePending":["Alpine","Harbour","Willow"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"catalog-search","mode":"after","ops":["catalog","list:early","memory"],"result":{"extraInitialList":0},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"catalog-reentry","mode":"after","ops":["catalog","catalog","list:","memory"],"result":{"selected":"Option B"},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
