@@ -19,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -420,7 +421,8 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public byte[] exportSubmissionZip(Long submissionId) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PreparedZip prepareSubmissionZip(Long submissionId) {
         logger.info("导出提交为ZIP，提交ID: {}", submissionId);
         Submission submission = submissionMapper.selectSubmissionById(submissionId);
         if (submission == null) {
@@ -448,6 +450,23 @@ public class SubmissionServiceImpl implements SubmissionService {
             logger.warn("获取AI报告失败，继续仅导出提交/附件/评分。submissionId={}", submissionId, e);
         }
 
+        // 与正文、评分及报告共用一个快照。文件读取和压缩不占用数据库连接。
+        List<FileRecord> files = null;
+        try {
+            files = fileStorageService.getRelatedFiles("submission", submissionId);
+        } catch (Exception e) {
+            logger.warn("读取附件列表失败，继续导出其他内容。submissionId={}", submissionId, e);
+        }
+        return preparedZip(submission, gradeEntity, aiReport, files);
+    }
+
+    private static PreparedZip preparedZip(Submission submission, Grade grade, AbilityReport report,
+                                            List<FileRecord> files) {
+        return () -> compressZip(submission, grade, report, files);
+    }
+
+    private static byte[] compressZip(Submission submission, Grade gradeEntity, AbilityReport aiReport,
+                                      List<FileRecord> files) {
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream(); ZipOutputStream zos = new ZipOutputStream(baos)) {
             // 元数据
             String metaJson = "{" +
@@ -514,12 +533,6 @@ public class SubmissionServiceImpl implements SubmissionService {
             }
 
             var attachments = new SubmissionZipFiles(zos);
-            List<FileRecord> files = null;
-            try {
-                files = fileStorageService.getRelatedFiles("submission", submissionId);
-            } catch (Exception e) {
-                logger.warn("读取附件列表失败，继续导出其他内容。submissionId={}", submissionId, e);
-            }
             if (files != null) {
                 for (FileRecord file : files) {
                     if (file != null) attachments.add(file.getFilePath(), file.getOriginalName());
@@ -530,7 +543,7 @@ public class SubmissionServiceImpl implements SubmissionService {
             zos.finish();
             return baos.toByteArray();
         } catch (Exception e) {
-            logger.error("导出ZIP失败，submissionId={}", submissionId, e);
+            logger.error("导出ZIP失败，submissionId={}", submission.getId(), e);
             throw new BusinessException(ErrorCode.OPERATION_FAILED, "导出失败");
         }
     }

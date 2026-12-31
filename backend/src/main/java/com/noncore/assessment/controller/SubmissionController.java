@@ -189,7 +189,7 @@ public class SubmissionController extends BaseController {
             Submission submission = submissionService.getSubmissionById(submissionId);
             submissionService.requireAssignmentTeacher(submission.getAssignmentId(), getCurrentUserId());
         }
-        byte[] data = submissionService.exportSubmissionZip(submissionId);
+        byte[] data = submissionService.prepareSubmissionZip(submissionId).compress();
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
         headers.set(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"submission_" + submissionId + ".zip\"");
