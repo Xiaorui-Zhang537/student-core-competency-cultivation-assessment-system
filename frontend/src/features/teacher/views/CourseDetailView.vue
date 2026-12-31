@@ -868,12 +868,20 @@ const saveMaterials = async (l: any) => {
   // 去重并过滤非法值
   const uniq: number[] = Array.from(new Set(ids.map((x:any)=>Number(x)).filter((x:any)=>!isNaN(x) && x>0)))
 
+  // 多项绑定复用当前资料库的首个匹配；重试时仍读取最新快照。
+  const findLibraryFile = (id: number) => {
+    const key = String(id)
+    return uniq.length > 1
+      ? libraryMaterialById.value.get(key)
+      : materials.value.find((m: any) => String(m.id) === key)
+  }
+
   // 乐观更新：先本地生效，避免“选中后立刻消失”的错觉
   l._materialFileIds = [...uniq]
   try {
     const mapped: any[] = []
     for (const id of uniq) {
-      const found = materials.value.find((m:any)=> String(m.id)===String(id))
+      const found = findLibraryFile(id)
       if (found) mapped.push(found)
     }
     l._materialFiles = mapped
@@ -905,7 +913,7 @@ const saveMaterials = async (l: any) => {
         for (const id of unionIds) {
           const k = String(id)
           if (!mapById.has(k)) {
-            const found = materials.value.find((m:any)=> String(m.id)===k)
+            const found = findLibraryFile(id)
             if (found) mapById.set(k, found)
           }
         }
@@ -917,7 +925,7 @@ const saveMaterials = async (l: any) => {
       if (attempt === maxAttempts) {
         const mapped: any[] = []
         for (const id of uniq) {
-          const found = materials.value.find((m:any)=> String(m.id)===String(id))
+          const found = findLibraryFile(id)
           if (found) mapped.push(found)
         }
         l._materialFiles = mapped
