@@ -37,12 +37,13 @@ jobs:
           kitrev=e4356341ed7e601a0395bfb46fdeb10845820ce4
           kitpath=scripts/engineering/full-candidate-mysql
           git -C "$root/git" fetch --no-tags "$remote" "$product" "$kitrev"
+          echo "Observed product=$(git -C "$root/git" rev-parse "$product^{commit}") tree=$(git -C "$root/git" rev-parse "$product^{tree}") backend=$(git -C "$root/git" rev-parse "$product:backend") fixture=$(git -C "$root/git" rev-parse "$kitrev:$kitpath")"
           test "$(git -C "$root/git" rev-parse "$product^{tree}")" = 9210daaa85ed4aecc5d030c87c6fdd909fe15c2a
-          test "$(git -C "$root/git" rev-parse "$product:backend")" = 87abb6b4ccfc767b2b00f6f44cebc672d54a04
+          test "$(git -C "$root/git" rev-parse "$product:backend")" = 87abb6b4ccfc767b2b00f6f6f44cebc672d54a04
           test "$(git -C "$root/git" rev-parse "$kitrev:$kitpath")" = ba209405880ade67911019946b271b129eaf6c98
           git -C "$root/git" archive "$product" backend | tar -x -C "$root/app"
           git -C "$root/git" archive "$kitrev" "$kitpath" | tar -x -C "$root/verify"
-          echo "PASS exact product=$product tree=9210daaa85ed4aecc5d030c87c6fdd909fe15c2a backend=87abb6b4ccfc767b2b00f6f44cebc672d54a04 fixture=$kitrev"
+          echo "PASS exact product=$product tree=9210daaa85ed4aecc5d030c87c6fdd909fe15c2a backend=87abb6b4ccfc767b2b00f6f6f44cebc672d54a04 fixture=$kitrev"
       - name: Verify exact backend and package pinned baseline
         shell: bash
         run: |

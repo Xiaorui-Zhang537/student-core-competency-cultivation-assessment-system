@@ -1,0 +1,12 @@
+2026-12-31T13:15:21.4453359Z ##[group]Fetching the repository
+2026-12-31T13:15:22.9921440Z From https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system
+2026-12-31T13:15:23.4656913Z test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+2026-12-31T13:15:23.4657279Z test "$GITHUB_EVENT_NAME" = push
+2026-12-31T13:15:23.4657582Z test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+2026-12-31T13:15:23.4658841Z test "$(git hash-object "$diag")" = 420debc3a6ff9dd5dad09d1e4727614747c45c35
+2026-12-31T13:15:23.4662471Z test "$(git -C "$root/git" rev-parse "$product^{tree}")" = 9210daaa85ed4aecc5d030c87c6fdd909fe15c2a
+2026-12-31T13:15:23.4663036Z test "$(git -C "$root/git" rev-parse "$product:backend")" = 87abb6b4ccfc767b2b00f6f44cebc672d54a04
+2026-12-31T13:15:23.4663581Z test "$(git -C "$root/git" rev-parse "$kitrev:$kitpath")" = ba209405880ade67911019946b271b129eaf6c98
+2026-12-31T13:15:23.4665134Z echo "PASS exact product=$product tree=9210daaa85ed4aecc5d030c87c6fdd909fe15c2a backend=87abb6b4ccfc767b2b00f6f44cebc672d54a04 fixture=$kitrev"
+2026-12-31T13:15:25.4792055Z From https://github.com/Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system
+2026-12-31T13:15:25.4861097Z ##[error]Process completed with exit code 1.
