@@ -67,12 +67,15 @@ public class ReportRevisionVisibilityTest {
                 + "is_published,created_at) VALUES(2,7,10,1,100,'ai',1,'2026-01-01 10:00:00')");
         if (mysql) {
             var migration = new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                    new ClassPathResource("migrate_grade_review_version.sql"),
                     new ClassPathResource("migrate_report_submission_revision.sql"));
             migration.execute(db);
             migration.execute(db);
         } else {
+            sql.execute("ALTER TABLE grades ADD COLUMN reviewed_submission_count INT NULL");
             sql.execute("ALTER TABLE ability_reports ADD COLUMN source_submission_count INT NULL");
         }
+        assertNull(sql.queryForObject("SELECT reviewed_submission_count FROM grades", Integer.class));
         assertNull(sql.queryForObject("SELECT source_submission_count FROM ability_reports WHERE id=2", Integer.class));
         var factory = new SqlSessionFactoryBean();
         factory.setDataSource(db);
@@ -86,7 +89,32 @@ public class ReportRevisionVisibilityTest {
         check(reports, true, true);
         sql.update("UPDATE grades SET published_at='2026-01-01 10:00:00'");
         check(reports, false, true);
-        sql.update("UPDATE grades SET published_at='2026-01-01 10:00:01'");
+        sql.update("UPDATE grades SET reviewed_submission_count=2");
+        check(reports, true, true);
+        sql.update("UPDATE grades SET status='draft'");
+        check(reports, false, true);
+        sql.update("UPDATE grades SET status='published', deleted=1");
+        check(reports, false, true);
+        sql.update("UPDATE grades SET deleted=0");
+        sql.update("UPDATE ability_reports SET is_published=0");
+        check(reports, false, true);
+        sql.update("UPDATE ability_reports SET is_published=1, source_submission_count=1");
+        check(reports, false, false);
+        sql.update("UPDATE ability_reports SET source_submission_count=NULL, created_at='2026-01-01 10:00:02'");
+        check(reports, false, true);
+        sql.update("UPDATE ability_reports SET source_submission_count=2, created_at='2026-01-01 10:00:00'");
+        sql.update("UPDATE grades SET published_at=NULL, created_at='2026-01-01 10:00:02'");
+        check(reports, false, true);
+        sql.update("UPDATE grades SET published_at='2025-12-31 23:59:59'");
+        check(reports, false, true);
+        sql.update("UPDATE grades SET published_at='2026-01-01 10:00:01', created_at='2026-01-01 10:00:00'");
+        for (int invalid : new int[]{-1, 0, 1, 3}) {
+            sql.update("UPDATE grades SET reviewed_submission_count=?", invalid);
+            check(reports, false, true);
+        }
+        sql.update("UPDATE grades SET reviewed_submission_count=2");
+        check(reports, true, true);
+        sql.update("UPDATE grades SET reviewed_submission_count=NULL");
         sql.update("UPDATE ability_reports SET is_published=0");
         check(reports, false, true);
         sql.update("UPDATE ability_reports SET is_published=1");
