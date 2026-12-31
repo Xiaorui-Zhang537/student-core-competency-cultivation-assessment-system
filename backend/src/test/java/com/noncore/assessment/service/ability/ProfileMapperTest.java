@@ -260,6 +260,19 @@ public class ProfileMapperTest {
         assertEquals(75.0, profile(null).evidence().percent());
         if (mysql) assertDashboard("AI_LITERACY", 1, 75);
         assertNull(profile(List.of(1L)).evidence().percent());
+
+        // An older grade must not release the current review, even in the same second.
+        jdbc.update("UPDATE submissions SET submission_count=2, submitted_at='2026-01-01 10:00:00' WHERE id=2");
+        jdbc.update("UPDATE ai_literacy_reviews SET revision=2 WHERE submission_id=2");
+        jdbc.update("UPDATE grades SET reviewed_submission_count=1, published_at='2026-01-01 10:00:00' WHERE id=2");
+        assertEquals(0.0, profile(null).grade());
+        assertNull(profile(null).evidence().percent());
+        jdbc.update("UPDATE grades SET reviewed_submission_count=2 WHERE id=2");
+        assertEquals(40.0, profile(null).grade());
+        assertEquals(75.0, profile(null).evidence().percent());
+        jdbc.update("UPDATE submissions SET submission_count=1, submitted_at=NULL WHERE id=2");
+        jdbc.update("UPDATE ai_literacy_reviews SET revision=1 WHERE submission_id=2");
+        jdbc.update("UPDATE grades SET reviewed_submission_count=NULL, published_at=NOW() WHERE id=2");
         jdbc.update("UPDATE grades SET status='returned' WHERE id=2");
         if (mysql) assertDashboard("AI_LITERACY", 0, 0);
         assertNull(profile(null).evidence().percent());
