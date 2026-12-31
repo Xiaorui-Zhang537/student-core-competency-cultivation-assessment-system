@@ -28,7 +28,7 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           diag="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/file-range-baseline/post_pr8_file_range_baseline.py"
-          test "$(git hash-object "$diag")" = 2b40e1ae5884eadad6564b57cc4bd94c602c8b3e
+          test "$(git hash-object "$diag")" = 307296d5426f2b549f94d275c8ffe164e8f738c7
           root="$RUNNER_TEMP/post-pr8-file-range-baseline"
           mkdir -p "$root/git" "$root/app" "$root/verify"
           git -C "$root/git" init -q
@@ -50,7 +50,8 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/post-pr8-file-range-baseline"
           grep -Eq '^JAVA_VERSION="17([.]|")' "$JAVA_HOME/release"
-          test -x "$JAVA_HOME/bin/jfr"
+          test -x "$JAVA_HOME/bin/jcmd"
+          test -x "$JAVA_HOME/bin/javac"
           mvn -B -ntp "-Dmaven.repo.local=$root/maven" -f "$root/app/backend/pom.xml" clean verify
           jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
           sha256sum "$jar" | cut -d ' ' -f1 > "$root/jar.sha256"

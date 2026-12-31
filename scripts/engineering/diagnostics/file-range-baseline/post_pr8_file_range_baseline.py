@@ -2,7 +2,7 @@
 """Pinned normal student audio-stream GET baseline on disposable MySQL; JFR measures file-read bytes, not HTTP bytes."""
 import argparse
 import hashlib
-from email.message import Message
+from contextlib import contextmanager
 import io
 import json
 import os
@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import wave
 
@@ -106,29 +107,19 @@ def stream(student, mysql, name, range_header, start, end, fixture, data):
         content = response.read(SIZE + 1)
     expected_range = None if range_header is None else f"bytes {start}-{end - 1}/{SIZE}"
     expected_status = 200 if range_header is None else 206
-    # application.yml forces UTF-8 servlet response encoding. Tomcat may append
-    # charset=UTF-8 even for the explicitly selected binary audio/wav media type.
-    # Record the exact raw value for future before/after equality; accept only
-    # this source-established parameter (or no parameter), not other MIME values.
+    # Pin the exact raw MIME observed on this exact product and JDK.
     actual_headers = {"status": status, "acceptRanges": accept_ranges,
                       "contentType": content_type, "contentLength": content_length,
                       "contentRange": content_range, "transferEncoding": transfer_encoding,
                       "contentEncoding": content_encoding}
     expected_headers = {"status": expected_status, "acceptRanges": "bytes",
-                        "contentType": "audio/wav (optional charset=UTF-8)",
+                        "contentType": "audio/wav;charset=UTF-8",
                         "contentLength": str(end - start), "contentRange": expected_range}
     print(json.dumps({"case": name, "observedHeaders": actual_headers,
                       "expectedHeaders": expected_headers}, sort_keys=True), flush=True)
-    parsed_mime = Message()
-    if content_type is not None:
-        parsed_mime["Content-Type"] = content_type
-    params = parsed_mime.get_params() or []
-    mime_ok = (parsed_mime.get_content_type() == "audio/wav" and len(params) in (1, 2)
-               and (len(params) == 1 or (params[1][0].lower() == "charset"
-                    and isinstance(params[1][1], str) and params[1][1].lower() == "utf-8")))
     assert status == expected_status, (name, status)
     assert (accept_ranges, content_length, content_range) == (
-        "bytes", str(end - start), expected_range) and mime_ok, (name, "response headers", actual_headers)
+        "bytes", str(end - start), expected_range) and content_type == "audio/wav;charset=UTF-8" and transfer_encoding is None and content_encoding is None, (name, "response headers", actual_headers)
     assert content == data[start:end], (name, "exact HTTP body bytes")
     assert snapshot(mysql, file_id) == [1, 1], (name, "one download increment and one resource_view required")
     metadata = mysql.sql(f"""SELECT JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.mimeType')),
@@ -145,32 +136,101 @@ def stream(student, mysql, name, range_header, start, end, fixture, data):
             "resourceMetadata": metadata}
 
 
-def aggregate(events, files):
-    """Include only JFR FileRead events for the four exact owned destination files."""
-    sums = {name: {"jdkFileReadBytes": 0, "jdkFileReadEvents": 0, "streamStackEvents": 0} for name in files}
-    paths = {str(path): name for name, path in files.items()}
-    for event in events:
-        assert event["type"] == "jdk.FileRead"
-        values = event["values"]
-        if values.get("path") not in paths:
-            continue
-        name = paths[values["path"]]
-        size = values.get("bytesRead")
-        assert isinstance(size, int) and size >= 0, "JFR FileRead includes nonnegative byte counts"
-        sums[name]["jdkFileReadBytes"] += size
-        sums[name]["jdkFileReadEvents"] += 1
-        frames = (values.get("stackTrace") or {}).get("frames", [])
-        if any(f.get("method", {}).get("type", {}).get("name", "").replace("/", ".") ==
-               "com.noncore.assessment.controller.FileController" and f["method"].get("name") == "stream" for f in frames):
-            sums[name]["streamStackEvents"] += 1
-    return sums
+@contextmanager
+def owned_app(java, argv, env, root):
+    """Yield only the authenticated loopback port and the exact child we started."""
+    log = root / "app.log"
+    with log.open("wb") as output:
+        p = subprocess.Popen([str(java), *argv], env=env, cwd=root, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 120
+            while time.monotonic() < deadline:
+                check.require(p.poll() is None, "Owned Spring Boot JVM exited before startup.")
+                current = log.read_text(errors="replace")
+                port = re.search(r"Tomcat started on port ([1-9][0-9]*)", current)
+                if port and "Started AssessmentApplication" in current:
+                    yield int(port[1]), p
+                    return
+                time.sleep(0.5)
+            raise check.CheckError("Timed out waiting for complete Spring Boot startup.")
+        finally:
+            if p.poll() is None:
+                p.terminate()
+                try:
+                    p.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    p.kill()
+                    p.wait(timeout=5)
+
+
+def jcmd_own(jcmd, p, env, root, *cmd):
+    check.require(p.poll() is None, "Owned Spring Boot JVM exited before JFR command.")
+    out = subprocess.run([str(jcmd), str(p.pid), *cmd], env=env, cwd=root,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         timeout=30, check=True)
+    return out.stdout
+
+
+# Parse sequentially with JDK RecordingFile; discard non-selected paths before
+# inspecting stacks. No full jfr print JSON or all-event list in memory.
+READER = """
+import java.nio.file.Path;
+import java.util.*;
+import jdk.jfr.consumer.*;
+class FixtureReads {
+    public static void main(String[] args) throws Exception {
+        var selected = new HashMap<String,Integer>();
+        for (int i=1; i<args.length; i++) {
+            if(selected.put(args[i], i-1)!=null) throw new IllegalArgumentException("duplicate fixture");
+        }
+        long[][] total = new long[selected.size()][4];
+        try (var reader = new RecordingFile(Path.of(args[0]))) {
+            while (reader.hasMoreEvents()) {
+                var e = reader.readEvent();
+                if(!"jdk.FileRead".equals(e.getEventType().getName())) continue;
+                Integer i = selected.get(e.getString("path")); if(i==null) continue;
+                long bytes=e.getLong("bytesRead");
+                if(bytes<0) throw new IllegalStateException("negative JFR bytesRead");
+                long[] v = total[i]; v[0]+=bytes; v[1]++;
+                var stack=e.getStackTrace();
+                if(stack!=null && stack.getFrames().stream().anyMatch(f ->
+                    f.isJavaFrame() && "com.noncore.assessment.controller.FileController".equals(
+                    f.getMethod().getType().getName().replace('/','.')) && "stream".equals(f.getMethod().getName()))) {
+                    v[2]++; v[3]+=bytes;
+                }
+            }
+        }
+        for (var v : total) System.out.println(v[0]+" "+v[1]+" "+v[2]+" "+v[3]);
+    }
+}
+"""
+
+
+def read_owned(javac, java, root, recording, files, env):
+    source = root / "FixtureReads.java"
+    source.write_text(READER, encoding="utf-8")
+    subprocess.run([str(javac), "-J-Xmx128m", "-d", str(root), str(source)],
+                   cwd=root, env=env, check=True, timeout=30)
+    out = subprocess.run([str(java), "-Xmx128m", "-cp", str(root), "FixtureReads",
+                          str(recording), *(str(p) for p in files.values())],
+                         cwd=root, env=env, check=True, timeout=35, text=True,
+                         stdout=subprocess.PIPE)
+    rows = out.stdout.splitlines()
+    check.require(len(rows) == len(files), "Expected one count line per exact fixture.")
+    result = {}
+    for name, row in zip(files, rows):
+        check.require(re.fullmatch(r"[0-9]+ [0-9]+ [0-9]+ [0-9]+", row), "Unexpected JFR reader output.")
+        result[name] = dict(zip(("jdkFileReadBytes", "jdkFileReadEvents", "streamStackEvents", "streamStackBytes"),
+                                 map(int, row.split())))
+    return result
 
 
 def execute(args):
     check.require(__debug__, "Don't run with python -O.")
     java = Path(args.java).resolve(strict=True)
-    jfr = java.with_name("jfr").resolve(strict=True)
-    check.require(os.access(java, os.X_OK) and os.access(jfr, os.X_OK), "Use a complete JDK 17 (java and jfr).")
+    jcmd = java.with_name("jcmd").resolve(strict=True)
+    javac = java.with_name("javac").resolve(strict=True)
+    check.require(all(os.access(x, os.X_OK) for x in (java, jcmd, javac)), "Use a complete JDK 17.")
     jar = args.jar.resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="stucore-range-fixture-") as raw:
         root = Path(raw)
@@ -193,28 +253,34 @@ def execute(args):
             jfc.write_text(JFC, encoding="utf-8")
             recording = root / "file-read.jfr"
             java_args = [f"-Djava.io.tmpdir={temp}", "-XX:FlightRecorderOptions=stackdepth=128",
-                         f"-XX:StartFlightRecording=name=fixture,settings={jfc},filename={recording},dumponexit=true,disk=true,maxsize=256m",
                          "-jar", str(pinned), *cfg]
-            with check.application(str(java), java_args, check.database_environment(env, db_port, mysql.app_pass), root) as app_port:
+            with owned_app(java, java_args, check.database_environment(env, db_port, mysql.app_pass), root) as (app_port, p):
                 journey.BASE = f"http://127.0.0.1:{app_port}/api"
                 student = journey.login("fixturestudent", 2001, "student")
                 fixtures = {name: upload(student, name, data, root, mysql) for name, *_ in CASES}
                 assert len({file_id for file_id, path in fixtures.values()}) == len(CASES)
                 assert len({path for file_id, path in fixtures.values()}) == len(CASES)
-                results = [stream(student, mysql, name, spec, start, end, fixtures[name], data)
-                           for name, spec, start, end in CASES]
-                print("PASS authenticated synthetic student GET full/first/interior/open-tail ranges, headers, exact bodies and events", flush=True)
-            # The owned app's graceful shutdown finalizes the scoped recording; never query another process.
-            check.require(recording.is_file() and recording.stat().st_size > 0, "No finalized JFR recording; byte measurement not verified.")
-            with (root / "reads.json").open("wb") as output:
-                subprocess.run([str(jfr), "print", "--json", "--stack-depth", "128", "--events", "jdk.FileRead", str(recording)],
-                               env=env, cwd=root, stdout=output, stderr=subprocess.PIPE, timeout=90, check=True)
-            capture = json.loads((root / "reads.json").read_text())["recording"]["events"]
-            observed = aggregate(capture, {n: path for n, (_, path) in fixtures.items()})
+                print("Starting bounded JFR on the owned application child after all four uploads", flush=True)
+                started = jcmd_own(jcmd, p, env, root, "JFR.start", "name=fixture", f"settings={jfc}",
+                                   "disk=true", "maxsize=32m", "dumponexit=false")
+                check.require("Started recording" in started, "Failed to start scoped JFR: " + started[-300:])
+                try:
+                    results = [stream(student, mysql, name, spec, start, end, fixtures[name], data)
+                               for name, spec, start, end in CASES]
+                    print("PASS authenticated synthetic student GET full/first/interior/open-tail ranges, headers, exact bodies and events", flush=True)
+                finally:
+                    stopped = jcmd_own(jcmd, p, env, root, "JFR.stop", "name=fixture", f"filename={recording}")
+                    check.require("Stopped recording" in stopped, "Failed to finalize scoped JFR: " + stopped[-300:])
+                check.require(recording.is_file() and 0 < recording.stat().st_size <= 48 * 1024**2,
+                              "Missing, empty or oversized finalized recording.")
+                print("PASS bounded fixture JFR finalized before owned app teardown; bytes=",
+                      recording.stat().st_size, flush=True)
+            observed = read_owned(javac, java, root, recording, {n: path for n, (_, path) in fixtures.items()}, env)
             for row in results:
                 row.update(observed[row["case"]])
                 # The baseline diagnosis requires full-file JDK reads even on each 64KiB HTTP payload.
                 assert row["jdkFileReadEvents"] > 0 and row["streamStackEvents"] > 0, (row["case"], "missing exact fixture stream read evidence")
+                assert row["streamStackBytes"] == row["jdkFileReadBytes"], (row["case"], "non-stream fixture read")
                 assert row["jdkFileReadBytes"] == SIZE, (row["case"], "unexpected JDK read total", row["jdkFileReadBytes"])
                 print(json.dumps(row, sort_keys=True), flush=True)
             total_http = sum(r["httpBodyBytes"] for r in results)
