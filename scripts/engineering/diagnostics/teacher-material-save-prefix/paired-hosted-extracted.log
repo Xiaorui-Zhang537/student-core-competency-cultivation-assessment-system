@@ -1,0 +1,101 @@
+2026-12-31T17:09:37.0411565Z PASS exact 176 user paths unchanged; scoped teacher lesson material save prefix only
+2026-12-31T17:09:37.1977721Z Verified baseline: d4faec5e10151412288b715fa316c60181cd4815 bd3393230f0a5ea80cead09de48b5f9f1cb98d9f
+2026-12-31T17:09:37.1979177Z Verified candidate: a67f142ed7b9c5ead247f561fff0dcf4ff026a99 a67f142ed7b9c5ead247f561fff0dcf4ff026a99
+2026-12-31T17:09:49.6620876Z # tests 23
+2026-12-31T17:09:49.6621577Z # pass 23
+2026-12-31T17:09:49.6621958Z # fail 0
+2026-12-31T17:10:26.8061565Z [32m✓ built in 18.91s[39m
+2026-12-31T17:10:27.7698159Z # tests 23
+2026-12-31T17:10:27.7698863Z # pass 23
+2026-12-31T17:10:27.7699227Z # fail 0
+2026-12-31T17:11:04.6633297Z [32m✓ built in 18.76s[39m
+2026-12-31T17:11:05.5616001Z PASS dense-8 library file ID reads 202 -> 0 network PUT,GET waits 
+2026-12-31T17:11:05.5742889Z PASS dense-32 library file ID reads 202 -> 0 network PUT,GET waits 
+2026-12-31T17:11:05.5799583Z PASS dense-64 library file ID reads 202 -> 0 network PUT,GET waits 
+2026-12-31T17:11:05.5851846Z PASS one-first library file ID reads 1 -> 1 network PUT,GET waits 
+2026-12-31T17:11:05.5871395Z PASS one-absent library file ID reads 202 -> 202 network PUT,GET waits 
+2026-12-31T17:11:05.5927511Z PASS empty library file ID reads 0 -> 0 network PUT,GET waits 
+2026-12-31T17:11:05.5961154Z PASS not-ready library file ID reads 0 -> 0 network  waits 
+2026-12-31T17:11:05.5991287Z PASS write-fails library file ID reads 202 -> 0 network PUT waits 
+2026-12-31T17:11:05.6058234Z PASS partial-final-replace library file ID reads 404 -> 202 network PUT,GET,GET,GET waits 220,220
+2026-12-31T17:11:05.6125768Z PASS read-fail-final-replace library file ID reads 404 -> 202 network PUT,GET,GET,GET waits 220,220
+2026-12-31T17:11:05.6173242Z PASS second-read-covers library file ID reads 202 -> 0 network PUT,GET,GET waits 220
+2026-12-31T17:11:05.6194305Z PASS before head2 initial render file ID reads 402 no save index insertions/maps 0 0 cold file IDs/entries 201 201 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6208996Z PASS before head8 initial render file ID reads 402 no save index insertions/maps 0 0 cold file IDs/entries 201 201 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6223585Z PASS before mid initial render file ID reads 402 no save index insertions/maps 0 0 cold file IDs/entries 201 201 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6237127Z PASS before tail initial render file ID reads 402 no save index insertions/maps 0 0 cold file IDs/entries 201 201 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6251221Z PASS before absent initial render file ID reads 402 no save index insertions/maps 0 0 cold file IDs/entries 201 201 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6267018Z PASS retained fallback-only library reads only two matched names; 201 file IDs, 2 existing maps, no options projection
+2026-12-31T17:11:05.6295733Z PASS first hit, leading zero, name fallback, in-place id and unshift invalidation
+2026-12-31T17:11:05.6329856Z PASS after head2 initial render file ID reads 201 no save index insertions/maps 0 0 cold file IDs/entries 0 2 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6332047Z PASS after head8 initial render file ID reads 201 no save index insertions/maps 0 0 cold file IDs/entries 0 8 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6339977Z PASS after mid initial render file ID reads 201 no save index insertions/maps 0 0 cold file IDs/entries 0 101 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6354915Z PASS after tail initial render file ID reads 201 no save index insertions/maps 0 0 cold file IDs/entries 0 201 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6367655Z PASS after absent initial render file ID reads 201 no save index insertions/maps 0 0 cold file IDs/entries 0 201 warm extra file IDs/entries 0 0
+2026-12-31T17:11:05.6381284Z PASS retained fallback-only library reads only two matched names; 201 file IDs, 2 existing maps, no options projection
+2026-12-31T17:11:05.6394128Z PASS first hit, leading zero, name fallback, in-place id and unshift invalidation
+2026-12-31T17:11:05.6421756Z PASS old successful read after newer one cannot overwrite the newer result, PUTs and GETs stay independent
+2026-12-31T17:11:12.5079639Z PASS compiled before single cold [ 1 ] file ID reads/index insertions/mutated maps [ 1, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:16.9225630Z PASS compiled before head2 cold [ 1, 2 ] file ID reads/index insertions/mutated maps [ 201, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:21.9702632Z PASS compiled before head8 cold [ 1, 3, 5, 8 ] file ID reads/index insertions/mutated maps [ 201, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:24.2322159Z PASS compiled before head8 warm [ 8, 5, 3 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:29.2005213Z PASS compiled before middle cold [ 86, 97, 101 ] file ID reads/index insertions/mutated maps [ 201, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:31.1786787Z PASS compiled before middle warm [ 101, 97 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:35.6932947Z PASS compiled before tail cold [ 197, 199, 201 ] file ID reads/index insertions/mutated maps [ 201, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:38.1336869Z PASS compiled before tail warm [ 201, 199 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:42.9675298Z PASS compiled before absent cold [ 1, 999, 2 ] file ID reads/index insertions/mutated maps [ 201, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:45.2387806Z PASS compiled before absent warm [ 2, 999 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:51.0361954Z PASS compiled after single cold [ 1 ] file ID reads/index insertions/mutated maps [ 1, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:55.3602403Z PASS compiled after head2 cold [ 1, 2 ] file ID reads/index insertions/mutated maps [ 0, 2, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:11:59.2148743Z PASS compiled after head8 cold [ 1, 3, 5, 8 ] file ID reads/index insertions/mutated maps [ 0, 8, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:12:01.5795765Z PASS compiled after head8 warm [ 8, 5, 3 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:12:06.2872927Z PASS compiled after middle cold [ 86, 97, 101 ] file ID reads/index insertions/mutated maps [ 0, 101, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:12:08.2600438Z PASS compiled after middle warm [ 101, 97 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:12:14.0281114Z PASS compiled after tail cold [ 197, 199, 201 ] file ID reads/index insertions/mutated maps [ 0, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:12:15.8281046Z PASS compiled after tail warm [ 201, 199 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:12:20.9477121Z PASS compiled after absent cold [ 1, 999, 2 ] file ID reads/index insertions/mutated maps [ 0, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:12:22.8081794Z PASS compiled after absent warm [ 2, 999 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2026-12-31T17:12:29.4776970Z PASS compiled after success 1 selected after removal; optimistic decoded library ID reads 1 traffic PUT,GET
+2026-12-31T17:12:34.1727897Z PASS compiled after success 8 selected after removal; optimistic decoded library ID reads 201 traffic PUT,GET
+2026-12-31T17:12:37.3704107Z PASS compiled after success 32 selected after removal; optimistic decoded library ID reads 201 traffic PUT,GET
+2026-12-31T17:12:41.3603194Z PASS compiled after success 64 selected after removal; optimistic decoded library ID reads 201 traffic PUT,GET
+2026-12-31T17:12:46.2123558Z PASS compiled after partial 8 selected after removal; optimistic decoded library ID reads 201 traffic PUT,GET,GET,GET
+2026-12-31T17:12:51.6284173Z PASS compiled after read-failure 8 selected after removal; optimistic decoded library ID reads 201 traffic PUT,GET,GET,GET
+2026-12-31T17:12:56.9015701Z PASS compiled after success 1 selected after removal; optimistic decoded library ID reads 1 traffic PUT,GET
+2026-12-31T17:13:01.6152454Z PASS compiled after success 8 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2026-12-31T17:13:05.5123712Z PASS compiled after success 32 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2026-12-31T17:13:09.5018003Z PASS compiled after success 64 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2026-12-31T17:13:16.5362411Z PASS compiled after partial 8 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET,GET,GET
+2026-12-31T17:13:21.4445973Z PASS compiled after read-failure 8 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET,GET,GET
+2026-12-31T17:13:28.3581759Z PASS after failure 8 ready reads {"L":0,"G":0} mock uploads 0
+2026-12-31T17:13:33.7599959Z PASS after failure 32 ready reads {"L":0,"G":0} mock uploads 0
+2026-12-31T17:13:39.8941034Z PASS after failure 64 ready reads {"L":0,"G":0} mock uploads 0
+2026-12-31T17:13:45.2412901Z PASS after failure 1 ready reads {"L":0,"G":0} mock uploads 0
+2026-12-31T17:13:50.8083694Z PASS after failure 0 ready reads {"L":0,"G":0} mock uploads 0
+2026-12-31T17:14:27.0520247Z PASS after retained 32 ready reads {"L":0,"G":0} mock uploads 2
+2026-12-31T17:14:30.0477393Z PASS after material-slow {"reads":["M","V","L","F","A","C"],"nonGET":0}
+2026-12-31T17:14:32.1147069Z PASS after video-slow {"reads":["M","V","L","F","A","C"],"nonGET":0}
+2026-12-31T17:14:35.3255758Z PASS after material-error {"reads":["M","V","L","F","A","C","M"],"nonGET":0}
+2026-12-31T17:14:37.4001939Z PASS after leave {"reads":["M","V"],"nonGET":0}
+2026-12-31T17:14:42.4062853Z PASS course libraries after materials M→V→L→F→A→C→M
+2026-12-31T17:14:47.3072418Z PASS course libraries after videos M→V→L→F→A→C→V
+2026-12-31T17:14:53.1707806Z PASS course libraries after both M→V→L→F→A→C→M→V
+2026-12-31T17:14:55.7041780Z PASS course libraries after empty M→V→L→F→A→C
+2026-12-31T17:14:58.7991078Z PASS course libraries after normal M→V→L→F→A→C
+2026-12-31T17:15:00.7405862Z PASS course libraries after leaveM M→V
+2026-12-31T17:15:03.6325359Z PASS course libraries after leaveV M→V
+2026-12-31T17:15:07.1415703Z PASS course libraries after overlap M→V→mock upload→M→L→F→A→C
+2026-12-31T17:15:11.5615246Z PASS after early {"lists":1,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+2026-12-31T17:15:14.8343518Z PASS after early-failure {"lists":2,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+2026-12-31T17:15:19.0623863Z PASS after early-pending-failure {"lists":2,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+2026-12-31T17:15:21.1384598Z PASS after early-pending-success {"lists":1,"materials":[23],"assignmentReads":1,"writes":[],"errors":[]}
+2026-12-31T17:15:25.8183233Z PASS after mount {"lists":2,"materials":[23,24],"assignmentReads":1,"writes":[],"errors":[]}
+2026-12-31T17:15:29.7334390Z PASS after mount-failure {"lists":2,"materials":[23,24],"assignmentReads":1,"writes":[],"errors":[]}
+2026-12-31T17:15:34.2032593Z PASS after pending {"lists":3,"materials":[10,23],"assignmentReads":1,"writes":[],"errors":[]}
+2026-12-31T17:15:40.8256857Z PASS after empty {"lists":4,"materials":[10,23],"assignmentReads":1,"writes":[],"errors":[]}
+2026-12-31T17:15:43.1235277Z PASS after normal {"reads":["course_material","course_video","L","F23","A","C"],"nonGET":0}
+2026-12-31T17:15:46.9899606Z PASS after failure {"reads":["course_material","course_video","L","F23","A","C","F23"],"nonGET":0}
+2026-12-31T17:15:50.2070380Z PASS after refresh {"reads":["course_material","course_video","L","F23","A","C","L","F24"],"nonGET":0}
+2026-12-31T17:15:53.0450860Z PASS after leave {"reads":["course_material","course_video","L","F23","A","C"],"nonGET":0}
+2026-12-31T17:15:59.3238006Z PASS compiled after success 32 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2026-12-31T17:16:05.2382022Z PASS compiled after success 64 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
