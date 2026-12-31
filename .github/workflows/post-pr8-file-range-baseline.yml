@@ -28,7 +28,7 @@ jobs:
           test "$GITHUB_EVENT_NAME" = push
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           diag="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/file-range-baseline/post_pr8_file_range_baseline.py"
-          test "$(git hash-object "$diag")" = 420debc3a6ff9dd5dad09d1e4727614747c45c35
+          test "$(git hash-object "$diag")" = 2b40e1ae5884eadad6564b57cc4bd94c602c8b3e
           root="$RUNNER_TEMP/post-pr8-file-range-baseline"
           mkdir -p "$root/git" "$root/app" "$root/verify"
           git -C "$root/git" init -q

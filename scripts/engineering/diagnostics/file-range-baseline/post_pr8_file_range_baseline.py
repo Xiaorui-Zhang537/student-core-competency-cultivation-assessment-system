@@ -2,6 +2,7 @@
 """Pinned normal student audio-stream GET baseline on disposable MySQL; JFR measures file-read bytes, not HTTP bytes."""
 import argparse
 import hashlib
+from email.message import Message
 import io
 import json
 import os
@@ -100,11 +101,34 @@ def stream(student, mysql, name, range_header, start, end, fixture, data):
         content_type = response.headers.get("Content-Type")
         content_range = response.headers.get("Content-Range")
         content_length = response.headers.get("Content-Length")
+        transfer_encoding = response.headers.get("Transfer-Encoding")
+        content_encoding = response.headers.get("Content-Encoding")
         content = response.read(SIZE + 1)
     expected_range = None if range_header is None else f"bytes {start}-{end - 1}/{SIZE}"
-    assert status == (200 if range_header is None else 206), (name, status)
-    assert (accept_ranges, content_type, content_length, content_range) == (
-        "bytes", "audio/wav", str(end - start), expected_range), (name, "response headers")
+    expected_status = 200 if range_header is None else 206
+    # application.yml forces UTF-8 servlet response encoding. Tomcat may append
+    # charset=UTF-8 even for the explicitly selected binary audio/wav media type.
+    # Record the exact raw value for future before/after equality; accept only
+    # this source-established parameter (or no parameter), not other MIME values.
+    actual_headers = {"status": status, "acceptRanges": accept_ranges,
+                      "contentType": content_type, "contentLength": content_length,
+                      "contentRange": content_range, "transferEncoding": transfer_encoding,
+                      "contentEncoding": content_encoding}
+    expected_headers = {"status": expected_status, "acceptRanges": "bytes",
+                        "contentType": "audio/wav (optional charset=UTF-8)",
+                        "contentLength": str(end - start), "contentRange": expected_range}
+    print(json.dumps({"case": name, "observedHeaders": actual_headers,
+                      "expectedHeaders": expected_headers}, sort_keys=True), flush=True)
+    parsed_mime = Message()
+    if content_type is not None:
+        parsed_mime["Content-Type"] = content_type
+    params = parsed_mime.get_params() or []
+    mime_ok = (parsed_mime.get_content_type() == "audio/wav" and len(params) in (1, 2)
+               and (len(params) == 1 or (params[1][0].lower() == "charset"
+                    and isinstance(params[1][1], str) and params[1][1].lower() == "utf-8")))
+    assert status == expected_status, (name, status)
+    assert (accept_ranges, content_length, content_range) == (
+        "bytes", str(end - start), expected_range) and mime_ok, (name, "response headers", actual_headers)
     assert content == data[start:end], (name, "exact HTTP body bytes")
     assert snapshot(mysql, file_id) == [1, 1], (name, "one download increment and one resource_view required")
     metadata = mysql.sql(f"""SELECT JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.mimeType')),
