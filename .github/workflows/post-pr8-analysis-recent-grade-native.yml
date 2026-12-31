@@ -1,0 +1,68 @@
+name: Post-PR8 student recent grades native baseline
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-analysis-recent-grade-native.yml'
+      - 'scripts/engineering/diagnostics/student-analysis-recent-grades/recent_grade_native.py'
+      - 'scripts/engineering/diagnostics/student-analysis-recent-grades/RecentGradeReadProbe.java'
+permissions:
+  contents: read
+jobs:
+  recent-grade-native:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Identify the exact product, native fixture kit and diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          kit=scripts/engineering/full-candidate-mysql
+          diag=scripts/engineering/diagnostics/student-analysis-recent-grades
+          test "$(git rev-parse "HEAD:$kit")" = b22cda4b3505d4231d7066ca499804637117aea5
+          test "$(git hash-object "$diag/recent_grade_native.py")" = 0d5ae2bc5f48822dde14410523c120034ac69af2
+          test "$(git hash-object "$diag/RecentGradeReadProbe.java")" = 7e2064e63604e59789e78e31cf8e8e9b6107f324
+          root="$RUNNER_TEMP/recent-grade-native"
+          mkdir -p "$root/git" "$root/app"
+          git -C "$root/git" init -q
+          rev=11ef64f07e4e8ac77b91bfe645f88f241e3255bb
+          git -C "$root/git" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$rev"
+          test "$(git -C "$root/git" rev-parse 'FETCH_HEAD^{commit}')" = "$rev"
+          test "$(git -C "$root/git" rev-parse "$rev^{tree}")" = a104d2aed54937678eb3141ecf13ec36403d62bf
+          test "$(git -C "$root/git" rev-parse "$rev:backend")" = 87abb6b4ccfc767b2b00f6f6f44cebc672d54a04
+          git -C "$root/git" archive "$rev" backend | tar -x -C "$root/app"
+          echo "PASS exact product=$rev backend=87abb6b4ccfc767b2b00f6f6f44cebc672d54a04 kit=b22cda4b3505d4231d7066ca499804637117aea5"
+      - name: Verify exact backend and package the baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/recent-grade-native"
+          grep -Eq '^JAVA_VERSION="17([.]|")' "$JAVA_HOME/release"
+          mvn -B -ntp "-Dmaven.repo.local=$root/maven" -f "$root/app/backend/pom.xml" clean verify
+          jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
+          sha256sum "$jar" | cut -d ' ' -f1 > "$root/jar.sha256"
+      - name: Compare actual JDBC labels and mapper values with nine normal authenticated student requests
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/recent-grade-native"
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          diag="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/student-analysis-recent-grades"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          PYTHONPATH="$kit" python3 -B -u "$diag/recent_grade_native.py" \
+            --jar "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
+            --sha256 "$(cat "$root/jar.sha256")" --java "$JAVA_HOME/bin/java" --image "$image_id"
