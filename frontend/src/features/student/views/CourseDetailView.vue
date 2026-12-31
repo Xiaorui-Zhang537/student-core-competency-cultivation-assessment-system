@@ -680,7 +680,7 @@ async function loadAssignmentSummary(courseId: string) {
 
 async function loadStudentProgress(courseId: string) {
   try {
-    const res: any = await lessonApi.getStudentCourseProgressList(String(courseId))
+    const res: any = await lessonApi.getMyCourseProgressSummary(String(courseId))
     if (!courseLoadCurrent) return
     const arr = (res?.data || res || []) as any[]
     const map: Record<string, number> = {}

@@ -1,6 +1,7 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.entity.Lesson;
+import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
 import com.noncore.assessment.entity.LessonProgress;
 import com.noncore.assessment.util.PageResult;
 
@@ -110,6 +111,8 @@ public interface LessonService {
      * @return 进度列表
      */
     List<LessonProgress> getStudentCourseProgress(Long studentId, Long courseId);
+
+    List<StudentLessonProgressSummary> getStudentCourseProgressSummary(Long studentId, Long courseId);
 
     /**
      * 计算学生课程整体进度

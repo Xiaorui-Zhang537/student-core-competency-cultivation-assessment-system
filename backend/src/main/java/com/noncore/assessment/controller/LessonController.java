@@ -2,6 +2,7 @@ package com.noncore.assessment.controller;
 
 import com.noncore.assessment.entity.Lesson;
 import com.noncore.assessment.entity.LessonProgress;
+import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.service.LessonService;
@@ -230,6 +231,15 @@ public class LessonController extends BaseController {
         }
         List<LessonProgress> progressList = lessonService.getStudentCourseProgress(studentId, courseId);
         return ResponseEntity.ok(ApiResponse.success(progressList));
+    }
+
+    @GetMapping(value = "/course/{courseId}/student-progress", params = {"view=map", "!studentId"})
+    @PreAuthorize("hasRole('STUDENT')")
+    @Operation(hidden = true) // Internal representation; retain the public full-list OpenAPI operation.
+    public ResponseEntity<ApiResponse<List<StudentLessonProgressSummary>>> getMyCourseProgressSummary(
+            @PathVariable Long courseId) {
+        return ResponseEntity.ok(ApiResponse.success(
+                lessonService.getStudentCourseProgressSummary(getCurrentUserId(), courseId)));
     }
 
     /**

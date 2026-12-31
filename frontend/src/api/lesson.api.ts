@@ -29,6 +29,11 @@ export const lessonApi = {
     return api.get(`/lessons/course/${courseId}/student-progress`, { params })
   },
 
+  // 课程总览仅需要登录学生的课节ID和进度；完整接口保持不变。
+  getMyCourseProgressSummary(courseId: string): Promise<Array<{ lessonId: string | number; progress: number }>> {
+    return api.get(`/lessons/course/${courseId}/student-progress`, { params: { view: 'map' } })
+  },
+
   // New: get lesson materials via association table (方案A)
   getLessonMaterials(lessonId: string): Promise<any[]> {
     return api.get(`/lessons/${lessonId}/materials`);

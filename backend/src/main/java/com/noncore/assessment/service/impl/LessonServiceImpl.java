@@ -1,6 +1,7 @@
 package com.noncore.assessment.service.impl;
 
 import com.noncore.assessment.entity.Lesson;
+import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
 import com.noncore.assessment.entity.LessonProgress;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
@@ -241,6 +242,11 @@ public class LessonServiceImpl implements LessonService {
     public List<LessonProgress> getStudentCourseProgress(Long studentId, Long courseId) {
         logger.info("获取学生课程进度，学生ID: {}, 课程ID: {}", studentId, courseId);
         return lessonProgressMapper.selectByStudentAndCourse(studentId, courseId);
+    }
+
+    @Override
+    public List<StudentLessonProgressSummary> getStudentCourseProgressSummary(Long studentId, Long courseId) {
+        return lessonProgressMapper.selectStudentCourseProgressSummary(studentId, courseId);
     }
 
     @Override

@@ -23,6 +23,14 @@
         <result column="last_studied_at" property="lastStudiedAt"/>
     </resultMap>
 
+    <resultMap id="StudentLessonProgressSummaryMap"
+               type="com.noncore.assessment.dto.response.StudentLessonProgressSummary">
+        <constructor>
+            <arg column="lesson_id" javaType="java.lang.Long"/>
+            <arg column="progress" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="StudentLessonActivityGroupMap"
                type="com.noncore.assessment.mapper.projection.StudentLessonActivityGroup">
         <constructor>
@@ -123,6 +131,13 @@
     <!-- 根据学生和课程查询进度列表 -->
     <select id="selectByStudentAndCourse" resultMap="LessonProgressResultMap">
         SELECT <include refid="Base_Column_List"/>
+        FROM lesson_progress
+        WHERE student_id = #{studentId} AND course_id = #{courseId}
+        ORDER BY lesson_id
+    </select>
+
+    <select id="selectStudentCourseProgressSummary" resultMap="StudentLessonProgressSummaryMap">
+        SELECT lesson_id, progress
         FROM lesson_progress
         WHERE student_id = #{studentId} AND course_id = #{courseId}
         ORDER BY lesson_id

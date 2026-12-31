@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.LessonProgress;
+import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
 import com.noncore.assessment.dto.response.TeacherStudentActivityResponse.RecentLessonDto;
 import java.time.LocalDateTime;
 import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
@@ -59,6 +60,9 @@ public interface LessonProgressMapper {
      */
     List<LessonProgress> selectByStudentAndCourse(@Param("studentId") Long studentId, 
                                                  @Param("courseId") Long courseId);
+
+    List<StudentLessonProgressSummary> selectStudentCourseProgressSummary(@Param("studentId") Long studentId,
+                                                                        @Param("courseId") Long courseId);
 
     /** 批量汇总课程报表的进度记录，不读取笔记正文。 */
     List<StudentLessonActivityGroup> selectLessonActivityGroups(@Param("studentIds") List<Long> studentIds,
