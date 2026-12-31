@@ -34,8 +34,18 @@ final class GradePublicationIndexCheck {
         if (!mysql) return;
 
         var sql = new JdbcTemplate(db);
-        sql.execute("ALTER TABLE grades ADD PRIMARY KEY(id), ADD INDEX by_student(student_id), "
-                + "ADD INDEX by_assignment(assignment_id), ADD INDEX by_created(student_id,created_at)");
+        // The shared fixture uses VARCHAR(255) for status. Match the indexed columns and
+        // competing indexes of schema.sql before comparing optimizer choices.
+        sql.execute("""
+                ALTER TABLE grades
+                    ADD PRIMARY KEY(id), MODIFY student_id BIGINT NOT NULL, MODIFY assignment_id BIGINT NOT NULL,
+                    MODIFY status ENUM('draft','published','returned') NOT NULL DEFAULT 'draft',
+                    MODIFY deleted TINYINT(1) DEFAULT 0,
+                    ADD INDEX idx_student_id(student_id), ADD INDEX idx_grade_student_created(student_id,created_at),
+                    ADD INDEX idx_assignment_id(assignment_id), ADD INDEX idx_grade_assignment(assignment_id),
+                    ADD INDEX idx_grade_status(status), ADD INDEX idx_status(status),
+                    ADD INDEX idx_score(score), ADD INDEX idx_grades_created_at(created_at)
+                """);
         sql.execute("""
                 INSERT INTO grades(id,student_id,assignment_id,submission_id,status,deleted,
                                    score,max_score,created_at,published_at)
@@ -57,7 +67,7 @@ final class GradePublicationIndexCheck {
         installer.execute(db);
         sql.execute("ANALYZE TABLE grades");
         var plan = sql.queryForMap("EXPLAIN " + LATEST);
-        assertEquals(INDEX, plan.get("key"));
+        assertEquals(INDEX, plan.get("key"), plan::toString);
         assertFalse(String.valueOf(plan.get("Extra")).contains("filesort"));
         var probePlan = sql.queryForList("EXPLAIN " + PROBES);
         assertTrue(probePlan.stream().anyMatch(row -> INDEX.equals(row.get("key"))
