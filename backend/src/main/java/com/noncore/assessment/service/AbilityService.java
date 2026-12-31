@@ -199,7 +199,9 @@ public interface AbilityService {
                                      Long courseId,
                                      Long assignmentId,
                                      Long submissionId,
-                                     Long aiHistoryId);
+                                     Long aiHistoryId,
+                                     Integer submissionCount,
+                                     Long teacherId);
 
     /**
      * 生成学习建议

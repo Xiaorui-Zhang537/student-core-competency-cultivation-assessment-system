@@ -44,6 +44,33 @@
         a.title AS assignment_title
     </sql>
 
+    <select id="lockReportSubmission" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT s.id
+        FROM submissions s
+        JOIN assignments a ON a.id = s.assignment_id
+        JOIN courses c ON c.id = a.course_id AND c.deleted = false AND c.teacher_id = #{teacherId}
+        JOIN enrollments e ON e.course_id = c.id AND e.student_id = s.student_id AND e.status IN ('active','completed')
+        WHERE s.id = #{submissionId} AND s.student_id = #{studentId}
+          AND a.teacher_id = #{teacherId} AND a.deleted = false
+          AND (#{assignmentId} IS NULL OR a.id = #{assignmentId})
+          AND (#{courseId} IS NULL OR a.course_id = #{courseId})
+          AND s.submission_count = #{submissionCount}
+          AND s.submitted_at IS NOT NULL AND s.status IN ('submitted', 'late', 'graded', 'returned')
+        LIMIT 1 FOR UPDATE
+    </select>
+
+    <select id="lockAssignmentWithoutSubmission" resultType="java.lang.Long" useCache="false" flushCache="true">
+        SELECT a.id
+        FROM assignments a
+        JOIN courses c ON c.id = a.course_id AND c.deleted = false AND c.teacher_id = #{teacherId}
+        JOIN enrollments e ON e.course_id = c.id AND e.student_id = #{studentId} AND e.status IN ('active','completed')
+        LEFT JOIN submissions s ON s.assignment_id = a.id AND s.student_id = #{studentId}
+        WHERE a.id = #{assignmentId} AND a.teacher_id = #{teacherId} AND a.deleted = false
+          AND (#{courseId} IS NULL OR a.course_id = #{courseId})
+          AND s.id IS NULL
+        LIMIT 1 FOR UPDATE
+    </select>
+
     <!-- 插入能力报告 -->
     <insert id="insertReport" parameterType="com.noncore.assessment.entity.AbilityReport" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO ability_reports (

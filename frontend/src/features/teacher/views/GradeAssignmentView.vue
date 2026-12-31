@@ -1712,8 +1712,26 @@ const canPreviewSubmission = computed(() => {
 
 async function startAiGradingFromModal() {
   if (!canStartAi.value) return
+  const source = {
+    studentId: String(submission.studentId || ''),
+    courseId: assignment.courseId || undefined,
+    assignmentId: assignment.id,
+    submissionId: submission.id,
+    submissionCount: Number(submission.submissionCount)
+  }
+  const isCurrent = () => gradingViewActive && source.studentId === String(submission.studentId || '') &&
+    source.courseId === (assignment.courseId || undefined) && source.assignmentId === assignment.id &&
+    source.submissionId === submission.id && (!source.submissionId || source.submissionCount === Number(submission.submissionCount))
   const settings = gradingSettings()
+  if (source.submissionId && (!source.studentId || !source.assignmentId ||
+      !Number.isSafeInteger(source.submissionCount) || source.submissionCount < 1)) {
+    uiStore.showNotification({ type: 'error', title: t('teacher.grading.ai.title'), message: t('teacher.grading.notify.loadFailed') })
+    return
+  }
   aiLoading.value = true
+  aiSuggestion.value = null
+  lastAiNormalized.value = null
+  lastAiHistoryId.value = null
   aiProgress.items = []
   // 新一次开始前，终止旧 SSE，并清空取样展示
   abortAiStream()
@@ -1805,59 +1823,10 @@ async function startAiGradingFromModal() {
             terminalEventReceived = true
             const result = data?.result
             const historyId = data?.historyId
-            aiStable.final = result
-            aiStable.status = 'done'
             const target = aiProgress.items.find(it => it.id === tempId)
             if (target) { target.status = 'done'; target.result = result; (target as any).historyId = historyId }
 
-            // 复用既有：result -> lastAiNormalized/aiSuggestion/lastAiHistoryId
-            try { lastAiNormalized.value = normalizeAssessment(result) } catch { lastAiNormalized.value = null }
-            try { lastAiHistoryId.value = historyId || null } catch { lastAiHistoryId.value = null }
-            try {
-              const ov = getOverall(lastAiNormalized.value)
-              const dim = (ov?.dimension_averages || {}) as any
-              const final5 = Number(ov?.final_score ?? 0)
-              const suggested = Math.round(((final5 / 5) * Number(assignment.totalScore || 100)) * 10) / 10
-              const improvements: string[] = []
-              const holistic = String(ov?.holistic_feedback || '')
-              if (holistic) {
-                const lines = holistic.replace(/\r/g, '\n').split(/\n+/)
-                let inKeys = false
-                for (const l of lines) {
-                  const ln = String(l || '').trim()
-                  if (!ln) continue
-                  if (!inKeys) { if (ln.toLowerCase().includes('key suggestions') || ln.includes('关键建议')) { inKeys = true } continue }
-                  let item = ln
-                  if (item.startsWith('- ')) item = item.substring(2).trim()
-                  if (item.startsWith('• ')) item = item.substring(2).trim()
-                  if (item) improvements.push(item)
-                  if (improvements.length >= 12) break
-                }
-              }
-              if (!improvements.length) {
-                const collect = (grp: any) => {
-                  if (!grp) return
-                  for (const k of Object.keys(grp)) {
-                    const sec = (grp as any)[k]
-                    const arr = Array.isArray(sec?.suggestions) ? sec.suggestions : []
-                    for (const s of arr) { const v = String(s || '').trim(); if (v) improvements.push(v); if (improvements.length >= 12) break }
-                    if (improvements.length >= 12) break
-                  }
-                }
-                collect(lastAiNormalized.value?.moral_reasoning); collect(lastAiNormalized.value?.attitude_development); collect(lastAiNormalized.value?.ability_growth); collect(lastAiNormalized.value?.strategy_optimization)
-              }
-              aiSuggestion.value = {
-                suggestedScore: suggested,
-                dims: {
-                  moral: Number(dim.moral_reasoning || 0),
-                  attitude: Number(dim.attitude || 0),
-                  ability: Number(dim.ability || 0),
-                  strategy: Number(dim.strategy || 0)
-                },
-                analysis: holistic,
-                improvements
-              }
-            } catch {}
+            // 文本和附件统一在确认报告保存后再显示可应用的建议。
             return
           }
           if (eventName === 'error') {
@@ -1918,7 +1887,7 @@ async function startAiGradingFromModal() {
           }
           try { reader.releaseLock() } catch {}
           aiStreamAbort.value = null
-          if (aiStable.status === 'running') {
+          if (aiStable.status === 'running' && !terminalEventReceived) {
             aiStable.status = 'error'
             aiStable.error = String(t('teacher.aiGrading.stable.noResult') || 'AI 未返回有效结果')
           }
@@ -1967,25 +1936,38 @@ async function startAiGradingFromModal() {
       }
     }
 
-    // 使用首个成功结果作为当前界面展示依据（不立即保存到历史/报告）
+    // 文本与附件使用同一份归档结果。
     const firstOk = aiProgress.items.find(it => it.status === 'done' && it.result)
     if (!firstOk?.result) {
       // SSE/批量/回退都应至少产生一个可用结果；否则视为失败（避免误报成功）
       const detail = aiStable.error || aiProgress.items.find(it => it.error)?.error || String(t('teacher.aiGrading.stable.noResult') || 'AI 未返回有效结果')
       throw new Error(detail)
     }
-    // 若后端已在最终结果中返回 meta.ensemble，则将 run1/run2(/run3)+分差+聚合信息灌入弹窗展示（附件模式也能看）
-    try {
-      aiStable.status = 'done'
-      hydrateStableFromEnsemble(firstOk.result)
-    } catch {}
+    if (!isCurrent()) return
+    const rawRes = firstOk.result
+    const normalized = normalizeAssessment(rawRes?.evaluation ? { evaluation: rawRes.evaluation } : rawRes)
+    if (!normalized) throw new Error(t('teacher.grading.notify.loadFailed'))
+    const historyId = (firstOk as any).historyId || undefined
+    if (source.submissionId) {
+      const response = await abilityApi.createReportFromAi({
+        ...source,
+        normalizedJson: JSON.stringify({ ...rawRes, overall: getOverall(normalized) }),
+        title: 'AI批改-' + String(assignment.title || source.assignmentId),
+        aiHistoryId: historyId
+      })
+      if (!isCurrent()) return
+      const saved = response?.data ?? response
+      if (!saved?.id || String(saved.submissionId) !== String(source.submissionId) ||
+          String(saved.studentId) !== source.studentId || String(saved.assignmentId) !== String(source.assignmentId)) {
+        throw new Error(t('teacher.grading.notify.loadFailed'))
+      }
+    }
+    aiStable.status = 'done'
+    aiStable.final = rawRes
+    try { hydrateStableFromEnsemble(rawRes) } catch {}
+    lastAiNormalized.value = normalized
+    lastAiHistoryId.value = historyId || null
     if (firstOk?.result) {
-      try {
-        const rawRes: any = firstOk.result
-        const v = rawRes?.evaluation ? { evaluation: rawRes.evaluation } : rawRes
-        lastAiNormalized.value = normalizeAssessment(v)
-      } catch { lastAiNormalized.value = null }
-      try { lastAiHistoryId.value = (firstOk as any)?.historyId || null } catch { lastAiHistoryId.value = null }
       // 解析维度、最终分、Key suggestions → 用于"AI评分建议"展示
       try {
         const ov = getOverall(lastAiNormalized.value)
@@ -2034,22 +2016,11 @@ async function startAiGradingFromModal() {
       } catch {}
     }
 
-    // 先保存本次报告。发布成绩只触发后端的一次四维写入。
-    if (submission.studentId && submission.id && assignment.id && lastAiNormalized.value) {
-      const report = { ...firstOk.result, overall: getOverall(lastAiNormalized.value) }
-      await abilityApi.createReportFromAi({
-        studentId: String(submission.studentId),
-        normalizedJson: JSON.stringify(report),
-        title: 'AI批改-' + String(assignment.title || assignment.id),
-        courseId: assignment.courseId || undefined,
-        assignmentId: assignment.id,
-        submissionId: submission.id,
-        aiHistoryId: lastAiHistoryId.value || undefined
-      })
-    }
-
     uiStore.showNotification({ type: 'success', title: t('teacher.grading.ai.title'), message: t('teacher.grading.notify.aiApplied') })
   } catch (e: any) {
+    if (!isCurrent()) return
+    aiStable.status = 'error'
+    aiProgress.items = []
     // 用户关闭弹窗会触发 Abort；此时不弹错误提示
     const aborted = (e && (e.name === 'AbortError' || /aborted/i.test(String(e?.message || ''))))
     if (!aborted) {
