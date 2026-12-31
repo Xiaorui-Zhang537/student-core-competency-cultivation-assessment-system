@@ -56,7 +56,8 @@
           AND (#{courseId} IS NULL OR a.course_id = #{courseId})
           AND s.submission_count = #{submissionCount}
           AND s.submitted_at IS NOT NULL AND s.status IN ('submitted', 'late', 'graded', 'returned')
-        LIMIT 1 FOR UPDATE
+        <!-- MySQL 8 只独占当前提交，课程、作业和选课使用共享锁。H2 忽略版本注释，保留 FOR UPDATE。 -->
+        LIMIT 1 FOR UPDATE /*!80000 OF s FOR SHARE OF a, c, e */
     </select>
 
     <select id="lockAssignmentWithoutSubmission" resultType="java.lang.Long" useCache="false" flushCache="true">

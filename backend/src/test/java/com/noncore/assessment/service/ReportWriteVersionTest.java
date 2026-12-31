@@ -16,8 +16,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Proxy;
+import java.sql.SQLException;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -26,7 +28,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class ReportWriteVersionTest {
+public class ReportWriteVersionTest {
     @Test
     void rechecksTheSubmissionInsideTheWriteTransaction() throws Exception {
         var db = new DriverManagerDataSource();
@@ -40,6 +42,10 @@ class ReportWriteVersionTest {
             db.setUsername("report_write_fixture");
             db.setPassword(System.getenv("REPORT_WRITE_TEST_PASSWORD"));
         }
+        verifyReportTransactions(db, port != null);
+    }
+
+    public static void verifyReportTransactions(DriverManagerDataSource db, boolean mysql) throws Exception {
         var sql = new JdbcTemplate(db);
         sql.execute("CREATE TABLE courses(id BIGINT PRIMARY KEY, teacher_id BIGINT, deleted BOOLEAN)");
         sql.execute("CREATE TABLE enrollments(course_id BIGINT, student_id BIGINT, status VARCHAR(32))");
@@ -90,14 +96,57 @@ class ReportWriteVersionTest {
         assertNotNull(saved.getId());
         assertEquals(100L, saved.getSubmissionId());
         assertNotNull(api.createReportFromAi(7L, "{}", null, 1L, 11L, null, null, null).getBody().getData().getId());
-        sql.update("UPDATE submissions SET status='draft'");
+        if (mysql) {
+            assertIndependentArchives(db, sql, mapper, api);
+        }
+        sql.update("UPDATE submissions SET status='draft' WHERE id=100");
         assertThrows(BusinessException.class, () -> api.createReportFromAiJson(body));
         sql.update("UPDATE submissions SET status='submitted'");
         sql.update("UPDATE assignments SET teacher_id=21");
         assertThrows(BusinessException.class, () -> api.createReportFromAiJson(body));
         sql.update("UPDATE enrollments SET status='dropped'");
         assertThrows(BusinessException.class, () -> api.createReportFromAiJson(body));
-        assertEquals(2, sql.queryForObject("SELECT COUNT(*) FROM ability_reports", Integer.class));
+        assertEquals(2, sql.queryForObject("SELECT COUNT(*) FROM ability_reports WHERE student_id=7", Integer.class));
         assertEquals(0, sql.queryForObject("SELECT COUNT(*) FROM ability_reports WHERE is_published=true", Integer.class));
+    }
+
+    private static void assertIndependentArchives(DriverManagerDataSource db, JdbcTemplate sql,
+                                                  AbilityReportMapper mapper, AbilityController api) {
+        sql.update("INSERT INTO enrollments VALUES(1,8,'active')");
+        sql.update("INSERT INTO submissions VALUES(101,8,10,'submitted',1,'2026-01-01 10:00:00')");
+        var transaction = new TransactionTemplate(new DataSourceTransactionManager(db));
+        transaction.executeWithoutResult(status -> {
+            assertEquals(100L, mapper.lockReportSubmission(100L, 7L, 10L, 1L, 20L, 2));
+            // A separate JDBC connection probes the held locks without timing assumptions.
+            try (var other = db.getConnection(); var probe = other.createStatement()) {
+                other.setAutoCommit(false);
+                for (String row : new String[]{"courses WHERE id=1", "assignments WHERE id=10",
+                        "enrollments WHERE course_id=1 AND student_id=7"}) {
+                    try (var rows = probe.executeQuery("SELECT 1 FROM " + row + " FOR SHARE NOWAIT")) {
+                        assertTrue(rows.next());
+                    }
+                    other.rollback();
+                    var conflict = assertThrows(SQLException.class,
+                            () -> probe.executeQuery("SELECT 1 FROM " + row + " FOR UPDATE NOWAIT"));
+                    assertEquals(3572, conflict.getErrorCode());
+                    other.rollback();
+                }
+                var conflict = assertThrows(SQLException.class, () -> probe.executeQuery(
+                        "SELECT id FROM submissions WHERE id=100 FOR SHARE NOWAIT"));
+                assertEquals(3572, conflict.getErrorCode());
+                other.rollback();
+            } catch (SQLException ex) {
+                throw new AssertionError("Independent lock probe failed, MySQL code " + ex.getErrorCode(), ex);
+            }
+
+            // Student 8 must finish saving before the transaction for student 7 releases its locks.
+            var second = CompletableFuture.supplyAsync(() -> api.createReportFromAi(
+                    8L, "{}", null, 1L, 10L, 101L, 1, null).getBody().getData());
+            var saved = assertDoesNotThrow(() -> second.get(10, TimeUnit.SECONDS));
+            assertNotNull(saved.getId());
+            assertEquals(101L, saved.getSubmissionId());
+        });
+        assertEquals(1, sql.queryForObject(
+                "SELECT COUNT(*) FROM ability_reports WHERE student_id=8 AND submission_id=101", Integer.class));
     }
 }
