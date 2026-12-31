@@ -1,0 +1,138 @@
+name: Post-PR8 teacher activity community narrow payload pair
+# Exact dependency identity cache only.
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-teacher-activity-community-width-pair.yml'
+      - 'scripts/engineering/diagnostics/teacher-activity-community-width/width_pair.py'
+      - 'scripts/engineering/diagnostics/teacher-activity-community-width/teacher-community-width.patch'
+permissions:
+  contents: read
+jobs:
+  teacher-activity-community-width-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble exact prefix baseline and projected backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-teacher-activity-community-width-pair"
+          mkdir -p "$root/git"
+          git -C "$root/git" init -q
+          handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          main=ffce5af22f1422e205ca1027818a445e82e51c8a
+          anchor=5ddbbda065741104d5e9513207e486e3f30b0208
+          git -C "$root/git" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$handoff" "$main" "$anchor"
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          diag="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/teacher-activity-community-width"
+          test "$(git -C "$root/git" rev-parse "$anchor^{tree}")" = a67f142ed7b9c5ead247f561fff0dcf4ff026a99
+          test "$(git hash-object "$diag/teacher-community-width.patch")" = 8c56fb5cd065d968816e5c4cad51b80d1b2b4a7d
+          export GIT_INDEX_FILE="$root/verify.index"
+          git -C "$root/git" read-tree "$anchor"
+          before=$(git -C "$root/git" write-tree)
+          test "$before" = a67f142ed7b9c5ead247f561fff0dcf4ff026a99
+          git -C "$root/git" apply --cached "$diag/teacher-community-width.patch"
+          after=$(git -C "$root/git" write-tree)
+          test "$after" = c67b95aa2e34ac4c82ae7139e2ce02442dc12bfc
+          test "$(git -C "$root/git" rev-parse "$before:backend")" = 3384f1015c843ceba430f8f847e3fca4448505b1
+          test "$(git -C "$root/git" rev-parse "$after:backend")" = 3d874068014707e30c7708d40b3b53dd23c4e681
+          git -C "$root/git" diff --name-only -z "$handoff" "$main" > "$root/protected"
+          git -C "$root/git" diff --name-only -z "$before" "$after" > "$root/new"
+          git -C "$root/git" diff --name-only -z "$main" "$after" > "$root/all"
+          python3 - "$root" <<'PYGUARD'
+          import pathlib,sys
+          r=pathlib.Path(sys.argv[1]); groups=[set((r/k).read_bytes().split(b'\0'))-{b''} for k in ['protected','new','all']]; p,n,a=groups
+          assert (len(p),len(n),len(a))==(176,9,182) and not p&a and all(x.startswith(b'backend/') for x in n)
+          PYGUARD
+          mkdir -p "$root/app" "$root/old"
+          git -C "$root/git" archive "$before" backend | tar -xf - -C "$root/old"
+          git -C "$root/git" archive "$after" backend | tar -xf - -C "$root/app"
+          test "$(git hash-object "$kit/check.py")" = 77b6efad71ddd896781c74df36ce45660094d8b5
+          test "$(git hash-object "$kit/journey.py")" = e932637f70e455085ddb0b6da2126fac0c724c62
+          test "$(git hash-object "$kit/maven-cache-key.sh")" = 1674b092103230a9939a70425817f5876e7ec015
+          test "$(git hash-object "$diag/width_pair.py")" = 8f03190deb42aea484d561ef4d14e07c2dfb5328
+      # Same strict source/runner/JDK/Maven dependency identity as the verified
+      # historical evidence cache, not a partial restore or a build artifact cache.
+      - name: Identify exact Maven dependency inputs
+        id: maven_inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          cd "$RUNNER_TEMP/post-pr8-teacher-activity-community-width-pair"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          grep -Eq '^JAVA_VERSION="17([.]|")' "$JAVA_HOME/release"
+          key=$(bash "$kit/maven-cache-key.sh")
+          [[ "$key" =~ ^stucore-road-maven-v2-[0-9a-f]{64}-exact$ ]]
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Restore exact verified Maven dependencies
+        id: maven_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}
+      - name: Build read-only baseline and exercise existing service contracts
+        shell: bash
+        env:
+          MAVEN_EXACT_HIT: ${{ steps.maven_cache.outputs.cache-hit == 'true' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-activity-community-width-pair"
+          repo="$RUNNER_TEMP/stucore-maven-repo"
+          if [[ "$MAVEN_EXACT_HIT" != true && -e "$repo" ]]; then
+            mv "$repo" "$RUNNER_TEMP/stucore-unused-maven-cache"
+          fi
+          mkdir -p "$repo"
+          offline=()
+          if [[ "$MAVEN_EXACT_HIT" == true ]]; then offline=(-o); fi
+          for side in old app; do
+            mvn "${offline[@]}" -B -ntp "-Dmaven.repo.local=$repo" -f "$root/$side/backend/pom.xml" clean verify
+            jar="$root/$side/backend/target/student-assessment-system-1.0.5.jar"
+            test -s "$jar"
+            sha256sum "$jar" | cut -d ' ' -f1 > "$root/$side.sha256"
+          done
+          python3 - "$root" <<'PYTEST'
+          import pathlib,sys,xml.etree.ElementTree as ET
+          root=pathlib.Path(sys.argv[1]); traces=[]
+          for side in ('old','app'):
+              suites=[ET.parse(r).getroot() for r in (root/side/'backend/target/surefire-reports').glob('TEST-*.xml')]
+              assert suites and all(int(s.get(k,'0'))==0 for s in suites for k in ('errors','failures','skipped')),side
+              tests={(t.get('classname'),t.get('name')) for s in suites for t in s.iter('testcase')}
+              assert len(tests)==167 and ('com.noncore.assessment.service.TeacherActivityCommunityTest','timelineReadsTheSameTwoFirstRowsWithoutComputingUnusedTotals') in tests,(side,len(tests))
+              traces.append(tests)
+          assert traces[0]==traces[1]
+          print('PASS both complete, identical 167-case Java suites including strengthened six-scenario community activity guard')
+          PYTEST
+      - name: Capture real JDBC result columns and row counts on a disposable MySQL database
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-activity-community-width-pair"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          export PYTHONPATH="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          python3 -B -u scripts/engineering/diagnostics/teacher-activity-community-width/width_pair.py \
+            --root "$root" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
+      # Cache only dependencies after the entire isolated native job is green.
+      - name: Save verified exact Maven dependency cache on a miss
+        if: success() && steps.maven_cache.outcome == 'success' && steps.maven_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}
