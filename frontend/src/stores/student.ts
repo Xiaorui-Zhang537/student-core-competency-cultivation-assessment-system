@@ -6,6 +6,39 @@ import type { StudentDashboardData, StudentCourse } from '@/types/student';
 import { useUIStore } from './ui';
 import { handleApiCall } from '@/utils/api-handler';
 
+// Validate only the wire fields consumed by the dashboard. The stats object
+// identifies an aggregate; older responses can omit counters and nullable lists.
+type DashboardRow = Record<string, unknown>;
+const isRow = (value: unknown): value is DashboardRow =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const isId = (value: unknown) =>
+  (typeof value === 'string' && value.trim() !== '') ||
+  (typeof value === 'number' && Number.isFinite(value));
+const numeric = (value: unknown) =>
+  value == null || (isId(value) && Number.isFinite(Number(value)));
+const strings = (row: DashboardRow, keys: string[]) =>
+  keys.every(key => row[key] == null || typeof row[key] === 'string');
+const courseRow = (row: unknown) =>
+  isRow(row) && isId(row.id) && numeric(row.progress) &&
+  strings(row, ['title', 'teacherName', 'coverImage', 'coverImageUrl']);
+const nullableRows = (rows: unknown, valid: (row: unknown) => boolean) =>
+  rows == null || (Array.isArray(rows) && rows.every(valid));
+function validDashboardAggregate(value: unknown): boolean {
+  if (!isRow(value) || !isRow(value.stats)) return false;
+  const stats = value.stats;
+  const counters = ['overallProgress', 'activeCourses', 'pendingAssignments', 'averageScore',
+    'totalStudyTime', 'weeklyStudyTime', 'unreadNotifications'];
+  // Empty stats alone (or only unknown keys) are not an actual empty dashboard.
+  const hasData = counters.some(key => stats[key] != null) ||
+    [value.recentCourses, value.pendingAssignments, value.recentGrades].some(Array.isArray);
+  return hasData && counters.every(key => numeric(stats[key])) &&
+    nullableRows(value.recentCourses, courseRow) &&
+    nullableRows(value.pendingAssignments, row => isRow(row) && isId(row.id) &&
+      strings(row, ['title', 'courseTitle', 'dueDate'])) &&
+    nullableRows(value.recentGrades, row => isRow(row) && (row.assignmentId == null || isId(row.assignmentId)) &&
+      numeric(row.score) && strings(row, ['assignmentTitle', 'courseTitle', 'gradedAt']));
+}
+
 export const useStudentStore = defineStore('student', () => {
   const uiStore = useUIStore();
 
@@ -63,7 +96,7 @@ export const useStudentStore = defineStore('student', () => {
     };
     const response = await read(() => studentApi.getDashboardData(), '获取仪表盘数据失败');
     if (!current()) return;
-    if (response === null) {
+    if (response === null || (confirmAssignments && !validDashboardAggregate(response))) {
       dashboardReadFailed.value = true;
       return;
     }
@@ -117,7 +150,10 @@ export const useStudentStore = defineStore('student', () => {
         if (!current()) return;
         if (paged) {
           const items = (paged as any)?.items ?? (Array.isArray(paged) ? paged : []);
-          const fallbackCourses = (items || []).slice(0, 5).map((c: any) => ({
+          // An optional malformed course page is no more authoritative than a failed
+          // course read. Keep the valid primary aggregate, including its assignments.
+          const safeItems = confirmAssignments && !(Array.isArray(items) && items.every(courseRow)) ? [] : items;
+          const fallbackCourses = (safeItems || []).slice(0, 5).map((c: any) => ({
             id: String(c.id),
             title: c.title,
             teacherName: c.teacherName,
