@@ -15,6 +15,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -145,37 +146,70 @@ public class FileStorageServiceImpl implements FileStorageService {
 
     @Override
     public byte[] downloadFile(Long fileId, Long userId) {
+        return readFullDownload(fileId, prepareDownload(fileId, userId));
+    }
+
+    // 流式读取和普通下载共用同一次鉴权、存在性检查和下载计数。
+    private Path prepareDownload(Long fileId, Long userId) {
+        logger.info("下载文件，文件ID: {}, 用户ID: {}", fileId, userId);
+        if (!hasFilePermission(fileId, userId)) {
+            throw new BusinessException(ErrorCode.FILE_PERMISSION_DENIED, "没有权限下载该文件");
+        }
+        FileRecord fileRecord = fileRecordMapper.selectFileRecordById(fileId);
+        if (fileRecord == null) {
+            throw new BusinessException(ErrorCode.FILE_NOT_FOUND, "文件不存在");
+        }
+        Path path = Paths.get(fileRecord.getFilePath());
+        if (!Files.exists(path)) {
+            throw new BusinessException(ErrorCode.FILE_LOST, "文件已丢失");
+        }
+        fileRecordMapper.incrementDownloadCount(fileId);
+        return path;
+    }
+
+    private byte[] readFullDownload(Long fileId, Path path) {
         try {
-            logger.info("下载文件，文件ID: {}, 用户ID: {}", fileId, userId);
-
-            // 检查权限
-            if (!hasFilePermission(fileId, userId)) {
-                throw new BusinessException(ErrorCode.FILE_PERMISSION_DENIED, "没有权限下载该文件");
-            }
-
-            // 获取文件记录
-            FileRecord fileRecord = fileRecordMapper.selectFileRecordById(fileId);
-            if (fileRecord == null) {
-                throw new BusinessException(ErrorCode.FILE_NOT_FOUND, "文件不存在");
-            }
-
-            // 读取文件
-            Path filePath = Paths.get(fileRecord.getFilePath());
-            if (!Files.exists(filePath)) {
-                throw new BusinessException(ErrorCode.FILE_LOST, "文件已丢失");
-            }
-
-            // 增加下载次数
-            fileRecordMapper.incrementDownloadCount(fileId);
-
-            byte[] fileBytes = Files.readAllBytes(filePath);
+            byte[] fileBytes = Files.readAllBytes(path);
             logger.info("文件下载成功，文件ID: {}, 大小: {} bytes", fileId, fileBytes.length);
             return fileBytes;
-
         } catch (IOException e) {
             logger.error("文件下载失败", e);
             throw new BusinessException(ErrorCode.OPERATION_FAILED, "文件下载失败: " + e.getMessage());
         }
+    }
+
+    private static final int MAX_SEEK_BYTES = 1024 * 1024;
+    private static final java.util.regex.Pattern SEEK_RANGE =
+            java.util.regex.Pattern.compile("bytes=(0|[1-9][0-9]{0,9})-(0|[1-9][0-9]{0,9})?");
+
+    @Override
+    public StreamRead readForStream(Long fileId, Long userId, String rangeHeader) {
+        Path path = prepareDownload(fileId, userId);
+        // 只加速单个、规范、严格小于整文件的短范围；其余一律保留原有解析及回退。
+        if (rangeHeader != null && rangeHeader.length() <= 27) {
+            var range = SEEK_RANGE.matcher(rangeHeader);
+            if (range.matches() && Files.isRegularFile(path)) {
+                long start = Long.parseLong(range.group(1));
+                String last = range.group(2);
+                try (var input = new RandomAccessFile(path.toFile(), "r")) {
+                    long total = input.length();
+                    long end = last == null ? total - 1 : Long.parseLong(last);
+                    long length = end - start + 1;
+                    if (total <= Integer.MAX_VALUE && start <= end && end < total
+                            && length <= MAX_SEEK_BYTES && length < total) {
+                        byte[] slice = new byte[(int) length];
+                        input.seek(start);
+                        input.readFully(slice);
+                        if (input.length() == total) {
+                            return new StreamRead(slice, (int) start, (int) total);
+                        }
+                    }
+                } catch (IOException ignored) {
+                    // 文件变化或无法定位时走原有读取和报错路径，不重复增加下载次数。
+                }
+            }
+        }
+        return StreamRead.full(readFullDownload(fileId, path));
     }
 
     @Override

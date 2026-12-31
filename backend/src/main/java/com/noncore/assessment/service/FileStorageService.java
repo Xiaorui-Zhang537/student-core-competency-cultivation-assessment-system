@@ -36,6 +36,15 @@ public interface FileStorageService {
      */
     byte[] downloadFile(Long fileId, Long userId);
 
+    /** 流播放所需的字节；start 为 -1 时，控制器仍按原有规则处理完整内容。 */
+    record StreamRead(byte[] body, int start, int total) {
+        public static StreamRead full(byte[] body) {
+            return new StreamRead(body, -1, body.length);
+        }
+    }
+
+    StreamRead readForStream(Long fileId, Long userId, String rangeHeader);
+
     /**
      * 删除文件
      *
