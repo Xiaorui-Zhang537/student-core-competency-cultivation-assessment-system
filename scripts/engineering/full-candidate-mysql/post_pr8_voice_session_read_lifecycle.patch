@@ -1,0 +1,92 @@
+--- a/frontend/src/features/shared/views/VoicePracticeView.vue
++++ b/frontend/src/features/shared/views/VoicePracticeView.vue
+@@ -554,10 +554,19 @@
+   return (fileApi as any).buildFileUrl ? (fileApi as any).buildFileUrl(url) : url
+ }
+ 
++// 列表与会话内容独立读取；旧请求不能覆盖新搜索或当前选中的会话。
++let viewActive = true
++let sessionListVersion = 0
++let turnListVersion = 0
++
+ const loadSessions = async () => {
++  if (!viewActive) return
++  const version = ++sessionListVersion
++  const isCurrent = () => viewActive && version === sessionListVersion
+   try {
+     requireAccessToken()
+     const res: any = await voicePracticeApi.listSessions({ q: q.value?.trim() || undefined, page: 1, size: 50 })
++    if (!isCurrent()) return
+     const data = res?.data ?? res
+     sessions.value = Array.isArray(data) ? data : (data?.items || data?.list || [])
+     if (!activeSessionId.value && sessions.value.length) {
+@@ -565,7 +574,7 @@
+       await loadTurns(activeSessionId.value)
+     }
+   } catch {
+-    sessions.value = []
++    if (isCurrent()) sessions.value = []
+   }
+ }
+ 
+@@ -573,19 +582,23 @@
+   void loadVoiceModels()
+   // 首次进入页面：自动加载“我的会话”列表
+   try { await loadSessions() } catch {}
++  if (!viewActive) return
+   try {
+     const res: any = await aiApi.getMemory()
++    if (!viewActive) return
+     const data = res?.data ?? res
+     if (data) memory.value = { enabled: !!data.enabled, content: String(data.content || '') }
+   } catch {}
+ })
+ 
+ // 搜索：简单防抖
+-let searchTimer: any = null
++let searchTimer: number | null = null
+ watch(q, () => {
+-  if (searchTimer) window.clearTimeout(searchTimer)
++  ++sessionListVersion
++  if (searchTimer !== null) window.clearTimeout(searchTimer)
+   searchTimer = window.setTimeout(() => {
+-    try { loadSessions() } catch {}
++    searchTimer = null
++    void loadSessions()
+   }, 250)
+ })
+ 
+@@ -629,8 +642,12 @@
+ }
+ 
+ const loadTurns = async (sid: number) => {
++  if (!viewActive) return
++  const version = ++turnListVersion
++  const isCurrent = () => viewActive && version === turnListVersion && sid === activeSessionId.value
+   try {
+     const res: any = await voicePracticeApi.listTurns(String(sid), { page: 1, size: 500 })
++    if (!isCurrent()) return
+     const data = res?.data ?? res
+     const turns: any[] = Array.isArray(data) ? data : (data?.items || data?.list || [])
+     const ui: UiMsg[] = []
+@@ -661,7 +678,7 @@
+     }
+     messages.value = ui
+   } catch {
+-    messages.value = []
++    if (isCurrent()) messages.value = []
+   }
+ }
+ 
+@@ -1259,6 +1276,11 @@
+ }
+ 
+ onBeforeUnmount(() => {
++  viewActive = false
++  if (searchTimer !== null) {
++    window.clearTimeout(searchTimer)
++    searchTimer = null
++  }
+   if (memorySaveTimer) {
+     clearTimeout(memorySaveTimer)
+     memorySaveTimer = null
