@@ -1,0 +1,13 @@
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+1323 !== 51
+
+    at test (<fixture-root>/scripts/engineering/full-candidate-mysql/drawer-avatar-index.cjs:62:17)
+    at async <fixture-root>/scripts/engineering/full-candidate-mysql/drawer-avatar-index.cjs:79:7 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 1323,
+  expected: 51,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
