@@ -1,0 +1,32 @@
+# Exact hosted 52946803581 job163926297102 actual success
+PASS exact 176 user paths unchanged; scoped frontend paths
+Verified baseline: 7078f76c50fae0b5e5d33702a2a620f4c8ef8aa8 98132ff54ce2927697b04e563bbd817dc41f9b08
+Verified candidate: 1245eb580144504f19bd0dd36725e5863161380d 1245eb580144504f19bd0dd36725e5863161380d
+# tests 20
+# pass 20
+# fail 0
+# tests 20
+# pass 20
+# fail 0
+fd9e7d44417b4c43d80cd99495e6d4833d0025d8a42196d2764944f77fbea631  /home/runner/work/_temp/post-pr8-voice-session-read-lifecycle/old.frontend.sha256
+1015ecc6d9a22e35ef3e5dc291ee6723366fad0d7004d2f9c3fc78d201e9cec1  /home/runner/work/_temp/post-pr8-voice-session-read-lifecycle/app.frontend.sha256
+{"role":"student","scenario":"selection","mode":"before","ops":["list:","turn:17","memory","turn:29","turn:31","turn:31","turn:31","turn:17","turn:17"],"result":{"otherSession":["Late harbour"],"sameSessionAfterLateFailure":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"search","mode":"before","ops":["list:","turn:17","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover"],"result":{"duringNewDebounce":["Wrong search"],"afterLateFailure":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-list","mode":"before","ops":["list:","turn:17","memory"],"result":{"afterExit":["turn:17","memory"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-turn","mode":"before","ops":["list:","turn:17","memory"],"result":{"afterExit":["memory"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-debounce","mode":"before","ops":["list:","turn:17","memory","list:abandoned"],"result":{"afterExit":["list:abandoned"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"selection","mode":"before","ops":["list:","turn:17","memory","turn:29","turn:31","turn:31","turn:31","turn:17","turn:17"],"result":{"otherSession":["Late harbour"],"sameSessionAfterLateFailure":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"search","mode":"before","ops":["list:","turn:17","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover"],"result":{"duringNewDebounce":["Wrong search"],"afterLateFailure":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-list","mode":"before","ops":["list:","turn:17","memory"],"result":{"afterExit":["turn:17","memory"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-turn","mode":"before","ops":["list:","turn:17","memory"],"result":{"afterExit":["memory"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-debounce","mode":"before","ops":["list:","turn:17","memory","list:abandoned"],"result":{"afterExit":["list:abandoned"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"selection","mode":"after","ops":["list:","turn:17","memory","turn:29","turn:31","turn:31","turn:31","turn:17","turn:17"],"result":{"otherSession":["Current willow"],"sameSessionAfterLateFailure":["New willow"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"search","mode":"after","ops":["list:","turn:17","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover"],"result":{"duringNewDebounce":["Alpine","Harbour","Willow"],"afterLateFailure":["Latest"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-list","mode":"after","ops":["list:"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-turn","mode":"after","ops":["list:","turn:17"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"student","scenario":"leave-debounce","mode":"after","ops":["list:","turn:17","memory"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"selection","mode":"after","ops":["list:","turn:17","memory","turn:29","turn:31","turn:31","turn:31","turn:17","turn:17"],"result":{"otherSession":["Current willow"],"sameSessionAfterLateFailure":["New willow"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"search","mode":"after","ops":["list:","turn:17","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover"],"result":{"duringNewDebounce":["Alpine","Harbour","Willow"],"afterLateFailure":["Latest"]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-list","mode":"after","ops":["list:"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-turn","mode":"after","ops":["list:","turn:17"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
+{"role":"teacher","scenario":"leave-debounce","mode":"after","ops":["list:","turn:17","memory"],"result":{"afterExit":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}
