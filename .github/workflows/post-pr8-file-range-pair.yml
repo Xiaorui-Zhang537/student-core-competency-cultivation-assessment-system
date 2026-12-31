@@ -1,0 +1,81 @@
+name: Post-PR8 normal file stream paired JFR
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-file-range-pair.yml'
+      - 'scripts/engineering/diagnostics/file-range-baseline/post_pr8_file_range_pair.py'
+      - 'scripts/engineering/diagnostics/file-range-baseline/range-candidate.patch'
+permissions:
+  contents: read
+jobs:
+  range-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Pin and materialize exact baseline, candidate and disposable validation kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          d="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/file-range-baseline"
+          test "$(git hash-object "$d/post_pr8_file_range_baseline.py")" = 307296d5426f2b549f94d275c8ffe164e8f738c7
+          test "$(git hash-object "$d/post_pr8_file_range_pair.py")" = b19be44fb50516047e16d6de55a91578a0cd6667
+          test "$(git hash-object "$d/range-candidate.patch")" = 925dc2d0c4c9dbcd1d78dd92fcea2641511aa35e
+          root="$RUNNER_TEMP/post-pr8-file-range-pair"
+          mkdir -p "$root/git" "$root/verify"
+          git -C "$root/git" init -q
+          product=8f33adaaeda047014d342d886efe2138ff4e69d2
+          kitrev=e4356341ed7e601a0395bfb46fdeb10845820ce4
+          kitpath=scripts/engineering/full-candidate-mysql
+          git -C "$root/git" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$product" "$kitrev"
+          test "$(git -C "$root/git" rev-parse "$product^{tree}")" = 9210daaa85ed4aecc5d030c87c6fdd909fe15c2a
+          test "$(git -C "$root/git" rev-parse "$product:backend")" = 87abb6b4ccfc767b2b00f6f6f44cebc672d54a04
+          test "$(git -C "$root/git" rev-parse "$kitrev:$kitpath")" = ba209405880ade67911019946b271b129eaf6c98
+          git -C "$root/git" archive "$kitrev" "$kitpath" | tar -x -C "$root/verify"
+          git -C "$root/git" worktree add --quiet --detach "$root/baseline" "$product"
+          git -C "$root/git" worktree add --quiet --detach "$root/candidate" "$product"
+          git -C "$root/candidate" apply --index --check "$d/range-candidate.patch"
+          git -C "$root/candidate" apply --index "$d/range-candidate.patch"
+          got=$(git -C "$root/candidate" write-tree)
+          test "$got" = e3e3c73a23def2fafa04623faf53a352e2d64cbd
+          test "$(git -C "$root/candidate" rev-parse "$got:backend")" = 8e06dcf04cfe379ef295780fd560858b53dd3311
+          echo "PASS exact base $product, base tree 9210daaa85ed4aecc5d030c87c6fdd909fe15c2a, candidate tree $got, candidate backend 8e06dcf04cfe379ef295780fd560858b53dd3311"
+      - name: Clean verify base and candidate; separate JARs
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-file-range-pair"
+          grep -Eq '^JAVA_VERSION="17([.]|")' "$JAVA_HOME/release"
+          test -x "$JAVA_HOME/bin/jcmd" && test -x "$JAVA_HOME/bin/javac"
+          for mode in baseline candidate; do
+            mvn -B -ntp "-Dmaven.repo.local=$root/maven" -f "$root/$mode/backend/pom.xml" clean verify
+            sha256sum "$root/$mode/backend/target/student-assessment-system-1.0.5.jar" | cut -d ' ' -f1 > "$root/$mode.sha256"
+          done
+      - name: Separate native MySQL + exact owned JVMs, raw equality, bounded scoped JFR
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-file-range-pair"
+          d="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/file-range-baseline"
+          export PYTHONPATH="$root/verify/scripts/engineering/full-candidate-mysql"
+          image=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image"
+          iid=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image")
+          [[ "$iid" =~ ^sha256:[a-f0-9]{64}$ ]]
+          for mode in baseline candidate; do
+            timeout --kill-after=45s 500s python3 -B -u "$d/post_pr8_file_range_pair.py" run --mode "$mode" \
+              --jar "$root/$mode/backend/target/student-assessment-system-1.0.5.jar" --sha256 "$(cat "$root/$mode.sha256")" \
+              --java "$JAVA_HOME/bin/java" --mysql-image "$iid" --out "$root/$mode.json"
+          done
+          python3 -B -u "$d/post_pr8_file_range_pair.py" compare "$root/baseline.json" "$root/candidate.json"
