@@ -131,7 +131,7 @@
       <div class="mt-4 pl-4 border-l border-gray-200 dark:border-gray-600" v-if="replies.items.length || replies.total > 0 || failedReplyPage !== null">
         <CommentThread
           v-for="rc in replies.items"
-          :key="rc.id"
+          :key="String(rc.id)"
           :comment="rc"
           :post-id="postId"
           :admin-moderation="canAdminModerate"
@@ -218,8 +218,8 @@ const deletingSelf = ref(false)
 const replies = ref<{ items: any[]; page: number; size: number; total: number }>({ items: [], page: 0, size: 10, total: 0 })
 const repliesLoading = ref(false)
 const failedReplyPage = ref<number | null>(null)
-// After a delete the old offset is no longer valid. Stage the requested prefix
-// separately so surviving rows stay visible, including when a repair page fails.
+// A local delete or a changed server page invalidates the old offsets. Stage
+// the requested prefix separately so accepted rows stay visible during repair.
 let repair: { target: number; items: any[]; removed: Set<string>; seen: Set<string>; total?: number } | null = null
 let activeReplyPage: number | null = null
 let replyRead = 0
@@ -281,13 +281,28 @@ function validReplyId(id: unknown): boolean {
 }
 
 type ReplyPage = Awaited<ReturnType<typeof import('@/api/community.api').communityApi.getCommentsByPostId>>
-function parseReplyPage(res: ReplyPage, postId: number, parentId: unknown) {
+function pageNumber(value: unknown): number {
+  const n = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) throw new Error('Invalid reply pagination')
+  return n
+}
+
+function parseReplyPage(res: ReplyPage, postId: number, parentId: unknown, requested: number, size: number) {
   const total = typeof res?.total === 'string' && /^\d+$/.test(res.total) ? Number(res.total) : res?.total
   if (!Array.isArray(res?.items) || !Number.isSafeInteger(total) || total < 0
       || res.items.some(row => !row || !validReplyId(row.id) || String(row.id) === String(parentId)
           || (row.postId != null && String(row.postId) !== String(postId))
           || (row.parentId != null && String(row.parentId) !== String(parentId)))) {
     throw new Error('Invalid reply page')
+  }
+  const page = res.page === undefined ? requested : pageNumber(res.page)
+  const last = Math.max(1, Math.ceil(total / size))
+  const ids = res.items.map(row => String(row.id))
+  if ((res.size !== undefined && pageNumber(res.size) !== size)
+      || (page !== requested && (requested <= last || page !== last))
+      || res.items.length > Math.min(total, size) || new Set(ids).size !== ids.length
+      || (res.page !== undefined && res.items.length !== Math.min(size, Math.max(0, total - (page - 1) * size)))) {
+    throw new Error('Invalid reply pagination')
   }
   const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true'
   const toNum = (v: any) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, n) : 0 }
@@ -299,7 +314,7 @@ function parseReplyPage(res: ReplyPage, postId: number, parentId: unknown) {
       ? { username: c.authorUsername || c.author_username, nickname: c.authorNickname || c.author_nickname, avatar: c.authorAvatar || c.author_avatar }
       : undefined),
   }))
-  return { items, total }
+  return { items, total, page, ids }
 }
 
 const loadReplies = async (page: number, supersede = false) => {
@@ -316,15 +331,26 @@ const loadReplies = async (page: number, supersede = false) => {
       activeReplyPage = page
       const res = await communityApi.getCommentsByPostId(postId, { page, size, parentId })
       if (request !== replyRead) return
-      const { items, total } = parseReplyPage(res, postId, parentId)
+      const { items, total, page: effectivePage, ids } = parseReplyPage(res, postId, parentId, page, size)
+      if (!repair && page > 1) {
+        const accepted = replies.value
+        const acceptedIds = new Set(accepted.items.map(row => String(row.id)))
+        if (effectivePage !== page || total !== accepted.total || ids.some(id => acceptedIds.has(id))) {
+          // This valid response belongs to different offsets. Do not append it;
+          // rebuild only the requested prefix, once, under this request owner.
+          repair = { target: page, items: [], removed: new Set(), seen: new Set() }
+          page = 1
+          continue
+        }
+        if (!items.length && accepted.items.length < total) throw new Error('Empty reply continuation')
+      }
       if (repair) {
         // A repeated or just-deleted ID is not a corrected prefix. Leave this
         // page retryable rather than duplicating or resurrecting a visible row.
         const { removed, seen } = repair
-        const ids = items.map(row => String(row.id))
         // PageHelper may clamp the requested page if another author removes rows.
         // In that case the staged offsets no longer agree: Retry starts at page one.
-        if ((res.page != null && Number(res.page) !== page)
+        if (effectivePage !== page
             || (page > 1 && ((page - 1) * size >= total || repair.total !== total || ids.some(id => seen.has(id))))) {
           repair.items = []
           seen.clear()
@@ -333,7 +359,7 @@ const loadReplies = async (page: number, supersede = false) => {
           throw new Error('Reply offsets changed')
         }
         if (items.length !== Math.min(size, Math.max(0, total - (page - 1) * size))
-            || new Set(ids).size !== ids.length || ids.some(id => removed.has(id))) throw new Error('Invalid reply prefix')
+            || ids.some(id => removed.has(id))) throw new Error('Invalid reply prefix')
         repair.total = total
         for (const id of ids) seen.add(id)
         repair.items.push(...items)
