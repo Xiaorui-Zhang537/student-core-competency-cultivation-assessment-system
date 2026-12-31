@@ -240,7 +240,7 @@ public class ProfileMapperTest {
         jdbc.update("UPDATE grades SET status='published',published_at=NOW() WHERE id=2");
         assertEquals(40.0, profile(null).grade());
         assertEquals(75.0, profile(null).evidence().percent());
-        if (mysql) assertDashboard("AI_LITERACY", 1, 75);
+        if (mysql) checkDashboardReviewVersion();
         assertNull(profile(List.of(1L)).evidence().percent());
         jdbc.update("UPDATE grades SET status='returned' WHERE id=2");
         if (mysql) assertDashboard("AI_LITERACY", 0, 0);
@@ -252,6 +252,33 @@ public class ProfileMapperTest {
         jdbc.update("UPDATE submissions SET submission_count=1,content='new text' WHERE id=2");
         assertThrows(BusinessException.class, () -> teacher.confirm(2L, json.valueToTree(old)));
         assertNull(profile(null).evidence().percent());
+    }
+
+    private void checkDashboardReviewVersion() {
+        assertDashboard("AI_LITERACY", 1, 75);
+        jdbc.update("UPDATE submissions SET submission_count=2,submitted_at='2026-01-01 10:00:00' WHERE id=2");
+        jdbc.update("UPDATE ai_literacy_reviews SET revision=2 WHERE submission_id=2");
+        jdbc.update("UPDATE grades SET reviewed_submission_count=1,published_at='2026-01-01 10:00:00' WHERE id=2");
+        assertDashboard("AI_LITERACY", 0, 0);
+        jdbc.update("UPDATE grades SET published_at='2026-01-01 10:00:01' WHERE id=2");
+        assertDashboard("AI_LITERACY", 0, 0);
+        jdbc.update("UPDATE grades SET reviewed_submission_count=2,published_at=NULL WHERE id=2");
+        assertDashboard("AI_LITERACY", 0, 0);
+        jdbc.update("UPDATE grades SET published_at='2026-01-01 10:00:00' WHERE id=2");
+        assertDashboard("AI_LITERACY", 1, 75);
+
+        // A newer, unlinked publication supersedes the matching row. Deleted rows do not.
+        jdbc.update("INSERT INTO grades(id,student_id,assignment_id,submission_id,score,max_score,deleted,status,"
+                + "published_at,created_at,reviewed_submission_count) "
+                + "SELECT 4,11,2,NULL,0,10,0,'published',published_at,created_at,0 FROM grades WHERE id=2");
+        assertDashboard("AI_LITERACY", 0, 0);
+        jdbc.update("UPDATE grades SET deleted=1 WHERE id=4");
+        assertDashboard("AI_LITERACY", 1, 75);
+
+        jdbc.update("DELETE FROM grades WHERE id=4");
+        jdbc.update("UPDATE submissions SET submission_count=1,submitted_at=NULL WHERE id=2");
+        jdbc.update("UPDATE ai_literacy_reviews SET revision=1 WHERE submission_id=2");
+        jdbc.update("UPDATE grades SET reviewed_submission_count=NULL,published_at=NOW() WHERE id=2");
     }
 
     private void assertDashboard(String code, int count, int expected) {

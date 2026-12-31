@@ -152,10 +152,23 @@
                     AND e.status IN ('active','completed')
                 WHERE s.status='graded' AND r.rubric='writing-ai-v1'
                     AND COALESCE(r.a_score,r.b_score,r.c_score,r.d_score,r.e_score) IS NOT NULL
-                    AND EXISTS (SELECT 1 FROM grades g WHERE g.submission_id=s.id AND g.deleted=0
-                        AND g.assignment_id=s.assignment_id AND g.student_id=s.student_id AND g.status='published'
-                        AND (s.submitted_at IS NULL OR s.submitted_at &lt;= COALESCE(g.published_at,g.created_at))
-                        AND (#{days} &lt;= 0 OR COALESCE(g.published_at,g.created_at) &gt;= DATE_SUB(NOW(),INTERVAL #{days} DAY)))
+                    <!-- Validate only the newest publication, including when two grades share a timestamp. -->
+                    AND (
+                        SELECT CASE WHEN g.submission_id=s.id
+                            AND (
+                                (g.reviewed_submission_count &gt; 0 AND g.reviewed_submission_count=s.submission_count
+                                 AND s.submitted_at &lt;= g.published_at)
+                                OR (g.reviewed_submission_count IS NULL
+                                    AND (s.submitted_at IS NULL OR s.submitted_at &lt;= COALESCE(g.published_at,g.created_at)))
+                            )
+                            AND (#{days} &lt;= 0 OR COALESCE(g.published_at,g.created_at) &gt;= DATE_SUB(NOW(),INTERVAL #{days} DAY))
+                            THEN 1 ELSE 0 END
+                        FROM grades g
+                        WHERE g.assignment_id=s.assignment_id AND g.student_id=s.student_id
+                            AND g.status='published' AND g.deleted=0
+                        ORDER BY g.published_at DESC, g.id DESC
+                        LIMIT 1
+                    ) = 1
                 GROUP BY s.student_id, a.course_id
                 HAVING COUNT(DISTINCT s.assignment_id) &gt;= 2 AND COUNT(r.a_score)&gt;0
                     AND COUNT(r.b_score)&gt;0 AND COUNT(r.c_score)&gt;0 AND COUNT(r.d_score)&gt;0 AND COUNT(r.e_score)&gt;0
