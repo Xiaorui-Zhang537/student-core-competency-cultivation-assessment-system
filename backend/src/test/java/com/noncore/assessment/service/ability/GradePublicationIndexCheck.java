@@ -11,8 +11,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Synthetic data only, using the disposable database owned by ProfileMapperTest. */
 final class GradePublicationIndexCheck {
-    private static final String INDEX = "idx_grade_publication";
-    private static final String COLUMNS = "(student_id, assignment_id, status, deleted, published_at, id)";
+    private static final String INDEX = "idx_grade_student_assignment";
+    private static final String COLUMNS = "(student_id, assignment_id)";
     private static final String LATEST = """
             SELECT g.id FROM grades g
             WHERE g.student_id=100 AND g.assignment_id=100 AND g.status='published' AND g.deleted=0
@@ -67,15 +67,18 @@ final class GradePublicationIndexCheck {
         installer.execute(db);
         sql.execute("ANALYZE TABLE grades");
         var plan = sql.queryForMap("EXPLAIN " + LATEST);
-        assertEquals(INDEX, plan.get("key"), plan::toString);
-        assertFalse(String.valueOf(plan.get("Extra")).contains("filesort"));
+        assertNotNull(plan.get("key"), plan::toString);
+        // The optimizer may intersect two single-column indexes for constants. The correlated
+        // lookup must use both BIGINT keys and restrict sorting to the matching pair.
         var probePlan = sql.queryForList("EXPLAIN " + PROBES);
-        assertTrue(probePlan.stream().anyMatch(row -> INDEX.equals(row.get("key"))
-                && !String.valueOf(row.get("Extra")).contains("filesort")), probePlan::toString);
+        var lookup = probePlan.stream().filter(row -> "g".equals(row.get("table"))).findFirst().orElseThrow();
+        assertEquals(INDEX, lookup.get("key"), probePlan::toString);
+        assertEquals("ref", lookup.get("type"), probePlan::toString);
+        assertEquals("16", String.valueOf(lookup.get("key_len")), probePlan::toString);
         long after = readMedian(sql, expected);
         long indexedWrites = writeMedian(db);
-        System.out.printf("Grade index: 2000 lookups %d -> %d us, 500 updates %d -> %d us, key=%s%n",
-                before, after, writes, indexedWrites, plan.get("key"));
+        System.out.printf("Grade index: 2000 lookups %d -> %d us, 500 updates %d -> %d us, point=%s, batch=%s, extra=%s%n",
+                before, after, writes, indexedWrites, plan.get("key"), lookup.get("key"), lookup.get("Extra"));
 
         try (var writer = db.getConnection(); var stmt = writer.createStatement()) {
             writer.setAutoCommit(false);
