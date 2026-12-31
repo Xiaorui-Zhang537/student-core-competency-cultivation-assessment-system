@@ -18,7 +18,7 @@ CREATE TABLE assignments (
 );
 CREATE TABLE submissions (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, assignment_id BIGINT NOT NULL, student_id BIGINT NOT NULL,
-  content TEXT, file_name VARCHAR(200), file_path VARCHAR(500), submission_count INT, status VARCHAR(20) NOT NULL,
+  content TEXT, file_name VARCHAR(200), file_path VARCHAR(500), attachment_ids TEXT, submission_count INT, status VARCHAR(20) NOT NULL,
   submitted_at TIMESTAMP, is_late BOOLEAN, created_at TIMESTAMP, updated_at TIMESTAMP,
   UNIQUE (assignment_id, student_id), FOREIGN KEY (assignment_id) REFERENCES assignments(id)
 );
@@ -68,5 +68,6 @@ INSERT INTO assignments (id, course_id, teacher_id, title, allow_late, status, a
   (1312, 7, 9, 'HTTP comparison 1312', FALSE, 'published', 'normal'),
   (1313, 7, 9, 'HTTP comparison 1313', FALSE, 'published', 'normal'),
   (1314, 7, 9, 'HTTP comparison 1314', FALSE, 'published', 'normal');
+UPDATE users SET role='student', status='active' WHERE id IN (2001,2002);
 UPDATE users SET role='teacher', status='active' WHERE id=9;
 INSERT INTO enrollments (course_id, student_id, status) VALUES (7, 2001, 'active');

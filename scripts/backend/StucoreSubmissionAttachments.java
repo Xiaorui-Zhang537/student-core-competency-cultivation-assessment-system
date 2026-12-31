@@ -97,6 +97,32 @@ class StucoreSubmissionAttachments {
         checkTeacherReadback(http, port, submission, text);
         System.out.println("PASS attachment JSON pre-upload, disk contents, student/teacher list, downloads and ZIP");
 
+        var next = multipart(http, "/files/upload", port, Map.of("purpose", "submission", "relatedId", "1055"),
+                "revised.txt", "new revision");
+        long replacement = next.path("id").asLong();
+        for (int revision = 2; revision <= 4; revision++) {
+            var payload = new HashMap<String, Object>();
+            payload.put("content", "revision " + revision);
+            if (revision == 2) payload.put("fileIds", List.of(replacement));
+            if (revision == 4) payload.put("fileIds", List.of());
+            var retry = request(port, "/assignments/" + assignment + "/submit", STUDENT)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(payload))).build();
+            var saved = data(http.send(retry, HttpResponse.BodyHandlers.ofString()));
+            eq(saved.path("id").asLong(), submission);
+            eq(saved.path("submissionCount").asInt(), revision);
+            var expected = revision == 4 ? Map.<String, Long>of() : Map.of("revised.txt", replacement);
+            eq(related(http, port, submission, STUDENT), expected);
+            eq(related(http, port, submission, TEACHER), expected);
+            eq(related(http, port, submission, 2002), Map.of());
+            checkZip(http, port, submission, revision == 4 ? Map.of() : Map.of("revised.txt", "new revision"));
+            StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 1);
+        }
+        fileOnDisk(jdbc, first, text.get("essay.txt"));
+        fileOnDisk(jdbc, second, text.get("notes.txt"));
+        fileOnDisk(jdbc, replacement, "new revision");
+        System.out.println("PASS ZIP replacement, omitted list, explicit removal and retained history");
+
         // Also cover the controller's supported one-step multipart submission with an attachment.
         long multipartAssignment = 1056;
         var one = Map.of("direct.txt", "synthetic multipart answer\n");
@@ -130,6 +156,8 @@ class StucoreSubmissionAttachments {
         if (file <= 0) throw new AssertionError("retry has no file ID");
         StucoreSubmissionJdbc.checkCounts(jdbc, assignment, 0);
         eq(related(http, port, assignment, STUDENT), Map.of(filename, file));
+        eq(related(http, port, assignment, TEACHER), Map.of());
+        eq(related(http, port, assignment, 2002), Map.of());
         var submit = request(port, "/assignments/" + assignment + "/submit", STUDENT)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(
@@ -159,6 +187,11 @@ class StucoreSubmissionAttachments {
             eq(downloaded.statusCode(), 200);
             eq(downloaded.body(), text.get(entry.getKey()));
         }
+        checkZip(http, port, submission, text);
+    }
+
+    private static void checkZip(HttpClient http, int port, long submission, Map<String, String> text)
+            throws Exception {
         var response = http.send(request(port, "/submissions/" + submission + "/export", TEACHER).GET().build(),
                 HttpResponse.BodyHandlers.ofByteArray());
         eq(response.statusCode(), 200);
