@@ -627,6 +627,7 @@ create table if not exists student_assessment_system.grades
     updated_at     timestamp                               default CURRENT_TIMESTAMP null on update CURRENT_TIMESTAMP comment '更新时间',
     submission_id  bigint                                                            null comment '提交ID',
     grader_id      bigint                                                            null comment '评分人ID',
+    reviewed_submission_count int                                                    null comment '复核时的提交次数，历史未核验为 NULL',
     resubmit_until timestamp                                                         null
 )
     comment '成绩表' charset = utf8mb4;

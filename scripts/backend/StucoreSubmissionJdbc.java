@@ -16,6 +16,7 @@ import com.noncore.assessment.service.NotificationService;
 import java.lang.reflect.Proxy;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.mapper.GradePublicationMapper;
 import com.noncore.assessment.mapper.FileRecordMapper;
 import com.noncore.assessment.mapper.AbilityReportMapper;
 import com.noncore.assessment.mapper.SubmissionMapper;
@@ -114,7 +115,7 @@ class StucoreSubmissionJdbc {
             if (login) {
                 var harness = createHarness(standalone, null, true);
                 var service = harness.transactionalService();
-                var grades = StucoreManualGrading.service(harness.grades(), harness.assignmentMapper(),
+                var grades = StucoreManualGrading.service(harness.grades(), harness.publications(), harness.assignmentMapper(),
                         service, harness.manager());
                 StucoreSubmissionHttp.runNormalLogin(jdbc, service, harness.files(), grades);
             }
@@ -141,7 +142,7 @@ class StucoreSubmissionJdbc {
                                   String filename, String content) throws Exception {
         var restored = createHarness(target, null, true);
         var submissions = restored.transactionalService();
-        var grades = StucoreManualGrading.service(restored.grades(), restored.assignmentMapper(),
+        var grades = StucoreManualGrading.service(restored.grades(), restored.publications(), restored.assignmentMapper(),
                 submissions, restored.manager());
         StucoreSubmissionHttp.runRecoveredReadback(submissions, restored.files(), grades, submission, filename, content);
     }
@@ -158,7 +159,7 @@ class StucoreSubmissionJdbc {
     }
 
     private record Harness(SubmissionServiceImpl service, DataSourceTransactionManager manager,
-                           SubmissionMapper submissions, GradeMapper grades, FileStorageService files,
+                           SubmissionMapper submissions, GradeMapper grades, GradePublicationMapper publications, FileStorageService files,
                            AssignmentMapper assignmentMapper) {
         SubmissionService transactionalService() {
             var proxy = new ProxyFactory(service);
@@ -175,6 +176,10 @@ class StucoreSubmissionJdbc {
     private static Harness createHarness(javax.sql.DataSource source, StucoreSubmissionTimings timings, boolean withFiles,
                                          boolean largeFixture) throws Exception {
         var config = new Configuration(new Environment("isolated", new SpringManagedTransactionFactory(), source));
+        try (var connection = source.getConnection()) {
+            if ("H2".equals(connection.getMetaData().getDatabaseProductName())) config.setDatabaseId("h2");
+        }
+        config.addMapper(GradePublicationMapper.class);
         if (timings != null) config.addInterceptor(timings);
         var mappers = new ArrayList<>(List.of("SubmissionMapper", "AssignmentMapper", "GradeMapper"));
         if (withFiles) {
@@ -224,7 +229,7 @@ class StucoreSubmissionJdbc {
                     return null;
                 });
         var service = new SubmissionServiceImpl(submissions, assignments, files, grades, noReports, notifications, courses);
-        return new Harness(service, manager, submissions, grades, files, assignments);
+        return new Harness(service, manager, submissions, grades, session.getMapper(GradePublicationMapper.class), files, assignments);
     }
 
     private static void comparePools(javax.sql.DataSource source, JdbcTemplate fixtures) throws Exception {
@@ -346,7 +351,7 @@ class StucoreSubmissionJdbc {
         }
         if (http) {
             var submissionService = harness.transactionalService();
-            GradeService gradeService = StucoreManualGrading.service(harness.grades(), harness.assignmentMapper(),
+            GradeService gradeService = StucoreManualGrading.service(harness.grades(), harness.publications(), harness.assignmentMapper(),
                     submissionService, harness.manager());
             StucoreSubmissionHttp.run(jdbc, submissionService, timings, harness.files(), gradeService);
         }

@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.mapper.AssignmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.mapper.GradePublicationMapper;
 import com.noncore.assessment.service.AbilityService;
 import com.noncore.assessment.service.GradeService;
 import com.noncore.assessment.service.NotificationService;
@@ -26,12 +27,11 @@ class StucoreManualGrading {
     private static final long STUDENT = 2002;
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    static GradeService service(GradeMapper grades, AssignmentMapper assignments, SubmissionService submissions,
+    static GradeService service(GradeMapper grades, GradePublicationMapper publications, AssignmentMapper assignments, SubmissionService submissions,
                                 DataSourceTransactionManager tx) {
         // No model, ability writes or notification delivery: only manual grading is part of this fixture.
         var notifications = stub(NotificationService.class, "sendGradeNotification", Map.of());
-        var service = new GradeServiceImpl(grades, assignments, submissions, notifications, null,
-                null);
+        var service = new GradeServiceImpl(grades, assignments, submissions, notifications, null, publications);
         var proxy = new ProxyFactory(service);
         proxy.addAdvice(new TransactionInterceptor(tx, new AnnotationTransactionAttributeSource()));
         return (GradeService) proxy.getProxy();
@@ -83,6 +83,8 @@ class StucoreManualGrading {
         if (gradeId <= 0) throw new AssertionError("missing grade ID");
         eq(result.path("status").asText(), saveStatus);
         eq(result.path("graderId").asLong(), TEACHER);
+        eq(jdbc.queryForObject("SELECT reviewed_submission_count FROM grades WHERE id=?", Integer.class, gradeId), 1);
+        if (immediate) eq(result.path("publishedAt").isValueNode(), true);
         if (!immediate) {
             var draft = call(client, port, TEACHER, "/grades/" + gradeId, null);
             eq(draft.path("score").asInt(), 73);
@@ -144,8 +146,11 @@ class StucoreManualGrading {
         eq(revision.path("status").asText(), "submitted");
         eq(revision.path("submissionCount").asInt(), 2);
         eq(revision.path("isLate").asBoolean(), false);
-        var rescored = call(client, port, TEACHER, "/grades", payload(assignment, submissionId, 95,
+        var latest = new java.util.HashMap<>(payload(assignment, submissionId, 95,
                 "Revision accepted", strengths, improvements, "draft"));
+        latest.put("submissionCount", revision.path("submissionCount").asInt());
+        var rescored = call(client, port, TEACHER, "/grades", latest);
+        eq(jdbc.queryForObject("SELECT reviewed_submission_count FROM grades WHERE id=?", Integer.class, gradeId), 2);
         eq(rescored.path("id").asLong(), gradeId);
         call(client, port, TEACHER, gradePath + "/publish", Map.of());
         var finalGrade = call(client, port, STUDENT, "/grades/student/" + STUDENT + "/assignment/" + assignment, null);
