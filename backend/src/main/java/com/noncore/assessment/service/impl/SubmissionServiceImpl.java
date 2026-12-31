@@ -30,9 +30,6 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 
@@ -421,7 +418,8 @@ public class SubmissionServiceImpl implements SubmissionService {
     }
 
     @Override
-    public byte[] exportSubmissionZip(Long submissionId, Long actorId, boolean admin) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PreparedZip prepareSubmissionZip(Long submissionId, Long actorId, boolean admin) {
         logger.info("导出提交为ZIP，提交ID: {}", submissionId);
         Submission submission = getSubmissionById(submissionId, actorId, admin);
         // 评分：优先从 grades 表取完整字段（含 strengths/improvements 等）
@@ -447,18 +445,24 @@ public class SubmissionServiceImpl implements SubmissionService {
             logger.warn("获取AI报告失败，继续仅导出提交/附件/评分。submissionId={}", submissionId, e);
         }
 
-        try (ByteArrayOutputStream baos = new ByteArrayOutputStream(); ZipOutputStream zos = new ZipOutputStream(baos)) {
-            // 小工具：安全的 zip entry 文件名（防止 ../ 与绝对路径）
-            java.util.function.Function<String, String> safeName = (raw) -> {
-                String s = raw == null ? "" : raw.trim();
-                if (s.isEmpty()) return "unknown";
-                // 只保留文件名，不允许路径
-                try { s = Paths.get(s).getFileName().toString(); } catch (Exception ignored) {}
-                s = s.replace('\\', '_').replace('/', '_');
-                while (s.contains("..")) s = s.replace("..", "_");
-                return s.isEmpty() ? "unknown" : s;
-            };
+        // 与正文、评分及报告共用一个快照。文件读取和压缩不占用数据库连接。
+        List<FileRecord> files = null;
+        try {
+            files = fileStorageService.getRelatedFiles("submission", submissionId);
+        } catch (Exception e) {
+            logger.warn("读取附件列表失败，继续导出其他内容。submissionId={}", submissionId, e);
+        }
+        return preparedZip(submission, gradeEntity, aiReport, files);
+    }
 
+    private static PreparedZip preparedZip(Submission submission, Grade grade, AbilityReport report,
+                                            List<FileRecord> files) {
+        return () -> compressZip(submission, grade, report, files);
+    }
+
+    private static byte[] compressZip(Submission submission, Grade gradeEntity, AbilityReport aiReport,
+                                      List<FileRecord> files) {
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream(); ZipOutputStream zos = new ZipOutputStream(baos)) {
             // 元数据
             String metaJson = "{" +
                     "\"submissionId\":" + submission.getId() + "," +
@@ -523,46 +527,18 @@ public class SubmissionServiceImpl implements SubmissionService {
                 zos.closeEntry();
             }
 
-            // 附件：打包提交关联的所有文件（file_records: purpose=submission, relatedId=submissionId）
-            try {
-                List<FileRecord> files = fileStorageService.getRelatedFiles("submission", submissionId);
-                java.util.Map<String, Integer> used = new java.util.HashMap<>();
-                if (files != null) {
-                    for (FileRecord f : files) {
-                        if (f == null || f.getFilePath() == null) continue;
-                        String name = safeName.apply(f.getOriginalName());
-                        // 去重：同名文件追加序号
-                        int idx = used.getOrDefault(name, 0);
-                        used.put(name, idx + 1);
-                        String finalName = (idx <= 0) ? name : (name + "(" + idx + ")");
-                        Path fp = Paths.get(f.getFilePath());
-                        if (!Files.exists(fp)) continue;
-                        zos.putNextEntry(new ZipEntry("files/" + finalName));
-                        zos.write(Files.readAllBytes(fp));
-                        zos.closeEntry();
-                    }
+            var attachments = new SubmissionZipFiles(zos);
+            if (files != null) {
+                for (FileRecord file : files) {
+                    if (file != null) attachments.add(file.getFilePath(), file.getOriginalName());
                 }
-            } catch (Exception e) {
-                logger.warn("打包提交附件失败，继续导出其他内容。submissionId={}", submissionId, e);
             }
-
-            // 兼容旧字段：submissions.file_path 单文件（若存在且未被关联文件覆盖）
-            try {
-                if (submission.getFilePath() != null && !submission.getFilePath().isBlank()) {
-                    Path fp = Paths.get(submission.getFilePath());
-                    if (Files.exists(fp)) {
-                        String name = safeName.apply(submission.getFileName() != null ? submission.getFileName() : fp.getFileName().toString());
-                        zos.putNextEntry(new ZipEntry("files/" + name));
-                        zos.write(Files.readAllBytes(fp));
-                        zos.closeEntry();
-                    }
-                }
-            } catch (Exception ignored) {}
+            attachments.addLegacy(submission.getFilePath(), submission.getFileName());
 
             zos.finish();
             return baos.toByteArray();
         } catch (Exception e) {
-            logger.error("导出ZIP失败，submissionId={}", submissionId, e);
+            logger.error("导出ZIP失败，submissionId={}", submission.getId(), e);
             throw new BusinessException(ErrorCode.OPERATION_FAILED, "导出失败");
         }
     }
