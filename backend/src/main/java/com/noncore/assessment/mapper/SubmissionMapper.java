@@ -45,7 +45,7 @@ public interface SubmissionMapper {
                                   @Param("actorId") Long actorId, @Param("admin") boolean admin);
 
     @Select("""
-            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path
+            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path, attachment_ids
             FROM submissions WHERE id = #{id} FOR UPDATE
             """)
     @ResultMap("SubmissionResultMap")
@@ -53,7 +53,7 @@ public interface SubmissionMapper {
 
     // 唯一键冲突后读取并发写入的记录，不复用事务快照。
     @Select("""
-            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path, created_at
+            SELECT id, assignment_id, student_id, submission_count, status, file_name, file_path, attachment_ids, created_at
             FROM submissions
             WHERE assignment_id = #{assignmentId} AND student_id = #{studentId}
             FOR UPDATE

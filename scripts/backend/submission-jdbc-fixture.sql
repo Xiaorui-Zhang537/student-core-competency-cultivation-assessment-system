@@ -18,7 +18,7 @@ CREATE TABLE assignments (
 );
 CREATE TABLE submissions (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, assignment_id BIGINT NOT NULL, student_id BIGINT NOT NULL,
-  content TEXT, file_name VARCHAR(200), file_path VARCHAR(500), submission_count INT, status VARCHAR(20) NOT NULL,
+  content TEXT, file_name VARCHAR(200), file_path VARCHAR(500), attachment_ids TEXT, submission_count INT, status VARCHAR(20) NOT NULL,
   submitted_at TIMESTAMP, is_late BOOLEAN, created_at TIMESTAMP, updated_at TIMESTAMP,
   UNIQUE (assignment_id, student_id), FOREIGN KEY (assignment_id) REFERENCES assignments(id)
 );

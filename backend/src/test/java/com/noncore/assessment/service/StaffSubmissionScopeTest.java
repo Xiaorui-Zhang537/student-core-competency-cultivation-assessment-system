@@ -90,7 +90,7 @@ class StaffSubmissionScopeTest {
         jdbc.execute("CREATE TABLE assignments(id BIGINT PRIMARY KEY,teacher_id BIGINT,course_id BIGINT,deleted BOOLEAN,title VARCHAR(20))");
         jdbc.execute("CREATE TABLE enrollments(course_id BIGINT,student_id BIGINT,status VARCHAR(20))");
         jdbc.execute("CREATE TABLE submissions(id BIGINT PRIMARY KEY,assignment_id BIGINT,student_id BIGINT,"
-                + "content VARCHAR(50),file_name VARCHAR(20),file_path VARCHAR(20),submission_count INT,status VARCHAR(20),"
+                + "content VARCHAR(50),file_name VARCHAR(20),file_path VARCHAR(20),attachment_ids TEXT,submission_count INT,status VARCHAR(20),"
                 + "submitted_at TIMESTAMP NULL,is_late BOOLEAN,created_at TIMESTAMP NULL,updated_at TIMESTAMP NULL)");
         jdbc.execute("CREATE TABLE grades(id BIGINT,assignment_id BIGINT,student_id BIGINT,submission_id BIGINT,"
                 + "status VARCHAR(20),resubmit_until TIMESTAMP NULL,score INT,max_score INT,percentage INT,"

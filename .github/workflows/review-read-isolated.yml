@@ -1,41 +1,10 @@
-name: 导出事务和单连接池验收
+name: 重交附件、归属和迁移验收
 on:
   push:
-    branches: [ci/zip-tx-576e49b94b]
+    branches: [ci/attachments-5be8b12313]
 permissions:
   contents: read
 jobs:
-  candidate:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 5adedeaddf5f18e1f35fa8c06b6164b8bba22ac3
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - name: 检查候选提交与 MySQL 范围
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 5adedeaddf5f18e1f35fa8c06b6164b8bba22ac3
-          dbname=scope_test
-          dbuser=scope_fixture
-          pwd_test=$(openssl rand -hex 24)
-          echo "::add-mask::$pwd_test"
-          db=$(docker run --rm -d -p 127.0.0.1::3306 -e MYSQL_RANDOM_ROOT_PASSWORD=yes -e MYSQL_DATABASE="$dbname" -e MYSQL_USER="$dbuser" -e MYSQL_PASSWORD="$pwd_test" mysql:8.4)
-          trap 'docker stop "$db" >/dev/null' EXIT
-          port=$(docker port "$db" 3306/tcp | cut -d: -f2)
-          for i in {1..60}; do
-            if docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent; then break; fi
-            sleep 2
-          done
-          docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
-          export SCOPE_TEST_PORT="$port" SCOPE_TEST_PASSWORD="$pwd_test"
-          mvn -B -ntp -f backend/pom.xml -Dtest=SubmissionZipTransactionTest test
-          grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*SubmissionZipTransactionTest.txt
   combination:
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -86,15 +55,16 @@ jobs:
           git show "$staff:$fixture" | tail -n 2 >> "$fixture"
           git add "$fixture"
           git diff -U2 --binary "$review_base" "$review" | git apply --index
-          git diff --binary "$review" "$archive_commit" -- backend | git apply --index
+          git diff --binary "$review" "$archive_commit" -- backend scripts/backend | git apply --index
           git diff --cached --check "$base"
           git diff --exit-code
           git diff --cached --name-only "$base" | while read -r path; do echo "$(git rev-parse ":$path") $path"; done > "$RUNNER_TEMP/paths.txt"
-          test "$(wc -l < "$RUNNER_TEMP/paths.txt")" = 47
-          echo "576e49b94b4684e40086657eaa2192c00326273163c306fcf39e8d4a532639d1  $RUNNER_TEMP/paths.txt" | sha256sum -c -
+          test "$(wc -l < "$RUNNER_TEMP/paths.txt")" = 51
+          echo "5be8b1231331c3a3c99696560d7f336977b87af75b9979bb53a121107c229dbc  $RUNNER_TEMP/paths.txt" | sha256sum -c -
       - name: 全量后端及合成登录、提交和分数回读
         run: |
           set -euo pipefail
+          python3 -B -m unittest discover -s scripts/assessment
           mvn -B -ntp -f backend/pom.xml clean verify
           grep -Eq 'Tests run: 3, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*SubmissionZipFilesTest.txt
           bash scripts/preview/check.sh
@@ -104,6 +74,7 @@ jobs:
           test "${#h2[@]}" = 1
           bash scripts/assessment/smoke.sh "${archive[0]}" "${h2[0]}" | tee "$RUNNER_TEMP/results.txt"
           grep -Fq 'PASS attachment multipart disk contents, student/teacher list, downloads and ZIP' "$RUNNER_TEMP/results.txt"
+          grep -Fq 'PASS ZIP replacement, omitted list, explicit removal and retained history' "$RUNNER_TEMP/results.txt"
           grep -Fq 'PASS current revision: return notice, resubmit, private draft and released grade' "$RUNNER_TEMP/results.txt"
       - name: 检查候选提交与 MySQL 范围
         run: |
@@ -120,6 +91,18 @@ jobs:
             sleep 2
           done
           docker exec "$db" mysqladmin ping -h 127.0.0.1 --silent
+          migrated=$( {
+            echo 'CREATE TABLE submissions(id BIGINT PRIMARY KEY); INSERT INTO submissions VALUES(1);'
+            cat backend/src/main/resources/migrate_submission_attachment_ids.sql
+            cat backend/src/main/resources/migrate_submission_attachment_ids.sql
+            echo "SELECT COUNT(*) FROM submissions WHERE id=1 AND attachment_ids IS NULL;"
+            echo "INSERT INTO submissions VALUES (2,'2,3'), (3,'');"
+            echo "SELECT GROUP_CONCAT(id ORDER BY id) FROM submissions WHERE attachment_ids IS NOT NULL;"
+            echo 'DROP TABLE submissions;'
+          } | docker exec -i -e MYSQL_PWD="$pwd_test" "$db" mysql -h127.0.0.1 -u"$dbuser" -BNr "$dbname" )
+          test "$(echo "$migrated" | tail -n 2 | head -n 1)" = 1
+          test "$(echo "$migrated" | tail -n 1)" = '2,3'
+          echo 'PASS two migrations, legacy null, replacement and empty list'
           export SCOPE_TEST_PORT="$port" SCOPE_TEST_PASSWORD="$pwd_test"
           mvn -B -ntp -f backend/pom.xml -Dtest=SubmissionZipTransactionTest,StaffSubmissionScopeTest test
           grep -Eq 'Tests run: 1, Failures: 0, Errors: 0, Skipped: 0' backend/target/surefire-reports/*SubmissionZipTransactionTest.txt

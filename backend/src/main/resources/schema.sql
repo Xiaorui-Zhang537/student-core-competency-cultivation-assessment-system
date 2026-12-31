@@ -1182,6 +1182,7 @@ create table if not exists student_assessment_system.submissions
     student_id       bigint                                                                                 not null comment '学生ID',
     content          text                                                                                   null comment '作业内容',
     file_path        varchar(500)                                                                           null comment '文件路径',
+    attachment_ids   text null comment '本次提交附件ID，逗号分隔，NULL为历史记录',
     file_name        varchar(200)                                                                           null comment '文件名',
     file_size        int                                                                                    null comment '文件大小（字节）',
     submission_count int                                                          default 1                 null comment '提交次数',
