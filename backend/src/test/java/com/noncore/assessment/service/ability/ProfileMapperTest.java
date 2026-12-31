@@ -42,8 +42,7 @@ public class ProfileMapperTest {
 
     private boolean mysql;
 
-    @BeforeEach
-    void fixture() throws Exception {
+    private DriverManagerDataSource emptyFixture() {
         var port = System.getenv("STUCORE_PROFILE_MYSQL_PORT");
         mysql = port != null;
         var db = new DriverManagerDataSource();
@@ -62,6 +61,12 @@ public class ProfileMapperTest {
         } else {
             db.setUrl("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1");
         }
+        return db;
+    }
+
+    @BeforeEach
+    void fixture() throws Exception {
+        var db = emptyFixture();
         jdbc = new JdbcTemplate(db);
         if (!mysql) jdbc.execute("CREATE ALIAS SHA2 FOR '" + getClass().getName() + ".digest'");
         jdbc.execute("CREATE TABLE users(id BIGINT,role VARCHAR(32),deleted INT)");
@@ -113,6 +118,13 @@ public class ProfileMapperTest {
             }
         }
         factory = new SqlSessionFactoryBuilder().build(config);
+    }
+
+    @Test
+    void reportArchivingPreservesVersionsAndAllowsIndependentSubmissions() throws Exception {
+        // The report fixture owns its schema. Do not reuse or change the profile tables.
+        var reportDb = emptyFixture();
+        com.noncore.assessment.service.ReportWriteVersionTest.verifyReportTransactions(reportDb, mysql);
     }
 
     private CourseProfiles.Student profile(List<Long> filter) {

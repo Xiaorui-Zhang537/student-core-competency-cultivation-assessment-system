@@ -340,11 +340,14 @@ public class AbilityServiceImpl implements AbilityService {
                                             Long courseId,
                                             Long assignmentId,
                                             Long submissionId,
-                                            Long aiHistoryId) {
+                                            Long aiHistoryId,
+                                            Integer submissionCount,
+                                            Long teacherId) {
         logger.info("基于AI结果创建能力报告，学生ID: {}", studentId);
         if (studentId == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "学生ID不能为空");
         }
+        requireTeacherContext(teacherId, studentId, courseId, assignmentId, submissionId);
         AbilityReport report = new AbilityReport();
         report.setStudentId(studentId);
         report.setReportType("ai");
@@ -465,6 +468,19 @@ public class AbilityServiceImpl implements AbilityService {
         report.setSubmissionId(submissionId);
         if (aiHistoryId != null) {
             report.setAiHistoryId(aiHistoryId);
+        }
+        // 只在最终写入前获取行锁，模型调用和 JSON 解析不占用提交锁。
+        if (submissionId != null) {
+            if (submissionCount == null || submissionCount < 1 || teacherId == null
+                    || !submissionId.equals(abilityReportMapper.lockReportSubmission(
+                            submissionId, studentId, assignmentId, courseId, teacherId, submissionCount))) {
+                throw new BusinessException(ErrorCode.OPERATION_FAILED, "无法确认当前提交版本，请刷新后重新批改");
+            }
+        } else if (submissionCount != null) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "提交版本缺少提交ID");
+        } else if (assignmentId != null && (teacherId == null || !assignmentId.equals(
+                abilityReportMapper.lockAssignmentWithoutSubmission(studentId, assignmentId, courseId, teacherId)))) {
+            throw new BusinessException(ErrorCode.OPERATION_FAILED, "无法确认当前作业，请刷新后重新批改");
         }
         abilityReportMapper.insertReport(report);
         return report;

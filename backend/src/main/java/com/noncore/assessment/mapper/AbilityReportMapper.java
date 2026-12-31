@@ -21,6 +21,19 @@ public interface AbilityReportMapper {
                              @Param("courseId") Long courseId, @Param("assignmentId") Long assignmentId,
                              @Param("submissionId") Long submissionId);
 
+    Long lockReportSubmission(@Param("submissionId") Long submissionId,
+                              @Param("studentId") Long studentId,
+                              @Param("assignmentId") Long assignmentId,
+                              @Param("courseId") Long courseId,
+                              @Param("teacherId") Long teacherId,
+                              @Param("submissionCount") Integer submissionCount);
+
+    /** 无提交记录时允许教师按作业归档，已有提交必须携带稿件版本。 */
+    Long lockAssignmentWithoutSubmission(@Param("studentId") Long studentId,
+                                         @Param("assignmentId") Long assignmentId,
+                                         @Param("courseId") Long courseId,
+                                         @Param("teacherId") Long teacherId);
+
     AbilityReport selectVisibleReport(@Param("studentId") Long studentId, @Param("id") Long id);
 
 
