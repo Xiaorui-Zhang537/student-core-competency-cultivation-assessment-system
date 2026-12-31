@@ -1,0 +1,157 @@
+name: Post-PR8 teacher assignment post-write readback
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-teacher-assignment-readback.yml'
+      - 'scripts/engineering/full-candidate-mysql/post_pr8_teacher_readback*'
+      - 'scripts/engineering/full-candidate-mysql/TeacherAssignmentPostWritePageTest.java'
+permissions:
+  contents: read
+jobs:
+  frontend-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble exact frontend pair and protect user changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-teacher-assignment-readback"
+          mkdir -p "$root/git" "$root/old" "$root/app"
+          git -C "$root/git" init -q
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          active_main=ffce5af22f1422e205ca1027818a445e82e51c8a
+          baseline=63b4c454d7251ebc113981f7a31d316408465bdf
+          expected_baseline_tree=db3b4e519e37048e8b9ebe10c046c5c02eb0ad4f
+          expected_candidate_tree=119d63f4025451ba40c9bbd5f4060f400192519c
+          git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$active_main" "$baseline"
+          test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
+          patch="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql/post_pr8_teacher_readback.patch"
+          test "$(git hash-object "$patch")" = b205bf60eaaa44b2ad81b79b5a5daa2c50803ead
+          export GIT_INDEX_FILE="$root/isolation.index"
+          git -C "$root/git" read-tree "$baseline"
+          git -C "$root/git" apply --cached "$patch"
+          candidate=$(git -C "$root/git" write-tree)
+          test "$candidate" = "$expected_candidate_tree"
+          git -C "$root/git" diff --name-only -z "$handoff" "$active_main" > "$root/protected"
+          git -C "$root/git" diff --name-only -z "$baseline" "$candidate" > "$root/changed"
+          git -C "$root/git" diff --name-only -z "$active_main" "$candidate" > "$root/allchanges"
+          python3 - "$root/protected" "$root/changed" "$root/allchanges" <<'PY'
+          import pathlib, sys
+          paths = lambda path: set(pathlib.Path(path).read_bytes().split(b'\0')) - {b''}
+          protected, changed, allchanges = map(paths, sys.argv[1:])
+          expected = {b'frontend/src/features/teacher/views/ReviewAssignmentView.vue', b'frontend/src/stores/assignment.ts'}
+          assert len(protected) == 176 and not protected & allchanges, protected & allchanges
+          assert changed == expected and len(allchanges) == 160, changed
+          print("PASS exact 176 user paths unchanged; scoped frontend paths")
+          PY
+          git -C "$root/git" archive "$baseline" frontend backend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$candidate" frontend backend | tar -x -C "$root/app"
+          test "$(git -C "$root/git" rev-parse "$baseline:backend")" = 87abb6b4ccfc767b2b00f6f6f44cebc672d54a04
+          test "$(git -C "$root/git" rev-parse "$candidate:backend")" = 87abb6b4ccfc767b2b00f6f6f44cebc672d54a04
+          echo "Verified baseline: $baseline $expected_baseline_tree"
+          echo "Verified candidate: $candidate $expected_candidate_tree"
+      - name: Build exact frontend pair with frozen dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-assignment-readback"
+          cmp "$root/old/frontend/package.json" "$root/app/frontend/package.json"
+          cmp "$root/old/frontend/package-lock.json" "$root/app/frontend/package-lock.json"
+          cd "$root/app/frontend"
+          # Only the download host is changed in the ephemeral copy; SRI remains locked.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          cd "$root/old/frontend"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          for v in old app; do
+            (cd "$root/$v/frontend/dist"; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/$v.frontend.sha256"
+            sha256sum "$root/$v.frontend.sha256"
+          done
+      - name: Verify teacher write receipt readbacks and regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-assignment-readback"
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          cd "$kit/browser-driver"
+          npm ci --ignore-scripts --no-audit --no-fund
+          export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
+          test "$(git hash-object "$kit/post_pr8_teacher_assignment_keyword.cjs")" = f641e07f2f8c2439feeb47e3b5eab63f63612860
+          test "$(git hash-object "$kit/post_pr8_teacher_assignment_timing.cjs")" = 90bb8656bcd4ab2c2b5b9787aa0c2803ff9d6207
+          for script in teacher-assignment-after-write teacher-assignment-after-write-leave teacher-assignment-after-write-current; do
+            timeout --kill-after=5s 420s node "$GITHUB_WORKSPACE/scripts/engineering/diagnostics/$script.cjs" "$root/old/frontend/dist"
+          done
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_filters.cjs")" = bbf15aef9169ad6d412c1546a9b265325d6eba71
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_filters.cjs" "$root/app/frontend/dist"
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_current.cjs")" = 925eadacd75f33c61e460729d7ab5d9cf20c2a80
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_current.cjs" "$root/app/frontend/dist"
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_leave.cjs")" = f085ae7042dbf27883e3064daf0fb54a7b697826
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_leave.cjs" "$root/app/frontend/dist"
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_reentry.cjs")" = 6e42f1fcfdd904391a7ac462930c114b74ec3c48
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_reentry.cjs" "$root/app/frontend/dist"
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_receipts.cjs")" = 7ac9ec3ab4299dfd0ffbb339730591bb16d47891
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_receipts.cjs" "$root/app/frontend/dist"
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_failure.cjs")" = 791871074606d91ec8030b3db81ad4656cac7f41
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_failure.cjs" "$root/app/frontend/dist"
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_upload.cjs")" = 723ba689e3cd12586cb1af16ba47f74acd7f6e7d
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_upload.cjs" "$root/app/frontend/dist"
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_default.cjs")" = 07e7256062cc16dfc4efbae6979e5be3407d6f4f
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_default.cjs" "$root/app/frontend/dist"
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_throw.cjs")" = 40723793d50a994425c92507d2e2e25a6d050fc5
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_throw.cjs" "$root/app/frontend/dist"
+          test "$(git hash-object "$kit/post_pr8_teacher_readback_malformed.cjs")" = c9dbde158cae2269a90da4e1106aadd08751a671
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_readback_malformed.cjs" "$root/app/frontend/dist"
+          timeout --kill-after=5s 600s node "$kit/post_pr8_teacher_assignment_timing.cjs" "$root/app/frontend/dist" after
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_assignment_keyword.cjs" "$root/app/frontend/dist" after "$root/app"
+          python3 - "$GITHUB_WORKSPACE/scripts/engineering/teacher-assignment-list.cjs" "$root/teacher-assignment-list-contract.cjs" <<'PYCODE'
+          import pathlib, sys
+          src=pathlib.Path(sys.argv[1]).read_text()
+          assert src.count("search:'demo'")==2
+          pathlib.Path(sys.argv[2]).write_text(src.replace("search:'demo'", "keyword:'demo'"))
+          PYCODE
+          timeout --kill-after=5s 420s node "$root/teacher-assignment-list-contract.cjs" "$root/app/frontend/dist" after --single-start
+          timeout --kill-after=5s 600s node "$kit/post_pr8_teacher_modal_dock.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/post_pr8_teacher_assignment_timing_write.cjs")" = 8e33c5a6496466d79d849eea0bee746d9d16a62e
+          timeout --kill-after=5s 420s node "$kit/post_pr8_teacher_assignment_timing_write.cjs" "$root/old/frontend/dist"
+          # New receipts fixture pins intentional current-filter readbacks without changing old historical script.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify actual assignment controller pagination with pinned PageHelper and MyBatis
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-assignment-readback"
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          test "$(git hash-object "$kit/TeacherAssignmentPostWritePageTest.java")" = 2ff8276e49ff2af9ab6f4020a629b3aa84f66ed3
+          cd "$root/app/backend"
+          mkdir -p src/test/java/com/noncore/assessment/controller
+          cp "$kit/TeacherAssignmentPostWritePageTest.java" src/test/java/com/noncore/assessment/controller/
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          p=Path("pom.xml")
+          s=p.read_text()
+          closing=s.rfind("</dependencies>")
+          assert closing>0 and "spring-test" not in s
+          p.write_text(s[:closing]+"<dependency><groupId>org.springframework</groupId><artifactId>spring-test</artifactId><scope>test</scope></dependency>\n"+s[closing:])
+          PYCODE
+          mvn -B -Dtest=TeacherAssignmentPostWritePageTest test
