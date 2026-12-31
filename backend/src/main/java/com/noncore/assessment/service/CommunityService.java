@@ -1,5 +1,6 @@
 package com.noncore.assessment.service;
 
+import com.noncore.assessment.mapper.projection.CommunityActivityText;
 import com.noncore.assessment.entity.Post;
 import com.noncore.assessment.entity.PostComment;
 import com.noncore.assessment.entity.Tag;
@@ -175,4 +176,8 @@ public interface CommunityService {
 
     /** 最近一条未删除评论，沿用用户评论列表的状态范围。 */
     PostComment getLatestUserComment(Long userId);
+
+    /** 时间线仅取展示文本和创建时间；评论正文仍由 Java 按原规则截取。 */
+    CommunityActivityText getLatestPostActivityText(Long userId);
+    CommunityActivityText getLatestCommentActivityText(Long userId);
 } 

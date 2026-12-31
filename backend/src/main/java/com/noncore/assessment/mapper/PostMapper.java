@@ -1,5 +1,6 @@
 package com.noncore.assessment.mapper;
 
+import com.noncore.assessment.mapper.projection.CommunityActivityText;
 import com.noncore.assessment.entity.Post;
 import com.noncore.assessment.mapper.projection.PostNotificationTarget;
 import org.apache.ibatis.annotations.Mapper;
@@ -138,6 +139,8 @@ public interface PostMapper {
      * @return 帖子列表
      */
     List<Post> selectByUserId(@Param("userId") Long userId, @Param("params") Map<String, Object> params);
+
+    CommunityActivityText selectLatestActivityText(@Param("userId") Long userId);
 
     /**
      * 查询用户的帖子总数

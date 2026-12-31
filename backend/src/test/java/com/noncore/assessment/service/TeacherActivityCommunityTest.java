@@ -87,8 +87,10 @@ class TeacherActivityCommunityTest {
                 post(db,id,7,"published",false,"old post",old.plusSeconds(id));
                 comment(db,id,7,"published",false,"old reply",old.plusSeconds(id));
             }
-            String longReply = "0123456789".repeat(4);
+            String longReply = "答".repeat(31) + "🧪extra"; // 第 32 个 Java 字符单元位于代理对中。
+            String longBody = "S".repeat(32768);
             post(db,201,7,"published",false,"visible",recent);
+            db.update("UPDATE posts SET content=? WHERE id=201",longBody);
             post(db,202,7,"draft",false,"not published",recent.plusHours(1));
             post(db,203,7,"published",true,"deleted",recent.plusHours(2));
             comment(db,201,7,"hidden",false,longReply,recent.plusMinutes(3));
@@ -130,6 +132,7 @@ class TeacherActivityCommunityTest {
                 assertEquals(201L,firstC.getTotal());
                 assertEquals("visible",firstP.getItems().get(0).getTitle());
                 assertEquals(longReply,firstC.getItems().get(0).getContent());
+                assertEquals(longBody,firstP.getItems().get(0).getContent());
                 var paged = trace.drain();
                 assertEquals(4,paged.size(),paged.toString());
                 var rowSql = paged.stream().filter(q -> !isCount(q)).toList();
@@ -157,7 +160,10 @@ class TeacherActivityCommunityTest {
                     assertEquals(c.times,events.stream().map(e -> new Timestamp(e.getOccurredAt().getTime()).toLocalDateTime()).toList());
                     assertTrue(events.stream().allMatch(e -> e.getLink()==null && e.getCourseId()==null
                             && e.getCourseTitle()==null && e.getDurationSeconds()==null));
-                    assertEquals(rowSql,trace.drain(), "timeline must execute only the two unchanged LIMIT queries; student=" + c.student);
+                    assertEquals(List.of(
+                            "select p.title as eventtext, p.created_at as createdat from posts p where p.author_id = ? and p.deleted = false and p.status = 'published' order by p.created_at desc limit 1",
+                            "select c.content as eventtext, c.created_at as createdat from post_comments c where c.author_id = ? and c.deleted = false order by c.created_at desc limit 1"
+                    ),trace.drain(), "same first rows/count policy; only two timeline fields, student=" + c.student);
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.noncore.assessment.service.impl;
 
+import com.noncore.assessment.mapper.projection.CommunityActivityText;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import com.noncore.assessment.entity.*;
@@ -395,6 +396,16 @@ public class CommunityServiceImpl implements CommunityService {
         PageHelper.startPage(1, 1, false);
         List<Post> rows = selectPublishedUserPosts(userId);
         return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    @Override
+    public CommunityActivityText getLatestPostActivityText(Long userId) {
+        return postMapper.selectLatestActivityText(userId);
+    }
+
+    @Override
+    public CommunityActivityText getLatestCommentActivityText(Long userId) {
+        return postCommentMapper.selectLatestActivityText(userId);
     }
 
     private List<Post> selectPublishedUserPosts(Long userId) {

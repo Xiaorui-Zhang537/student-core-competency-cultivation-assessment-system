@@ -1,5 +1,6 @@
 package com.noncore.assessment.mapper;
 
+import com.noncore.assessment.mapper.projection.CommunityActivityText;
 import com.noncore.assessment.entity.PostComment;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -115,6 +116,8 @@ public interface PostCommentMapper {
      * @return 评论列表
      */
     List<PostComment> selectByUserId(@Param("userId") Long userId, @Param("params") Map<String, Object> params);
+
+    CommunityActivityText selectLatestActivityText(@Param("userId") Long userId);
 
     /**
      * 根据用户ID查询评论总数

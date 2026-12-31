@@ -154,6 +154,14 @@
     </select>
 
     <!-- 根据用户ID查评论 -->
+    <select id="selectLatestActivityText" resultType="com.noncore.assessment.mapper.projection.CommunityActivityText">
+        SELECT c.content AS eventText, c.created_at AS createdAt
+        FROM post_comments c
+        WHERE c.author_id = #{userId} AND c.deleted = false
+        ORDER BY c.created_at DESC
+        LIMIT 1
+    </select>
+
     <select id="selectByUserId" resultMap="DetailResultMap">
         SELECT <include refid="Detail_Column_List"/>
         FROM post_comments c
