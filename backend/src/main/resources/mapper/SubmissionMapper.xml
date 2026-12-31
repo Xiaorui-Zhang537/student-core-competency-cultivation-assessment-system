@@ -19,6 +19,7 @@
         <result property="studentId" column="student_id"/>
         <result property="content" column="content"/>
         <result property="fileName" column="file_name"/>
+        <result property="attachmentIds" column="attachment_ids"/>
         <result property="filePath" column="file_path"/>
         <result property="submissionCount" column="submission_count"/>
         <result property="status" column="status"/>
@@ -42,10 +43,10 @@
     <!-- 插入提交记录 -->
     <insert id="insertSubmission" parameterType="com.noncore.assessment.entity.Submission" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO submissions (
-            assignment_id, student_id, content, file_name, file_path,
+            assignment_id, student_id, content, file_name, file_path, attachment_ids,
             submission_count, status, submitted_at, is_late, created_at, updated_at
         ) VALUES (
-                     #{assignmentId}, #{studentId}, #{content}, #{fileName}, #{filePath},
+                     #{assignmentId}, #{studentId}, #{content}, #{fileName}, #{filePath}, #{attachmentIds},
                      #{submissionCount}, #{status}, #{submittedAt}, #{isLate}, #{createdAt}, #{updatedAt}
                  )
     </insert>
@@ -100,8 +101,28 @@
         JOIN users u ON u.id = s.student_id
     </sql>
 
+    <!-- 只展示当前稿件的上传记录，不返回服务器路径或内部存储名。 -->
+    <select id="selectSubmissionFiles" resultType="com.noncore.assessment.entity.FileRecord"
+            useCache="false" flushCache="true">
+        SELECT f.id, f.original_name AS originalName, f.file_size AS fileSize,
+               f.file_type AS fileType, f.mime_type AS mimeType, f.uploader_id AS uploaderId,
+               f.related_type AS relatedType, f.related_id AS relatedId,
+               f.download_count AS downloadCount, f.created_at AS createdAt
+        <include refid="staffSubmissionSource"/>
+        JOIN file_records f ON f.related_type = 'submission' AND f.related_id = s.id
+             AND f.uploader_id = s.student_id
+        WHERE s.id = #{submissionId}
+          AND (s.attachment_ids IS NULL OR LOCATE(CONCAT(',', f.id, ','), CONCAT(',', s.attachment_ids, ',')) > 0)
+          AND (
+             (#{student} = true AND u.id = #{actorId} AND u.deleted = false
+              AND LOWER(u.role) = 'student' AND u.status = 'active' AND a.deleted = false AND c.deleted = false)
+             OR (#{student} = false AND <include refid="staffSubmissionScope"/>)
+          )
+        ORDER BY f.created_at DESC, f.id DESC
+    </select>
+
     <select id="selectStaffSubmission" resultMap="SubmissionResultMap" useCache="false" flushCache="true">
-        SELECT <include refid="Base_Column_List"/>, a.title AS assignment_title,
+        SELECT <include refid="Base_Column_List"/>, s.attachment_ids, a.title AS assignment_title,
                COALESCE(u.nickname, u.username) AS student_name, c.title AS course_name, u.avatar AS avatar
         <include refid="staffSubmissionSource"/>
         WHERE s.id = #{submissionId} AND <include refid="staffSubmissionScope"/>
@@ -122,6 +143,7 @@
             content = #{content},
             file_name = #{fileName},
             file_path = #{filePath},
+            attachment_ids = #{attachmentIds},
             submission_count = #{submissionCount},
             status = #{status},
             submitted_at = #{submittedAt},
@@ -138,7 +160,7 @@
     <!-- 根据作业ID和学生ID查询提交 -->
     <select id="selectByAssignmentAndStudent" resultMap="SubmissionResultMap">
         SELECT
-        <include refid="Base_Column_List"/>,
+        <include refid="Base_Column_List"/>, s.attachment_ids,
         a.title AS assignment_title,
         c.title AS course_name,
         u.avatar AS avatar

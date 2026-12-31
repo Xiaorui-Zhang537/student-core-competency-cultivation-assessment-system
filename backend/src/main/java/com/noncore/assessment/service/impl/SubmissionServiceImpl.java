@@ -82,7 +82,7 @@ public class SubmissionServiceImpl implements SubmissionService {
                 throw new BusinessException(ErrorCode.OPERATION_FAILED, "附件未保存，作业提交已取消");
             }
         }
-        saveSubmission(prepared, upload, upload == null ? List.of() : List.of(upload.getId()));
+        saveSubmission(prepared, upload, upload == null ? List.of() : List.of(upload.getId()), upload != null);
 
         // 通知课程教师：学生提交了作业
         try {
@@ -119,7 +119,7 @@ public class SubmissionServiceImpl implements SubmissionService {
         if (!ids.isEmpty() && (primary == null || !studentId.equals(primary.getUploaderId()))) {
             throw new BusinessException(ErrorCode.FILE_PERMISSION_DENIED);
         }
-        saveSubmission(prepared, primary, ids);
+        saveSubmission(prepared, primary, ids, request != null && request.getFileIds() != null);
         return prepared.submission();
     }
 
@@ -159,13 +159,23 @@ public class SubmissionServiceImpl implements SubmissionService {
         return new PreparedWork(assignment, work, fresh, draft);
     }
 
-    private void saveSubmission(PreparedWork prepared, FileRecord primary, List<Long> ids) {
+    private void saveSubmission(PreparedWork prepared, FileRecord primary, List<Long> ids, boolean replaceFiles) {
         Submission work = prepared.submission();
         if (primary != null) {
             work.setFileName(primary.getOriginalName());
             work.setFilePath(primary.getFilePath());
         }
-        persistSubmission(work, prepared.fresh(), prepared.promoteDraft(), primary != null);
+        if (replaceFiles) {
+            String selection = SubmissionAttachments.encode(ids);
+            // TEXT 最多存放 65535 字节，ID 和逗号均为 ASCII。
+            if (selection.length() > 65535) throw new BusinessException(ErrorCode.INVALID_PARAMETER, "附件清单过长");
+            work.setAttachmentIds(selection);
+            if (ids.isEmpty()) {
+                work.setFilePath(null);
+                work.setFileName(null);
+            }
+        }
+        persistSubmission(work, prepared.fresh(), prepared.promoteDraft(), replaceFiles);
         // 重绑会校验每个上传人。失败必须回滚提交、作业计数和附件关联。
         if (!ids.isEmpty()) fileStorageService.relinkFilesTo(ids, "submission", work.getId(), work.getStudentId());
         logger.info("作业提交成功，提交ID: {}", work.getId());
@@ -226,6 +236,7 @@ public class SubmissionServiceImpl implements SubmissionService {
         submission.setSubmittedAt(LocalDateTime.now());
         submission.setUpdatedAt(submission.getSubmittedAt());
         if (!attachmentUpdated) {
+            submission.setAttachmentIds(current.getAttachmentIds());
             submission.setFileName(current.getFileName());
             submission.setFilePath(current.getFilePath());
         }
@@ -452,7 +463,8 @@ public class SubmissionServiceImpl implements SubmissionService {
         } catch (Exception e) {
             logger.warn("读取附件列表失败，继续导出其他内容。submissionId={}", submissionId, e);
         }
-        return preparedZip(submission, gradeEntity, aiReport, files);
+        return preparedZip(submission, gradeEntity, aiReport,
+                SubmissionAttachments.selected(submission.getAttachmentIds(), submission.getStudentId(), files));
     }
 
     private static PreparedZip preparedZip(Submission submission, Grade grade, AbilityReport report,
@@ -533,7 +545,9 @@ public class SubmissionServiceImpl implements SubmissionService {
                     if (file != null) attachments.add(file.getFilePath(), file.getOriginalName());
                 }
             }
-            attachments.addLegacy(submission.getFilePath(), submission.getFileName());
+            if (submission.getAttachmentIds() == null) {
+                attachments.addLegacy(submission.getFilePath(), submission.getFileName());
+            }
 
             zos.finish();
             return baos.toByteArray();
@@ -541,5 +555,11 @@ public class SubmissionServiceImpl implements SubmissionService {
             logger.error("导出ZIP失败，submissionId={}", submission.getId(), e);
             throw new BusinessException(ErrorCode.OPERATION_FAILED, "导出失败");
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<FileRecord> getSubmissionFiles(Long submissionId, Long actorId, boolean student, boolean admin) {
+        return submissionMapper.selectSubmissionFiles(submissionId, actorId, student, admin);
     }
 } 
