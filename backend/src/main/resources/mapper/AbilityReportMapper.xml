@@ -176,8 +176,18 @@
         <include refid="com.noncore.assessment.mapper.AbilityReportMapper.currentReportSubmission"/>
         AND s.status='graded' AND g.status='published' AND g.deleted=0
         AND g.assignment_id=r.assignment_id AND g.student_id=r.student_id AND g.submission_id=r.submission_id
-        AND (COALESCE(g.published_at,g.created_at) &gt; s.submitted_at
-             OR (s.submission_count=1 AND (s.submitted_at IS NULL OR COALESCE(g.published_at,g.created_at)=s.submitted_at)))
+        <!-- 同秒重交须有成绩和报告两份版本证据。只有历史成绩才按原时间规则判断。 -->
+        AND (
+            (g.reviewed_submission_count &gt; 0 AND g.reviewed_submission_count=s.submission_count
+             AND (g.published_at &gt; s.submitted_at
+                  OR (g.published_at=s.submitted_at
+                      AND (s.submission_count=1 OR r.source_submission_count=s.submission_count))))
+            OR (g.reviewed_submission_count IS NULL AND (
+                COALESCE(g.published_at,g.created_at) &gt; s.submitted_at
+                OR (s.submission_count=1 AND (s.submitted_at IS NULL
+                    OR COALESCE(g.published_at,g.created_at)=s.submitted_at))
+            ))
+        )
     </sql>
 
     <!-- 雷达聚合只需要维度 JSON；id 保留空 JSON 报告行的映射。 -->
