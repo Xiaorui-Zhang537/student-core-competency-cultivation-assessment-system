@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -76,6 +77,67 @@ final class GradeReviewLockCheck {
         assertTrue(visited.isEmpty());
         service.batchGrading(List.of(c, b, a), 9L, false);
         assertEquals(List.of(a, b, c), visited);
+    }
+
+    static void sharedGrade(JdbcTemplate sql, SqlSessionFactory factory) {
+        var sessions = fixture(sql, factory);
+        sql.update("UPDATE submissions SET submitted_at=NOW() WHERE id=2");
+        assertAll(() -> sharedGrade(sql, sessions, TransactionDefinition.ISOLATION_READ_COMMITTED),
+                () -> sharedGrade(sql, sessions, TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    }
+
+    private static void sharedGrade(JdbcTemplate sql, SqlSessionTemplate sessions, int isolation) throws Exception {
+        sql.update("UPDATE grades SET score=0, status='draft', published_at=NULL WHERE id IN (1,2)");
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(sql.getDataSource()));
+        tx.setIsolationLevel(isolation);
+        tx.setTimeout(20);
+        var delegate = sessions.getMapper(GradePublicationMapper.class);
+        var grades = sessions.getMapper(GradeMapper.class);
+        var secondHeld = new CountDownLatch(1);
+        var secondRequested = new CountDownLatch(1);
+        var intercept = (GradePublicationMapper) Proxy.newProxyInstance(GradePublicationMapper.class.getClassLoader(),
+                new Class<?>[]{GradePublicationMapper.class}, (proxy, method, args) -> {
+                    if (method.getName().equals("lockGradeId") && Long.valueOf(2).equals(args[1])) {
+                        secondRequested.countDown();
+                    }
+                    try {
+                        return method.invoke(delegate, args);
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+        var batch = new GradeServiceImpl(grades, null, null, null, null, intercept);
+        var single = new GradeServiceImpl(grades, null, null, null, null, delegate);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            // Pause the single reviewer holding grade 2 until the batch requests that same row.
+            var other = pool.submit(() -> tx.execute(t -> {
+                assertEquals(2L, delegate.lockGradeId(11L, 2L));
+                secondHeld.countDown();
+                try {
+                    assertTrue(secondRequested.await(10, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(e);
+                }
+                return single.batchGrading(List.of(draft(11, 2, 2, 8)), 9L, false);
+            }));
+            assertTrue(secondHeld.await(10, TimeUnit.SECONDS));
+            var stale = draft(11, 2, 2, 9);
+            stale.setSubmissionCount(2);
+            var failure = assertThrows(BusinessException.class, () -> tx.execute(t ->
+                    batch.batchGrading(List.of(stale, draft(11, 1, 1, 7)), 9L, false)));
+            assertEquals(ErrorCode.GRADE_REVIEW_CHANGED.getCode(), failure.getCode());
+            assertEquals(1, other.get(30, TimeUnit.SECONDS).get("successCount"));
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
+        }
+        String scores = "SELECT score FROM grades WHERE id IN (1,2) ORDER BY id";
+        assertEquals(List.of(0, 8), sql.queryForList(scores, Integer.class));
+        tx.execute(t -> batch.batchGrading(List.of(draft(11, 2, 2, 9), draft(11, 1, 1, 7)), 9L, false));
+        assertEquals(List.of(7, 9), sql.queryForList(scores, Integer.class));
+        System.out.println("PASS shared grade, stale rollback and retry, isolation=" + isolation);
     }
 
     static void crossedBatches(JdbcTemplate sql, SqlSessionFactory factory) {
