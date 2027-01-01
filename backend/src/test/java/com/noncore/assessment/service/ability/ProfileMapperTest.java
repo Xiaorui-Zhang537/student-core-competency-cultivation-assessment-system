@@ -253,6 +253,8 @@ public class ProfileMapperTest {
         plugin.setProperties(settings);
         factory.getConfiguration().addInterceptor(plugin);
         jdbc.execute("ALTER TABLE assignments ADD COLUMN title VARCHAR(100)");
+        jdbc.execute("ALTER TABLE courses ADD COLUMN deleted BOOLEAN DEFAULT FALSE");
+        jdbc.execute("ALTER TABLE assignments ADD COLUMN max_score INT DEFAULT 10");
         jdbc.execute("ALTER TABLE users ADD (nickname VARCHAR(100), username VARCHAR(100))");
         jdbc.update("UPDATE assignments SET title='Writing' WHERE id=1");
         jdbc.update("UPDATE users SET username='writer',nickname='  ' WHERE id=11");
