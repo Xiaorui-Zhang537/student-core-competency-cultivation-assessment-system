@@ -262,14 +262,15 @@ final class GradeReviewLockCheck {
                 rendezvous(start);
                 return service.batchGrading(List.of(draft(11, 1, 1, 7), draft(12, 1, 4, 8)), 9L, false);
             }));
-            var busy = assertThrows(BusinessException.class, () -> tx.execute(t -> {
-                // Model the first row already read by the publisher before the next lock.
-                assertEquals(4L, locks.lockGradeId(12L, 1L));
-                rendezvous(start);
-                return service.batchPublishGrades(List.of(4L, 5L), 9L);
-            }));
-            assertEquals(1502, busy.getCode());
-            assertEquals(2, review.get(30, TimeUnit.SECONDS).get("successCount"));
+            assertAll(() -> {
+                var busy = assertThrows(BusinessException.class, () -> tx.execute(t -> {
+                    // Model the first row already read by the publisher before the next lock.
+                    assertEquals(4L, locks.lockGradeId(12L, 1L));
+                    rendezvous(start);
+                    return service.batchPublishGrades(List.of(4L, 5L), 9L);
+                }));
+                assertEquals(ErrorCode.GRADE_PUBLICATION_BUSY.getCode(), busy.getCode());
+            }, () -> assertEquals(2, review.get(30, TimeUnit.SECONDS).get("successCount")));
         } finally {
             pool.shutdownNow();
             assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));

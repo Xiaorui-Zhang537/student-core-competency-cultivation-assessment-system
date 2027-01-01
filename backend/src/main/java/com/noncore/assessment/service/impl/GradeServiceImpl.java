@@ -13,11 +13,13 @@ import com.noncore.assessment.util.PageResult;
 import com.noncore.assessment.dto.response.GradeListItem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -393,9 +395,20 @@ public class GradeServiceImpl implements GradeService {
         // 在同一事务内按固定顺序锁定所有分块。整批校验通过之前不写成绩、不通知。
         List<Long> ids = gradeIds.stream().distinct().sorted().toList();
         List<Grade> owned = new ArrayList<>(ids.size());
+        // 发布按成绩 ID、复核按学生及作业加锁。多条发布不等待冲突行，最后一块只剩一条时也一样。
+        boolean failFast = ids.size() > 1;
         for (int start = 0; start < ids.size(); start += PUBLISH_READ_BATCH_SIZE) {
             var part = ids.subList(start, Math.min(start + PUBLISH_READ_BATCH_SIZE, ids.size()));
-            var rows = publicationMapper.lockOwnedForPublish(part, actorId, admin);
+            List<Grade> rows;
+            try {
+                rows = publicationMapper.lockPublishChunk(part, actorId, admin, failFast);
+            } catch (DataAccessException ex) {
+                // 仅转换 MySQL ER_LOCK_NOWAIT。权限、版本和其他数据库异常沿用原处理。
+                if (failFast && ex.getMostSpecificCause() instanceof SQLException sql && sql.getErrorCode() == 3572) {
+                    throw new BusinessException(ErrorCode.GRADE_PUBLICATION_BUSY);
+                }
+                throw ex;
+            }
             int next = 0;
             Long last = null;
             for (Grade row : rows) {
