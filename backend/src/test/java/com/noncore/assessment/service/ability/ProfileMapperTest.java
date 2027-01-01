@@ -351,6 +351,11 @@ public class ProfileMapperTest {
         assertEquals(80.0, profile(null).grade());
     }
 
+    @Test
+    void concurrentFirstReviewsCannotDuplicateOrOverwriteGrades() throws Exception {
+        if (mysql) GradeCreationRaceCheck.verify(jdbc, factory);
+    }
+
     private CourseProfiles.Student profile(List<Long> filter) {
         try (var session = factory.openSession()) {
             var profiles = new CourseProfiles();
