@@ -161,17 +161,17 @@ public class GradeServiceImpl implements GradeService {
                 || g.getAssignmentId() == null || g.getStudentId() == null || !"draft".equals(g.getStatus()))) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
-        // 先保存草稿，整批发布使用统一的发布接口。任何版本冲突都回滚本批。
-        var ordered = grades.stream().sorted(Comparator.comparing(Grade::getAssignmentId)
-                .thenComparing(Grade::getStudentId)).toList();
-        Grade last = null;
-        for (Grade grade : ordered) {
-            if (last != null && last.getAssignmentId().equals(grade.getAssignmentId())
-                    && last.getStudentId().equals(grade.getStudentId())) {
+        // 复核会独占学生行。跨作业的批次也必须按同一顺序获取学生锁。
+        var order = Comparator.comparing(Grade::getStudentId).thenComparing(Grade::getAssignmentId);
+        var ordered = grades.stream().sorted(order).toList();
+        for (int i = 1; i < ordered.size(); i++) {
+            if (order.compare(ordered.get(i - 1), ordered.get(i)) == 0) {
                 throw new BusinessException(ErrorCode.INVALID_PARAMETER);
             }
+        }
+        // 先排除重复项，再在同一事务内保存草稿。任何版本冲突都回滚本批。
+        for (Grade grade : ordered) {
             upsertGradeAndMaybePublish(grade, false, actorId, admin);
-            last = grade;
         }
         return Map.of("successCount", grades.size(), "failCount", 0, "errors", List.of());
     }

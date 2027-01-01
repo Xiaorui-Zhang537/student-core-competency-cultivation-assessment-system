@@ -56,6 +56,28 @@ final class GradeReviewLockCheck {
         return sessions;
     }
 
+    static void verifyOrder() {
+        var visited = new ArrayList<Grade>();
+        var service = new GradeServiceImpl(null, null, null, null, null, null) {
+            @Override
+            public Grade upsertGradeAndMaybePublish(Grade grade, boolean publish, Long actor, boolean admin) {
+                assertFalse(publish);
+                visited.add(grade);
+                return grade;
+            }
+        };
+        var a = draft(11, 1, 1, 7);
+        var b = draft(11, 2, 2, 8);
+        var c = draft(12, 1, 4, 9);
+        var duplicate = draft(12, 1, 4, 6);
+        var failure = assertThrows(BusinessException.class,
+                () -> service.batchGrading(List.of(c, b, a, duplicate), 9L, false));
+        assertEquals(ErrorCode.INVALID_PARAMETER.getCode(), failure.getCode());
+        assertTrue(visited.isEmpty());
+        service.batchGrading(List.of(c, b, a), 9L, false);
+        assertEquals(List.of(a, b, c), visited);
+    }
+
     static void crossedBatches(JdbcTemplate sql, SqlSessionFactory factory) {
         var sessions = fixture(sql, factory);
         sql.update("UPDATE submissions SET submitted_at=NOW() WHERE id=2");

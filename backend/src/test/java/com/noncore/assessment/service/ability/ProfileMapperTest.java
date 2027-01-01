@@ -353,6 +353,7 @@ public class ProfileMapperTest {
 
     @Test
     void crossedReviewBatchesLockStudentsInTheSameOrder() {
+        GradeReviewLockCheck.verifyOrder();
         if (mysql) GradeReviewLockCheck.crossedBatches(jdbc, factory);
     }
 
