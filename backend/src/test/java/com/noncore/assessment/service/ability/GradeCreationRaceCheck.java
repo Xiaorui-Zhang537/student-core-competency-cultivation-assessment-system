@@ -56,7 +56,7 @@ final class GradeCreationRaceCheck {
                 new Class<?>[]{GradePublicationMapper.class}, (proxy, method, args) -> {
                     try {
                         Object result = method.invoke(delegate, args);
-                        if (method.getName().equals("lockGradeId")) {
+                        if (method.getName().equals("findGradeId")) {
                             assertNull(result);
                             bothAbsent.await(10, TimeUnit.SECONDS);
                         }
