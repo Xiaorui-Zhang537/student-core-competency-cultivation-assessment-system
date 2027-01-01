@@ -11,6 +11,8 @@ public class AiConfigProperties {
 
     private int chatStreamLimit = 8;
     private int gradingStreamLimit = 8;
+    /** Maximum number of synchronous grading-model calls shared by essay, file, batch and literacy preview endpoints. */
+    private int gradingCallLimit = 8;
     private Providers providers = new Providers();
     private String defaultProvider = "volc";
     private String defaultModel = "volc/doubao-seed-2.0-lite";
