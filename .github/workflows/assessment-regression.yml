@@ -95,3 +95,40 @@ jobs:
           test "${#archive[@]}" = 1 && test -f "${archive[0]}" || exit 1
           test "${#h2[@]}" = 1 && test -f "${h2[0]}" || exit 1
           bash scripts/assessment/smoke.sh "${archive[0]}" "${h2[0]}"
+      - name: Run packaged Spring services against fresh MySQL schemas
+        timeout-minutes: 10
+        env:
+          STUCORE_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          STUCORE_MYSQL_PORT: ${{ job.services.mysql.ports[3306] }}
+          STUCORE_HTTP_MAX_IN_FLIGHT: '200'
+          STUCORE_HTTP_COMPARE_POOLS: 'true'
+          STUCORE_HTTP_ATTACHMENT_ROLLBACK: 'true'
+          STUCORE_HTTP_ATTACHMENT_LOAD: 'true'
+          STUCORE_HTTP_RESTORE: 'true'
+          STUCORE_HTTP_LOGIN_SMOKE: 'true'
+          STUCORE_HTTP_NOTIFICATION_SMOKE: 'true'
+          STUCORE_HTTP_MIXED: 'true'
+          STUCORE_HTTP_MIXED_PACED: 'true'
+        run: |
+          set -euo pipefail
+          STUCORE_MYSQL_PASSWORD=$(openssl rand -hex 24)
+          export STUCORE_MYSQL_PASSWORD
+          echo "::add-mask::$STUCORE_MYSQL_PASSWORD"
+          docker exec -i -e MYSQL_PWD=isolated-root-test-only "$STUCORE_MYSQL_CONTAINER" mysql -uroot <<SQL
+          CREATE USER 'stucore_smoke'@'%' IDENTIFIED BY '$STUCORE_MYSQL_PASSWORD';
+          CREATE DATABASE stucore_submission_smoke;
+          CREATE DATABASE stucore_submission_restore;
+          CREATE DATABASE stucore_grade_page_narrow;
+          CREATE DATABASE stucore_course_list_candidate;
+          GRANT ALL ON stucore_submission_smoke.* TO 'stucore_smoke'@'%';
+          GRANT ALL ON stucore_submission_restore.* TO 'stucore_smoke'@'%';
+          GRANT ALL ON stucore_grade_page_narrow.* TO 'stucore_smoke'@'%';
+          GRANT ALL ON stucore_course_list_candidate.* TO 'stucore_smoke'@'%';
+          SQL
+          archive=(backend/target/student-assessment-system-*.jar)
+          test "${#archive[@]}" = 1 && test -f "${archive[0]}"
+          failed=0
+          bash scripts/backend/smoke-course-list-mysql.sh "${archive[0]}" --candidate || failed=1
+          bash scripts/backend/smoke-grade-page.sh "${archive[0]}" --mysql --candidate --narrow-grade || failed=1
+          bash scripts/backend/smoke-submission-jdbc.sh "${archive[0]}" --mysql --http || failed=1
+          exit "$failed"
