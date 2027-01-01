@@ -198,6 +198,7 @@ public class ProfileMapperTest {
         try (var session = factory.openSession(true)) {
             var controller = grades(session, 9, "TEACHER");
             jdbc.update("UPDATE submissions SET submitted_at='2026-01-01' WHERE id=1");
+            jdbc.update("UPDATE grades SET status='draft' WHERE id=1");
             Grade input = new Grade();
             input.setScore(java.math.BigDecimal.ONE);
             input.setSubmissionCount(1);
@@ -205,7 +206,6 @@ public class ProfileMapperTest {
             input.setAssignmentId(1L);
             input.setSubmissionId(1L);
             input.setGraderId(123L);
-            input.setStatus("published"); // 明确表示教师要重新发布同一稿件，而非旧草稿写回
             assertEquals(9L, controller.createGrade(input).getBody().getData().getGraderId());
             assertEquals(1, jdbc.queryForObject("SELECT reviewed_submission_count FROM grades WHERE id=1", Integer.class));
             jdbc.update("UPDATE submissions SET submission_count=2 WHERE id=1");
