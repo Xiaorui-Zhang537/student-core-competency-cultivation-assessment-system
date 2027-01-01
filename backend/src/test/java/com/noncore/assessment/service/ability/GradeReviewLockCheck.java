@@ -58,15 +58,31 @@ final class GradeReviewLockCheck {
     }
 
     static void verifyOrder() {
-        var visited = new ArrayList<Grade>();
-        var service = new GradeServiceImpl(null, null, null, null, null, null) {
-            @Override
-            public Grade upsertGradeAndMaybePublish(Grade grade, boolean publish, Long actor, boolean admin) {
-                assertFalse(publish);
-                visited.add(grade);
-                return grade;
-            }
-        };
+        var calls = new ArrayList<String>();
+        var mapper = (GradePublicationMapper) Proxy.newProxyInstance(GradePublicationMapper.class.getClassLoader(),
+                new Class<?>[]{GradePublicationMapper.class}, (proxy, method, args) -> {
+                    switch (method.getName()) {
+                        case "findGradeId", "lockGradeId" -> {
+                            calls.add(method.getName() + ":" + args[0] + "/" + args[1]);
+                            return args[1];
+                        }
+                        case "lockReviewMaxScore" -> {
+                            var grade = (Grade) args[0];
+                            assertEquals(9L, grade.getGraderId());
+                            assertEquals(false, args[1]);
+                            calls.add("scope:" + grade.getStudentId());
+                            return BigDecimal.TEN;
+                        }
+                        case "replaceReview" -> {
+                            var grade = (Grade) args[0];
+                            assertEquals("draft", grade.getStatus());
+                            calls.add("write:" + grade.getStudentId() + "/" + grade.getAssignmentId());
+                            return 1;
+                        }
+                        default -> throw new AssertionError(method.getName());
+                    }
+                });
+        var service = new GradeServiceImpl(null, null, null, null, null, mapper);
         var a = draft(11, 1, 1, 7);
         var b = draft(11, 2, 2, 8);
         var c = draft(12, 1, 4, 9);
@@ -74,9 +90,11 @@ final class GradeReviewLockCheck {
         var failure = assertThrows(BusinessException.class,
                 () -> service.batchGrading(List.of(c, b, a, duplicate), 9L, false));
         assertEquals(ErrorCode.INVALID_PARAMETER.getCode(), failure.getCode());
-        assertTrue(visited.isEmpty());
+        assertTrue(calls.isEmpty());
         service.batchGrading(List.of(c, b, a), 9L, false);
-        assertEquals(List.of(a, b, c), visited);
+        assertEquals(List.of("findGradeId:11/1", "lockGradeId:11/1", "findGradeId:11/2", "lockGradeId:11/2",
+                "scope:11", "write:11/1", "scope:11", "write:11/2",
+                "findGradeId:12/1", "lockGradeId:12/1", "scope:12", "write:12/1"), calls);
     }
 
     static void sharedGrade(JdbcTemplate sql, SqlSessionFactory factory) {
