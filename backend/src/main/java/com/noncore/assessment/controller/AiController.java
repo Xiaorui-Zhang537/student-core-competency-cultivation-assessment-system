@@ -66,6 +66,24 @@ public class AiController extends BaseController {
                         com.noncore.assessment.service.AiGradingHistoryService historyService,
                         com.noncore.assessment.config.AiConfigProperties aiConfigProperties,
                         BehaviorEventRecorder behaviorEventRecorder) {
+        this(aiService, userService, conversationService, memoryService, quotaService, voicePracticeService,
+                modelRegistry, fileStorageService, documentTextExtractor, historyService, aiConfigProperties,
+                behaviorEventRecorder, new AiModelCallLimiter(aiConfigProperties));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AiController(AiService aiService, UserService userService,
+                        AiConversationService conversationService,
+                        AiMemoryService memoryService,
+                        AiQuotaService quotaService,
+                        AiVoicePracticeService voicePracticeService,
+                        AiModelRegistryService modelRegistry,
+                        FileStorageService fileStorageService,
+                        DocumentTextExtractor documentTextExtractor,
+                        com.noncore.assessment.service.AiGradingHistoryService historyService,
+                        com.noncore.assessment.config.AiConfigProperties aiConfigProperties,
+                        BehaviorEventRecorder behaviorEventRecorder,
+                        AiModelCallLimiter gradingCalls) {
         super(userService);
         this.aiService = aiService;
         this.conversationService = conversationService;
@@ -80,6 +98,7 @@ public class AiController extends BaseController {
         var limits = aiConfigProperties == null ? new com.noncore.assessment.config.AiConfigProperties() : aiConfigProperties;
         this.chatStreams = new AiStreamPool("chat", limits.getChatStreamLimit());
         this.gradingStreams = new AiStreamPool("grading", limits.getGradingStreamLimit());
+        this.gradingCalls = gradingCalls;
         this.behaviorEventRecorder = behaviorEventRecorder;
     }
 
@@ -87,6 +106,7 @@ public class AiController extends BaseController {
 
     private final AiStreamPool chatStreams;
     private final AiStreamPool gradingStreams;
+    private final AiModelCallLimiter gradingCalls;
 
     @jakarta.annotation.PreDestroy
     void stopStreams() {
@@ -98,6 +118,12 @@ public class AiController extends BaseController {
     public ResponseEntity<ApiResponse<Void>> busyStream() {
         return ResponseEntity.status(503).header("Retry-After", "15")
                 .body(ApiResponse.error(503, "当前 AI 请求较多，请稍后重试。"));
+    }
+
+    @ExceptionHandler(AiModelCallLimiter.Busy.class)
+    public ResponseEntity<ApiResponse<Void>> busyGradingCall() {
+        return ResponseEntity.status(503).header("Retry-After", "15")
+                .body(ApiResponse.error(503, "当前 AI 批改请求较多，请稍后重试。"));
     }
 
     private static final int GRADING_FILE_TEXT_MAX_CHARS = 12000;
@@ -654,7 +680,7 @@ public class AiController extends BaseController {
             var event = new java.util.HashMap<String, Object>();
             event.put("index", index);
             try {
-                String json = aiService.gradeWriting(request, usage);
+                String json = gradingCalls.call(() -> aiService.gradeWriting(request, usage));
                 var report = normalizeRenderableGrading(com.noncore.assessment.util.Jsons.parseObject(json));
                 if (progress != null) {
                     event.putAll(AiGradingEnsembler.sample(index, report, source));
