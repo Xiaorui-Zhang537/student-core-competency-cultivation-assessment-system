@@ -121,6 +121,11 @@ public class ProfileMapperTest {
     }
 
     @Test
+    void overlappingReviewsCanFinishWithoutDeadlock() {
+        if (mysql) GradeReviewLockCheck.sharedGrade(jdbc, factory);
+    }
+
+    @Test
     void crossedReviewBatchesLockStudentsInTheSameOrder() {
         GradeReviewLockCheck.verifyOrder();
         if (mysql) GradeReviewLockCheck.crossedBatches(jdbc, factory);
