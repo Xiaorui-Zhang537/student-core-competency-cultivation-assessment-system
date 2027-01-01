@@ -30,6 +30,7 @@ public interface GradePublicationMapper {
     Long lockGradeId(@Param("studentId") Long studentId, @Param("assignmentId") Long assignmentId);
 
     @Select("""
+            <script>
             SELECT COALESCE(a.max_score,100)
             FROM assignments a
             JOIN courses c ON c.id=a.course_id AND c.deleted=false AND c.teacher_id=a.teacher_id
@@ -42,7 +43,12 @@ public interface GradePublicationMapper {
                 OR (s.id=#{g.submissionId} AND s.submission_count=#{g.submissionCount}
                     AND s.submitted_at IS NOT NULL AND s.status IN ('submitted','late','graded')
                     AND e.status IN ('active','completed','failed')))
-            LIMIT 1 FOR UPDATE
+            LIMIT 1
+            <choose>
+              <when test="_databaseId == 'h2'">FOR UPDATE</when>
+              <otherwise>FOR UPDATE OF u, s FOR SHARE OF a, c, e</otherwise>
+            </choose>
+            </script>
             """)
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     BigDecimal lockReviewMaxScore(@Param("g") Grade grade, @Param("admin") boolean admin);
