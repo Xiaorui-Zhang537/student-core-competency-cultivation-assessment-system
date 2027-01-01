@@ -121,6 +121,11 @@ public class ProfileMapperTest {
     }
 
     @Test
+    void rollingBackReviewsDoesNotBlockAnotherStudentsPublication() {
+        if (mysql) GradeReviewLockCheck.verify(jdbc, factory);
+    }
+
+    @Test
     void concurrentFirstReviewsCannotDuplicateOrOverwriteGrades() throws Exception {
         if (mysql) GradeCreationRaceCheck.verify(jdbc, factory);
     }

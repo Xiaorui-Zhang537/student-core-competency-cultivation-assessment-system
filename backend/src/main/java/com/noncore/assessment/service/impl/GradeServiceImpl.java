@@ -623,7 +623,7 @@ public class GradeServiceImpl implements GradeService {
         if (max.signum() <= 0 || grade.getScore().compareTo(max) > 0) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
-        // 同一作业的首次复核由上面的作业行锁串行化。等待后用当前读检查，拒绝覆盖先提交的评分。
+        // 同一学生的首次复核由上面的学生行锁串行化。等待后用当前读检查，拒绝覆盖先提交的评分。
         if (id == null && publicationMapper.lockGradeId(grade.getStudentId(), grade.getAssignmentId()) != null) {
             throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
         }
