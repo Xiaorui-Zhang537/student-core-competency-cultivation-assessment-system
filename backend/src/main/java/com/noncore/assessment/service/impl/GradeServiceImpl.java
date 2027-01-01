@@ -610,14 +610,22 @@ public class GradeServiceImpl implements GradeService {
             if (grade.getSubmissionCount() == null) grade.setSubmissionCount(1);
             if (grade.getSubmissionCount() < 1) throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
         }
-        Long id = publicationMapper.lockGradeId(grade.getStudentId(), grade.getAssignmentId());
-        if (grade.getId() != null && !grade.getId().equals(id)) throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+        // 已有成绩沿用先锁成绩、再锁复核范围的顺序。首次写入不能先锁空索引区间。
+        Long id = grade.getId();
+        if (id == null) id = publicationMapper.findGradeId(grade.getStudentId(), grade.getAssignmentId());
+        if (id != null && !id.equals(publicationMapper.lockGradeId(grade.getStudentId(), grade.getAssignmentId()))) {
+            throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+        }
         BigDecimal max = publicationMapper.lockReviewMaxScore(grade, admin);
         if (max == null || (grade.getMaxScore() != null && grade.getMaxScore().compareTo(max) != 0)) {
             throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
         }
         if (max.signum() <= 0 || grade.getScore().compareTo(max) > 0) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+        }
+        // 同一作业的首次复核由上面的作业行锁串行化。等待后用当前读检查，拒绝覆盖先提交的评分。
+        if (id == null && publicationMapper.lockGradeId(grade.getStudentId(), grade.getAssignmentId()) != null) {
+            throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
         }
         grade.setId(id);
         grade.setMaxScore(max);

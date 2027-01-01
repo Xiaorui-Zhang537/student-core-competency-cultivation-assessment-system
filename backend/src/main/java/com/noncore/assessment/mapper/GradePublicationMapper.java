@@ -13,7 +13,14 @@ import java.util.List;
 
 @Mapper
 public interface GradePublicationMapper {
-    // 先锁定已有成绩，再校验当前稿件。多条有效成绩由 selectOne 拒绝。
+    // 仅用于选择加锁顺序，不能据此直接插入或覆盖。多条有效成绩由 selectOne 拒绝。
+    @Select("""
+            SELECT id FROM grades
+            WHERE student_id=#{studentId} AND assignment_id=#{assignmentId} AND deleted=false
+            """)
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    Long findGradeId(@Param("studentId") Long studentId, @Param("assignmentId") Long assignmentId);
+
     @Select("""
             SELECT id FROM grades
             WHERE student_id=#{studentId} AND assignment_id=#{assignmentId} AND deleted=false
