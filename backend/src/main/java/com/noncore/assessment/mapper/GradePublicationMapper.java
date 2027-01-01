@@ -31,10 +31,10 @@ public interface GradePublicationMapper {
 
     // 评分写入前读取并锁住当前成绩，校验旧窗口携带的稿件版本及已发布状态。
     @Select("""
-            SELECT id, student_id AS studentId, assignment_id AS assignmentId,
-                   submission_id AS submissionId,
+            SELECT g.id, g.student_id AS studentId, g.assignment_id AS assignmentId,
+                   g.submission_id AS submissionId,
                    COALESCE(g.reviewed_submission_count, s.submission_count, 0) AS submissionCount,
-                   status, published_at AS publishedAt
+                   g.status, g.published_at AS publishedAt
             FROM grades g
             LEFT JOIN submissions s ON s.id=g.submission_id
             WHERE g.id=#{id} AND g.student_id=#{studentId} AND g.assignment_id=#{assignmentId}
