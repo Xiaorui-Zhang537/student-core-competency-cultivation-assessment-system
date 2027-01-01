@@ -332,7 +332,7 @@ final class GradeReviewLockCheck {
     }
 
     private static void overlap(JdbcTemplate sql, SqlSessionTemplate sessions, int isolation) {
-        sql.update("UPDATE grades SET status='draft',published_at=NULL WHERE id=4");
+        sql.update("UPDATE grades SET status='draft',published_at=NULL WHERE id IN (1,4)");
         sql.update("UPDATE submissions SET status='submitted' WHERE id=4");
         var notices = new ArrayList<Long>();
         var service = publishingService(sql, sessions, notices);
