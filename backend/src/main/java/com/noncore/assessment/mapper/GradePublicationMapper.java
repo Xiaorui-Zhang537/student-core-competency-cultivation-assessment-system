@@ -33,11 +33,12 @@ public interface GradePublicationMapper {
     @Select("""
             SELECT id, student_id AS studentId, assignment_id AS assignmentId,
                    submission_id AS submissionId,
-                   reviewed_submission_count AS submissionCount,
+                   COALESCE(g.reviewed_submission_count, s.submission_count, 0) AS submissionCount,
                    status, published_at AS publishedAt
-            FROM grades
-            WHERE id=#{id} AND student_id=#{studentId} AND assignment_id=#{assignmentId}
-              AND deleted=false
+            FROM grades g
+            LEFT JOIN submissions s ON s.id=g.submission_id
+            WHERE g.id=#{id} AND g.student_id=#{studentId} AND g.assignment_id=#{assignmentId}
+              AND g.deleted=false
             FOR UPDATE
             """)
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
