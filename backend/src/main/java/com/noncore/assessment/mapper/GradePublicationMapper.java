@@ -77,7 +77,9 @@ public interface GradePublicationMapper {
 
     @Select("""
             <script>
-            SELECT g.id, g.submission_id AS submissionId, g.status, g.max_score AS maxScore, g.published_at AS publishedAt
+            SELECT g.id, g.student_id AS studentId, g.assignment_id AS assignmentId,
+                   g.submission_id AS submissionId, s.submission_count AS submissionCount,
+                   g.status, g.max_score AS maxScore, g.published_at AS publishedAt
             FROM grades g
             JOIN assignments a ON a.id = g.assignment_id AND a.deleted = false
             JOIN courses c ON c.id = a.course_id AND c.deleted = false AND c.teacher_id = a.teacher_id

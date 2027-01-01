@@ -3,6 +3,7 @@ package com.noncore.assessment.service.ability;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.controller.LiteracyReviewController;
 import com.noncore.assessment.controller.GradeController;
+import com.noncore.assessment.dto.request.GradeReturnRequest;
 import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.service.impl.GradeServiceImpl;
@@ -167,6 +168,32 @@ public class ProfileMapperTest {
             @Override protected Long getCurrentUserId() { return user; }
             @Override protected boolean hasRole(String check) { return check.equals(role); }
         };
+    }
+
+    @Test
+    void staleWindowCannotReturnRescoredSubmission() {
+        jdbc.update("UPDATE submissions SET submitted_at=NOW(), submission_count=2 WHERE id=1");
+        jdbc.update("UPDATE grades SET reviewed_submission_count=2 WHERE id=1");
+        try (var session = factory.openSession(true)) {
+            var teacher = grades(session, 9, "TEACHER");
+            for (String status : List.of("draft", "published")) {
+                jdbc.update("UPDATE grades SET status=? WHERE id=1", status);
+                for (var request : List.of(
+                        new GradeReturnRequest(11L, 1L, 1L, 1, "old window", null),
+                        new GradeReturnRequest(11L, 1L, 1L, null, "missing count", null),
+                        new GradeReturnRequest(11L, 1L, null, null, "no submission", null),
+                        new GradeReturnRequest(11L, 1L, 2L, 2, "other submission", null),
+                        new GradeReturnRequest(12L, 1L, 1L, 2, "other student", null),
+                        new GradeReturnRequest(11L, 2L, 1L, 2, "other assignment", null))) {
+                    var failure = assertThrows(BusinessException.class,
+                            () -> teacher.returnForResubmission(1L, request));
+                    assertEquals(1501, failure.getCode());
+                }
+                assertEquals(status, jdbc.queryForObject("SELECT status FROM grades WHERE id=1", String.class));
+                assertNull(jdbc.queryForObject("SELECT regrade_reason FROM grades WHERE id=1", String.class));
+                assertEquals("graded", jdbc.queryForObject("SELECT status FROM submissions WHERE id=1", String.class));
+            }
+        }
     }
 
     @Test
