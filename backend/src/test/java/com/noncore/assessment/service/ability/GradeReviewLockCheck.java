@@ -236,16 +236,75 @@ final class GradeReviewLockCheck {
         return tx.execute(t -> (Integer) service.batchGrading(rows, 9L, false).get("successCount"));
     }
 
+    static void publicationConflict(JdbcTemplate sql, SqlSessionFactory factory) {
+        var sessions = fixture(sql, factory);
+        // Grade 4 belongs to student 12, grade 5 to student 11. Publication and review
+        // therefore start at opposite ends of the same two rows.
+        sql.update("UPDATE grades SET id=5, reviewed_submission_count=1 WHERE id=1");
+        assertAll(() -> conflict(sql, sessions, TransactionDefinition.ISOLATION_READ_COMMITTED),
+                () -> conflict(sql, sessions, TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    }
+
+    private static void conflict(JdbcTemplate sql, SqlSessionTemplate sessions, int isolation) throws Exception {
+        sql.update("UPDATE grades SET score=0, status='draft', published_at=NULL WHERE id IN (4,5)");
+        sql.update("UPDATE submissions SET status='submitted' WHERE id IN (1,4)");
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(sql.getDataSource()));
+        tx.setIsolationLevel(isolation);
+        tx.setTimeout(20);
+        var notices = new ArrayList<Long>();
+        var service = publishingService(sql, sessions, notices);
+        var locks = sessions.getMapper(GradePublicationMapper.class);
+        var start = new CyclicBarrier(2);
+        var pool = Executors.newSingleThreadExecutor();
+        try {
+            var review = pool.submit(() -> tx.execute(t -> {
+                assertEquals(5L, locks.lockGradeId(11L, 1L));
+                rendezvous(start);
+                return service.batchGrading(List.of(draft(11, 1, 1, 7), draft(12, 1, 4, 8)), 9L, false);
+            }));
+            var busy = assertThrows(BusinessException.class, () -> tx.execute(t -> {
+                // Model the first row already read by the publisher before the next lock.
+                assertEquals(4L, locks.lockGradeId(12L, 1L));
+                rendezvous(start);
+                return service.batchPublishGrades(List.of(4L, 5L), 9L);
+            }));
+            assertEquals(1502, busy.getCode());
+            assertEquals(2, review.get(30, TimeUnit.SECONDS).get("successCount"));
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
+        }
+        assertTrue(notices.isEmpty());
+        assertEquals(List.of(8, 7), sql.queryForList(
+                "SELECT score FROM grades WHERE id IN (4,5) AND status='draft' ORDER BY id", Integer.class));
+        assertEquals(2, sql.queryForObject(
+                "SELECT COUNT(*) FROM submissions WHERE id IN (1,4) AND status='submitted'", Integer.class));
+        assertEquals(2, tx.execute(t -> service.batchPublishGrades(List.of(5L, 4L), 9L)).get("successCount"));
+        assertEquals(List.of(4L, 5L), notices);
+        assertEquals(2, sql.queryForObject(
+                "SELECT COUNT(*) FROM grades WHERE id IN (4,5) AND status='published'", Integer.class));
+        System.out.println("PASS publication conflict, no partial writes, retry, isolation=" + isolation);
+    }
+
+    private static void rendezvous(CyclicBarrier start) {
+        try {
+            start.await(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        } catch (java.util.concurrent.BrokenBarrierException | java.util.concurrent.TimeoutException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     static void verify(JdbcTemplate sql, SqlSessionFactory factory) {
         var sessions = fixture(sql, factory);
         assertAll(() -> overlap(sql, sessions, TransactionDefinition.ISOLATION_READ_COMMITTED),
                 () -> overlap(sql, sessions, TransactionDefinition.ISOLATION_REPEATABLE_READ));
     }
 
-    private static void overlap(JdbcTemplate sql, SqlSessionTemplate sessions, int isolation) {
-        sql.update("UPDATE grades SET status='draft',published_at=NULL WHERE id=4");
-        sql.update("UPDATE submissions SET status='submitted' WHERE id=4");
-        var notices = new ArrayList<Long>();
+    private static GradeServiceImpl publishingService(JdbcTemplate sql, SqlSessionTemplate sessions,
+                                                      List<Long> notices) {
         var sync = (SubmissionService) Proxy.newProxyInstance(SubmissionService.class.getClassLoader(),
                 new Class<?>[]{SubmissionService.class}, (proxy, method, args) -> {
                     assertEquals("updateSubmissionStatus", method.getName());
@@ -258,8 +317,15 @@ final class GradeReviewLockCheck {
                     notices.add((Long) args[0]);
                     return null;
                 });
-        var service = new GradeServiceImpl(sessions.getMapper(GradeMapper.class), null, sync, notify, null,
+        return new GradeServiceImpl(sessions.getMapper(GradeMapper.class), null, sync, notify, null,
                 sessions.getMapper(GradePublicationMapper.class));
+    }
+
+    private static void overlap(JdbcTemplate sql, SqlSessionTemplate sessions, int isolation) {
+        sql.update("UPDATE grades SET status='draft',published_at=NULL WHERE id=4");
+        sql.update("UPDATE submissions SET status='submitted' WHERE id=4");
+        var notices = new ArrayList<Long>();
+        var service = publishingService(sql, sessions, notices);
         var tx = new TransactionTemplate(new DataSourceTransactionManager(sql.getDataSource()));
         tx.setIsolationLevel(isolation);
         tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
