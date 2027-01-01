@@ -113,6 +113,11 @@ public class ProfileMapperTest {
     }
 
     @Test
+    void conflictingBatchPublicationMustBackOffWithoutPartialWrites() {
+        if (mysql) GradeReviewLockCheck.publicationConflict(jdbc, factory);
+    }
+
+    @Test
     void overlappingReviewsCanFinishWithoutDeadlock() {
         if (mysql) GradeReviewLockCheck.sharedGrade(jdbc, factory);
     }

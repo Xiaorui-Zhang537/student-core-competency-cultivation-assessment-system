@@ -102,11 +102,16 @@ public interface GradePublicationMapper {
             ORDER BY g.id
             <choose>
               <when test="_databaseId == 'h2'">FOR UPDATE</when>
+              <when test="failFast">FOR UPDATE OF g, s NOWAIT FOR SHARE OF a, c, u, e NOWAIT</when>
               <otherwise>FOR UPDATE OF g, s FOR SHARE OF a, c, u, e</otherwise>
             </choose>
             </script>
             """)
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
-    List<Grade> lockOwnedForPublish(@Param("ids") List<Long> ids, @Param("actorId") Long actorId,
-                                    @Param("admin") boolean admin);
+    List<Grade> lockPublishChunk(@Param("ids") List<Long> ids, @Param("actorId") Long actorId,
+                                 @Param("admin") boolean admin, @Param("failFast") boolean failFast);
+
+    default List<Grade> lockOwnedForPublish(List<Long> ids, Long actorId, boolean admin) {
+        return lockPublishChunk(ids, actorId, admin, false);
+    }
 }
