@@ -2,6 +2,7 @@ package com.noncore.assessment.controller;
 
 import com.noncore.assessment.dto.response.GradeStatsResponse;
 import com.noncore.assessment.dto.response.GradeListItem;
+import com.noncore.assessment.dto.request.GradeReturnRequest;
 import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
@@ -288,23 +289,11 @@ public class GradeController extends BaseController {
      */
     @PostMapping("/{id}/return")
     @PreAuthorize("hasRole('TEACHER') or hasRole('ADMIN')")
-    @Operation(summary = "打回重做", description = "将成绩/提交打回，允许学生在截止前重新提交")
+    @Operation(summary = "打回重做", description = "须提供学生、作业及页面所示的提交 ID 和次数。未提交时省略后两项")
     public ResponseEntity<ApiResponse<Void>> returnForResubmission(
             @PathVariable Long id,
-            @RequestBody(required = false) Map<String, Object> body
-    ) {
-        java.time.LocalDateTime until = null;
-        String reason = null;
-        if (body != null) {
-            Object rv = body.get("resubmitUntil");
-            if (rv != null) {
-                String s = String.valueOf(rv);
-                try { until = java.time.LocalDateTime.parse(s.replace(' ', 'T')); } catch (Exception ignored) {}
-            }
-            Object rs = body.get("reason");
-            if (rs != null) reason = String.valueOf(rs);
-        }
-        gradeService.returnForResubmission(id, getCurrentUserId(), reason, until);
+            @RequestBody GradeReturnRequest request) {
+        gradeService.returnForResubmission(id, getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.success());
     }
 
