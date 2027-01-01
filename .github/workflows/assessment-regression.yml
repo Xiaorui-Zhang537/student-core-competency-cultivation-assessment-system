@@ -68,7 +68,26 @@ jobs:
           docker exec -i -e MYSQL_PWD=isolated-root-test-only "$MYSQL_CONTAINER" mysql -uroot <<'SQL'
           GRANT ALL PRIVILEGES ON `stucore\_fixture\_%`.* TO 'profile_fixture'@'%';
           SQL
-          mvn -B -ntp -f backend/pom.xml -Dtest=ProfileMapperTest test
+          mvn -B -ntp -f backend/pom.xml '-Dtest=ProfileMapperTest,*MysqlIT' test
+          # Fail if Surefire silently omits any isolated MySQL suite.
+          for src in backend/src/test/java/com/noncore/assessment/service/*MysqlIT.java; do
+            suite=$(basename "$src" .java)
+            grep -Eq 'Tests run: [1-9][0-9]*, Failures: 0, Errors: 0, Skipped: 0' \
+              "backend/target/surefire-reports/com.noncore.assessment.service.$suite.txt"
+          done
+      - name: Verify staff scope and ZIP transactions on disposable MySQL
+        env:
+          MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+          SCOPE_TEST_PORT: ${{ job.services.mysql.ports[3306] }}
+        run: |
+          export SCOPE_TEST_PASSWORD=$(openssl rand -hex 24)
+          echo "::add-mask::$SCOPE_TEST_PASSWORD"
+          docker exec -i -e MYSQL_PWD=isolated-root-test-only "$MYSQL_CONTAINER" mysql -uroot <<SQL
+          CREATE DATABASE scope_test;
+          CREATE USER 'scope_fixture'@'%' IDENTIFIED BY '$SCOPE_TEST_PASSWORD';
+          GRANT ALL ON scope_test.* TO 'scope_fixture'@'%';
+          SQL
+          mvn -B -ntp -f backend/pom.xml -Dtest=StaffSubmissionScopeTest,SubmissionZipTransactionTest test
       - name: Exercise submission, publication and concurrent HTTP traffic on H2
         run: |
           archive=(backend/target/student-assessment-system-*.jar)
