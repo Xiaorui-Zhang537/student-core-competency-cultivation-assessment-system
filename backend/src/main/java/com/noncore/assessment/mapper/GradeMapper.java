@@ -133,12 +133,12 @@ public interface GradeMapper {
     /**
      * 获取待评分成绩
      */
-    List<Grade> selectPendingGrades(Long teacherId);
+    List<Grade> selectPendingGrades(@Param("teacherId") Long teacherId);
 
     /**
      * 分页获取待评分成绩
      */
-    List<Grade> selectPendingGradesWithPagination(@Param("teacherId") Long teacherId);
+    List<Map<String, Object>> selectPendingGradesWithPagination(@Param("teacherId") Long teacherId);
 
     /**
      * 计算学生平均分

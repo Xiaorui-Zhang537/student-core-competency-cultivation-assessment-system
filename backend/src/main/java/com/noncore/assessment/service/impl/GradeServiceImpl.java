@@ -19,7 +19,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.stream.Collectors;
 
 import static com.noncore.assessment.entity.Grade.getString;
 import com.noncore.assessment.dto.response.GradeStatsResponse;
@@ -278,15 +277,11 @@ public class GradeServiceImpl implements GradeService {
         logger.info("获取教师待评分作业，教师ID: {}, 页码: {}, 每页大小: {}", teacherId, page, size);
 
         PageHelper.startPage(page, size);
-        List<Grade> pendingGrades = gradeMapper.selectPendingGradesWithPagination(teacherId);
-        PageInfo<Grade> pageInfo = new PageInfo<>(pendingGrades);
-
-        // 转换为包含详细信息的Map
-        List<Map<String, Object>> result = pageInfo.getList().stream()
-                .map(this::convertGradeToDetailMap)
-                .collect(Collectors.toList());
-
-        return PageResult.of(result, page, size, pageInfo.getTotal(), pageInfo.getPages());
+        var rows = gradeMapper.selectPendingGradesWithPagination(teacherId);
+        var info = new PageInfo<>(rows);
+        // MyBatis omits null columns from maps. Keep the existing response key for legacy rows.
+        rows.forEach(row -> row.putIfAbsent("createdAt", null));
+        return PageResult.of(rows, page, size, info.getTotal(), info.getPages());
     }
 
     @Override
@@ -627,25 +622,6 @@ public class GradeServiceImpl implements GradeService {
         if (score.compareTo(new BigDecimal("70")) >= 0) return new BigDecimal("2.0");
         if (score.compareTo(new BigDecimal("60")) >= 0) return new BigDecimal("1.0");
         return BigDecimal.ZERO;
-    }
-
-    /**
-     * 将成绩转换为详细信息Map
-     */
-    private Map<String, Object> convertGradeToDetailMap(Grade grade) {
-        Map<String, Object> detail = new HashMap<>();
-        detail.put("gradeId", grade.getId());
-        detail.put("studentId", grade.getStudentId());
-        detail.put("assignmentId", grade.getAssignmentId());
-        detail.put("score", grade.getScore());
-        detail.put("status", grade.getStatus());
-        detail.put("createdAt", grade.getCreatedAt());
-        
-        // 添加学生和作业信息（简化实现）
-        detail.put("studentName", "学生姓名");
-        detail.put("assignmentTitle", "作业标题");
-        
-        return detail;
     }
 
     /**
