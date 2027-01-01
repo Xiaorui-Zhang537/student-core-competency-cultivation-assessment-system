@@ -210,9 +210,20 @@ public class GradeServiceImpl implements GradeService {
                 throw new BusinessException(ErrorCode.INVALID_PARAMETER);
             }
         }
-        // 先排除重复项，再在同一事务内保存草稿。任何版本冲突都回滚本批。
-        for (Grade grade : ordered) {
-            upsertGradeAndMaybePublish(grade, false, actorId, admin);
+        // 同一学生先按作业顺序锁齐已有成绩，再锁学生并写入。
+        // 否则单条复核可能持有后一份成绩等学生，而批次持有学生等该成绩。
+        Long[] ids = new Long[ordered.size()];
+        for (int start = 0; start < ordered.size();) {
+            Long student = ordered.get(start).getStudentId();
+            int end = start;
+            while (end < ordered.size() && student.equals(ordered.get(end).getStudentId())) {
+                ids[end] = prepareReview(ordered.get(end), actorId);
+                end++;
+            }
+            for (int i = start; i < end; i++) {
+                writeReview(ordered.get(i), ids[i], admin);
+            }
+            start = end;
         }
         return Map.of("successCount", grades.size(), "failCount", 0, "errors", List.of());
     }
@@ -593,6 +604,14 @@ public class GradeServiceImpl implements GradeService {
 
     @Override
     public Grade upsertGradeAndMaybePublish(Grade grade, boolean publishImmediately, Long actorId, boolean admin) {
+        Long id = prepareReview(grade, actorId);
+        boolean publish = publishImmediately || "published".equals(grade.getStatus());
+        writeReview(grade, id, admin);
+        if (publish) publishGrade(grade.getId(), actorId, admin);
+        return gradeMapper.selectGradeById(grade.getId());
+    }
+
+    private Long prepareReview(Grade grade, Long actorId) {
         if (actorId == null || actorId <= 0) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         if (grade == null || grade.getStudentId() == null || grade.getAssignmentId() == null
                 || grade.getScore() == null || grade.getScore().signum() < 0
@@ -600,7 +619,6 @@ public class GradeServiceImpl implements GradeService {
                 || !("draft".equals(grade.getStatus()) || "published".equals(grade.getStatus()))) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
-        boolean publish = publishImmediately || "published".equals(grade.getStatus());
         grade.setGraderId(actorId);
         if (grade.getSubmissionId() == null) {
             if (grade.getSubmissionCount() != null) throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
@@ -616,6 +634,10 @@ public class GradeServiceImpl implements GradeService {
         if (id != null && !id.equals(publicationMapper.lockGradeId(grade.getStudentId(), grade.getAssignmentId()))) {
             throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
         }
+        return id;
+    }
+
+    private void writeReview(Grade grade, Long id, boolean admin) {
         BigDecimal max = publicationMapper.lockReviewMaxScore(grade, admin);
         if (max == null || (grade.getMaxScore() != null && grade.getMaxScore().compareTo(max) != 0)) {
             throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
@@ -634,8 +656,6 @@ public class GradeServiceImpl implements GradeService {
         calculateGradeMetrics(grade);
         int writes = id == null ? publicationMapper.insertReview(grade) : publicationMapper.replaceReview(grade);
         if (writes != 1 || grade.getId() == null) throw new BusinessException(ErrorCode.OPERATION_FAILED);
-        if (publish) publishGrade(grade.getId(), actorId, admin);
-        return gradeMapper.selectGradeById(grade.getId());
     }
 
     // 私有辅助方法
