@@ -1,6 +1,8 @@
 package com.noncore.assessment.service.ability;
 
 import com.noncore.assessment.entity.Grade;
+import com.noncore.assessment.exception.BusinessException;
+import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.mapper.GradePublicationMapper;
 import com.noncore.assessment.service.NotificationService;
@@ -15,17 +17,24 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Two overlapping Spring transactions on ProfileMapperTest's disposable MySQL database. */
 final class GradeReviewLockCheck {
-    static void verify(JdbcTemplate sql, SqlSessionFactory factory) {
+    private static SqlSessionTemplate fixture(JdbcTemplate sql, SqlSessionFactory factory) {
         var db = sql.getDataSource();
         factory.getConfiguration().setEnvironment(new Environment("review-locks",
                 new SpringManagedTransactionFactory(), db));
@@ -44,6 +53,89 @@ final class GradeReviewLockCheck {
                 + " VALUES (4,12,1,'submitted',NOW(),1)");
         sql.update("INSERT INTO grades(id,student_id,assignment_id,submission_id,score,max_score,deleted,status,"
                 + "reviewed_submission_count) VALUES (4,12,1,4,8,10,0,'draft',1)");
+        return sessions;
+    }
+
+    static void crossedBatches(JdbcTemplate sql, SqlSessionFactory factory) {
+        var sessions = fixture(sql, factory);
+        sql.update("UPDATE submissions SET submitted_at=NOW() WHERE id=2");
+        sql.update("INSERT INTO submissions(id,student_id,assignment_id,status,submitted_at,submission_count)"
+                + " VALUES (5,12,2,'submitted',NOW(),1)");
+        sql.update("INSERT INTO grades(id,student_id,assignment_id,submission_id,score,max_score,deleted,status,"
+                + "reviewed_submission_count) VALUES (5,12,2,5,8,10,0,'draft',1)");
+        assertAll(() -> cross(sql, sessions, TransactionDefinition.ISOLATION_READ_COMMITTED),
+                () -> cross(sql, sessions, TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    }
+
+    private static Grade draft(long student, long assignment, long submission, int score) {
+        var row = Grade.builder().studentId(student).assignmentId(assignment).submissionId(submission)
+                .score(BigDecimal.valueOf(score)).status("draft").build();
+        row.setSubmissionCount(1);
+        return row;
+    }
+
+    private static void cross(JdbcTemplate sql, SqlSessionTemplate sessions, int isolation) throws Exception {
+        sql.update("UPDATE grades SET score=0, status='draft', published_at=NULL WHERE assignment_id IN (1,2)");
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(sql.getDataSource()));
+        tx.setIsolationLevel(isolation);
+        tx.setTimeout(20);
+        var start = new CyclicBarrier(2);
+        var targets = ConcurrentHashMap.<Long>newKeySet();
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            // The two batches share students, but never edit the same grade.
+            var left = pool.submit(() -> runBatch(tx, sessions, start, targets,
+                    List.of(draft(12, 2, 5, 7), draft(11, 1, 1, 7))));
+            var right = pool.submit(() -> runBatch(tx, sessions, start, targets,
+                    List.of(draft(12, 1, 4, 8), draft(11, 2, 2, 8))));
+            assertAll(() -> assertEquals(2, left.get(30, TimeUnit.SECONDS)),
+                    () -> assertEquals(2, right.get(30, TimeUnit.SECONDS)));
+        } finally {
+            pool.shutdownNow();
+            assertTrue(pool.awaitTermination(30, TimeUnit.SECONDS));
+        }
+        assertEquals(Set.of(11L), targets);
+        String scores = "SELECT score FROM grades WHERE assignment_id IN (1,2) ORDER BY id";
+        assertEquals(List.of(7, 8, 8, 7), sql.queryForList(scores, Integer.class));
+
+        // A stale second item must roll back the first edit.
+        var service = new GradeServiceImpl(sessions.getMapper(GradeMapper.class), null, null, null, null,
+                sessions.getMapper(GradePublicationMapper.class));
+        var stale = draft(12, 2, 5, 9);
+        stale.setSubmissionCount(2);
+        var failure = assertThrows(BusinessException.class, () -> tx.execute(t ->
+                service.batchGrading(List.of(stale, draft(11, 1, 1, 9)), 9L, false)));
+        assertEquals(ErrorCode.GRADE_REVIEW_CHANGED.getCode(), failure.getCode());
+        assertEquals(List.of(7, 8, 8, 7), sql.queryForList(scores, Integer.class));
+        System.out.println("PASS crossed batches and stale rollback, isolation=" + isolation);
+    }
+
+    private static int runBatch(TransactionTemplate tx, SqlSessionTemplate sessions, CyclicBarrier start,
+                                Set<Long> targets, List<Grade> rows) {
+        var first = new AtomicBoolean(true);
+        var delegate = sessions.getMapper(GradePublicationMapper.class);
+        var mapper = (GradePublicationMapper) Proxy.newProxyInstance(GradePublicationMapper.class.getClassLoader(),
+                new Class<?>[]{GradePublicationMapper.class}, (proxy, method, args) -> {
+                    boolean sync = method.getName().equals("lockReviewMaxScore") && first.getAndSet(false);
+                    if (sync) {
+                        targets.add(((Grade) args[0]).getStudentId());
+                        start.await(10, TimeUnit.SECONDS);
+                    }
+                    try {
+                        Object result = method.invoke(delegate, args);
+                        // Only distinct first locks can both be held before proceeding to the second.
+                        if (sync && targets.size() == 2) start.await(10, TimeUnit.SECONDS);
+                        return result;
+                    } catch (InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                });
+        var service = new GradeServiceImpl(sessions.getMapper(GradeMapper.class), null, null, null, null, mapper);
+        return tx.execute(t -> (Integer) service.batchGrading(rows, 9L, false).get("successCount"));
+    }
+
+    static void verify(JdbcTemplate sql, SqlSessionFactory factory) {
+        var sessions = fixture(sql, factory);
         assertAll(() -> overlap(sql, sessions, TransactionDefinition.ISOLATION_READ_COMMITTED),
                 () -> overlap(sql, sessions, TransactionDefinition.ISOLATION_REPEATABLE_READ));
     }

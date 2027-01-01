@@ -352,6 +352,11 @@ public class ProfileMapperTest {
     }
 
     @Test
+    void crossedReviewBatchesLockStudentsInTheSameOrder() {
+        if (mysql) GradeReviewLockCheck.crossedBatches(jdbc, factory);
+    }
+
+    @Test
     void rollingBackReviewsDoesNotBlockAnotherStudentsPublication() {
         if (mysql) GradeReviewLockCheck.verify(jdbc, factory);
     }
