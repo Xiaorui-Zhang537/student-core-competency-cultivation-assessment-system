@@ -1,6 +1,7 @@
 package com.noncore.assessment.service.impl;
 
 import com.noncore.assessment.entity.Assignment;
+import com.noncore.assessment.dto.request.GradeReturnRequest;
 import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
@@ -432,15 +433,36 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public void returnForResubmission(Long gradeId, Long teacherId, String reason, java.time.LocalDateTime resubmitUntil) {
+    public void returnForResubmission(Long gradeId, Long teacherId, GradeReturnRequest request) {
+        if (gradeId == null || request == null || request.studentId() == null || request.assignmentId() == null
+                || (request.submissionId() == null) != (request.submissionCount() == null)
+                || (request.submissionCount() != null && request.submissionCount() < 1)) {
+            throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+        }
+        LocalDateTime until = null;
+        if (request.resubmitUntil() != null) {
+            try {
+                until = LocalDateTime.parse(request.resubmitUntil().replace(' ', 'T'));
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+            }
+        }
+
+        // 重交和重新复核会复用成绩 ID。持锁比较页面版本，不能用库中最新次数代替。
         Grade existing = lockReviewed(List.of(gradeId), teacherId, false).get(0);
+        if (!request.studentId().equals(existing.getStudentId())
+                || !request.assignmentId().equals(existing.getAssignmentId())
+                || !Objects.equals(request.submissionId(), existing.getSubmissionId())
+                || !Objects.equals(request.submissionCount(), existing.getSubmissionCount())) {
+            throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+        }
+        String reason = request.reason();
         Grade patch = new Grade();
         patch.setId(existing.getId());
         patch.setStatus("returned");
         patch.setRegradeReason(reason);
         patch.setUpdatedAt(java.time.LocalDateTime.now());
-        // 反射式添加：若实体包含 resubmitUntil 字段则写入（已在实体添加）
-        patch.setResubmitUntil(resubmitUntil);
+        patch.setResubmitUntil(until);
         int u = gradeMapper.updateGrade(patch);
         if (u <= 0) throw new BusinessException(ErrorCode.OPERATION_FAILED, "设置打回状态失败");
 

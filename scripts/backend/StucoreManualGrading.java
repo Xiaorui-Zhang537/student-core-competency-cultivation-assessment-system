@@ -136,7 +136,8 @@ class StucoreManualGrading {
         var now = java.time.LocalDateTime.now().withNano(0);
         jdbc.update("UPDATE assignments SET due_date = ? WHERE id = ?", now.minusHours(1), assignment);
         call(client, port, TEACHER, gradePath + "/return",
-                Map.of("reason", "Add a second example", "resubmitUntil", now.plusHours(1).toString()));
+                Map.of("studentId", STUDENT, "assignmentId", assignment, "submissionId", Long.toString(submissionId),
+                        "submissionCount", 1, "reason", "Add a second example", "resubmitUntil", now.plusHours(1).toString()));
         var returned = call(client, port, STUDENT, assignmentPath + "/submission", null);
         eq(returned.path("id").asLong(), submissionId);
         eq(returned.path("status").asText(), "returned");

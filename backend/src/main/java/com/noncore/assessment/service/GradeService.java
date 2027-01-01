@@ -1,6 +1,7 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.dto.response.GradeStatsResponse;
+import com.noncore.assessment.dto.request.GradeReturnRequest;
 import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.dto.response.GradeListItem;
 import com.noncore.assessment.util.PageResult;
@@ -264,5 +265,5 @@ public interface GradeService {
     /**
      * 打回重做：设置状态为 returned，并可设置重交截止时间。
      */
-    void returnForResubmission(Long gradeId, Long teacherId, String reason, java.time.LocalDateTime resubmitUntil);
+    void returnForResubmission(Long gradeId, Long teacherId, GradeReturnRequest request);
 } 
