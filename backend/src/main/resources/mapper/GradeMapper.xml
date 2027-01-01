@@ -141,7 +141,7 @@
         SELECT <include refid="Base_Column_List"/>
         FROM grades
         WHERE assignment_id = #{assignmentId} AND deleted = false
-        ORDER BY created_at DESC
+        ORDER BY created_at DESC, id DESC
     </select>
 
     <!-- 更新成绩（仅更新非空字段，避免将字段置空覆盖默认值） -->
@@ -210,7 +210,7 @@
         FROM grades
         WHERE student_id = #{studentId}
         AND deleted = false
-        ORDER BY created_at DESC
+        ORDER BY created_at DESC, id DESC
         LIMIT #{size} OFFSET #{offset}
     </select>
 
@@ -248,7 +248,7 @@
         FROM grades
         WHERE assignment_id = #{assignmentId}
         AND deleted = false
-        ORDER BY score DESC
+        ORDER BY score DESC, id DESC
         LIMIT #{size} OFFSET #{offset}
     </select>
 
@@ -268,26 +268,42 @@
           AND deleted = false
     </select>
 
-    <!-- 根据教师ID获取待评分成绩 -->
-    <select id="selectPendingGrades" resultMap="GradeResultMap">
-        SELECT g.<include refid="Base_Column_List"/>
+    <!-- Filter before PageHelper counts or limits rows. Repeated enrollments must not multiply drafts. -->
+    <sql id="pendingGradeSource">
         FROM grades g
-        INNER JOIN assignments a ON g.assignment_id = a.id
-        WHERE a.teacher_id = #{teacherId}
-        AND g.status = 'draft'
-        AND g.deleted = false
-        ORDER BY g.created_at ASC
+        JOIN assignments a ON a.id = g.assignment_id AND a.deleted = false
+        JOIN courses c ON c.id = a.course_id AND c.deleted = false
+        JOIN users u ON u.id = g.student_id AND u.deleted = false AND u.role = 'student'
+        WHERE #{teacherId} &gt; 0 AND a.teacher_id = #{teacherId} AND c.teacher_id = #{teacherId}
+          AND g.status = 'draft' AND g.deleted = false
+          AND EXISTS (
+              SELECT 1 FROM enrollments e
+              WHERE e.course_id = a.course_id AND e.student_id = g.student_id
+                AND e.status IN ('active', 'completed')
+          )
+        ORDER BY g.created_at ASC, g.id ASC
+    </sql>
+
+    <select id="selectPendingGrades" resultMap="GradeResultMap" useCache="false" flushCache="true">
+        SELECT g.* <include refid="pendingGradeSource"/>
     </select>
 
-    <!-- 分页获取待评分成绩 -->
-    <select id="selectPendingGradesWithPagination" resultMap="GradeResultMap">
-        SELECT g.<include refid="Base_Column_List"/>
-        FROM grades g
-        INNER JOIN assignments a ON g.assignment_id = a.id
-        WHERE a.teacher_id = #{teacherId}
-        AND g.status = 'draft'
-        AND g.deleted = false
-        ORDER BY g.created_at ASC
+    <resultMap id="PendingGradePage" type="map" autoMapping="false">
+        <id column="grade_id" property="gradeId" javaType="java.lang.Long"/>
+        <result column="student_id" property="studentId" javaType="java.lang.Long"/>
+        <result column="assignment_id" property="assignmentId" javaType="java.lang.Long"/>
+        <result column="score" property="score" javaType="java.math.BigDecimal"/>
+        <result column="status" property="status" javaType="java.lang.String"/>
+        <result column="created_at" property="createdAt" javaType="java.time.LocalDateTime"/>
+        <result column="student_name" property="studentName" javaType="java.lang.String"/>
+        <result column="assignment_title" property="assignmentTitle" javaType="java.lang.String"/>
+    </resultMap>
+
+    <select id="selectPendingGradesWithPagination" resultMap="PendingGradePage" useCache="false" flushCache="true">
+        SELECT g.id AS grade_id, g.student_id, g.assignment_id, g.score, g.status, g.created_at,
+               COALESCE(NULLIF(TRIM(u.nickname), ''), u.username) AS student_name,
+               a.title AS assignment_title
+        <include refid="pendingGradeSource"/>
     </select>
 
     <!-- 计算学生平均分 -->

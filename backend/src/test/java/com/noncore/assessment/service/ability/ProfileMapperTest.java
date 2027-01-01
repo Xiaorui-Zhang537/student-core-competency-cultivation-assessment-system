@@ -245,6 +245,66 @@ public class ProfileMapperTest {
         assertNull(profile(null).evidence().percent());
     }
 
+    @Test
+    void pendingPagesScopeBeforeCountingAndBreakTiesByGradeId() {
+        var plugin = new com.github.pagehelper.PageInterceptor();
+        var settings = new java.util.Properties();
+        settings.setProperty("helperDialect", "mysql");
+        plugin.setProperties(settings);
+        factory.getConfiguration().addInterceptor(plugin);
+        jdbc.execute("ALTER TABLE assignments ADD COLUMN title VARCHAR(100)");
+        jdbc.execute("ALTER TABLE users ADD (nickname VARCHAR(100), username VARCHAR(100))");
+        jdbc.update("UPDATE assignments SET title='Writing' WHERE id=1");
+        jdbc.update("UPDATE users SET username='writer',nickname='  ' WHERE id=11");
+        jdbc.update("INSERT INTO users(id,role,deleted,username,nickname) VALUES (12,'student',0,'other','Peer')");
+        jdbc.update("INSERT INTO enrollments VALUES(11,7,'active')");
+        jdbc.update("UPDATE grades SET created_at='2026-01-01',score=8,status='draft',feedback='private' WHERE id=1");
+        jdbc.update("UPDATE grades SET status='returned' WHERE id=2");
+        jdbc.update("INSERT INTO grades(id,student_id,assignment_id,score,max_score,deleted,status,created_at) VALUES "
+                + "(4,12,1,8,10,0,'draft','2026-01-01'),(5,11,1,8,10,1,'draft','2025-01-01'),"
+                + "(6,11,1,8,10,0,'published','2025-01-01')");
+        try (var session = factory.openSession(true)) {
+            var mapper = session.getMapper(GradeMapper.class);
+            var service = new GradeServiceImpl(mapper, null, null, null, null, null);
+            var first = service.getPendingGrades(9L, 1, 1);
+            assertEquals(2L, first.getTotal());
+            assertEquals(2, first.getTotalPages());
+            assertEquals(1, first.getItems().size());
+            var row = first.getItems().get(0);
+            assertEquals(java.util.Set.of("gradeId", "studentId", "assignmentId", "score", "status",
+                    "createdAt", "studentName", "assignmentTitle"), row.keySet());
+            assertEquals(1L, row.get("gradeId"));
+            assertEquals("writer", row.get("studentName"));
+            assertEquals("Writing", row.get("assignmentTitle"));
+            assertInstanceOf(java.time.LocalDateTime.class, row.get("createdAt"));
+            assertInstanceOf(java.math.BigDecimal.class, row.get("score"));
+            var second = service.getPendingGrades(9L, 2, 1).getItems().get(0);
+            assertEquals(4L, second.get("gradeId"));
+            assertEquals("Peer", second.get("studentName"));
+            assertEquals(List.of(1L, 4L), mapper.selectPendingGrades(9L).stream().map(Grade::getId).toList());
+            assertEquals(4L, service.getAssignmentGradesWithPagination(1L, 1, 1).getItems().get(0).getId());
+            assertEquals(1L, service.getAssignmentGradesWithPagination(1L, 2, 1).getItems().get(0).getId());
+            assertEquals(6L, mapper.selectByAssignmentIdWithPagination(1L, 0, 1).get(0).getId());
+            assertEquals(4L, mapper.selectByAssignmentIdWithPagination(1L, 1, 1).get(0).getId());
+
+            jdbc.update("UPDATE grades SET created_at='2026-01-01' WHERE id=2");
+            assertEquals(2L, mapper.selectByStudentIdWithPagination(11L, 0, 1).get(0).getId());
+            assertEquals(1L, mapper.selectByStudentIdWithPagination(11L, 1, 1).get(0).getId());
+            jdbc.update("UPDATE grades SET created_at=NULL WHERE id=1");
+            assertTrue(service.getPendingGrades(9L, 1, 1).getItems().get(0).containsKey("createdAt"));
+            assertEquals(0L, service.getPendingGrades(10L, 1, 10).getTotal());
+            jdbc.update("UPDATE enrollments SET status='dropped' WHERE student_id=11");
+            assertEquals(1L, service.getPendingGrades(9L, 1, 10).getTotal());
+            jdbc.update("UPDATE courses SET teacher_id=10 WHERE id=7");
+            assertTrue(mapper.selectPendingGrades(9L).isEmpty());
+            assertTrue(mapper.selectPendingGrades(10L).isEmpty());
+            jdbc.update("UPDATE assignments SET teacher_id=10 WHERE id=1");
+            assertEquals(1L, service.getPendingGrades(10L, 1, 10).getTotal());
+            jdbc.update("UPDATE users SET deleted=1 WHERE id=12");
+            assertEquals(0L, service.getPendingGrades(10L, 1, 10).getTotal());
+        }
+    }
+
     private void assertDashboard(String code, int count, int expected) {
         try (var session = factory.openSession()) {
             var rows = session.getMapper(AdminDashboardMapper.class).abilityRadarOverview(0);
