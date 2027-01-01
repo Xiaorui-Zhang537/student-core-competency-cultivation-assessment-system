@@ -5,6 +5,7 @@ import com.noncore.assessment.controller.LiteracyReviewController;
 import com.noncore.assessment.controller.GradeController;
 import com.noncore.assessment.dto.request.GradeReturnRequest;
 import com.noncore.assessment.entity.Grade;
+import com.noncore.assessment.service.DisposableMysql;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.service.impl.GradeServiceImpl;
 import java.util.Map;
@@ -47,21 +48,11 @@ public class ProfileMapperTest {
     void fixture() throws Exception {
         var port = System.getenv("STUCORE_PROFILE_MYSQL_PORT");
         mysql = port != null;
-        var db = new DriverManagerDataSource();
+        DriverManagerDataSource db;
         if (mysql) {
-            // The disposable CI container grants this test user access only to stucore_fixture_*.
-            assertEquals("true", System.getenv("CI"));
-            assertTrue(port.matches("[1-9][0-9]{0,4}") && Integer.parseInt(port) <= 65535);
-            String url = "jdbc:mysql://127.0.0.1:" + port + "/";
-            String opts = "?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC";
-            db.setUsername("profile_fixture");
-            db.setPassword("isolated-profile-test-only");
-            db.setUrl(url + opts);
-            String schema = "stucore_fixture_" + UUID.randomUUID().toString().replace("-", "");
-            new JdbcTemplate(db).execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4");
-            db.setUrl(url + schema + opts);
+            db = DisposableMysql.create(port);
         } else {
-            db.setUrl("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1");
+            db = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1");
         }
         jdbc = new JdbcTemplate(db);
         if (!mysql) jdbc.execute("CREATE ALIAS SHA2 FOR '" + getClass().getName() + ".digest'");
