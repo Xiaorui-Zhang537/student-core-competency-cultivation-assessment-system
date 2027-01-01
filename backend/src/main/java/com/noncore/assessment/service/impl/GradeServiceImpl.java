@@ -669,6 +669,19 @@ public class GradeServiceImpl implements GradeService {
         if (id != null && !id.equals(publicationMapper.lockGradeId(grade.getStudentId(), grade.getAssignmentId()))) {
             throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
         }
+        if (id != null) {
+            Grade existing = publicationMapper.lockReviewGrade(id, grade.getStudentId(), grade.getAssignmentId());
+            if (existing == null) throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+            // 已发布成绩不能被旧窗口以草稿写回；显式发布的同一稿件仍可走原有复核流程。
+            if ("published".equals(existing.getStatus()) && !"published".equals(grade.getStatus())) {
+                throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+            }
+            Integer currentCount = existing.getSubmissionCount() == null ? 0 : existing.getSubmissionCount();
+            if (!Objects.equals(existing.getSubmissionId(), grade.getSubmissionId())
+                    || !Objects.equals(currentCount, grade.getSubmissionCount())) {
+                throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+            }
+        }
         return id;
     }
 
