@@ -33,7 +33,7 @@ public interface GradePublicationMapper {
     @Select("""
             SELECT g.id, g.student_id AS studentId, g.assignment_id AS assignmentId,
                    g.submission_id AS submissionId,
-                   COALESCE(g.reviewed_submission_count, s.submission_count, 0) AS submissionCount,
+                   COALESCE(s.submission_count, g.reviewed_submission_count, 0) AS submissionCount,
                    g.status, g.published_at AS publishedAt
             FROM grades g
             LEFT JOIN submissions s ON s.id=g.submission_id
