@@ -10,6 +10,7 @@ import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.service.impl.GradeServiceImpl;
 import java.util.Map;
 import com.noncore.assessment.exception.BusinessException;
+import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.AbilityAnalyticsMapper;
 import com.noncore.assessment.mapper.AbilityReportMapper;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -197,6 +198,7 @@ public class ProfileMapperTest {
         try (var session = factory.openSession(true)) {
             var controller = grades(session, 9, "TEACHER");
             jdbc.update("UPDATE submissions SET submitted_at='2026-01-01' WHERE id=1");
+            jdbc.update("UPDATE grades SET status='draft' WHERE id=1");
             Grade input = new Grade();
             input.setScore(java.math.BigDecimal.ONE);
             input.setSubmissionCount(1);
@@ -224,6 +226,28 @@ public class ProfileMapperTest {
             var result = controller.exportGrades(Map.of("courseId", 7L, "studentId", 11L));
             assertEquals(11L, result.getBody().getData().get("studentId"));
             assertTrue(controller.getGradesByStudent(13L).getBody().getData().isEmpty());
+        }
+    }
+
+    @Test
+    void staleDraftCannotDowngradePublishedGrade() {
+        try (var session = factory.openSession(true)) {
+            var controller = grades(session, 9, "TEACHER");
+            jdbc.update("UPDATE submissions SET submitted_at=NOW(), status='graded', submission_count=1 WHERE id=1");
+            jdbc.update("UPDATE grades SET status='published', submission_id=1, reviewed_submission_count=1, score=9, "
+                    + "max_score=10, published_at=NOW() WHERE id=1");
+            var oldDraft = new Grade();
+            oldDraft.setStudentId(11L);
+            oldDraft.setAssignmentId(1L);
+            oldDraft.setSubmissionId(1L);
+            oldDraft.setSubmissionCount(1);
+            oldDraft.setScore(java.math.BigDecimal.ONE);
+            oldDraft.setMaxScore(java.math.BigDecimal.TEN);
+            oldDraft.setStatus("draft");
+            var failure = assertThrows(BusinessException.class, () -> controller.createGrade(oldDraft));
+            assertEquals(ErrorCode.GRADE_REVIEW_CHANGED.getCode(), failure.getCode());
+            assertEquals("published", jdbc.queryForObject("SELECT status FROM grades WHERE id=1", String.class));
+            assertEquals(9, jdbc.queryForObject("SELECT score FROM grades WHERE id=1", Integer.class));
         }
     }
 

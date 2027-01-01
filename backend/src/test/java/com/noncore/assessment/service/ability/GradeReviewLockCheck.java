@@ -73,6 +73,15 @@ final class GradeReviewLockCheck {
                             calls.add("scope:" + grade.getStudentId());
                             return BigDecimal.TEN;
                         }
+                        case "lockReviewGrade" -> {
+                            var id = (Long) args[0];
+                            var student = (Long) args[1];
+                            var assignment = (Long) args[2];
+                            var current = Grade.builder().id(id).studentId(student).assignmentId(assignment)
+                                    .submissionId(student == 12L ? 4L : assignment).status("draft").build();
+                            current.setSubmissionCount(1);
+                            return current;
+                        }
                         case "replaceReview" -> {
                             var grade = (Grade) args[0];
                             assertEquals("draft", grade.getStatus());
@@ -323,7 +332,7 @@ final class GradeReviewLockCheck {
     }
 
     private static void overlap(JdbcTemplate sql, SqlSessionTemplate sessions, int isolation) {
-        sql.update("UPDATE grades SET status='draft',published_at=NULL WHERE id=4");
+        sql.update("UPDATE grades SET status='draft',published_at=NULL WHERE id IN (1,4)");
         sql.update("UPDATE submissions SET status='submitted' WHERE id=4");
         var notices = new ArrayList<Long>();
         var service = publishingService(sql, sessions, notices);
