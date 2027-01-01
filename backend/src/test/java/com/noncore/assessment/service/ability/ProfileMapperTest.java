@@ -228,6 +228,28 @@ public class ProfileMapperTest {
     }
 
     @Test
+    void staleDraftCannotDowngradePublishedGrade() {
+        try (var session = factory.openSession(true)) {
+            var controller = grades(session, 9, "TEACHER");
+            jdbc.update("UPDATE submissions SET submitted_at=NOW(), status='graded', submission_count=1 WHERE id=1");
+            jdbc.update("UPDATE grades SET status='published', submission_id=1, reviewed_submission_count=1, score=9, "
+                    + "max_score=10, published_at=NOW() WHERE id=1");
+            var oldDraft = new Grade();
+            oldDraft.setStudentId(11L);
+            oldDraft.setAssignmentId(1L);
+            oldDraft.setSubmissionId(1L);
+            oldDraft.setSubmissionCount(1);
+            oldDraft.setScore(java.math.BigDecimal.ONE);
+            oldDraft.setMaxScore(java.math.BigDecimal.TEN);
+            oldDraft.setStatus("draft");
+            var failure = assertThrows(BusinessException.class, () -> controller.createGrade(oldDraft));
+            assertEquals(ErrorCode.GRADE_REVIEW_CHANGED.getCode(), failure.getCode());
+            assertEquals("published", jdbc.queryForObject("SELECT status FROM grades WHERE id=1", String.class));
+            assertEquals(9, jdbc.queryForObject("SELECT score FROM grades WHERE id=1", Integer.class));
+        }
+    }
+
+    @Test
     void studentRowsAreFilteredBeforePaginationAndReturnedWorkOnlyShowsInstructions() {
         try (var session = factory.openSession(true)) {
             var controller = grades(session, 11, "STUDENT");
