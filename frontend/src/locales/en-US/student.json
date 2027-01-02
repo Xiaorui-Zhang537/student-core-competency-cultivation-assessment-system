@@ -81,6 +81,7 @@
       "confirmUnenroll": "Are you sure you want to unenroll?",
       "detail": {
         "lessonListLoadFailed": "The lesson list could not be loaded.",
+        "materialsLoadFailed": "The course materials could not be loaded.",
         "contents": "Course Contents",
         "completed": "Completed",
         "markCompleted": "Mark as Completed",

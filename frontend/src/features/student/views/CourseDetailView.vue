@@ -171,7 +171,12 @@
               <h3 class="text-lg font-semibold">{{ t('student.courses.detail.materials') }}</h3>
             </div>
             <div class="p-4">
-              <attachment-list :files="courseMaterials" :noCard="true" :hideHeader="true" :showDefaultDownload="false">
+              <div v-if="materialsState === 'loading'" role="status" class="text-sm text-muted">{{ t('common.loading') }}</div>
+              <error-state v-else-if="materialsState === 'error'"
+                           :title="t('student.courses.detail.materials')"
+                           :message="t('student.courses.detail.materialsLoadFailed')"
+                           :retry-label="t('common.retry')" @retry="retryCourseMaterials" />
+              <attachment-list v-else-if="courseMaterials.length" :files="courseMaterials" :noCard="true" :hideHeader="true" :showDefaultDownload="false">
                 <template #actions="{ file }">
                   <Button
                     size="sm"
@@ -186,7 +191,7 @@
                   </Button>
                 </template>
               </attachment-list>
-              <div v-if="!courseMaterials.length" class="text-sm text-muted mt-2">{{ t('student.courses.detail.noMaterials') }}</div>
+              <div v-else class="text-sm text-muted mt-2">{{ t('student.courses.detail.noMaterials') }}</div>
             </div>
           </card>
         </div>
@@ -358,6 +363,7 @@ const { t, locale } = useI18n()
 // State
 const courseProgress = ref<number>(0)
 const courseMaterials = ref<any[]>([])
+const materialsState = ref<'loading' | 'ready' | 'error'>('loading')
 const teacher = ref<any | null>(null)
 const students = ref<any[]>([])
 const studentsLoading = ref<boolean>(false)
@@ -721,10 +727,27 @@ async function fetchCourseProgress(courseId: string, lessonProgress: Promise<voi
 }
 
 async function loadCourseMaterials(courseId: string) {
+  if (!courseLoadCurrent) return
+  materialsState.value = 'loading'
   try {
     const res: any = await fileApi.getRelatedFiles('course_material', Number(courseId))
-    if (courseLoadCurrent) courseMaterials.value = res?.data || res || []
-  } catch { if (courseLoadCurrent) courseMaterials.value = [] }
+    if (!courseLoadCurrent) return
+    const rows = res?.data ?? res
+    if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || (row.id ?? row.fileId) == null)) {
+      throw new Error('Invalid course materials list')
+    }
+    courseMaterials.value = rows
+    materialsState.value = 'ready'
+  } catch {
+    if (courseLoadCurrent) materialsState.value = 'error'
+  }
+}
+
+function retryCourseMaterials() {
+  const courseId = route.params.id as string
+  if (courseId && courseLoadCurrent && materialsState.value === 'error') {
+    void loadCourseMaterials(courseId)
+  }
 }
 
 // 仅允许常见可在线预览的类型显示“浏览”按钮
