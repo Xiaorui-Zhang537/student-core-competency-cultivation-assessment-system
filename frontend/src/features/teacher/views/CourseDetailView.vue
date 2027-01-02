@@ -940,6 +940,7 @@ const saveMaterials = async (l: any) => {
   const sleep = (ms:number) => new Promise(res => setTimeout(res, ms))
   const maxAttempts = 3
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (seqMap.get(key) !== mySeq) return // 等待保存或重试期间，可能已有新提交
     try {
       const files: any = await lessonApi.getLessonMaterials(String(l.id))
       if (seqMap.get(key) !== mySeq) return // 有新提交产生，丢弃旧响应
@@ -962,6 +963,7 @@ const saveMaterials = async (l: any) => {
       }
       await sleep(220)
     } catch {
+      if (seqMap.get(key) !== mySeq) return // 旧读取失败时也不能覆盖新提交
       if (attempt === maxAttempts) {
         const mapped: any[] = []
         for (const id of uniq) {
