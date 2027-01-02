@@ -1,0 +1,53 @@
+diff --git a/frontend/src/components/ui/EmojiPicker.vue b/frontend/src/components/ui/EmojiPicker.vue
+index 6820303..a5d5619 100644
+--- a/frontend/src/components/ui/EmojiPicker.vue
++++ b/frontend/src/components/ui/EmojiPicker.vue
+@@ -115,47 +115,20 @@ const onKeydown = (ev: KeyboardEvent) => {
+   }
+ }
+ 
+-// 跟随滚动：监听可滚动祖先
+-let scrollParents: HTMLElement[] = []
+-const isScrollable = (v: string) => v === 'auto' || v === 'scroll'
+-const collectScrollParents = (el: HTMLElement | null) => {
+-  const arr: HTMLElement[] = []
+-  let cur: HTMLElement | null = el
+-  while (cur && cur !== document.body) {
+-    const style = window.getComputedStyle(cur)
+-    if (isScrollable(style.overflowY) || isScrollable(style.overflowX)) arr.push(cur)
+-    cur = cur.parentElement
+-  }
+-  const docEl = (document.scrollingElement || document.documentElement) as HTMLElement
+-  if (docEl && !arr.includes(docEl)) arr.push(docEl)
+-  return arr
+-}
+-const attachScrollParents = () => {
+-  detachScrollParents()
+-  scrollParents = collectScrollParents(btnRef.value as HTMLElement)
+-  scrollParents.forEach(p => p.addEventListener('scroll', onResize, { passive: true }))
+-}
+-const detachScrollParents = () => {
+-  if (!scrollParents.length) return
+-  scrollParents.forEach(p => p.removeEventListener('scroll', onResize))
+-  scrollParents = []
+-}
+-
+ // Position the mounted panel, then observe input only for this open visit.
+ watch(open, (active, _, onCleanup) => {
+   if (!active) return
+   computePos()
+   window.addEventListener('resize', onResize)
++  // 捕获本页面祖先及文档滚动；不重复给每个滚动祖先注册同一回调。
+   window.addEventListener('scroll', onResize, true)
+   document.addEventListener('click', onDocClick)
+   document.addEventListener('keydown', onKeydown)
+-  attachScrollParents()
+   onCleanup(() => {
+     window.removeEventListener('resize', onResize)
+     window.removeEventListener('scroll', onResize, true)
+     document.removeEventListener('click', onDocClick)
+     document.removeEventListener('keydown', onKeydown)
+-    detachScrollParents()
+   })
+ }, { flush: 'post' })
+ </script>

@@ -1,0 +1,28 @@
+2027-01-02T14:03:35.0353549Z PASS exact 204 protected paths unchanged; only shared popover positioning changed
+2027-01-02T14:03:35.1840585Z Verified baseline: 706feddbc4402c27e98d5b639ad355fe532bd697 6cbae450b123cfe5fdc5d1164687ad2b42c2750a
+2027-01-02T14:03:35.1842355Z Verified candidate: f664494983982d731dbef1ba08fb9245f3d191c8 f664494983982d731dbef1ba08fb9245f3d191c8
+2027-01-02T14:03:50.3900698Z # tests 32
+2027-01-02T14:04:35.2739686Z [32m✓ built in 22.75s[39m
+2027-01-02T14:04:36.7612650Z # tests 32
+2027-01-02T14:05:21.4315804Z [32m✓ built in 22.61s[39m
+2027-01-02T14:05:23.2305217Z Google Chrome 158.0.8127.88 
+2027-01-02T14:05:32.9726914Z PASS before create {"counts":{"opens":2,"events":15,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":null,"registrations":4},"end":{"closedBurst":0,"registrations":4,"removals":4},"queries":["latest","latest"],"writes":1}
+2027-01-02T14:05:35.6967033Z PASS before edit {"counts":{"opens":2,"events":15,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":{"anchor":-8,"menu":-8},"registrations":4},"end":{"closedBurst":0,"registrations":4,"removals":4},"queries":["latest"],"writes":1}
+2027-01-02T14:05:37.3263331Z PASS before escape {"counts":{"opens":2,"events":15,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":null,"registrations":4},"end":{"closedBurst":0,"registrations":4,"removals":4},"queries":["latest"],"writes":0}
+2027-01-02T14:05:40.3935331Z PASS before outside {"counts":{"opens":2,"events":15,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":{"anchor":-8,"menu":-8},"registrations":4},"end":{"closedBurst":0,"registrations":4,"removals":4},"queries":["latest"],"writes":0}
+2027-01-02T14:05:42.7005511Z PASS before unmount {"counts":{"opens":2,"events":15,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":null,"registrations":4},"end":{"closedBurst":0,"registrations":4,"removals":4},"queries":["latest"],"writes":0}
+2027-01-02T14:05:46.4684698Z PASS before sort {"counts":{"opens":2,"events":15,"local":false,"before":{"left":0,"top":6,"width":144,"anchorWidth":144},"delta":null,"registrations":3},"end":{"closedBurst":0,"registrations":3,"removals":3},"queries":["latest","hot"],"writes":0}
+2027-01-02T14:05:49.2820107Z PASS before live mode local/portal/local, selection, open portal unmount {"values":[["local",5],["portal",5],["local",5],["closed",0],["closed",0]],"pos":{"width":1264,"anchorWidth":1264},"notes":["open","b","close","open"]}
+2027-01-02T14:05:56.1053984Z PASS post create after ok STUDENT create/upload/reread 1 0 1
+2027-01-02T14:06:02.6163658Z PASS post create after read STUDENT create/upload/reread 1 0 2
+2027-01-02T14:06:05.4197640Z PASS neighboring edit auto-upload without optional validator after
+2027-01-02T14:06:08.4259510Z PASS after create {"counts":{"opens":0,"events":0,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":null,"registrations":0},"end":{"closedBurst":0,"registrations":0,"removals":0},"queries":["latest","latest"],"writes":1}
+2027-01-02T14:06:11.2935730Z PASS after edit {"counts":{"opens":0,"events":0,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":{"anchor":-8,"menu":-8},"registrations":0},"end":{"closedBurst":0,"registrations":0,"removals":0},"queries":["latest","latest"],"writes":1}
+2027-01-02T14:06:12.8838297Z PASS after escape {"counts":{"opens":0,"events":0,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":null,"registrations":0},"end":{"closedBurst":0,"registrations":0,"removals":0},"queries":["latest"],"writes":0}
+2027-01-02T14:06:14.7909214Z PASS after outside {"counts":{"opens":0,"events":0,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":{"anchor":-8,"menu":-8},"registrations":0},"end":{"closedBurst":0,"registrations":0,"removals":0},"queries":["latest"],"writes":0}
+2027-01-02T14:06:16.1989932Z PASS after unmount {"counts":{"opens":0,"events":0,"local":true,"before":{"left":0,"top":4,"width":502.109375,"anchorWidth":502.109375},"delta":null,"registrations":0},"end":{"closedBurst":0,"registrations":0,"removals":0},"queries":["latest"],"writes":0}
+2027-01-02T14:06:18.4263791Z PASS after sort {"counts":{"opens":2,"events":15,"local":false,"before":{"left":0,"top":16,"width":144,"anchorWidth":144},"delta":null,"registrations":3},"end":{"closedBurst":0,"registrations":3,"removals":3},"queries":["latest","hot"],"writes":0}
+2027-01-02T14:06:21.0642870Z PASS after live mode local/portal/local, selection, open portal unmount {"values":[["local",0],["portal",5],["local",0],["closed",0],["closed",0]],"pos":{"width":1264,"anchorWidth":1264},"notes":["open","b","close","open"]}
+2027-01-02T14:06:26.5668889Z PASS post create after ok STUDENT create/upload/reread 1 0 1
+2027-01-02T14:06:31.6383546Z PASS post create after read STUDENT create/upload/reread 1 0 2
+2027-01-02T14:06:33.8382190Z PASS neighboring edit auto-upload without optional validator after
