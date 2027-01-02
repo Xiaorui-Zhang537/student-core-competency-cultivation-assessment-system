@@ -1,0 +1,30 @@
+2027-01-02T12:24:19.5309824Z PASS exact 198 protected paths unchanged; only standalone 404 search changed
+2027-01-02T12:24:19.6448286Z Verified baseline: fa4e348b271fb662ea741db5b176abb232e323c6 b40a23e9c148bcefb411711656e7272c48b3b6ef
+2027-01-02T12:24:19.6449388Z Verified candidate: 99e55bf479d1d71126aa7f5c965146ff6c3d0477 99e55bf479d1d71126aa7f5c965146ff6c3d0477
+2027-01-02T12:24:31.8366259Z # tests 30
+2027-01-02T12:24:31.8366716Z # pass 30
+2027-01-02T12:24:31.8366940Z # fail 0
+2027-01-02T12:24:31.9979036Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T12:25:04.5202070Z [32m✓ built in 16.92s[39m
+2027-01-02T12:25:05.4679346Z # tests 30
+2027-01-02T12:25:05.4679647Z # pass 30
+2027-01-02T12:25:05.4679786Z # fail 0
+2027-01-02T12:25:05.6225266Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T12:25:37.6799335Z [32m✓ built in 16.61s[39m
+2027-01-02T12:25:38.0763653Z Google Chrome 158.0.8127.88 
+2027-01-02T12:25:39.7284665Z PASS before STUDENT missing {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+2027-01-02T12:25:40.0895462Z PASS before TEACHER missing {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+2027-01-02T12:25:41.0368169Z PASS after STUDENT missing {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+2027-01-02T12:25:41.9009650Z PASS after STUDENT button-course {"url":"/student/courses","submissions":1,"mainRequests":1}
+2027-01-02T12:25:42.3662569Z PASS after STUDENT enter-course {"url":"/student/courses","submissions":1,"mainRequests":1}
+2027-01-02T12:25:43.2347637Z PASS after STUDENT clear-blank {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+2027-01-02T12:25:43.7242925Z PASS after STUDENT help {"url":"/student/help","submissions":1,"mainRequests":1}
+2027-01-02T12:25:44.5486385Z PASS after STUDENT special-chars {"url":"/student/dashboard","submissions":1,"mainRequests":1}
+2027-01-02T12:25:45.0203719Z PASS after STUDENT grade {"url":"/student/analysis","submissions":1,"mainRequests":1}
+2027-01-02T12:25:45.4117452Z PASS after TEACHER missing {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+2027-01-02T12:25:46.3143391Z PASS after TEACHER button-course {"url":"/teacher/courses","submissions":1,"mainRequests":1}
+2027-01-02T12:25:46.8081408Z PASS after TEACHER enter-course {"url":"/teacher/courses","submissions":1,"mainRequests":1}
+2027-01-02T12:25:47.6646909Z PASS after TEACHER clear-blank {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+2027-01-02T12:25:48.1652442Z PASS after TEACHER help {"url":"/teacher/help","submissions":1,"mainRequests":1}
+2027-01-02T12:25:49.0864028Z PASS after TEACHER special-chars {"url":"/teacher/dashboard","submissions":1,"mainRequests":1}
+2027-01-02T12:25:49.6019174Z PASS after TEACHER grade {"url":"/teacher/analytics","submissions":1,"mainRequests":1}
