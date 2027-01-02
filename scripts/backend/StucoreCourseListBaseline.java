@@ -255,7 +255,7 @@ public class StucoreCourseListBaseline {
         int offset = Math.min(ids.size(), (page - 1) * PAGE_SIZE);
         var expected = ids.subList(offset, Math.min(ids.size(), offset + PAGE_SIZE)).stream().map(c ->
                 StudentCourseResponse.builder().id(c.longValue()).title(title(c)).description("Fixture course")
-                        .category("Fixture category").coverImageUrl("/fixture.png")
+                        .category("Fixture category").difficulty("beginner").coverImageUrl("/fixture.png")
                         .teacherName(c % 2 == 1 ? "LiMing" : "Fixture teacher")
                         .progress(progress(c)).enrolledAt(enrolled(c)).build()).toList();
         int pages = (ids.size() + PAGE_SIZE - 1) / PAGE_SIZE;
