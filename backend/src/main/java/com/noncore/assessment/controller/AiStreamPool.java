@@ -33,12 +33,25 @@ final class AiStreamPool implements AutoCloseable {
         timer.setRemoveOnCancelPolicy(true);
     }
 
+    private void acquire() {
+        if (workers.isShutdown() || !slots.tryAcquire()) throw new Busy();
+    }
+
+    <T> T call(Supplier<T> operation) {
+        acquire();
+        try {
+            return operation.get();
+        } finally {
+            slots.release();
+        }
+    }
+
     SseEmitter open(Supplier<BiConsumer<SseEmitter, AtomicBoolean>> prepare) {
         return open(new SseEmitter(TimeUnit.MINUTES.toMillis(20)), prepare);
     }
 
     SseEmitter open(SseEmitter emitter, Supplier<BiConsumer<SseEmitter, AtomicBoolean>> prepare) {
-        if (workers.isShutdown() || !slots.tryAcquire()) throw new Busy();
+        acquire();
         boolean submitted = false;
         try {
             var work = prepare.get();

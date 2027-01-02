@@ -66,6 +66,24 @@ public class AiController extends BaseController {
                         com.noncore.assessment.service.AiGradingHistoryService historyService,
                         com.noncore.assessment.config.AiConfigProperties aiConfigProperties,
                         BehaviorEventRecorder behaviorEventRecorder) {
+        this(aiService, userService, conversationService, memoryService, quotaService, voicePracticeService,
+                modelRegistry, fileStorageService, documentTextExtractor, historyService, aiConfigProperties,
+                behaviorEventRecorder, new AiModelCallLimiter(aiConfigProperties));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AiController(AiService aiService, UserService userService,
+                        AiConversationService conversationService,
+                        AiMemoryService memoryService,
+                        AiQuotaService quotaService,
+                        AiVoicePracticeService voicePracticeService,
+                        AiModelRegistryService modelRegistry,
+                        FileStorageService fileStorageService,
+                        DocumentTextExtractor documentTextExtractor,
+                        com.noncore.assessment.service.AiGradingHistoryService historyService,
+                        com.noncore.assessment.config.AiConfigProperties aiConfigProperties,
+                        BehaviorEventRecorder behaviorEventRecorder,
+                        AiModelCallLimiter gradingCalls) {
         super(userService);
         this.aiService = aiService;
         this.conversationService = conversationService;
@@ -79,24 +97,23 @@ public class AiController extends BaseController {
         this.aiConfigProperties = aiConfigProperties;
         var limits = aiConfigProperties == null ? new com.noncore.assessment.config.AiConfigProperties() : aiConfigProperties;
         this.chatStreams = new AiStreamPool("chat", limits.getChatStreamLimit());
-        this.gradingStreams = new AiStreamPool("grading", limits.getGradingStreamLimit());
+        this.gradingCalls = gradingCalls;
         this.behaviorEventRecorder = behaviorEventRecorder;
     }
 
     private final com.noncore.assessment.service.AiGradingHistoryService historyService;
 
     private final AiStreamPool chatStreams;
-    private final AiStreamPool gradingStreams;
+    private final AiModelCallLimiter gradingCalls;
 
     @jakarta.annotation.PreDestroy
     void stopStreams() {
         chatStreams.close();
-        gradingStreams.close();
     }
 
     @ExceptionHandler(AiStreamPool.Busy.class)
     public ResponseEntity<ApiResponse<Void>> busyStream() {
-        return ResponseEntity.status(503).header("Retry-After", "15")
+        return ResponseEntity.status(503).contentType(MediaType.APPLICATION_JSON).header("Retry-After", "15")
                 .body(ApiResponse.error(503, "当前 AI 请求较多，请稍后重试。"));
     }
 
@@ -422,6 +439,10 @@ public class AiController extends BaseController {
     @PreAuthorize("hasRole('TEACHER')")
     @Operation(summary = "AI 批改（按文件ID批量）", description = "从文件存储读取文本（支持 docx/pdf/txt），使用作文批改 Prompt，可选 JSON-only 输出")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> gradeByFiles(@RequestBody java.util.Map<String, Object> body) {
+        return gradingCalls.call(() -> gradeByFilesWithCapacity(body));
+    }
+
+    private ResponseEntity<ApiResponse<java.util.Map<String, Object>>> gradeByFilesWithCapacity(java.util.Map<String, Object> body) {
         Long userId = getCurrentUserId();
         java.util.List<Integer> ids = (java.util.List<Integer>) body.getOrDefault("fileIds", java.util.List.of());
         java.util.List<Long> fileIds = ids.stream().map(Integer::longValue).toList();
@@ -494,6 +515,10 @@ public class AiController extends BaseController {
     @PreAuthorize("hasRole('TEACHER')")
     @Operation(summary = "AI 批改单篇作文（强制 JSON 输出）")
     public ResponseEntity<ApiResponse<java.util.Map<String, Object>>> gradeEssay(@Valid @RequestBody AiChatRequest request) {
+        return gradingCalls.call(() -> gradeEssayWithCapacity(request));
+    }
+
+    private ResponseEntity<ApiResponse<java.util.Map<String, Object>>> gradeEssayWithCapacity(AiChatRequest request) {
         Long userId = getCurrentUserId();
         // 稳定化参数：默认保持旧行为（samples=1）
         int samplesRequested = request.getSamples() == null ? 1 : request.getSamples();
@@ -576,7 +601,7 @@ public class AiController extends BaseController {
         request.setJsonOnly(Boolean.TRUE);
         request.setModel(modelRegistry.requireTeacherGradingModel(request.getModel()));
 
-        return gradingStreams.open(() -> (emitter, done) -> {
+        return gradingCalls.open(() -> (emitter, done) -> {
             try {
                 // meta
                 emitter.send(SseEmitter.event().name("meta").data(java.util.Map.of(
@@ -734,6 +759,10 @@ public class AiController extends BaseController {
     @PreAuthorize("hasRole('TEACHER')")
     @Operation(summary = "AI 批量批改作文（强制 JSON 输出）")
     public ResponseEntity<ApiResponse<java.util.List<java.util.Map<String, Object>>>> gradeEssayBatch(@Valid @RequestBody java.util.List<AiChatRequest> requests) {
+        return gradingCalls.call(() -> gradeEssayBatchWithCapacity(requests));
+    }
+
+    private ResponseEntity<ApiResponse<java.util.List<java.util.Map<String, Object>>>> gradeEssayBatchWithCapacity(java.util.List<AiChatRequest> requests) {
         Long userId = getCurrentUserId();
         java.util.List<java.util.Map<String, Object>> results = new java.util.ArrayList<>();
         for (AiChatRequest req : requests) {

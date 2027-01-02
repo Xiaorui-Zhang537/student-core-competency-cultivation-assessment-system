@@ -14,6 +14,7 @@ import com.noncore.assessment.service.llm.PromptLoader;
 import com.noncore.assessment.util.ApiResponse;
 import com.noncore.assessment.util.Jsons;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -33,14 +34,22 @@ public class LiteracyReviewController extends BaseController {
     private final AiModelRegistryService models;
     private final LlmClient client;
     private final PromptLoader prompts;
+    private final AiModelCallLimiter gradingCalls;
 
     public LiteracyReviewController(UserService users, JdbcTemplate jdbc, AiModelRegistryService models,
                                     LlmClient client, PromptLoader prompts) {
+        this(users, jdbc, models, client, prompts, new AiModelCallLimiter(null));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public LiteracyReviewController(UserService users, JdbcTemplate jdbc, AiModelRegistryService models,
+                                    LlmClient client, PromptLoader prompts, AiModelCallLimiter gradingCalls) {
         super(users);
         this.jdbc = jdbc;
         this.models = models;
         this.client = client;
         this.prompts = prompts;
+        this.gradingCalls = gradingCalls;
     }
 
     private record Work(String content, String digest, int revision, int version, String saved) {}
@@ -92,10 +101,18 @@ public class LiteracyReviewController extends BaseController {
         verify(w, request.digest(), request.revision());
         var model = GradingModel.require(models.requireTeacherGradingModel(request.model()));
         var usage = new GradingUsage(model, !Boolean.FALSE.equals(request.thinking()));
-        String prompt = prompts.loadSystemPrompt("classpath:/prompts/ai_literacy_writing.txt");
-        String result = client.gradeWriting(List.of(Map.of("role", "system", "content", prompt),
-                Map.of("role", "user", "content", w.content())), usage);
+        String result = gradingCalls.call(() -> {
+            String prompt = prompts.loadSystemPrompt("classpath:/prompts/ai_literacy_writing.txt");
+            return client.gradeWriting(List.of(Map.of("role", "system", "content", prompt),
+                    Map.of("role", "user", "content", w.content())), usage);
+        });
         return ApiResponse.success(Map.of("items", parse(result, w.content()), "usage", usage.summary(1)));
+    }
+
+    @ExceptionHandler(AiStreamPool.Busy.class)
+    public ResponseEntity<ApiResponse<Void>> busyGradingCall() {
+        return ResponseEntity.status(503).header("Retry-After", "15")
+                .body(ApiResponse.error(503, "当前 AI 批改请求较多，请稍后重试。"));
     }
 
     @PutMapping
