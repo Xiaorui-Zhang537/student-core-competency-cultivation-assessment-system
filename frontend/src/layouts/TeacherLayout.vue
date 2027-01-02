@@ -123,8 +123,9 @@
       
     </div>
 
-    <!-- 底部 DockBar -->
+    <!-- 弹窗期间卸载可见的 Dock，防止隐藏状态下 resize 将其宽度测为零。 -->
     <dock-bar
+      v-if="!modalHoldsDock || !isDockVisible"
       :items="dockItems"
       v-model="activeDock"
       :bottom-offset="24"
@@ -334,6 +335,7 @@ import LiquidLogo from '@/components/ui/LiquidLogo.vue'
 import CursorTrailLayer from '@/components/ui/CursorTrailLayer.vue'
 import BackgroundLayer from '@/components/ui/BackgroundLayer.vue'
 import GlassTooltip from '@/components/ui/GlassTooltip.vue'
+import { provideTeacherModalDock } from '@/features/teacher/composables/useTeacherModalDock'
 import { useLayoutCommon } from './useLayoutCommon'
 import {
   SunIcon, MoonIcon, PaintBrushIcon, PhotoIcon,
@@ -342,6 +344,8 @@ import {
   ChatBubbleLeftRightIcon, QuestionMarkCircleIcon,
   BellIcon, CursorArrowRaysIcon, EyeIcon, EyeSlashIcon,
 } from '@heroicons/vue/24/outline'
+
+const modalHoldsDock = provideTeacherModalDock()
 
 const {
   uiStore, authStore, chat, t,

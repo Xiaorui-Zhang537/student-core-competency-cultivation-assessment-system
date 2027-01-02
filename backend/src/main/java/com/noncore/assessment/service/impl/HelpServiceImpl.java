@@ -16,6 +16,7 @@ import com.noncore.assessment.service.HelpService;
 import com.noncore.assessment.service.NotificationService;
 import com.noncore.assessment.util.PageResult;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Arrays;
@@ -56,10 +57,8 @@ public class HelpServiceImpl implements HelpService {
                 .sort(request.getSort() == null ? 0 : request.getSort())
                 .build();
         helpMapper.insertCategory(category);
-        return helpMapper.listCategories().stream()
-                .filter(item -> Objects.equals(item.getId(), category.getId()))
-                .findFirst()
-                .orElse(category);
+        HelpCategory saved = helpMapper.getCategoryById(category.getId());
+        return saved != null ? saved : category;
     }
 
     @Override
@@ -93,10 +92,7 @@ public class HelpServiceImpl implements HelpService {
 
     @Override
     public HelpArticle updateArticleForAdmin(Long articleId, HelpArticleUpsertRequest request) {
-        HelpArticle current = helpMapper.getArticleById(articleId);
-        if (current == null) {
-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
-        }
+        requireExistingArticle(articleId);
         HelpArticle update = buildArticlePayload(articleId, request);
         update.setId(articleId);
         helpMapper.updateArticleAdmin(update);
@@ -105,22 +101,17 @@ public class HelpServiceImpl implements HelpService {
 
     @Override
     public void deleteArticleForAdmin(Long articleId) {
-        HelpArticle current = helpMapper.getArticleById(articleId);
-        if (current == null) {
-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
-        }
+        requireExistingArticle(articleId);
         helpMapper.deleteArticleById(articleId);
     }
 
     @Override
+    @Transactional
     public HelpArticle submitArticleFeedback(HelpArticleFeedback feedback) {
         if (feedback == null || feedback.getArticleId() == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
         }
-        HelpArticle current = helpMapper.getArticleById(feedback.getArticleId());
-        if (current == null) {
-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
-        }
+        requireExistingArticle(feedback.getArticleId());
         helpMapper.insertArticleFeedback(feedback);
         if (feedback.getHelpful() != null) {
             helpMapper.incrementArticleVoteTotals(feedback.getArticleId(), feedback.getHelpful());
@@ -129,6 +120,7 @@ public class HelpServiceImpl implements HelpService {
     }
 
     @Override
+    @Transactional
     public HelpTicket createTicket(Long userId, String sourceRole, HelpTicketCreateRequest request) {
         String content = requireContent(request);
         String title = requireTitle(request == null ? null : request.getTitle());
@@ -170,6 +162,7 @@ public class HelpServiceImpl implements HelpService {
     }
 
     @Override
+    @Transactional
     public HelpTicketDetailResponse replyMyTicket(Long userId, String sourceRole, Long ticketId, String content) {
         HelpTicket ticket = helpMapper.selectTicketByIdAndUser(ticketId, userId);
         if (ticket == null) {
@@ -235,13 +228,16 @@ public class HelpServiceImpl implements HelpService {
                 offset,
                 safeSize
         );
-        long total = helpMapper.countTicketsForAdmin(
-                blankToNull(status),
-                blankToNull(channel),
-                blankToNull(priority),
-                blankToNull(normalizeRole(sourceRole)),
-                blankToNull(keyword)
-        );
+        // Only a short first page contains the entire filtered result.
+        long total = safePage == 1 && items != null && items.size() < safeSize
+                ? items.size()
+                : helpMapper.countTicketsForAdmin(
+                        blankToNull(status),
+                        blankToNull(channel),
+                        blankToNull(priority),
+                        blankToNull(normalizeRole(sourceRole)),
+                        blankToNull(keyword)
+                );
         int totalPages = safeSize == 0 ? 0 : (int) Math.ceil(total / (double) safeSize);
         return PageResult.of(items, safePage, safeSize, total, totalPages);
     }
@@ -257,7 +253,7 @@ public class HelpServiceImpl implements HelpService {
 
     @Override
     public HelpTicketDetailResponse adminReplyTicket(Long adminId, String adminRole, Long ticketId, String content) {
-        HelpTicket ticket = helpMapper.selectTicketById(ticketId);
+        var ticket = helpMapper.selectTicketTarget(ticketId);
         if (ticket == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "工单不存在");
         }
@@ -283,8 +279,7 @@ public class HelpServiceImpl implements HelpService {
 
     @Override
     public HelpTicket updateTicketStatus(Long adminId, Long ticketId, String status) {
-        HelpTicket ticket = helpMapper.selectTicketById(ticketId);
-        if (ticket == null) {
+        if (helpMapper.selectTicketTarget(ticketId) == null) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "工单不存在");
         }
         String resolvedStatus = normalizeStatus(status);
@@ -301,11 +296,11 @@ public class HelpServiceImpl implements HelpService {
         return new HelpTicketDetailResponse(ticket, helpMapper.listTicketMessages(ticket.getId()));
     }
 
-    private void notifyTicketOwner(HelpTicket ticket, Long adminId, String body) {
+    private void notifyTicketOwner(HelpMapper.TicketTarget ticket, Long adminId, String body) {
         try {
             String brief = body.length() > 80 ? body.substring(0, 80) + "..." : body;
             notificationService.sendNotification(
-                    ticket.getUserId(),
+                    ticket.userId(),
                     adminId,
                     "支持单有新回复",
                     brief,
@@ -313,9 +308,15 @@ public class HelpServiceImpl implements HelpService {
                     "helpTicketReply",
                     "normal",
                     "help_ticket",
-                    ticket.getId()
+                    ticket.id()
             );
         } catch (Exception ignore) {
+        }
+    }
+
+    private void requireExistingArticle(Long articleId) {
+        if (helpMapper.selectExistingArticleId(articleId) == null) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
         }
     }
 

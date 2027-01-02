@@ -4,37 +4,18 @@
 
 <mapper namespace="com.noncore.assessment.mapper.AdminPeopleMapper">
 
-    <select id="countEnrolledCourses" resultType="long">
-        SELECT COUNT(1)
+    <!-- Each metric keeps its own scope; joining grades, reports or events to enrollments would multiply rows. -->
+    <select id="getStudentMetrics" resultType="com.noncore.assessment.mapper.AdminPeopleMapper$StudentMetrics">
+        SELECT COUNT(*) AS enrolledCourses,
+               AVG(e.progress) AS completionRate,
+               (SELECT AVG(g.percentage) FROM grades g
+                WHERE g.student_id = #{studentId} AND g.deleted = false) AS avgGradePercentage,
+               (SELECT DATE_FORMAT(MAX(b.occurred_at), '%Y-%m-%d %H:%i:%s') FROM behavior_events b
+                WHERE b.student_id = #{studentId}) AS lastActiveAt,
+               (SELECT COUNT(*) FROM ability_reports r
+                WHERE r.student_id = #{studentId}) AS abilityReports
         FROM enrollments e
-        WHERE e.student_id = #{studentId}
-          AND e.status IN ('active', 'completed')
-    </select>
-
-    <select id="avgEnrollmentProgress" resultType="double">
-        SELECT AVG(e.progress)
-        FROM enrollments e
-        WHERE e.student_id = #{studentId}
-          AND e.status IN ('active', 'completed')
-    </select>
-
-    <select id="avgGradePercentage" resultType="double">
-        SELECT AVG(g.percentage)
-        FROM grades g
-        WHERE g.student_id = #{studentId}
-          AND g.deleted = false
-    </select>
-
-    <select id="lastActiveAt" resultType="string">
-        SELECT DATE_FORMAT(MAX(e.occurred_at), '%Y-%m-%d %H:%i:%s')
-        FROM behavior_events e
-        WHERE e.student_id = #{userId}
-    </select>
-
-    <select id="countAbilityReports" resultType="long">
-        SELECT COUNT(1)
-        FROM ability_reports r
-        WHERE r.student_id = #{studentId}
+        WHERE e.student_id = #{studentId} AND e.status IN ('active', 'completed')
     </select>
 
     <select id="listStudentCourses" resultType="com.noncore.assessment.dto.response.admin.AdminStudentCourseItemResponse">
@@ -80,28 +61,15 @@
             LIMIT #{limit}
     </select>
 
-    <select id="countCoursesByTeacher" resultType="long">
-        SELECT COUNT(1)
-        FROM courses c
-        WHERE c.teacher_id = #{teacherId}
-          AND c.deleted = false
-    </select>
-
-    <select id="countAssignmentsByTeacher" resultType="long">
-        SELECT COUNT(1)
-        FROM assignments a
-        WHERE a.teacher_id = #{teacherId}
-          AND a.deleted = false
-    </select>
-
-    <select id="countActiveEnrollmentsForTeacher" resultType="long">
-        SELECT COUNT(1)
-        FROM enrollments e
-        INNER JOIN courses c ON c.id = e.course_id
-        WHERE c.teacher_id = #{teacherId}
-          AND c.deleted = false
-          AND e.status = 'active'
+    <!-- Separate count scopes: assignments belong to their author; active enrollments belong to the teacher's courses. -->
+    <select id="getTeacherCounts" resultType="com.noncore.assessment.mapper.AdminPeopleMapper$TeacherCounts">
+        SELECT (SELECT COUNT(*) FROM courses c
+                WHERE c.teacher_id = #{teacherId} AND c.deleted = false) AS courses,
+               (SELECT COUNT(*) FROM assignments a
+                WHERE a.teacher_id = #{teacherId} AND a.deleted = false) AS assignments,
+               (SELECT COUNT(*) FROM enrollments e
+                INNER JOIN courses c ON c.id = e.course_id
+                WHERE c.teacher_id = #{teacherId} AND c.deleted = false AND e.status = 'active') AS activeEnrollments
     </select>
 
 </mapper>
-

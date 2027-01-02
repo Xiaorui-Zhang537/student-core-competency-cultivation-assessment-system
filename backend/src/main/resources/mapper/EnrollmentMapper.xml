@@ -118,6 +118,20 @@
         WHERE student_id = #{studentId}
     </select>
 
+    <!-- 名册只需记录身份、学生编号及原进度，保留完整读取的选课范围与排序。 -->
+    <resultMap id="CourseRosterEnrollmentResultMap" type="com.noncore.assessment.mapper.projection.CourseRosterEnrollment">
+        <id column="id" property="id"/>
+        <result column="student_id" property="studentId"/>
+        <result column="progress" property="progress"/>
+    </resultMap>
+    <select id="selectCourseRosterEnrollments" resultMap="CourseRosterEnrollmentResultMap">
+        SELECT e.id, e.student_id, e.progress
+        FROM enrollments e
+                 LEFT JOIN users u ON e.student_id = u.id
+        WHERE e.course_id = #{courseId}
+        ORDER BY e.enrolled_at DESC
+    </select>
+
     <!-- 根据课程ID查询选课记录 -->
     <select id="selectEnrollmentsByCourseId" resultMap="EnrollmentResultMap">
         SELECT e.*,
@@ -273,7 +287,7 @@
                  LEFT JOIN users t ON c.teacher_id = t.id
         WHERE e.student_id = #{studentId}
           AND (#{keyword} IS NULL OR #{keyword} = '' OR c.title LIKE CONCAT('%', #{keyword}, '%'))
-        ORDER BY e.enrolled_at DESC
+        ORDER BY e.enrolled_at DESC, e.id DESC
     </select>
 
     <!-- 统计教师的总学生数 -->

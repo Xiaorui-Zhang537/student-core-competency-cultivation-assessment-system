@@ -76,11 +76,11 @@
     </filter-bar>
 
     <!-- Assignment List -->
-    <div v-if="assignmentStore.loading" class="text-center py-12">
+    <div v-if="listBusy" class="text-center py-12">
       <p>{{ t('teacher.assignments.loading') }}</p>
     </div>
       <div v-else class="space-y-4 mt-4">
-      <card v-for="assignment in assignmentStore.assignments" :key="assignment.id" padding="md" tint="secondary" class="relative">
+      <card v-for="assignment in visibleRows" :key="assignment.id" padding="md" tint="secondary" class="relative">
         <div class="min-w-0 pr-[22rem]">
           <div class="flex items-center gap-2">
             <h3 class="font-bold text-base truncate max-w-full">{{ assignment.title }}</h3>
@@ -120,7 +120,7 @@
           </Button>
         </div>
       </card>
-       <card v-if="!assignmentStore.loading && assignmentStore.assignments.length === 0" class="text-center py-12" tint="info">
+       <card v-if="!listBusy && visibleRows.length === 0" class="text-center py-12" tint="info">
         <h3 class="text-lg font-medium">{{ t('teacher.assignments.list.emptyTitle') }}</h3>
         <p class="text-gray-500">{{ selectedCourseId ? t('teacher.assignments.list.emptyDescWithCourse') : t('teacher.assignments.list.emptyDescNoCourse') }}</p>
       </card>
@@ -129,8 +129,8 @@
         :page="currentPage"
         :page-size="pageSize"
         :total-pages="totalPages"
-        :total-items="assignmentStore.totalAssignments || 0"
-        :disabled="assignmentStore.loading"
+        :total-items="visibleTotal"
+        :disabled="listBusy"
         :page-size-options="[10, 20, 50]"
         @update:page="(p:number)=>{ currentPage = p; handleCourseFilterChange() }"
         @update:pageSize="(s:number)=>{ pageSize = s }"
@@ -203,11 +203,16 @@
             @upload-error="onAssignmentUploadError"
           />
           <!-- 已关联附件：复用共享 AttachmentList（无卡片模式，自定义删除操作） -->
-          <div v-if="editingAssignmentId && attachments.length" class="mt-4">
+          <div v-if="editingAssignmentId" class="mt-4">
             <h4 class="text-sm font-medium mb-2">{{ t('teacher.assignments.modal.existing') }}</h4>
-            <attachment-list :files="attachments" :noCard="true" :showDefaultDownload="true" :hideHeader="true">
+            <p v-if="attachmentReadState === 'loading'" class="text-sm text-gray-500" role="status">{{ attachmentText('正在读取附件…', 'Loading attachments…') }}</p>
+            <div v-if="attachmentReadState === 'error'" class="flex items-center gap-2 text-sm text-amber-600" role="status">
+              <span>{{ deleteUnconfirmed ? attachmentText('未收到删除确认，请先重新读取附件列表。', 'Deletion was not confirmed. Reload the attachments first.') : attachmentText('附件读取失败，尚未确认最新列表。', 'Could not confirm the latest attachments.') }}</span>
+              <Button type="button" size="xs" variant="outline" @click="retryAttachments">{{ attachmentText('重试附件', 'Retry attachments') }}</Button>
+            </div>
+            <attachment-list v-if="attachments.length || attachmentReadState === 'ready'" :files="attachments" :noCard="true" :showDefaultDownload="true" :hideHeader="true">
               <template #actions="{ file }">
-                <Button type="button" size="sm" variant="danger" @click="confirmDeleteAttachment((file as any).id)">{{ t('teacher.assignments.modal.delete') }}</Button>
+                <Button type="button" size="sm" variant="danger" :disabled="attachmentReadState !== 'ready' || deletingAttachment" @click="confirmDeleteAttachment((file as any).id)">{{ t('teacher.assignments.modal.delete') }}</Button>
               </template>
             </attachment-list>
           </div>
@@ -217,7 +222,7 @@
         <Button variant="secondary" type="button" @click="closeModal">
           {{ t('teacher.assignments.modal.cancel') }}
         </Button>
-        <Button variant="primary" type="submit" form="assignmentForm" :disabled="assignmentStore.loading">
+        <Button variant="primary" type="submit" form="assignmentForm" :disabled="formBusy || deletingAttachment">
           {{ isEditing ? t('teacher.assignments.actions.save') : t('teacher.assignments.modal.create') }}
         </Button>
       </template>
@@ -275,7 +280,8 @@ const authStore = useAuthStore();
 const uiStore = useUIStore()
 const route = useRoute();
 const router = useRouter();
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const attachmentText = (zh: string, en: string) => String(locale.value).startsWith('zh') ? zh : en
 
 const confirmDialog = useConfirmDialog({
   confirmText: (t('common.confirm') as string) || '确定',
@@ -313,8 +319,21 @@ const statusOptions = computed(() => ([
 ]))
 const currentPage = ref(1);
 const pageSize = ref(10);
+const noInitialCourses = ref(false)
+const visibleRows = computed(() => noInitialCourses.value ? [] : assignmentStore.assignments)
+const visibleTotal = computed(() => noInitialCourses.value ? 0 : assignmentStore.totalAssignments || 0)
+const preparingInitialList = ref(true)
+// Keep this page's existing write controls busy without letting an unrelated
+// breadcrumb request hide a list whose own read has already finished.
+const pendingWrites = ref(0)
+async function trackAssignmentWrite<T>(operation: Promise<T>) {
+  ++pendingWrites.value
+  try { return await operation } finally { --pendingWrites.value }
+}
+const listBusy = computed(() => preparingInitialList.value || assignmentStore.listPending || pendingWrites.value > 0)
+const formBusy = computed(() => assignmentStore.loading || assignmentStore.listPending || pendingWrites.value > 0)
 const totalPages = computed(() => {
-  const total = Number(assignmentStore.totalAssignments || 0)
+  const total = Number(visibleTotal.value)
   const size = Number(pageSize.value || 10)
   return Math.max(1, Math.ceil(total / (size || 1)))
 })
@@ -340,31 +359,81 @@ const uploadHeaders = {
   Authorization: localStorage.getItem('token') ? `Bearer ${localStorage.getItem('token')}` : ''
 };
 const attachments = ref<any[]>([]);
+const attachmentReadState = ref<'idle' | 'loading' | 'ready' | 'error'>('idle')
+const deletingAttachment = ref(false)
+const deleteUnconfirmed = ref(false)
 let attachmentVersion = 0
-onBeforeUnmount(() => { ++attachmentVersion })
+let attachmentVisit = 0
+let deletedAttachmentIds = new Set<string>()
+const resetAttachmentVisit = () => {
+  ++attachmentVersion
+  ++attachmentVisit
+  attachments.value = []
+  attachmentReadState.value = 'idle'
+  deletingAttachment.value = false
+  deleteUnconfirmed.value = false
+  deletedAttachmentIds = new Set()
+}
+onBeforeUnmount(resetAttachmentVisit)
 
 const refreshAttachments = async (assignmentId: string | number) => {
   const version = ++attachmentVersion
   const isCurrent = () => version === attachmentVersion && showModal.value && isEditing.value
     && String(editingAssignmentId.value) === String(assignmentId)
+  attachmentReadState.value = 'loading'
   try {
-    const res: any = await fileApi.getRelatedFiles('assignment_attachment', assignmentId);
-    if (isCurrent()) attachments.value = res?.data || res || [];
-  } catch (e) {
-    if (isCurrent()) throw e
+    const res: any = await fileApi.getRelatedFiles('assignment_attachment', assignmentId)
+    if (!isCurrent()) return
+    if (res && typeof res === 'object' && 'code' in res && res.code !== 200) throw new Error('Unconfirmed attachment list')
+    const rows = Array.isArray(res) ? res : res?.data
+    if (!Array.isArray(rows) || rows.some(row => !row || row.id == null || String(row.id).trim() === '')) {
+      throw new Error('Unconfirmed attachment list')
+    }
+    if (rows.some(row => deletedAttachmentIds.has(String(row.id)))) {
+      throw new Error('Attachment list predates confirmed deletion')
+    }
+    attachments.value = rows
+    deleteUnconfirmed.value = false
+    attachmentReadState.value = 'ready'
+  } catch {
+    if (isCurrent()) attachmentReadState.value = 'error'
   }
-};
+}
+const retryAttachments = () => {
+  if (editingAssignmentId.value == null || attachmentReadState.value !== 'error' || deletingAttachment.value) return
+  void refreshAttachments(editingAssignmentId.value)
+}
 
 const confirmDeleteAttachment = async (fileId: string | number) => {
-  if (!editingAssignmentId.value) return;
-  const ok = await confirmDialog.confirm({
-    title: (t('common.confirm') as string) || '确定',
-    message: (t('teacher.assignments.confirm.deleteAttachment') as string) || '确认删除该附件？'
-  })
-  if (!ok) return
-  await fileApi.deleteFile(String(fileId));
-  await refreshAttachments(editingAssignmentId.value);
-};
+  const assignmentId = editingAssignmentId.value
+  const visit = attachmentVisit
+  const isCurrent = () => visit === attachmentVisit && showModal.value && isEditing.value
+    && String(editingAssignmentId.value) === String(assignmentId)
+  if (!assignmentId || attachmentReadState.value !== 'ready' || deletingAttachment.value
+    || !attachments.value.some(row => String(row.id) === String(fileId))) return
+  deletingAttachment.value = true
+  try {
+    const ok = await confirmDialog.confirm({
+      title: (t('common.confirm') as string) || '确定',
+      message: (t('teacher.assignments.confirm.deleteAttachment') as string) || '确认删除该附件？'
+    })
+    if (!ok || !isCurrent()) return
+    const receipt: unknown = await fileApi.deleteFile(String(fileId))
+    if (receipt !== null && !(receipt && typeof receipt === 'object' && 'code' in receipt && receipt.code === 200 && !('data' in receipt))) throw new Error('Unconfirmed attachment deletion')
+    if (!isCurrent()) return
+    deletedAttachmentIds.add(String(fileId))
+    attachments.value = attachments.value.filter(row => String(row.id) !== String(fileId))
+    await refreshAttachments(assignmentId)
+  } catch {
+    if (isCurrent()) {
+      ++attachmentVersion
+      deleteUnconfirmed.value = true
+      attachmentReadState.value = 'error'
+    }
+  } finally {
+    if (isCurrent()) deletingAttachment.value = false
+  }
+}
 
 const formatSize = (bytes?: number) => {
   if (!bytes || bytes <= 0) return (t('common.unknown') as string) || '未知';
@@ -510,6 +579,7 @@ const openCreateModal = () => {
     })
     return
   }
+  resetAttachmentVisit()
   isEditing.value = false;
   editingAssignmentId.value = null;
   resetForm();
@@ -523,6 +593,7 @@ const openCreateModal = () => {
 };
 
 const openEditModal = (assignment: Assignment) => {
+  resetAttachmentVisit()
   isEditing.value = true;
   editingAssignmentId.value = assignment.id;
   const toLocalInput = (d: any) => {
@@ -569,12 +640,12 @@ const openEditModal = (assignment: Assignment) => {
 };
 
 const closeModal = () => {
-  ++attachmentVersion
-  attachments.value = []
+  resetAttachmentVisit()
   showModal.value = false;
 };
 
 const handleSubmit = async () => {
+  if (deletingAttachment.value) return
   const toServerTime = (v?: string | null) => {
     if (!v) return ''
     // datetime-local: YYYY-MM-DDTHH:mm → YYYY-MM-DD HH:mm:00
@@ -619,24 +690,21 @@ const handleSubmit = async () => {
         (updateData as any).status = 'published'
       }
     }
-    const updated = await assignmentStore.updateAssignment(editingAssignmentId.value, updateData);
+    const updated = await trackAssignmentWrite(assignmentStore.updateAssignment(editingAssignmentId.value, updateData, { deferListPatch: true }));
+    if (!updated) return
     // 编辑时，如有新文件被选择，则上传
-    if (updated && assignmentUploader.value) {
+    if (assignmentUploader.value) {
       assignmentUploadData.relatedId = editingAssignmentId.value;
       await assignmentUploader.value.uploadFiles?.();
       await refreshAttachments(editingAssignmentId.value);
     }
     // 若选择立即发布且之前不是已发布，则调用发布接口
     if (assignmentType.value === 'normal' && publishMode.value === 'publish' && originalStatus.value !== 'published') {
-      try { await assignmentStore.publishAssignment(String(editingAssignmentId.value)) } catch {}
+      try { await trackAssignmentWrite(assignmentStore.publishAssignment(String(editingAssignmentId.value), { deferListPatch: true })) } catch {}
     }
     // 强制刷新列表以获取后端归一化后的时间
     try {
-      if (selectedCourseId.value) {
-        await assignmentStore.fetchAssignments({ courseId: selectedCourseId.value, page: currentPage.value, size: pageSize.value })
-      } else {
-        await assignmentStore.fetchAssignments({ page: currentPage.value, size: pageSize.value })
-      }
+      await handleCourseFilterChange()
     } catch {}
   } else {
     const createData: AssignmentCreationRequest = { ...form, dueDate: assignmentType.value==='course_bound' ? '' : toServerTime(form.dueDate) } as any;
@@ -654,7 +722,7 @@ const handleSubmit = async () => {
       (createData as any).status = 'draft'
     }
     // 先创建作业，但不立即弹出成功提示，待附件上传完成后再关闭弹窗
-    const created = await assignmentStore.createAssignment(createData, { suppressNotify: true });
+    const created = await trackAssignmentWrite(assignmentStore.createAssignment(createData, { suppressNotify: true, refreshList: handleCourseFilterChange }));
     if (created) {
       const assignmentId = (created as any)?.id || (created as any)?.data?.id;
       if (assignmentId && assignmentUploader.value) {
@@ -667,19 +735,15 @@ const handleSubmit = async () => {
       }
       // 若选择立即发布，则在附件上传完成后发布
       if (assignmentId && assignmentType.value === 'normal' && publishMode.value === 'publish') {
-        try { await assignmentStore.publishAssignment(String(assignmentId)) } catch {}
+        try { await trackAssignmentWrite(assignmentStore.publishAssignment(String(assignmentId), { deferListPatch: true })) } catch {}
         // 发布后刷新列表，避免仍显示为草稿
         try {
-          if (selectedCourseId.value) {
-            await assignmentStore.fetchAssignments({ courseId: selectedCourseId.value, page: currentPage.value, size: pageSize.value })
-          } else {
-            await assignmentStore.fetchAssignments({ page: currentPage.value, size: pageSize.value })
-          }
+          await handleCourseFilterChange()
         } catch {}
       }
     }
   }
-  if (!assignmentStore.loading) {
+  if (!formBusy.value) {
     // 直接关闭，无弹窗
     closeModal();
   }
@@ -711,7 +775,7 @@ const handleDeleteAssignment = async (assignment: Assignment) => {
     message: (t('teacher.assignments.confirm.deleteAssignment') as string) || '确认删除该作业？'
   })
   if (!ok) return
-  await assignmentStore.deleteAssignment(assignment.id, String(assignment.courseId));
+  await trackAssignmentWrite(assignmentStore.deleteAssignment(assignment.id, String(assignment.courseId), handleCourseFilterChange));
 };
 
   const viewSubmissions = (assignment: Assignment) => {
@@ -719,12 +783,37 @@ const handleDeleteAssignment = async (assignment: Assignment) => {
     router.push(`/teacher/assignments/${assignment.id}/submissions`);
   };
 
-const handleCourseFilterChange = () => {
-  const base: any = { page: currentPage.value, size: pageSize.value }
+let listViewActive = true
+let listScope: AbortController | undefined
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+function cancelQueuedSearch() {
+  if (searchTimer !== undefined) clearTimeout(searchTimer)
+  searchTimer = undefined
+}
+onBeforeUnmount(() => {
+  listViewActive = false
+  listScope?.abort()
+  cancelQueuedSearch()
+})
+const handleCourseFilterChange = async () => {
+  if (!listViewActive) return
+  cancelQueuedSearch()
+  listScope?.abort()
+  listScope = new AbortController()
+  preparingInitialList.value = false
+  noInitialCourses.value = false
+  const base: Parameters<typeof assignmentApi.getAssignments>[0] = { page: currentPage.value, size: pageSize.value }
   if (selectedCourseId.value) base.courseId = selectedCourseId.value
-  if (searchText.value) base.search = searchText.value
+  if (searchText.value) base.keyword = searchText.value
   if (statusFilter.value) base.status = statusFilter.value
-  assignmentStore.fetchAssignments(base)
+  await assignmentStore.fetchAssignments(base, listScope.signal, result => {
+    // The accepted result owns both the visible rows and their page. No new GET:
+    // PageHelper clamps a nonempty result, but echoes the request when total=0.
+    if (result.size !== base.size || !Number.isSafeInteger(result.page) || result.page < 1 ||
+        result.totalPages !== Math.ceil(result.total / result.size)) return
+    if (result.total === 0 && result.items.length === 0) currentPage.value = 1
+    else if (result.items.length > 0 && result.page <= result.totalPages) currentPage.value = result.page
+  })
 };
 
 // 改选由下方 watch 重置页码后统一请求；重选当前项仍可刷新本页。
@@ -749,12 +838,17 @@ function goAiGrading() {
 onMounted(async () => {
   if (!authStore.user) {
     await authStore.fetchUser();
+    if (!listViewActive) return
   }
-  await courseStore.fetchCourses({ page: 1, size: 100 });
+  const courses = await courseStore.fetchCourses({ page: 1, size: 100 });
+  if (!listViewActive) return
+  // No initial assignment read follows a confirmed empty course list. Do not show another visit’s cached rows.
+  noInitialCourses.value = Array.isArray(courses) && courses.length === 0 && !listScope
   // 若带课程ID则确保 currentCourse 可用于面包屑
   const cid = route.params.id as string | undefined
   if (cid) {
     await courseStore.fetchCourseById(cid)
+    if (!listViewActive) return
   }
   // 读取查询参数：courseId 用于筛选，openCreate=1 用于自动弹出创建
   const qCourseId = (route.query.courseId as string | undefined) || undefined
@@ -762,11 +856,16 @@ onMounted(async () => {
   if (teacherCourses.value.length > 0) {
     // 如果 URL 中没有课程ID，但需要默认上下文，选取第一门课程
     if (!cid) {
-      selectedCourseId.value = qCourseId || String(teacherCourses.value[0].id)
+      // A changed course triggers the filter watcher; a same-value selection refreshes directly.
+      selectFilter('course', qCourseId || String(teacherCourses.value[0].id))
       // 填充 currentCourse 以便面包屑能立即显示课程名
-      await courseStore.fetchCourseById(selectedCourseId.value)
+      await courseStore.fetchCourseById(selectedCourseId.value!)
+      if (!listViewActive) return
+    } else {
+      handleCourseFilterChange()
     }
-    handleCourseFilterChange();
+  } else {
+    preparingInitialList.value = false
   }
   // 若要求自动创建作业
   if (qOpenCreate === '1') {
@@ -799,10 +898,11 @@ watch(assignmentType, (nv, ov) => {
   }
 })
 
-let searchTimer: any = null
 watch(searchText, () => {
+  // Invalidate the previous response now, not only when the debounce fires.
+  listScope?.abort()
   currentPage.value = 1
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => handleCourseFilterChange(), 300)
-})
+  cancelQueuedSearch()
+  searchTimer = setTimeout(handleCourseFilterChange, 300)
+}, { flush: 'sync' })
 </script>

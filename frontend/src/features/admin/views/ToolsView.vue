@@ -341,7 +341,11 @@
           <div class="rounded-2xl p-5 glass-ultraThin glass-tint-primary border border-white/20 dark:border-white/10 shadow-sm">
             <div class="grid grid-cols-1 xl:grid-cols-2 gap-5">
               <div class="space-y-3 max-h-[40rem] overflow-auto pr-1">
-                <div v-if="ticketLoading && tickets.length === 0" class="text-sm text-subtle py-8 text-center">{{ copy.support.loading }}</div>
+                <div v-if="ticketLoading && tickets.length === 0" role="status" class="text-sm text-subtle py-8 text-center">{{ copy.support.loading }}</div>
+                <div v-else-if="ticketListError" role="alert" class="flex items-center justify-between gap-2 text-sm py-4">
+                  <span>{{ ticketListError }}</span>
+                  <Button size="sm" variant="outline" @click="fetchTickets(true)">{{ isZh ? '重试' : 'Retry' }}</Button>
+                </div>
                 <div v-else-if="tickets.length === 0" class="text-sm text-subtle py-8 text-center">{{ copy.support.empty }}</div>
 
                 <button
@@ -397,6 +401,10 @@
 
               <div class="min-h-[32rem] rounded-3xl border border-white/20 dark:border-white/10 p-4 bg-white/5">
                 <div v-if="ticketDetailLoading" class="text-sm text-subtle py-12 text-center">{{ copy.support.detailLoading }}</div>
+                <div v-else-if="ticketDetailError" role="alert" class="flex items-center justify-between gap-2 text-sm py-4">
+                  <span>{{ ticketDetailError }}</span>
+                  <Button v-if="selectedTicketId" size="sm" variant="outline" @click="openTicket(selectedTicketId)">{{ isZh ? '重试' : 'Retry' }}</Button>
+                </div>
                 <div v-else-if="!selectedTicketDetail" class="text-sm text-subtle py-12 text-center">{{ copy.support.detailEmpty }}</div>
 
                 <div v-else class="space-y-4">
@@ -426,6 +434,7 @@
 
                       <glass-popover-select
                         v-model="detailStatus"
+                        :disabled="replyingTicket || statusUpdating"
                         :options="ticketStatusActionOptions"
                         size="sm"
                         tint="secondary"
@@ -502,7 +511,7 @@
                         type="submit"
                         size="sm"
                         variant="secondary"
-                        :disabled="!ticketReply.trim() || replyingTicket"
+                        :disabled="!ticketReply.trim() || replyingTicket || statusUpdating"
                         :loading="replyingTicket"
                       >
                         <PaperAirplaneIcon class="w-4 h-4 mr-2" />
@@ -710,10 +719,14 @@
               <div class="text-xs text-subtle">{{ helpArticleListSummary }}</div>
             </div>
 
-            <div v-if="helpArticleLoading && adminHelpArticles.length === 0" class="text-sm text-subtle py-8 text-center">
+            <div v-if="helpArticleLoading && !helpArticleConfirmed" role="status" class="text-sm text-subtle py-8 text-center">
               {{ copy.support.loading }}
             </div>
-            <div v-else-if="adminHelpArticles.length === 0" class="text-sm text-subtle py-8 text-center">
+            <div v-else-if="helpArticleError" role="alert" class="flex items-center justify-between gap-2 text-sm py-4">
+              <span>{{ helpArticleError }}</span>
+              <Button size="sm" variant="outline" @click="fetchAdminHelpArticles">{{ isZh ? '重试' : 'Retry' }}</Button>
+            </div>
+            <div v-else-if="helpArticleConfirmed && adminHelpArticles.length === 0" class="text-sm text-subtle py-8 text-center">
               {{ copy.helpDocs.empty }}
             </div>
 
@@ -782,7 +795,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -1269,11 +1282,22 @@ const copy = computed(() => (isZh.value
 ))
 
 const sending = ref(false)
-const ticketLoading = ref(false)
+const ticketLoading = ref(true)
+const ticketListError = ref('')
+const ticketDetailError = ref('')
+let ticketActive = true
+let ticketListVersion = 0
+let ticketDetailVersion = 0
+let ticketSelectionVersion = 0
 const ticketDetailLoading = ref(false)
 const searchingRecipients = ref(false)
 const replyingTicket = ref(false)
-const helpArticleLoading = ref(false)
+const statusUpdating = ref(false)
+const helpArticleLoading = ref(true)
+const helpArticleConfirmed = ref(false)
+const helpArticleError = ref('')
+let helpArticleReadVersion = 0
+let helpArticleActive = true
 const savingHelpArticle = ref(false)
 const deletingHelpArticleId = ref<number | null>(null)
 const creatingHelpCategory = ref(false)
@@ -1291,7 +1315,13 @@ const selectedRecipients = ref<AdminUserListItem[]>([])
 const tickets = ref<HelpTicket[]>([])
 const selectedTicketId = ref<number | null>(null)
 const selectedTicketDetail = ref<HelpTicketDetail | null>(null)
-const ticketReply = ref('')
+const ticketDrafts = reactive(new Map<number, string>())
+const ticketReply = computed({
+  get: () => selectedTicketId.value == null ? '' : ticketDrafts.get(selectedTicketId.value) || '',
+  set: (text: string) => {
+    if (selectedTicketId.value != null) ticketDrafts.set(selectedTicketId.value, text)
+  }
+})
 const detailStatus = ref<'open' | 'in_progress' | 'resolved' | 'closed'>('open')
 const helpCategories = ref<HelpCategory[]>([])
 const adminHelpArticles = ref<HelpArticle[]>([])
@@ -1425,7 +1455,7 @@ const ticketCounts = computed(() => {
   }
   return counts
 })
-const helpArticleListSummary = computed(() => `${copy.value.helpDocs.listSummary}: ${adminHelpArticles.value.length}`)
+const helpArticleListSummary = computed(() => `${copy.value.helpDocs.listSummary}: ${helpArticleConfirmed.value ? adminHelpArticles.value.length : '—'}`)
 
 const broadcastAudienceValue = computed(() => {
   if (broadcastTargetType.value === 'all') return copy.value.broadcast.allAudienceValue
@@ -1555,18 +1585,20 @@ const senderSideText = (senderSide?: string) => {
     : copy.value.support.messageUser
 }
 
+const supportTimeFormatter = computed(() => new Intl.DateTimeFormat(isZh.value ? 'zh-CN' : 'en-US', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: !isZh.value
+}))
+
 const formatDateTime = (value?: string | null) => {
   if (!value) return copy.value.common.notAvailable
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(isZh.value ? 'zh-CN' : 'en-US', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: !isZh.value
-  }).format(date)
+  return supportTimeFormatter.value.format(date)
 }
 
 const broadcastSentMessage = (successCount: number, failCount: number) => {
@@ -1667,24 +1699,38 @@ const saveHelpCategory = async () => {
   }
 }
 
+const cancelHelpArticleTimer = () => {
+  if (helpArticleFilterTimer !== null) clearTimeout(helpArticleFilterTimer)
+  helpArticleFilterTimer = null
+}
+
 const fetchAdminHelpArticles = async () => {
+  if (!helpArticleActive) return
+  cancelHelpArticleTimer()
+  const version = ++helpArticleReadVersion
+  const current = () => helpArticleActive && version === helpArticleReadVersion
   helpArticleLoading.value = true
+  helpArticleError.value = ''
   try {
-    adminHelpArticles.value = await helpApi.adminListArticles({
+    const rows = await helpApi.adminListArticles({
       q: helpArticleFilters.q.trim() || undefined,
       categoryId: helpArticleFilters.categoryId || undefined,
       published: helpArticleFilters.published === 'published'
         ? true
         : (helpArticleFilters.published === 'draft' ? false : undefined)
     })
+    if (!current()) return
+    if (!Array.isArray(rows) || rows.some(row => !row || row.id == null || typeof row.title !== 'string')) {
+      throw new Error(copy.value.helpDocs.loadError)
+    }
+    adminHelpArticles.value = rows
+    helpArticleConfirmed.value = true
   } catch (error: any) {
-    ui.showNotification({
-      type: 'error',
-      title: copy.value.common.errorTitle,
-      message: error?.message || copy.value.helpDocs.loadError
-    })
+    if (!current()) return
+    helpArticleConfirmed.value = false
+    helpArticleError.value = error?.message || copy.value.helpDocs.loadError
   } finally {
-    helpArticleLoading.value = false
+    if (current()) helpArticleLoading.value = false
   }
 }
 
@@ -1820,8 +1866,28 @@ const sendBroadcast = async () => {
   }
 }
 
+const cancelTicketFilterTimer = () => {
+  if (ticketFilterTimer !== null) clearTimeout(ticketFilterTimer)
+  ticketFilterTimer = null
+}
+
+function clearTicketSelection() {
+  ++ticketSelectionVersion
+  ++ticketDetailVersion
+  selectedTicketId.value = null
+  selectedTicketDetail.value = null
+  ticketDetailLoading.value = false
+  ticketDetailError.value = ''
+}
+
 const fetchTickets = async (resetSelection = false) => {
+  if (!ticketActive) return
+  cancelTicketFilterTimer()
+  const version = ++ticketListVersion
+  const selection = ticketSelectionVersion
+  const current = () => ticketActive && version === ticketListVersion
   ticketLoading.value = true
+  ticketListError.value = ''
   try {
     const page = await helpApi.adminPageTickets({
       page: 1,
@@ -1831,67 +1897,83 @@ const fetchTickets = async (resetSelection = false) => {
       priority: ticketFilters.priority || undefined,
       q: ticketFilters.q || undefined
     })
-    tickets.value = page.items || []
-
+    if (!current()) return
+    if (!Array.isArray(page?.items) || page.items.some(row => !row || row.id == null)) {
+      throw new Error(copy.value.support.loadError)
+    }
+    tickets.value = page.items
+    // 列表请求期间的手动选择优先于自动选择，不能由旧请求覆盖。
+    if (selection !== ticketSelectionVersion) return
     const routeTicketId = Number(route.query.ticketId || 0)
     const nextId = resetSelection
       ? (routeTicketId || tickets.value[0]?.id || null)
       : (selectedTicketId.value && tickets.value.some(item => item.id === selectedTicketId.value)
         ? selectedTicketId.value
         : (routeTicketId || tickets.value[0]?.id || null))
-
-    if (nextId) {
-      await openTicket(nextId)
-    } else {
-      selectedTicketId.value = null
-      selectedTicketDetail.value = null
-    }
+    if (nextId) void openTicket(nextId)
+    else clearTicketSelection()
   } catch (error: any) {
-    ui.showNotification({
-      type: 'error',
-      title: copy.value.common.errorTitle,
-      message: error?.message || copy.value.support.loadError
-    })
+    if (current()) ticketListError.value = error?.message || copy.value.support.loadError
   } finally {
-    ticketLoading.value = false
+    if (current()) ticketLoading.value = false
   }
 }
 
 const openTicket = async (id: number) => {
+  if (!ticketActive) return
+  ++ticketSelectionVersion
   selectedTicketId.value = id
+  const version = ++ticketDetailVersion
+  const current = () => ticketActive && version === ticketDetailVersion && selectedTicketId.value === id
+  selectedTicketDetail.value = null
   ticketDetailLoading.value = true
+  ticketDetailError.value = ''
   try {
-    selectedTicketDetail.value = await helpApi.adminGetTicket(id)
-    detailStatus.value = selectedTicketDetail.value.ticket.status
+    const detail = await helpApi.adminGetTicket(id)
+    if (!current()) return
+    if (detail?.ticket?.id !== id || !Array.isArray(detail.messages)) {
+      throw new Error(copy.value.support.detailError)
+    }
+    selectedTicketDetail.value = detail
+    detailStatus.value = detail.ticket.status
   } catch (error: any) {
-    ui.showNotification({
-      type: 'error',
-      title: copy.value.common.errorTitle,
-      message: error?.message || copy.value.support.detailError
-    })
+    if (current()) ticketDetailError.value = error?.message || copy.value.support.detailError
   } finally {
-    ticketDetailLoading.value = false
+    if (current()) ticketDetailLoading.value = false
   }
 }
 
+const canMutateTicket = (id: number) => ticketActive && !ticketDetailLoading.value &&
+  selectedTicketDetail.value?.ticket?.id === id && selectedTicketId.value === id &&
+  !replyingTicket.value && !statusUpdating.value
+
 const replyTicket = async () => {
-  if (!selectedTicketId.value || !ticketReply.value.trim()) return
+  const id = selectedTicketId.value
+  const draft = ticketReply.value
+  const selection = ticketSelectionVersion
+  if (!id || !draft.trim() || !canMutateTicket(id)) return
+  const current = () => ticketActive && selectedTicketId.value === id && selection === ticketSelectionVersion
   replyingTicket.value = true
   try {
-    selectedTicketDetail.value = await helpApi.adminReplyTicket(selectedTicketId.value, ticketReply.value.trim())
-    detailStatus.value = selectedTicketDetail.value.ticket.status
-    ticketReply.value = ''
-    await fetchTickets()
-    ui.showNotification({
+    const detail = await helpApi.adminReplyTicket(id, draft.trim())
+    if (detail?.ticket?.id !== id || !Array.isArray(detail.messages)) throw new Error(copy.value.support.replyError)
+    if (ticketDrafts.get(id) === draft) ticketDrafts.delete(id)
+    if (current()) {
+      // 刷新当前服务端状态；不把旧工单回复覆盖到另一个工单。
+      selectedTicketDetail.value = detail
+      detailStatus.value = detail.ticket.status
+      await fetchTickets()
+    }
+    if (ticketActive) ui.showNotification({
       type: 'success',
       title: copy.value.support.replySuccessTitle,
-      message: copy.value.support.replySuccessMessage
+      message: copy.value.support.replySuccessMessage + ` (#${id})`
     })
   } catch (error: any) {
-    ui.showNotification({
+    if (ticketActive) ui.showNotification({
       type: 'error',
       title: copy.value.common.errorTitle,
-      message: error?.message || copy.value.support.replyError
+      message: (error?.message || copy.value.support.replyError) + ` (#${id})`
     })
   } finally {
     replyingTicket.value = false
@@ -1899,30 +1981,40 @@ const replyTicket = async () => {
 }
 
 const changeTicketStatus = async () => {
-  if (!selectedTicketId.value) return
+  const id = selectedTicketId.value
+  const status = detailStatus.value
+  const selection = ticketSelectionVersion
+  if (!id || !canMutateTicket(id)) {
+    if (selectedTicketDetail.value) detailStatus.value = selectedTicketDetail.value.ticket.status
+    return
+  }
+  const current = () => ticketActive && selectedTicketId.value === id && selection === ticketSelectionVersion
+  statusUpdating.value = true
   try {
-    const updated = await helpApi.adminUpdateTicketStatus(selectedTicketId.value, detailStatus.value)
-    if (selectedTicketDetail.value) {
+    const updated = await helpApi.adminUpdateTicketStatus(id, status)
+    if (updated?.id !== id) throw new Error(copy.value.support.statusError)
+    if (current() && selectedTicketDetail.value) {
       selectedTicketDetail.value = {
         ...selectedTicketDetail.value,
-        ticket: {
-          ...selectedTicketDetail.value.ticket,
-          ...updated
-        }
+        ticket: { ...selectedTicketDetail.value.ticket, ...updated }
       }
+      detailStatus.value = selectedTicketDetail.value.ticket.status
+      await fetchTickets()
     }
-    await fetchTickets()
-    ui.showNotification({
+    if (ticketActive) ui.showNotification({
       type: 'success',
       title: copy.value.support.statusSuccessTitle,
-      message: copy.value.support.statusSuccessMessage
+      message: copy.value.support.statusSuccessMessage + ` (#${id})`
     })
   } catch (error: any) {
-    ui.showNotification({
+    if (current() && selectedTicketDetail.value) detailStatus.value = selectedTicketDetail.value.ticket.status
+    if (ticketActive) ui.showNotification({
       type: 'error',
       title: copy.value.common.errorTitle,
-      message: error?.message || copy.value.support.statusError
+      message: (error?.message || copy.value.support.statusError) + ` (#${id})`
     })
+  } finally {
+    statusUpdating.value = false
   }
 }
 
@@ -1930,9 +2022,9 @@ onMounted(async () => {
   await Promise.all([
     fetchTickets(true),
     fetchHelpCategories(),
-    fetchAiModelVisibility()
+    fetchAiModelVisibility(),
+    fetchAdminHelpArticles()
   ])
-  await fetchAdminHelpArticles()
 })
 
 watch(
@@ -1975,20 +2067,45 @@ watch(
 watch(
   () => [ticketFilters.status, ticketFilters.channel, ticketFilters.priority, ticketFilters.q],
   () => {
-    if (ticketFilterTimer) clearTimeout(ticketFilterTimer)
+    ++ticketListVersion
+    cancelTicketFilterTimer()
+    ticketListError.value = ''
+    ticketLoading.value = true
+    tickets.value = []
     ticketFilterTimer = setTimeout(() => {
-      fetchTickets(true)
+      ticketFilterTimer = null
+      void fetchTickets(true)
     }, 220)
-  }
+  },
+  { flush: 'sync' }
 )
 
 watch(
   () => [helpArticleFilters.categoryId, helpArticleFilters.published, helpArticleFilters.q],
   () => {
-    if (helpArticleFilterTimer) clearTimeout(helpArticleFilterTimer)
+    ++helpArticleReadVersion
+    cancelHelpArticleTimer()
+    helpArticleConfirmed.value = false
+    helpArticleError.value = ''
+    helpArticleLoading.value = true
+    adminHelpArticles.value = []
     helpArticleFilterTimer = setTimeout(() => {
-      fetchAdminHelpArticles()
+      helpArticleFilterTimer = null
+      void fetchAdminHelpArticles()
     }, 220)
-  }
+  },
+  { flush: 'sync' }
 )
+
+onBeforeUnmount(() => {
+  ticketActive = false
+  ++ticketListVersion
+  ++ticketDetailVersion
+  ++ticketSelectionVersion
+  cancelTicketFilterTimer()
+  helpArticleActive = false
+  ++helpArticleReadVersion
+  cancelHelpArticleTimer()
+})
+
 </script>

@@ -40,6 +40,12 @@ public interface TagMapper {
      */
     Tag selectByName(String name);
 
+    Long selectIdByName(@Param("name") String name);
+
+    record TagIdentity(Long id, String name) {}
+
+    List<TagIdentity> selectIdentitiesByNames(@Param("names") List<String> names);
+
     /**
      * 更新标签
      *

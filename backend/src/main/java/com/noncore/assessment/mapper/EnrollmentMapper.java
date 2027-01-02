@@ -1,6 +1,7 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.Enrollment;
+import com.noncore.assessment.mapper.projection.CourseRosterEnrollment;
 import com.noncore.assessment.mapper.projection.StudentEnrollmentAccess;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -98,6 +99,8 @@ public interface EnrollmentMapper {
      * @return 选课记录列表
      */
     List<Enrollment> selectEnrollmentsByCourseId(@Param("courseId") Long courseId);
+
+    List<CourseRosterEnrollment> selectCourseRosterEnrollments(@Param("courseId") Long courseId);
 
     /**
      * 根据状态查询选课记录

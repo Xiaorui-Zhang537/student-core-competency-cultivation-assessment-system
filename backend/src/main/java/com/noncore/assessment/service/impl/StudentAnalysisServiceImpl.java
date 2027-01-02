@@ -7,6 +7,7 @@ import com.noncore.assessment.mapper.LessonProgressMapper;
 import com.noncore.assessment.mapper.SubmissionMapper;
 import com.noncore.assessment.mapper.StudentAbilityMapper;
 import com.noncore.assessment.mapper.AssignmentMapper;
+import com.noncore.assessment.mapper.StudentAnalysisAssignmentMapper;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.entity.Assignment;
 import com.noncore.assessment.entity.Submission;
@@ -33,19 +34,22 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
     private final StudentAbilityMapper studentAbilityMapper; // reserved for radar dimensions
     private final AssignmentMapper assignmentMapper;
     private final CourseMapper courseMapper;
+    private final StudentAnalysisAssignmentMapper analysisAssignmentMapper;
 
     public StudentAnalysisServiceImpl(GradeMapper gradeMapper,
                                       LessonProgressMapper lessonProgressMapper,
                                       SubmissionMapper submissionMapper,
                                       StudentAbilityMapper studentAbilityMapper,
                                       AssignmentMapper assignmentMapper,
-                                      CourseMapper courseMapper) {
+                                      CourseMapper courseMapper,
+                                      StudentAnalysisAssignmentMapper analysisAssignmentMapper) {
         this.gradeMapper = gradeMapper;
         this.lessonProgressMapper = lessonProgressMapper;
         this.submissionMapper = submissionMapper;
         this.studentAbilityMapper = studentAbilityMapper;
         this.assignmentMapper = assignmentMapper;
         this.courseMapper = courseMapper;
+        this.analysisAssignmentMapper = analysisAssignmentMapper;
     }
 
     @Override
@@ -53,7 +57,7 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
         String safeRange = (range == null || range.isBlank()) ? "30d" : range;
         List<Map<String, Object>> studyHeat = loadStudyHeatmap(studentId, safeRange);
         LocalDateTime[] rangeTimes = toRange(safeRange);
-        List<Assignment> allAssignments = loadStudentAssignments(studentId);
+        List<Assignment> allAssignments = loadStudentAssignments(studentId, rangeTimes[0], rangeTimes[1]);
         List<Submission> mySubs = loadStudentSubmissions(studentId);
 
         // KPI
@@ -143,7 +147,19 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
         return new LocalDateTime[]{start, end};
     }
 
-    private List<Assignment> loadStudentAssignments(Long studentId) {
+    private List<Assignment> loadStudentAssignments(Long studentId, LocalDateTime start, LocalDateTime end) {
+        try {
+            // 趋势按自然日，KPI 按精确时刻；这里只排除两者均不可能使用的作业。
+            List<Assignment> rows = analysisAssignmentMapper.selectForStudent(studentId,
+                    start.toLocalDate().atStartOfDay(), end.toLocalDate().plusDays(1).atStartOfDay());
+            return rows == null ? List.of() : rows;
+        } catch (Exception ignored) {
+            // 兼容部分课程读取失败时已累计的数据；正常路径只查询一次。
+            return loadStudentAssignmentsByCourse(studentId);
+        }
+    }
+
+    private List<Assignment> loadStudentAssignmentsByCourse(Long studentId) {
         List<Assignment> allAssignments = new ArrayList<>();
         try {
             List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);

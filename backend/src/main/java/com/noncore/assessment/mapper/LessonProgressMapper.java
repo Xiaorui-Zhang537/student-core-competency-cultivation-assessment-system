@@ -1,9 +1,12 @@
 package com.noncore.assessment.mapper;
 
 import com.noncore.assessment.entity.LessonProgress;
+import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
 import com.noncore.assessment.dto.response.TeacherStudentActivityResponse.RecentLessonDto;
 import java.time.LocalDateTime;
 import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
+import com.noncore.assessment.mapper.projection.CourseCompletionRate;
+import com.noncore.assessment.mapper.projection.CourseProgressWatchTime;
 import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
 import com.noncore.assessment.mapper.projection.StudentDashboardWatchTime;
 import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
@@ -50,11 +53,16 @@ public interface LessonProgressMapper {
     LessonProgress selectByStudentAndLesson(@Param("studentId") Long studentId, 
                                            @Param("lessonId") Long lessonId);
 
+    String selectLessonNotes(@Param("studentId") Long studentId, @Param("lessonId") Long lessonId);
+
     /**
      * 根据学生和课程查询进度列表
      */
     List<LessonProgress> selectByStudentAndCourse(@Param("studentId") Long studentId, 
                                                  @Param("courseId") Long courseId);
+
+    List<StudentLessonProgressSummary> selectStudentCourseProgressSummary(@Param("studentId") Long studentId,
+                                                                        @Param("courseId") Long courseId);
 
     /** 批量汇总课程报表的进度记录，不读取笔记正文。 */
     List<StudentLessonActivityGroup> selectLessonActivityGroups(@Param("studentIds") List<Long> studentIds,
@@ -97,6 +105,10 @@ public interface LessonProgressMapper {
      */
     java.math.BigDecimal calculateCourseCompletionRate(@Param("studentId") Long studentId, 
                                                       @Param("courseId") Long courseId);
+
+    /** 同步选课进度时，批量读取同一学生有进度记录的课程。 */
+    List<CourseCompletionRate> selectStudentCompletionByCourses(@Param("studentId") Long studentId,
+                                                                 @Param("courseIds") List<Long> courseIds);
 
     /** 批量读取课程报表完成率，只返回有进度记录的学生。 */
     List<StudentCourseCompletion> selectCourseCompletionRates(@Param("studentIds") List<Long> studentIds,
@@ -145,6 +157,9 @@ public interface LessonProgressMapper {
     int deleteByCourseId(@Param("courseId") Long courseId);
 
     Long calculateWeeklyStudyTime(@Param("studentId") Long studentId);
+
+    CourseProgressWatchTime selectCourseProgressWatchTime(@Param("studentId") Long studentId,
+                                                        @Param("courseId") Long courseId);
 
     /** 仪表盘一次读取全时段及近七天的观看时长。 */
     StudentDashboardWatchTime selectDashboardWatchTime(@Param("studentId") Long studentId);

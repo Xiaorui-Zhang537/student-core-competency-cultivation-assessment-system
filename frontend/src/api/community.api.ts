@@ -5,9 +5,6 @@ import type {
   PostComment,
   Tag,
   PostCreationRequest,
-  CommunityStats,
-  HotTopic,
-  ActiveUser,
 } from '@/types/community';
 
 export const communityApi = {
@@ -77,21 +74,21 @@ export const communityApi = {
   /**
    * 获取社区统计信息
    */
-  getCommunityStats: (): Promise<CommunityStats> => {
+  getCommunityStats: (): Promise<Record<string, unknown> | null> => {
     return api.get('/community/stats');
   },
 
   /**
    * 获取热门话题
    */
-  getHotTopics: (limit = 10): Promise<HotTopic[]> => {
+  getHotTopics: (limit = 10): Promise<unknown> => {
     return api.get('/community/hot-topics', { params: { limit } });
   },
 
   /**
    * 获取活跃用户
    */
-  getActiveUsers: (limit = 10): Promise<ActiveUser[]> => {
+  getActiveUsers: (limit = 10): Promise<unknown> => {
     return api.get('/community/active-users', { params: { limit } });
   },
 

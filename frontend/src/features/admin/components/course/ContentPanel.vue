@@ -128,9 +128,14 @@
           <card padding="md" class="space-y-3" tint="info">
             <div class="flex items-center justify-between gap-3 mb-1">
               <h4 class="font-medium">{{ t('student.lesson.materialsTitle') || t('admin.courses.materials') || '资料' }}</h4>
-              <badge size="sm" variant="secondary">{{ materials.length }}</badge>
+              <badge v-if="materials !== null" size="sm" variant="secondary">{{ materials.length }}</badge>
             </div>
-            <template v-if="materials.length">
+            <p v-if="materialsLoading" role="status" class="text-sm">{{ t('common.loading') }}</p>
+            <div v-else-if="materials === null" role="status" class="flex items-center justify-between gap-2 text-sm">
+              <span>{{ t('common.error') }}</span>
+              <button type="button" class="btn btn-sm" @click="retryMaterials">{{ t('common.retry') }}</button>
+            </div>
+            <template v-else-if="materials.length">
               <ul class="space-y-3">
                 <li v-for="f in materials" :key="String(f.id)" class="space-y-2">
                   <div class="flex items-center justify-between gap-3">
@@ -157,9 +162,14 @@
           <card padding="md" class="space-y-3" tint="warning">
             <div class="flex items-center justify-between mb-1">
               <h4 class="font-medium">{{ t('student.assignments.title') || t('admin.courses.relatedAssignments') || '关联作业' }}</h4>
-              <badge size="sm" variant="secondary">{{ relatedAssignments.length }}</badge>
+              <badge v-if="assignments !== null" size="sm" variant="secondary">{{ relatedAssignments.length }}</badge>
             </div>
-            <template v-if="relatedAssignments.length">
+            <p v-if="assignmentsLoading" role="status" class="text-sm">{{ t('common.loading') }}</p>
+            <div v-else-if="assignments === null" role="status" class="flex items-center justify-between gap-2 text-sm">
+              <span>{{ t('admin.courses.assignmentsUnavailable') }}</span>
+              <button type="button" class="btn btn-sm" @click="retryAssignments">{{ t('common.retry') }}</button>
+            </div>
+            <template v-else-if="relatedAssignments.length">
               <ul class="space-y-2">
                 <li v-for="a in relatedAssignments" :key="String(a.id)" class="flex items-center justify-between p-3 rounded-xl border glass-ultraThin">
                   <div class="min-w-0">
@@ -193,10 +203,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Card from '@/components/ui/Card.vue'
-import Button from '@/components/ui/Button.vue'
 import Badge from '@/components/ui/Badge.vue'
 import EmptyState from '@/components/ui/EmptyState.vue'
 import ErrorState from '@/components/ui/ErrorState.vue'
@@ -215,15 +224,18 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  (e: 'counts', v: { lessonCount: number; chapterCount: number; materialCount: number; assignmentCount: number }): void
+  (e: 'counts', v: { lessonCount: number; chapterCount: number; materialCount: number | null; assignmentCount: number | null }): void
 }>()
 
 const loading = ref(false)
 const error = ref('')
 const chapters = ref<any[]>([])
 const lessons = ref<any[]>([])
-const assignments = ref<any[]>([])
-const materials = ref<any[]>([])
+const assignments = ref<any[] | null>(null)
+const assignmentsLoading = ref(false)
+const materials = ref<any[] | null>(null)
+const materialsLoading = ref(false)
+const materialRetry = ref(0)
 
 const selectedLessonId = ref<string>('')
 const selectedLesson = computed(() => {
@@ -285,11 +297,22 @@ function toggleChapter(key: string) {
   collapsedChapters.value = set
 }
 
+// 按接口返回顺序分组，切换节次时不再逐项扫描同一页作业。
+const assignmentsByLesson = computed(() => {
+  const groups = new Map<string, any[]>()
+  for (const assignment of Array.isArray(assignments.value) ? assignments.value : []) {
+    const key = String(assignment?.lessonId || '')
+    if (!key) continue
+    const group = groups.get(key)
+    if (group) group.push(assignment)
+    else groups.set(key, [assignment])
+  }
+  return groups
+})
+
 const relatedAssignments = computed(() => {
-  const lid = String(selectedLessonId.value || '')
-  if (!lid) return []
-  const list = Array.isArray(assignments.value) ? assignments.value : []
-  return list.filter((a: any) => String(a?.lessonId || '') === lid)
+  const id = String(selectedLessonId.value || '')
+  return id ? assignmentsByLesson.value.get(id) ?? [] : []
 })
 
 function formatDate(v?: string) {
@@ -309,37 +332,78 @@ function downloadHref(fileId: string | number): string {
   return `${baseURL}/files/${encodeURIComponent(String(fileId))}/download${qs}`
 }
 
+let disposed = false
+let baseVersion = 0
+let assignmentVersion = 0
+let baseReady = false
+
+function validRows(payload: unknown): any[] | null {
+  return Array.isArray(payload) && payload.every(row => row && typeof row === 'object' && row.id != null)
+    ? payload : null
+}
+
+async function loadAssignments() {
+  if (disposed || props.active === false || !baseReady) return
+  const course = props.courseId
+  const request = ++assignmentVersion
+  const current = () => !disposed && props.active !== false && baseReady
+    && props.courseId === course && request === assignmentVersion
+  assignments.value = null
+  assignmentsLoading.value = true
+  try {
+    const res: any = await assignmentApi.getAssignmentsByCourse(course, { page: 1, size: 200 })
+    if (!current()) return
+    const items = res?.items ?? res?.data?.items ?? res?.data ?? res
+    const rows = validRows(items)
+    if (!rows) throw new Error('Invalid assignment list')
+    assignments.value = rows
+  } catch {
+    if (current()) assignments.value = null
+  } finally {
+    if (current()) {
+      assignmentsLoading.value = false
+      emitContentCounts()
+    }
+  }
+}
+
+async function retryAssignments() {
+  if (assignmentsLoading.value || assignments.value !== null) return
+  await loadAssignments()
+}
+
 async function reloadAll() {
+  if (disposed || props.active === false || loading.value) return
+  const course = props.courseId
+  const request = ++baseVersion
+  const current = () => !disposed && props.active !== false && props.courseId === course && request === baseVersion
+  baseReady = false
+  ++assignmentVersion
+  assignments.value = null
+  assignmentsLoading.value = false
   loading.value = true
   error.value = ''
   try {
-    const [cRes, lRes] = await Promise.all([chapterApi.listByCourse(props.courseId), lessonApi.getLessonsByCourse(props.courseId)])
-    chapters.value = (cRes as any)?.data || cRes || []
-    lessons.value = (lRes as any)?.data || lRes || []
+    const [cRes, lRes] = await Promise.all([chapterApi.listByCourse(course), lessonApi.getLessonsByCourse(course)])
+    if (!current()) return
+    const cRows = validRows((cRes as any)?.data ?? cRes)
+    const lRows = validRows((lRes as any)?.data ?? lRes)
+    if (!cRows || !lRows) throw new Error(String(t('common.error')))
+    chapters.value = cRows
+    lessons.value = lRows
+    baseReady = true
 
-    try {
-      const aRes: any = await assignmentApi.getAssignmentsByCourse(props.courseId, { page: 1, size: 200 })
-      const items = aRes?.items || aRes?.data?.items || aRes || []
-      assignments.value = Array.isArray(items) ? items : (items?.items || [])
-    } catch {
-      assignments.value = []
-    }
-
-    if (!selectedLessonId.value) {
+    if (!lRows.some(row => String(row.id) === selectedLessonId.value)) {
       const first = lessonsFlat.value[0]
-      if (first?.id != null) selectedLessonId.value = String(first.id)
+      selectedLessonId.value = first?.id == null ? '' : String(first.id)
     }
-
-    emit('counts', {
-      lessonCount: Array.isArray(lessons.value) ? lessons.value.length : 0,
-      chapterCount: Array.isArray(chapters.value) ? chapters.value.length : 0,
-      materialCount: 0,
-      assignmentCount: Array.isArray(assignments.value) ? assignments.value.length : 0,
-    })
+    // 主目录和节次内容已确认；关联作业独立读取，不能阻塞资料及课堂笔记。
+    void loadAssignments()
+    emitContentCounts()
   } catch (e: any) {
-    error.value = e?.message || 'Failed to load'
+    if (current()) error.value = e?.message || 'Failed to load'
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 
@@ -349,9 +413,8 @@ async function selectLesson(id: string) {
 
 // Video (HLS via CDN, same approach as student)
 const videoRef = ref<HTMLVideoElement | null>(null)
-let hls: any = null
 const videoError = ref('')
-const videoType = ref('video/mp4')
+const videoType = computed(() => guessMimeFromUrl(videoResolvedUrl.value))
 
 const videoResolvedUrl = computed(() => {
   const v = String((selectedLesson.value as any)?.videoUrl || '')
@@ -407,90 +470,89 @@ async function loadHlsFromCdn(): Promise<boolean> {
   }
 }
 
-async function trySetupHls(url: string): Promise<boolean> {
-  try {
-    const v = videoRef.value
-    if (!v) return false
-    const canNative = v.canPlayType('application/vnd.apple.mpegurl')
-    if (canNative) return true
-    let HlsCtor: any = (window as any).Hls
-    if (!HlsCtor) {
-      const ok = await loadHlsFromCdn()
-      if (!ok) return false
-      HlsCtor = (window as any).Hls
-    }
-    if (hls) {
-      try {
-        hls.destroy()
-      } catch {}
-      hls = null
-    }
-    if (HlsCtor && HlsCtor.isSupported && HlsCtor.isSupported()) {
-      hls = new HlsCtor()
-      hls.loadSource(url)
-      hls.attachMedia(v)
-      return true
-    }
-    return false
-  } catch {
-    return false
-  }
+function retryMaterials() {
+  if (!materialsLoading.value && materials.value === null) materialRetry.value++
 }
 
-async function loadLessonMaterials(lessonId: string) {
-  try {
-    const res: any = await lessonApi.getLessonMaterials(String(lessonId))
-    return res?.data || res || []
-  } catch {
-    return []
-  }
-}
-
-function emitMaterialCounts() {
+function emitContentCounts() {
+  if (disposed || !baseReady || props.active === false) return
+  const materialCount = materials.value?.length ?? null
   emit('counts', {
     lessonCount: Array.isArray(lessons.value) ? lessons.value.length : 0,
     chapterCount: Array.isArray(chapters.value) ? chapters.value.length : 0,
-    materialCount: Array.isArray(materials.value) ? materials.value.length : 0,
-    assignmentCount: Array.isArray(assignments.value) ? assignments.value.length : 0,
+    materialCount,
+    assignmentCount: assignments.value?.length ?? null,
   })
 }
 
 watch(
-  () => selectedLessonId.value,
-  async (id, _previous, onCleanup) => {
+  [() => props.courseId, selectedLessonId, materialRetry],
+  async ([, id], _previous, onCleanup) => {
     let current = true
     onCleanup(() => { current = false })
-    // 切换时不显示上一节的资料；旧请求即使晚到也不更新当前节次。
-    materials.value = []
+    materials.value = null
+    materialsLoading.value = !!id
     if (!id) return
-    const rows = await loadLessonMaterials(id)
-    if (!current) return
-    materials.value = rows
-    emitMaterialCounts()
-    videoError.value = ''
-    const url = videoResolvedUrl.value
-    videoType.value = guessMimeFromUrl(url)
-    await nextTick()
-    if (!current) return
-    const v = videoRef.value
-    if (!v || !url) return
-    if (isHls(url)) {
-      const ok = await trySetupHls(url)
-      if (!ok) videoError.value = (t('student.courses.video.hlsNotSupported') as any) || '该浏览器不支持 HLS 播放，请尝试使用 Safari 或更换视频格式。'
-    } else {
-      try {
-        if (hls) {
-          try {
-            hls.destroy()
-          } catch {}
-          hls = null
-        }
-        v.load?.()
-      } catch {}
+    emitContentCounts()
+    try {
+      const response: any = await lessonApi.getLessonMaterials(id)
+      const rows = response?.data ?? response
+      if (current && Array.isArray(rows) && rows.every(row =>
+        row && ((typeof row.id === 'string' && row.id.trim()) || Number.isFinite(row.id))
+      )) materials.value = rows
+    } catch {
+      // 未能确认资料列表，保留未知状态，允许单独重试。
+    } finally {
+      if (current) {
+        materialsLoading.value = false
+        emitContentCounts()
+      }
     }
   },
-  { immediate: true }
+  { immediate: true, flush: 'sync' }
 )
+
+// 播放器只属于当前视频元素。迟到的脚本不能替换新节次的播放器。
+let pendingHls: Promise<boolean> | null = null
+watch([videoRef, videoKey], async ([video], _old, onCleanup) => {
+  let current = true
+  let player: any = null
+  function destroyPlayer() {
+    if (!player) return
+    try { player.destroy() } catch {}
+    player = null
+  }
+  onCleanup(() => {
+    current = false
+    destroyPlayer()
+  })
+  videoError.value = ''
+  const url = videoResolvedUrl.value
+  if (!video || !url) return
+  if (!isHls(url)) {
+    try { video.load() } catch {}
+    return
+  }
+  if (video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = url
+    return
+  }
+  try {
+    if (!(window as any).Hls) {
+      pendingHls ??= loadHlsFromCdn().finally(() => { pendingHls = null })
+      await pendingHls
+    }
+    if (!current || video !== videoRef.value || url !== videoResolvedUrl.value) return
+    const Hls = (window as any).Hls
+    if (!Hls?.isSupported?.()) throw new Error('HLS unavailable')
+    player = new Hls()
+    player.loadSource(url)
+    player.attachMedia(video)
+  } catch {
+    destroyPlayer()
+    if (current) videoError.value = String(t('student.courses.video.hlsNotSupported'))
+  }
+}, { flush: 'post' })
 
 watch(
   () => props.active,
@@ -502,5 +564,6 @@ watch(
 onMounted(() => {
   if (props.active !== false) reloadAll()
 })
+onBeforeUnmount(() => { disposed = true; ++baseVersion; ++assignmentVersion })
 </script>
 

@@ -9,8 +9,16 @@ export const submissionApi = {
   getSubmissionById: (submissionId: string): Promise<Submission> => {
     return api.get(`/submissions/${submissionId}`);
   },
-  getSubmissionForAssignment: (assignmentId: string): Promise<Submission> => {
-    return api.get(`/assignments/${assignmentId}/submission`);
+  getSubmissionForAssignment: async (assignmentId: string): Promise<Submission | null> => {
+    // Jackson NON_NULL omits data for a missing row; the shared interceptor leaves that envelope intact.
+    const result = await api.get<Submission | null | { code: number; message?: string }>(`/assignments/${assignmentId}/submission`);
+    if (result === null) return null;
+    if (result && typeof result === 'object' && 'code' in result) {
+      if (result.code === 200 && !('data' in result)) return null;
+      throw new Error(result.message || '获取提交记录失败');
+    }
+    if (!result || typeof result.status !== 'string') throw new Error('获取提交记录失败');
+    return result;
   },
 
   // Teacher fetch submissions of an assignment (paginated)

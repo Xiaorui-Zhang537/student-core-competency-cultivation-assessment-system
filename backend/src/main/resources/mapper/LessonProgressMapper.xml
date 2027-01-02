@@ -23,6 +23,14 @@
         <result column="last_studied_at" property="lastStudiedAt"/>
     </resultMap>
 
+    <resultMap id="StudentLessonProgressSummaryMap"
+               type="com.noncore.assessment.dto.response.StudentLessonProgressSummary">
+        <constructor>
+            <arg column="lesson_id" javaType="java.lang.Long"/>
+            <arg column="progress" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
     <resultMap id="StudentLessonActivityGroupMap"
                type="com.noncore.assessment.mapper.projection.StudentLessonActivityGroup">
         <constructor>
@@ -37,6 +45,14 @@
                type="com.noncore.assessment.mapper.projection.StudentDashboardWatchTime">
         <constructor>
             <arg column="total_seconds" javaType="java.lang.Integer"/>
+            <arg column="weekly_seconds" javaType="java.lang.Long"/>
+        </constructor>
+    </resultMap>
+
+    <resultMap id="CourseProgressWatchTimeMap"
+               type="com.noncore.assessment.mapper.projection.CourseProgressWatchTime">
+        <constructor>
+            <arg column="course_seconds" javaType="java.lang.Integer"/>
             <arg column="weekly_seconds" javaType="java.lang.Long"/>
         </constructor>
     </resultMap>
@@ -107,9 +123,21 @@
         WHERE student_id = #{studentId} AND lesson_id = #{lessonId}
     </select>
 
+    <select id="selectLessonNotes" resultType="string">
+        SELECT notes FROM lesson_progress
+        WHERE student_id = #{studentId} AND lesson_id = #{lessonId}
+    </select>
+
     <!-- 根据学生和课程查询进度列表 -->
     <select id="selectByStudentAndCourse" resultMap="LessonProgressResultMap">
         SELECT <include refid="Base_Column_List"/>
+        FROM lesson_progress
+        WHERE student_id = #{studentId} AND course_id = #{courseId}
+        ORDER BY lesson_id
+    </select>
+
+    <select id="selectStudentCourseProgressSummary" resultMap="StudentLessonProgressSummaryMap">
+        SELECT lesson_id, progress
         FROM lesson_progress
         WHERE student_id = #{studentId} AND course_id = #{courseId}
         ORDER BY lesson_id
@@ -161,13 +189,17 @@
     </select>
 
     <!-- 计算总学习时长 -->
-    <select id="calculateTotalStudyTime" resultType="int">
+    <sql id="TotalStudySeconds">
         SELECT COALESCE(SUM(watch_time), 0)
         FROM lesson_progress
         WHERE student_id = #{studentId}
         <if test="courseId != null">
             AND course_id = #{courseId}
         </if>
+    </sql>
+
+    <select id="calculateTotalStudyTime" resultType="int">
+        <include refid="TotalStudySeconds"/>
     </select>
 
     <!-- 计算整体进度 -->
@@ -260,6 +292,25 @@
     lp.student_id = #{studentId}
     AND l.course_id = #{courseId}
 </select>
+
+    <resultMap id="courseCompletionRateMap" type="com.noncore.assessment.mapper.projection.CourseCompletionRate">
+        <constructor>
+            <idArg column="course_id" javaType="java.lang.Long"/>
+            <arg column="completion_rate" javaType="java.math.BigDecimal"/>
+        </constructor>
+    </resultMap>
+
+    <select id="selectStudentCompletionByCourses" resultMap="courseCompletionRateMap">
+        SELECT l.course_id, <include refid="courseCompletionRateExpression"/> AS completion_rate
+        FROM lesson_progress lp
+        JOIN lessons l ON lp.lesson_id = l.id
+        WHERE lp.student_id = #{studentId}
+          AND l.course_id IN
+            <foreach collection="courseIds" item="courseId" open="(" separator="," close=")">
+                #{courseId}
+            </foreach>
+        GROUP BY l.course_id
+    </select>
 
     <resultMap id="studentCourseCompletionMap" type="com.noncore.assessment.mapper.projection.StudentCourseCompletion">
         <constructor>
@@ -354,11 +405,20 @@
     </delete>
 
     <!-- 计算学生最近一周学习时长 -->
-    <select id="calculateWeeklyStudyTime" resultType="long">
+    <sql id="WeeklyStudySeconds">
         SELECT COALESCE(SUM(watch_time), 0)
         FROM lesson_progress
         WHERE student_id = #{studentId}
           AND updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)
+    </sql>
+
+    <select id="calculateWeeklyStudyTime" resultType="long">
+        <include refid="WeeklyStudySeconds"/>
+    </select>
+
+    <select id="selectCourseProgressWatchTime" resultMap="CourseProgressWatchTimeMap">
+        SELECT (<include refid="TotalStudySeconds"/>) AS course_seconds,
+               (<include refid="WeeklyStudySeconds"/>) AS weekly_seconds
     </select>
 
     <select id="selectDashboardWatchTime" resultMap="StudentDashboardWatchTimeMap">

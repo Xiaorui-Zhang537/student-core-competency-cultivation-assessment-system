@@ -6,12 +6,17 @@
   </div>
 </template>
 
+<script lang="ts">
+import { defineAsyncComponent } from 'vue'
+
+const FluidCursor = defineAsyncComponent(() => import('./FluidCursor.vue'))
+const SmoothCursor = defineAsyncComponent(() => import('./SmoothCursor.vue'))
+const TailedCursor = defineAsyncComponent(() => import('./TailedCursor.vue'))
+</script>
+
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useUIStore } from '@/stores/ui'
-import TailedCursor from '@/components/ui/TailedCursor.vue'
-import FluidCursor from '@/components/ui/FluidCursor.vue'
-import SmoothCursor from '@/components/ui/SmoothCursor.vue'
 
 const ui = useUIStore()
 
@@ -19,7 +24,7 @@ const current = computed(() => {
   if (ui.cursorTrailMode === 'fluid') return FluidCursor
   if (ui.cursorTrailMode === 'smooth') return SmoothCursor
   if (ui.cursorTrailMode === 'tailed') return TailedCursor
-  return null as any
+  return null
 })
 </script>
 

@@ -308,7 +308,8 @@ public class FileController extends BaseController {
             }
         } catch (Exception ignored) {}
 
-        byte[] all = fileStorageService.downloadFile(fileId, effectiveUserId);
+        FileStorageService.StreamRead read = fileStorageService.readForStream(fileId, effectiveUserId, rangeHeader);
+        byte[] all = read.body();
         // 行为记录：资源访问（只记录不评价）
         try {
             if (hasRole("STUDENT")) {
@@ -328,12 +329,16 @@ public class FileController extends BaseController {
                 );
             }
         } catch (Exception ignored) {}
-        int total = all.length;
+        int total = read.total();
 
         HttpHeaders headers = new HttpHeaders();
         headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
         String mime = safeMimeType(fileRecord);
         headers.setContentType(MediaType.parseMediaType(mime));
+
+        if (read.start() >= 0) {
+            return rangeResponse(headers, all, read.start(), read.start() + all.length - 1, total);
+        }
 
         // 无 Range：返回全量
         if (rangeHeader == null || !rangeHeader.startsWith("bytes=")) {
@@ -357,12 +362,7 @@ public class FileController extends BaseController {
             byte[] slice = new byte[len];
             System.arraycopy(all, start, slice, 0, len);
 
-            headers.set(HttpHeaders.CONTENT_LENGTH, String.valueOf(len));
-            headers.set(HttpHeaders.CONTENT_RANGE, String.format("bytes %d-%d/%d", start, end, total));
-
-            return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
-                    .headers(headers)
-                    .body(slice);
+            return rangeResponse(headers, slice, start, end, total);
         } catch (Exception ex) {
             // 解析失败，退回全量
             headers.setContentLength(total);
@@ -370,6 +370,12 @@ public class FileController extends BaseController {
                     .headers(headers)
                     .body(all);
         }
+    }
+
+    private ResponseEntity<byte[]> rangeResponse(HttpHeaders headers, byte[] body, int start, int end, int total) {
+        headers.set(HttpHeaders.CONTENT_LENGTH, String.valueOf(body.length));
+        headers.set(HttpHeaders.CONTENT_RANGE, String.format("bytes %d-%d/%d", start, end, total));
+        return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT).headers(headers).body(body);
     }
 
     private String safeMimeType(FileRecord f) {

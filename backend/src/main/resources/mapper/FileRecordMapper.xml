@@ -154,6 +154,14 @@
         </foreach>
     </select>
 
+    <select id="selectExistingIds" resultType="java.lang.Long">
+        SELECT id FROM file_records
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+    </select>
+
     <!-- 批量重绑定文件到新的用途与关联ID -->
     <update id="updateRelatedByIds">
         UPDATE file_records

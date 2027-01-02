@@ -37,6 +37,7 @@ public class NotificationServiceImpl implements NotificationService {
     private final com.noncore.assessment.mapper.ChatMapper chatMapper;
     private final com.noncore.assessment.mapper.ChatAttachmentMapper chatAttachmentMapper;
     private final UserMapper userMapper;
+    private final CourseNotificationRecipientMapper recipientMapper;
     private final CourseMapper courseMapper;
     private final AssignmentMapper assignmentMapper;
     private final GradeMapper gradeMapper;
@@ -52,9 +53,11 @@ public class NotificationServiceImpl implements NotificationService {
                                  CourseMapper courseMapper, AssignmentMapper assignmentMapper,
                                  GradeMapper gradeMapper, CacheService cacheService,
                                  com.noncore.assessment.mapper.ChatAttachmentMapper chatAttachmentMapper,
-                                 com.noncore.assessment.mapper.ChatMapper chatMapper) {
+                                 com.noncore.assessment.mapper.ChatMapper chatMapper,
+                                 CourseNotificationRecipientMapper recipientMapper) {
         this.notificationMapper = notificationMapper;
         this.userMapper = userMapper;
+        this.recipientMapper = recipientMapper;
         this.courseMapper = courseMapper;
         this.assignmentMapper = assignmentMapper;
         this.gradeMapper = gradeMapper;
@@ -187,8 +190,27 @@ public class NotificationServiceImpl implements NotificationService {
 
         int offset = (page - 1) * size;
         List<Notification> notifications = notificationMapper.selectByRecipientWithPagination(userId, type, offset, size);
-        int total = notificationMapper.countByRecipient(userId, type);
+        int rows = notifications.size();
+        // A short first page exhausts the same recipient/type-filtered table. Keep the
+        // legacy count path for all other pages and existing int arithmetic boundaries.
+        boolean exhausted = page == 1 && size > 0 && rows < size
+                && (long) rows + size - 1 <= Integer.MAX_VALUE;
+        int total = exhausted ? rows : notificationMapper.countByRecipient(userId, type);
 
+        return PageResult.of(notifications, page, size, (long) total, (total + size - 1) / size);
+    }
+
+    @Override
+    public PageResult<Notification> getUserNotifications(Long userId, String type, Boolean isRead, String priority, Integer page, Integer size) {
+        if (isRead == null && (priority == null || priority.isEmpty())) {
+            return getUserNotifications(userId, type, page, size);
+        }
+        int offset = (page - 1) * size;
+        List<Notification> notifications = notificationMapper.selectFilteredByRecipient(userId, type, isRead, priority, offset, size);
+        int rows = notifications.size();
+        boolean exhausted = page == 1 && size > 0 && rows < size
+                && (long) rows + size - 1 <= Integer.MAX_VALUE;
+        int total = exhausted ? rows : notificationMapper.countFilteredByRecipient(userId, type, isRead, priority);
         return PageResult.of(notifications, page, size, (long) total, (total + size - 1) / size);
     }
 
@@ -428,20 +450,18 @@ public class NotificationServiceImpl implements NotificationService {
             throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND, "作业不存在");
         }
 
-        Course course = courseMapper.selectCourseById(assignment.getCourseId());
+        var course = courseMapper.selectCourseRosterHeader(assignment.getCourseId());
         if (course == null) {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
 
-        // 获取课程学生列表
-        List<User> students = userMapper.selectStudentsByCourseId(assignment.getCourseId());
-        List<Long> studentIds = students.stream().map(User::getId).toList();
+        List<Long> studentIds = recipientMapper.selectIds(assignment.getCourseId());
 
         String title;
         String content = switch (type) {
             case "assignment_created" -> {
                 title = "新作业发布";
-                yield String.format("课程《%s》发布了新作业：%s", course.getTitle(), assignment.getTitle());
+                yield String.format("课程《%s》发布了新作业：%s", course.title(), assignment.getTitle());
             }
             case "assignment_updated" -> {
                 title = "作业更新";
@@ -457,7 +477,7 @@ public class NotificationServiceImpl implements NotificationService {
             }
         };
 
-        return batchSendNotification(studentIds, course.getTeacherId(), title, content,
+        return batchSendNotification(studentIds, course.teacherId(), title, content,
                                    "assignment", "academic", "normal", "assignment", assignmentId);
     }
 
@@ -465,28 +485,26 @@ public class NotificationServiceImpl implements NotificationService {
     public Map<String, Object> sendCourseNotification(Long courseId, String type, String customMessage) {
         logger.info("发送课程相关通知，课程ID: {}, 类型: {}", courseId, type);
 
-        Course course = courseMapper.selectCourseById(courseId);
+        var course = courseMapper.selectCourseRosterHeader(courseId);
         if (course == null) {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
         }
 
-        // 获取课程学生列表
-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
-        List<Long> studentIds = students.stream().map(User::getId).toList();
+        List<Long> studentIds = recipientMapper.selectIds(courseId);
 
         String title;
         String content = switch (type) {
             case "course_updated" -> {
                 title = "课程更新";
-                yield String.format("课程《%s》已更新，请查看最新内容", course.getTitle());
+                yield String.format("课程《%s》已更新，请查看最新内容", course.title());
             }
             case "new_lesson" -> {
                 title = "新课时发布";
-                yield String.format("课程《%s》发布了新的课时，快来学习吧！", course.getTitle());
+                yield String.format("课程《%s》发布了新的课时，快来学习吧！", course.title());
             }
             case "course_completed" -> {
                 title = "课程完成";
-                yield String.format("恭喜您完成了课程《%s》的学习！", course.getTitle());
+                yield String.format("恭喜您完成了课程《%s》的学习！", course.title());
             }
             default -> {
                 title = "课程通知";
@@ -494,7 +512,7 @@ public class NotificationServiceImpl implements NotificationService {
             }
         };
 
-        return batchSendNotification(studentIds, course.getTeacherId(), title, content,
+        return batchSendNotification(studentIds, course.teacherId(), title, content,
                                    "course", "academic", "normal", "course", courseId);
     }
 
@@ -561,30 +579,32 @@ public class NotificationServiceImpl implements NotificationService {
     public Map<String, Object> getNotificationStats(Long userId) {
         logger.info("获取通知统计信息，用户ID: {}", userId);
 
-        Map<String, Object> stats = new HashMap<>();
-        
-        // 总通知数和未读数
-        Integer total = notificationMapper.countByRecipient(userId, null);
-        Integer unreadCount = getUnreadCount(userId, null); // Use cached method
-        
-        stats.put("total", total);
-        stats.put("unread", unreadCount);
-        stats.put("read", total - unreadCount);
-        
-        // 按类型统计（XML 返回多行 map：{type, count}）
-        java.util.List<java.util.Map<String, Object>> rows = notificationMapper.countByRecipientGroupByType(userId);
-        java.util.Map<String, Long> typeStats = new java.util.HashMap<>();
+        // Every visible notification is in exactly one type group. Historical null types
+        // still count toward the total but do not become public byType keys.
+        List<Map<String, Object>> rows = notificationMapper.countByRecipientGroupByType(userId);
+        Map<String, Long> typeStats = new HashMap<>();
+        long groupedTotal = 0;
+        boolean hasAllCounts = rows != null;
         if (rows != null) {
-            for (java.util.Map<String, Object> row : rows) {
-                Object t = row.get("type");
-                Object c = row.get("count");
-                if (t != null && c instanceof Number num) {
-                    typeStats.put(String.valueOf(t), num.longValue());
+            for (Map<String, Object> row : rows) {
+                if (row.get("count") instanceof Number count) {
+                    long value = count.longValue();
+                    groupedTotal += value;
+                    Object type = row.get("type");
+                    if (type != null) typeStats.put(String.valueOf(type), value);
+                } else {
+                    hasAllCounts = false;
                 }
             }
         }
+        int total = hasAllCounts && groupedTotal <= Integer.MAX_VALUE
+                ? (int) groupedTotal : notificationMapper.countByRecipient(userId, null);
+        int unread = getUnreadCount(userId, null);
+        Map<String, Object> stats = new HashMap<>();
+        stats.put("total", total);
+        stats.put("unread", unread);
+        stats.put("read", total - unread);
         stats.put("byType", typeStats);
-        
         return stats;
     }
 

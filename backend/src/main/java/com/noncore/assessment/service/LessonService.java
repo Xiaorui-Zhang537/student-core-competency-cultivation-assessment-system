@@ -1,6 +1,7 @@
 package com.noncore.assessment.service;
 
 import com.noncore.assessment.entity.Lesson;
+import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
 import com.noncore.assessment.entity.LessonProgress;
 import com.noncore.assessment.util.PageResult;
 
@@ -110,6 +111,8 @@ public interface LessonService {
      * @return 进度列表
      */
     List<LessonProgress> getStudentCourseProgress(Long studentId, Long courseId);
+
+    List<StudentLessonProgressSummary> getStudentCourseProgressSummary(Long studentId, Long courseId);
 
     /**
      * 计算学生课程整体进度
@@ -229,6 +232,9 @@ public interface LessonService {
     // ---- 学生进度聚合补充 ----
     /** 课程整体进度（0-100） */
     Double getOverallProgress(Long studentId, Long courseId);
+    record StudyMinutes(long courseMinutes, long weeklyMinutes) {}
+    /** 指定课程累计时长及学生跨课程最近七天时长（整分钟）。 */
+    StudyMinutes getCourseProgressStudyMinutes(Long studentId, Long courseId);
     /** 总学习时长（分钟） */
     Long getTotalStudyMinutes(Long studentId, Long courseId);
     /** 本周学习时长（分钟） */

@@ -87,7 +87,7 @@ public class CourseServiceImpl implements CourseService {
         logger.info("更新课程: ID={}", courseId);
 
         // 验证课程是否存在
-        Course existingCourse = courseMapper.selectCourseById(courseId);
+        Course existingCourse = courseMapper.selectCourseEditBaseline(courseId);
         if (existingCourse == null) {
             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND);
         }

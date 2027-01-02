@@ -22,6 +22,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.List;
 
 @Service
@@ -29,6 +33,8 @@ import java.util.List;
 public class EnrollmentServiceImpl implements EnrollmentService {
 
     private static final Logger logger = LoggerFactory.getLogger(EnrollmentServiceImpl.class);
+
+    private static final int PROGRESS_READ_BATCH_SIZE = 100;
 
     private final EnrollmentMapper enrollmentMapper;
     private final CourseMapper courseMapper;
@@ -157,12 +163,12 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         logger.info("退课成功: courseId={}, studentId={}", courseId, studentId);
         // 通知教师：学生退出课程
         try {
-            Course course = courseMapper.selectCourseById(courseId);
-            if (course != null && course.getTeacherId() != null) {
+            var course = courseMapper.selectCourseRosterHeader(courseId);
+            if (course != null && course.teacherId() != null) {
                 User student = userMapper.selectUserById(studentId);
                 String sName = student != null ? (student.getNickname() != null ? student.getNickname() : student.getUsername()) : "#" + studentId;
-                notificationService.sendNotification(course.getTeacherId(), studentId,
-                    "学生退课", sName + " 退出了课程《" + course.getTitle() + "》",
+                notificationService.sendNotification(course.teacherId(), studentId,
+                    "学生退课", sName + " 退出了课程《" + course.title() + "》",
                     "course", "academic", "low", "course", courseId);
             }
         } catch (Exception e) { logger.warn("发送退课通知失败: {}", e.getMessage()); }
@@ -201,8 +207,8 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
         // 通知被移除的学生
         try {
-            Course course = courseMapper.selectCourseById(courseId);
-            String cTitle = course != null ? course.getTitle() : "#" + courseId;
+            var course = courseMapper.selectCourseRosterHeader(courseId);
+            String cTitle = course != null ? course.title() : "#" + courseId;
             notificationService.sendNotification(studentId, teacherId,
                 "课程移除", "你已被移出课程《" + cTitle + "》",
                 "course", "academic", "normal", "course", courseId);
@@ -219,7 +225,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
 
         // 1. 一次性查询出已注册的学生
-        List<Long> alreadyEnrolledIds = enrollmentMapper.selectEnrolledStudentIds(courseId, studentIds);
+        var alreadyEnrolledIds = new HashSet<>(enrollmentMapper.selectEnrolledStudentIds(courseId, studentIds));
 
         // 2. 在内存中过滤出需要新注册的学生
         List<Long> toEnrollIds = studentIds.stream()
@@ -250,8 +256,8 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         logger.info("成功添加 {} 名学生到课程 {}", toEnrollIds.size(), courseId);
         // 通知被添加的学生
         try {
-            Course course = courseMapper.selectCourseById(courseId);
-            String cTitle = course != null ? course.getTitle() : "#" + courseId;
+            var course = courseMapper.selectCourseRosterHeader(courseId);
+            String cTitle = course != null ? course.title() : "#" + courseId;
             notificationService.batchSendNotification(toEnrollIds, teacherId,
                 "加入课程", "你已被添加到课程《" + cTitle + "》",
                 "course", "academic", "normal", "course", courseId);
@@ -323,13 +329,19 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     public int syncStudentCourseProgress(Long studentId) {
         logger.info("批量同步学生课程进度: studentId={}", studentId);
         List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);
+        if (courseIds == null || courseIds.isEmpty()) return 0;
+
         int updated = 0;
-        if (courseIds != null) {
-            for (Long courseId : courseIds) {
+        for (int start = 0; start < courseIds.size(); start += PROGRESS_READ_BATCH_SIZE) {
+            List<Long> batch = courseIds.subList(start, Math.min(start + PROGRESS_READ_BATCH_SIZE, courseIds.size()));
+            Map<Long, BigDecimal> rates = readProgressBatch(studentId, batch);
+            for (Long courseId : batch) {
                 try {
-                    java.math.BigDecimal rate = lessonProgressMapper.calculateCourseCompletionRate(studentId, courseId);
-                    double pct = rate == null ? 0.0 : rate.doubleValue();
-                    enrollmentMapper.updateProgress(studentId, courseId, pct);
+                    // 分组查询没有返回行表示该课程没有进度。仅在整批查询失败时逐门重读。
+                    BigDecimal rate = rates == null
+                            ? lessonProgressMapper.calculateCourseCompletionRate(studentId, courseId)
+                            : rates.get(courseId);
+                    enrollmentMapper.updateProgress(studentId, courseId, rate == null ? 0.0 : rate.doubleValue());
                     updated++;
                 } catch (Exception e) {
                     logger.warn("同步课程进度失败: courseId={}, studentId={}", courseId, studentId, e);
@@ -338,6 +350,20 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
         return updated;
     }
+
+    private Map<Long, BigDecimal> readProgressBatch(Long studentId, List<Long> courseIds) {
+        try {
+            Map<Long, BigDecimal> rates = new HashMap<>();
+            for (var row : lessonProgressMapper.selectStudentCompletionByCourses(studentId, courseIds)) {
+                rates.put(row.courseId(), row.completionRate());
+            }
+            return rates;
+        } catch (Exception e) {
+            logger.warn("批量读取课程进度失败，按课程重试: studentId={}, count={}", studentId, courseIds.size(), e);
+            return null;
+        }
+    }
+
     private void checkCourseOwnership(Long courseId, Long teacherId) {
         Course course = courseMapper.selectCourseById(courseId);
         if (course == null) {

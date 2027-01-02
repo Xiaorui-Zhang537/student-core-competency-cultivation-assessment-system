@@ -104,6 +104,7 @@
       }
     },
     "people": {
+      "kpiUnavailable": "暂时无法获取人员统计。",
       "hint": "同一套筛选应用到各 Tab",
       "gotoCourseGrades": "按课程查看成绩",
       "tabSelectorLabel": "人员类型",
@@ -190,6 +191,8 @@
       }
     },
     "courses": {
+      "statsUnavailable": "部分课程统计暂时无法获取。",
+      "assignmentsUnavailable": "关联作业暂时无法加载。",
       "statusLabel": "状态",
       "statusDistTitle": "课程状态分布",
       "statusDistSubtitle": "基于当前搜索条件（query）统计 totals，便于快速判断整体结构",

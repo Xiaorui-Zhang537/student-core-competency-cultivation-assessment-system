@@ -40,7 +40,7 @@
                 <Button variant="outline" size="sm" icon="download" :loading="exportingReport" @click="exportReportPdf">
                   {{ t('teacher.studentDetail.actions.exportReport') }}
                 </Button>
-                <Button variant="outline" size="sm" @click="exportGrades">
+                <Button variant="outline" size="sm" :disabled="!canExportGrades" @click="exportGrades">
                   <arrow-down-tray-icon class="w-4 h-4 mr-1" />
                   {{ t('teacher.studentDetail.actions.export') }}
                 </Button>
@@ -200,7 +200,7 @@
           </div>
 
           <!-- 行为洞察（阶段二：AI解释与建议，不算分；学生7天仅一次，教师可重跑） -->
-          <div ref="reportInsightWrap" class="perf-section perf-section--medium">
+          <div class="perf-section perf-section--medium">
             <behavior-insight-section
               v-if="studentId"
               :student-id="String(studentId)"
@@ -213,7 +213,7 @@
           </div>
 
           <!-- 行为证据（阶段一：纯代码聚合，不调用AI，不算分） -->
-          <div ref="reportEvidenceWrap" class="perf-section perf-section--medium">
+          <div class="perf-section perf-section--medium">
           <behavior-evidence-section
             v-if="studentId"
             :student-id="String(studentId)"
@@ -227,7 +227,7 @@
           <!-- 风险预警/行动建议：改为完全从“洞察（AI）”读取（v2 结构化输出），不再展示规则容器 -->
           
           <!-- 成绩记录（重做为与“学生管理”一致的表格风格） -->
-          <div ref="reportGradesWrap" class="perf-section perf-section--large">
+          <div class="perf-section perf-section--large">
           <card padding="md" tint="secondary">
             <!-- 统计信息放在标题行右侧并右对齐 -->
             <div class="flex items-center justify-between gap-3 mb-4">
@@ -340,7 +340,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, computed, ref, watch, nextTick, defineAsyncComponent } from 'vue';
+import { formatEnglishBehaviorDate } from '@/shared/utils/behaviorDateFormat'
+import { onBeforeUnmount, onMounted, computed, ref, shallowRef, watch, nextTick, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import type { Grade } from '@/types/grade';
 
@@ -365,6 +366,7 @@ import { userApi } from '@/api/user.api'
 import { resolveUserDisplayName } from '@/shared/utils/user'
 import UserAvatar from '@/components/ui/UserAvatar.vue'
 import PaginationBar from '@/components/ui/PaginationBar.vue'
+import { downloadBlobAsFile } from '@/utils/download'
 import { gradeApi } from '@/api/grade.api'
 import { useUIStore } from '@/stores/ui'
 
@@ -398,9 +400,6 @@ let behaviorEvidenceSummary: any = null
 
 // 导出报告（PDF）：洞察 + 行为证据 + 成绩记录
 const exportingReport = ref(false)
-const reportInsightWrap = ref<HTMLElement | null>(null)
-const reportEvidenceWrap = ref<HTMLElement | null>(null)
-const reportGradesWrap = ref<HTMLElement | null>(null)
 
 type Html2CanvasFn = (element: HTMLElement, options?: any) => Promise<HTMLCanvasElement>
 type JsPdfCtor = new (options?: any) => any
@@ -460,6 +459,13 @@ const total = ref(0);
 const totalPages = computed(() => Math.max(1, Math.ceil((total.value || 0) / pageSize.value)));
 const selectedCourseId = ref<string>('');
 const courseContextId = computed(() => selectedCourseId.value || (route.query.courseId ? String(route.query.courseId) : undefined))
+// 只有本次筛选、分页成功返回后才能下载；成功的空页仍可导出表头。
+const exportableGradePage = shallowRef<typeof lastGradeRead>()
+const canExportGrades = computed(() => {
+  const page = exportableGradePage.value
+  return !!page && page.sid === studentId.value && page.courseId === courseContextId.value &&
+    page.page === currentPage.value && page.size === pageSize.value
+})
 const behaviorRange = ref<'7d' | '30d' | '180d' | '365d'>('7d')
 
 const studentCourses = ref<any[]>([])
@@ -529,6 +535,7 @@ async function fetchPage(page: number) {
   const previous = lastGradeRead;
   const read = { sid, courseId, page, size };
   lastGradeRead = read;
+  exportableGradePage.value = undefined;
   const isCurrent = () => detailViewActive && read === lastGradeRead &&
     sid === studentId.value && courseId === courseContextId.value;
   const sameCourse = previous?.sid === sid && previous.courseId === courseId;
@@ -543,6 +550,7 @@ async function fetchPage(page: number) {
     if (isCurrent() && data) {
       grades.value = data.items || data.content || [];
       total.value = data.total ?? data.totalElements ?? 0;
+      exportableGradePage.value = read;
     }
   } catch (error: any) {
     if (isCurrent()) uiStore.showNotification({ type: 'error', title: t('app.notifications.error.title'), message: error?.response?.data?.message || error?.message || '获取学生成绩失败' });
@@ -585,6 +593,7 @@ function contactStudent() {
 }
 
 function exportGrades() {
+  if (!canExportGrades.value) return
   // 前端直接导出当前列表为 CSV（与其他导出方式保持一致体验）
   const rows = (grades.value || []).map((g: any) => ({
     assignment: g.assignmentTitle,
@@ -601,13 +610,7 @@ function exportGrades() {
     ...rows.map(r => [esc(r.assignment), esc(r.course), String(r.score ?? ''), esc(r.teacher), esc(r.gradedAt), esc(r.status)].join(','))
   ].join('\n') + '\n'
   const blob = new Blob([csv], { type: 'text/csv;charset=UTF-8' })
-  const link = document.createElement('a')
-  const sid = studentId.value ? String(studentId.value) : 'unknown'
-  link.href = URL.createObjectURL(blob)
-  link.download = `student_${sid}_grades.csv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  downloadBlobAsFile(blob, `student_${studentId.value}_grades.csv`)
 }
 
 function safeFilename(input: string) {
@@ -617,52 +620,8 @@ function safeFilename(input: string) {
     .slice(0, 80)
 }
 
-function cloneForExport(el: HTMLElement) {
-  const clone = el.cloneNode(true) as HTMLElement
-  // 移除按钮等交互元素（只保留展示内容）
-  clone.querySelectorAll('button').forEach(b => b.remove())
-  // 移除可能的 svg loading/spinner（避免导出时出现转圈）
-  clone.querySelectorAll('svg.animate-spin').forEach(s => s.remove())
-  return clone
-}
-
-function buildGradesTableForExport(allGrades: any[]) {
-  const wrap = document.createElement('div')
-  wrap.className = 'rounded-xl overflow-hidden border border-gray-200/40'
-  wrap.innerHTML = `
-    <table class="min-w-full divide-y divide-white/10">
-      <thead class="bg-white/5 backdrop-blur-sm">
-        <tr>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide min-w-[220px]">${String(t('teacher.studentDetail.table.assignment'))}</th>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide min-w-[180px]">${String(t('teacher.studentDetail.table.course'))}</th>
-          <th class="px-4 py-3 text-center text-xs font-semibold tracking-wide whitespace-nowrap w-20">${String(t('teacher.studentDetail.table.score'))}</th>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide min-w-[120px]">${String(t('teacher.studentDetail.table.teacher'))}</th>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide whitespace-nowrap min-w-[120px]">${String(t('teacher.studentDetail.table.date'))}</th>
-          <th class="px-6 py-3 text-center text-xs font-semibold tracking-wide whitespace-nowrap w-24">${String(t('teacher.studentDetail.table.status'))}</th>
-        </tr>
-      </thead>
-      <tbody class="bg-transparent divide-y divide-white/10">
-        ${(allGrades || []).map((g: any) => `
-          <tr>
-            <td class="px-6 py-3 text-center"><div class="text-sm font-medium truncate">${String(g.assignmentTitle || '')}</div></td>
-            <td class="px-6 py-3 text-center"><div class="text-sm truncate">${String(g.courseTitle || '')}</div></td>
-            <td class="px-4 py-3 text-center"><span class="text-sm font-semibold">${String(g.score ?? '')}</span></td>
-            <td class="px-6 py-3 text-center"><div class="text-sm truncate">${String(g.teacherName || '')}</div></td>
-            <td class="px-6 py-3 text-center text-sm whitespace-nowrap">${String(formatDate(g.gradedAt) || '')}</td>
-            <td class="px-6 py-3 text-center">
-              <span class="text-xs px-2 py-1 rounded-full border border-white/20">${g.isPublished ? String(t('teacher.studentDetail.table.published')) : String(t('teacher.studentDetail.table.unpublished'))}</span>
-            </td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
-  `
-  return wrap
-}
-
-async function renderElementToCanvas(el: HTMLElement, opts?: { sanitizeThemeColors?: boolean }) {
+async function renderElementToCanvas(el: HTMLElement) {
   await ensureReportExportLibs()
-  const sanitizeThemeColors = opts?.sanitizeThemeColors !== false
   return await (html2canvasLoader as Html2CanvasFn)(el, {
     scale: 2,
     backgroundColor: '#ffffff',
@@ -672,62 +631,6 @@ async function renderElementToCanvas(el: HTMLElement, opts?: { sanitizeThemeColo
     scrollY: 0,
     windowWidth: el.scrollWidth || el.clientWidth,
     windowHeight: el.scrollHeight || el.clientHeight,
-    // 兼容：仅在“截取页面真实 DOM（带主题 CSS）”时才需要强行净化颜色函数
-    onclone: sanitizeThemeColors
-      ? (doc: Document) => {
-          try {
-            // 清理克隆 DOM 中可能包含 oklab/oklch/color-mix 的 inline style（html2canvas 不支持）
-            try {
-              const styled = doc.querySelectorAll('[style]')
-              styled.forEach((el) => {
-                const s = String((el as HTMLElement).getAttribute('style') || '')
-                if (/oklab|oklch|color-mix/i.test(s)) {
-                  ;(el as HTMLElement).removeAttribute('style')
-                }
-              })
-            } catch {}
-
-            // 覆盖主题色变量（项目里大量使用 oklch/oklab 定义变量，html2canvas 不支持）
-            try {
-              const root = doc.documentElement as any
-              const applyVars = (el: any) => {
-                if (!el || !el.style) return
-                el.style.setProperty('color-scheme', 'light')
-                el.style.setProperty('--color-base-100', '#ffffff')
-                el.style.setProperty('--color-base-content', '#111827')
-                el.style.setProperty('--color-primary', '#6366f1')
-                el.style.setProperty('--color-primary-content', '#111827')
-                el.style.setProperty('--color-secondary', '#a78bfa')
-                el.style.setProperty('--color-secondary-content', '#111827')
-                el.style.setProperty('--color-accent', '#22d3ee')
-                el.style.setProperty('--color-accent-content', '#111827')
-                el.style.setProperty('--color-neutral', '#e5e7eb')
-                el.style.setProperty('--color-neutral-content', '#111827')
-                el.style.setProperty('--color-info', '#0ea5e9')
-                el.style.setProperty('--color-info-content', '#0b1220')
-                el.style.setProperty('--color-success', '#10b981')
-                el.style.setProperty('--color-success-content', '#052e2b')
-                el.style.setProperty('--color-warning', '#f59e0b')
-                el.style.setProperty('--color-warning-content', '#1f1605')
-                el.style.setProperty('--color-error', '#ef4444')
-                el.style.setProperty('--color-error-content', '#1f0b0b')
-              }
-              applyVars(root)
-              applyVars(doc.body as any)
-            } catch {}
-
-            const style = doc.createElement('style')
-            style.setAttribute('data-export-style', 'true')
-            // 注意：这里不要再做“全黑白覆盖”，否则导出会变成黑白报告
-            style.textContent = `
-              :root, body { background: #ffffff !important; color: #111827 !important; }
-              canvas { display: none !important; }
-              * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-            `
-            doc.head.appendChild(style)
-          } catch {}
-        }
-      : undefined,
     // 避免把玻璃背景 canvas / 图表 canvas 捕获进来
     ignoreElements: (node: any) => {
       try {
@@ -750,13 +653,13 @@ function addCanvasToPdfSliced(pdf: any, canvas: HTMLCanvasElement, opts: { margi
   const imgH = (canvas.height * innerW) / canvas.width
 
   let heightLeft = imgH
-  pdf.addImage(imgData, 'PNG', margin, margin, innerW, imgH)
+  pdf.addImage(imgData, 'PNG', margin, margin, innerW, imgH, undefined, 'FAST')
   heightLeft -= innerH
 
   while (heightLeft > 0) {
     pdf.addPage()
     const position = margin - (imgH - heightLeft)
-    pdf.addImage(imgData, 'PNG', margin, position, innerW, imgH)
+    pdf.addImage(imgData, 'PNG', margin, position, innerW, imgH, undefined, 'FAST')
     heightLeft -= innerH
   }
   const usedOnLastPage = Math.min(innerH, heightLeft + innerH)
@@ -923,21 +826,34 @@ function renderGradesSectionsHtml(allGrades: any[]) {
   return chunks.join('\n')
 }
 
+// 切换后即使回到相同的筛选条件，也不能让先前点击触发下载。
+let reportVersion = 0
+watch([resolvedStudentId, selectedCourseId, courseContextId, behaviorRange, isAdminView], () => {
+  reportVersion++
+  exportingReport.value = false
+}, { flush: 'sync' })
+
 async function exportReportPdf() {
   if (exportingReport.value) return
   const sid = studentId.value || resolvedStudentId.value
   if (!sid) return
 
+  const courseId = selectedCourseId.value || undefined
+  const version = ++reportVersion
+  const isCurrent = () => detailViewActive && version === reportVersion
+  let iframe: HTMLIFrameElement | undefined
   exportingReport.value = true
   try {
     await ensureReportExportLibs()
-    const courseId = selectedCourseId.value || undefined
+    if (!isCurrent()) return
     // 拉取全部成绩（不受分页影响）
     const allResp: any = await gradeApi.getGradesByStudent(String(sid), { page: 1, size: 10000, courseId })
+    if (!isCurrent()) return
+    const reportStudentName = displayStudentName.value
     const allGrades: any[] = (allResp as any)?.items || (allResp as any)?.content || []
 
     // 用 iframe 构造“纯白、无主题CSS”的导出 DOM，彻底避开 oklab/oklch/color-mix
-    const iframe = document.createElement('iframe')
+    iframe = document.createElement('iframe')
     iframe.style.position = 'fixed'
     iframe.style.left = '-100000px'
     iframe.style.top = '0'
@@ -1018,7 +934,7 @@ async function exportReportPdf() {
         </head>
         <body>
           <div class="header export-section" id="export-header">
-            <h1>${escapeHtml(safeFilename(displayStudentName.value || `Student ${sid}`))} · ${escapeHtml(t('teacher.studentDetail.actions.exportReport') as any || '导出报告')}</h1>
+            <h1>${escapeHtml(safeFilename(reportStudentName || `Student ${sid}`))} · ${escapeHtml(t('teacher.studentDetail.actions.exportReport') as any || '导出报告')}</h1>
             <div class="meta">${escapeHtml(new Date().toLocaleString())}${courseId ? ` · courseId: ${escapeHtml(courseId)}` : ''}</div>
           </div>
           <div class="divider" style="height: 10px;"></div>
@@ -1046,7 +962,8 @@ async function exportReportPdf() {
     doc.close()
 
     const JsPdf = jsPdfCtor as JsPdfCtor
-    const pdf = new JsPdf({ unit: 'pt', format: 'a4' })
+    // PNG 保留原始像素；addImage 显式使用 FAST，避免 jsPDF 默认的 SLOW 压缩。
+    const pdf = new JsPdf({ unit: 'pt', format: 'a4', compress: true })
     // 自动“排版到同页”：尽量把多个 section 放到一页里，减少大片空白；
     // 如果某个 section 太高，再单独切页渲染（仍保持不截断）。
     const margin = 18
@@ -1060,7 +977,8 @@ async function exportReportPdf() {
     const sections = Array.from(doc.querySelectorAll('.export-section')) as HTMLElement[]
     for (let i = 0; i < sections.length; i++) {
       const el = sections[i]
-      const canvas = await renderElementToCanvas(el, { sanitizeThemeColors: false })
+      const canvas = await renderElementToCanvas(el)
+      if (!isCurrent()) return
       const imgH = (canvas.height * innerW) / canvas.width
 
       // 超过一页：单独切片
@@ -1081,17 +999,16 @@ async function exportReportPdf() {
       }
 
       const imgData = canvas.toDataURL('image/png')
-      pdf.addImage(imgData, 'PNG', margin, cursorY, innerW, imgH)
+      pdf.addImage(imgData, 'PNG', margin, cursorY, innerW, imgH, undefined, 'FAST')
       cursorY += imgH + gap
     }
 
-    const name = safeFilename(displayStudentName.value || `student_${sid}`)
-    pdf.save(`${name}_report.pdf`)
-    try { document.body.removeChild(iframe) } catch {}
+    pdf.save(`${safeFilename(reportStudentName || `student_${sid}`)}_report.pdf`)
   } catch (e: any) {
-    uiStore.showNotification({ type: 'error', title: (t('shared.common.tip') as any) || '提示', message: e?.message || '导出失败' })
+    if (isCurrent()) uiStore.showNotification({ type: 'error', title: (t('shared.common.tip') as any) || '提示', message: e?.message || '导出失败' })
   } finally {
-    exportingReport.value = false
+    iframe?.remove()
+    if (isCurrent()) exportingReport.value = false
   }
 }
 
@@ -1133,8 +1050,7 @@ function formatDateTime(input: any): string {
     const mm = pad2(date.getMinutes())
     return `${m}月${d}日 ${hh}:${mm}`
   }
-  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
-  return new Intl.DateTimeFormat('en-US', opts).format(date).replace(',', '')
+  return formatEnglishBehaviorDate(date, 'minute')
 }
 
 function formatPercent(v: any): string {
@@ -1147,27 +1063,37 @@ function formatPercent(v: any): string {
   return String(Math.round(num * 10) / 10)
 }
 
+function normalizeAdminRecentEvents(rows: any[]) {
+  return rows.map((it: any) => ({
+    eventType: String(it?.eventType || ''),
+    title: String(it?.title || ''),
+    courseId: it?.courseId != null ? Number(it.courseId) : undefined,
+    courseTitle: String(it?.courseTitle || ''),
+    occurredAt: it?.occurredAt || ''
+  }))
+    .sort((a: any, b: any) => (new Date(b.occurredAt).getTime() || 0) - (new Date(a.occurredAt).getTime() || 0))
+    .slice(0, 8)
+}
+
+let activityReadVersion = 0
 async function fetchActivity() {
-  if (!studentId.value) return
+  const version = ++activityReadVersion
+  const sid = studentId.value
+  const courseId = courseContextId.value
+  const admin = isAdminView.value
+  if (!sid || !detailViewActive) return
+  const isCurrent = () => detailViewActive && version === activityReadVersion &&
+    sid === studentId.value && courseId === courseContextId.value && admin === isAdminView.value
   try {
-    if (isAdminView.value) {
-      const courseId = courseContextId.value ? String(courseContextId.value) : undefined
-      const detail: any = await adminApi.getStudentDetail(String(studentId.value), {
+    if (admin) {
+      const detail: any = await adminApi.getStudentDetail(sid, {
         courseId,
         eventLimit: 8
       })
+      if (!isCurrent()) return
       const data: any = detail?.data?.data ?? detail?.data ?? detail
       const rows = Array.isArray(data?.recentEvents) ? data.recentEvents : []
-      recentEvents.value = rows
-        .map((it: any) => ({
-          eventType: String(it?.eventType || ''),
-          title: String(it?.title || ''),
-          courseId: it?.courseId != null ? Number(it.courseId) : undefined,
-          courseTitle: String(it?.courseTitle || ''),
-          occurredAt: it?.occurredAt || ''
-        }))
-        .sort((a: any, b: any) => (new Date(b.occurredAt).getTime() || 0) - (new Date(a.occurredAt).getTime() || 0))
-        .slice(0, 8)
+      recentEvents.value = normalizeAdminRecentEvents(rows)
       if (!recentEvents.value.length) {
         const fromGrades = (grades.value || [])
           .filter((g: any) => g?.gradedAt)
@@ -1184,14 +1110,15 @@ async function fetchActivity() {
       return
     }
 
-    const act = await teacherStudentApi.getStudentActivity(studentId.value, 7, 8)
+    const act = await teacherStudentApi.getStudentActivity(sid, 7, 8)
+    if (!isCurrent()) return
     recentLessons.value = (act as any)?.recentLessons || []
     recentEvents.value = (act as any)?.recentEvents || []
     if (!recentEvents.value?.length && recentLessons.value?.length) {
       recentEvents.value = recentLessons.value.map((r:any)=>({ eventType:'lesson', title:r.lessonTitle, courseId:r.courseId, courseTitle:r.courseTitle, occurredAt:r.studiedAt }))
     }
   } catch {
-    if (isAdminView.value) {
+    if (admin && isCurrent()) {
       const fromGrades = (grades.value || [])
         .filter((g: any) => g?.gradedAt)
         .map((g: any) => ({
@@ -1212,27 +1139,25 @@ function currentRadarCourseId() {
 }
 
 let radarReadVersion = 0
-async function fetchAbilityRadar(deferredFallback = false) {
+async function fetchAbilityRadar() {
   const version = ++radarReadVersion
   const sid = studentId.value
+  const admin = isAdminView.value
+  const courseId = currentRadarCourseId()
+  if (!sid || !courseId || !detailViewActive) return
   try {
-    // 优先按课程上下文拉取；管理员模式必须带 courseId，避免后端 500。
-    const courseId = currentRadarCourseId()
-    if (!studentId.value) return
     let resp: any = null
-    if (isAdminView.value) {
-      if (!courseId) return
+    if (admin) {
       // 与“数据分析”页保持一致：不强行限定日期窗口，避免把班级/学生四维数据过滤掉
       resp = await adminApi.getAbilityRadar({
-        studentId: String(studentId.value),
+        studentId: sid,
         courseId,
       } as any)
     } else {
-      if (!courseId) return
-      resp = await teacherApi.getAbilityRadar({ courseId, studentId: String(studentId.value) })
+      resp = await teacherApi.getAbilityRadar({ courseId, studentId: sid })
     }
-    if (deferredFallback && (!detailViewActive || version !== radarReadVersion ||
-        sid !== studentId.value || courseId !== currentRadarCourseId())) return
+    if (!detailViewActive || version !== radarReadVersion || sid !== studentId.value ||
+        admin !== isAdminView.value || courseId !== currentRadarCourseId()) return
     const data: any = (resp as any)?.data?.data ?? (resp as any)?.data ?? resp
     const dims: string[] = data.dimensions || []
     const nextIndicators = dims.map((name:string) => ({ name, max: 100 }))
@@ -1309,18 +1234,25 @@ function openRecentEventLink(link: any) {
 
 onMounted(async () => {
     const sid = studentId.value || resolvedStudentId.value
+    const mountedPath = route.path
+    // 切换学生时布局会重挂载；旧详情的异步结果不得继续触发补查或写入。查询参数变化不算离开。
+    const isCurrent = () => detailViewActive && route.path === mountedPath && resolvedStudentId.value === sid
     if (!sid) {
         initialDataReady.value = true
         return
     }
     if (sid) {
+        let initialAdminActivity: { courseId: string | undefined; version: number } | null = null
         try {
           let detailData: any = null
           if (isAdminView.value) {
+            const requestedCourse = courseContextId.value
+            const requestedActivityVersion = activityReadVersion
             const res: any = await adminApi.getStudentDetail(sid, {
-              courseId: courseContextId.value,
+              courseId: requestedCourse,
               eventLimit: 8
             })
+            if (!isCurrent()) return
             const data: any = (res as any)?.data?.data ?? (res as any)?.data ?? (res as any)
             detailData = data
             const student = data?.student || {}
@@ -1345,25 +1277,28 @@ onMounted(async () => {
               }
             }
             const events = Array.isArray(data?.recentEvents) ? data.recentEvents : []
-            recentEvents.value = events.map((it: any) => ({
-              eventType: String(it?.eventType || ''),
-              title: String(it?.title || ''),
-              courseId: it?.courseId != null ? Number(it.courseId) : undefined,
-              courseTitle: String(it?.courseTitle || ''),
-              occurredAt: it?.occurredAt || ''
-            }))
+            // 仅在相同课程范围及同一次读取内复用非空、合法的聚合结果。
+            // 切换课程、空响应或失败仍走独立活动读取及原成绩回退。
+            if (events.length && events.every((it: any) => it && typeof it === 'object' &&
+              typeof it.eventType === 'string' && typeof it.occurredAt === 'string')) {
+              initialAdminActivity = { courseId: requestedCourse, version: requestedActivityVersion }
+            }
+            if (requestedActivityVersion === activityReadVersion && requestedCourse === courseContextId.value) {
+              recentEvents.value = normalizeAdminRecentEvents(events)
+            }
           } else {
             const res = await teacherStudentApi.getStudentProfile(sid)
+            if (!isCurrent()) return
             const data: any = (res as any)?.data?.data ?? (res as any)?.data ?? (res as any)
             profile.value = {
               ...data,
               mbti: data?.mbti || data?.MBTI || data?.profile?.mbti || data?.profile?.MBTI || ''
             }
-            try { (window as any).__studentDetailProfile = { source: 'teacherStudentApi', raw: res, data: profile.value } } catch {}
           }
           if (!profile.value.mbti) {
             try {
               const ures: any = await userApi.getProfileById(String(sid))
+              if (!isCurrent()) return
               const udata: any = (ures?.data?.data) ?? (ures?.data) ?? ures
               if (udata) {
                 const resolvedMbti = udata?.mbti || udata?.MBTI || udata?.profile?.mbti || udata?.profile?.MBTI || ''
@@ -1382,6 +1317,7 @@ onMounted(async () => {
               }
             } catch {}
           }
+          if (!isCurrent()) return
           const resolvedName = pickStudentDisplayName(
             profile.value,
             detailData?.student,
@@ -1389,29 +1325,35 @@ onMounted(async () => {
           )
           if (resolvedName) studentName.value = resolvedName
         } catch {}
+        if (!isCurrent()) return
         // 并行拉取，减少首帧阻塞；失败不阻断其他任务
         // 无课程参数的教师详情需要课程列表的首项来确定雷达范围。其他读取保持并行。
         const radarNeedsCourseList = !isAdminView.value && !courseContextId.value
+        const reuseAdminActivity = isAdminView.value && initialAdminActivity !== null &&
+          initialAdminActivity.courseId === courseContextId.value &&
+          initialAdminActivity.version === activityReadVersion
         const tasks: Array<Promise<any>> = [
           (async () => {
             try {
               if (isAdminView.value) {
                 // 管理员课程列表已由 admin student detail 聚合接口返回，这里不再做前端拼接查询。
               } else {
-                studentCourses.value = await teacherStudentApi.getStudentCourses(sid)
+                const courses = await teacherStudentApi.getStudentCourses(sid)
+                if (!isCurrent()) return
+                studentCourses.value = courses
                 // 已在下拉框选课时，onCourseChange 已发起该课程的读取。
-                if (radarNeedsCourseList && detailViewActive && studentId.value === sid && !selectedCourseId.value) {
-                  void fetchAbilityRadar(true)
+                if (radarNeedsCourseList && !selectedCourseId.value) {
+                  void fetchAbilityRadar()
                 }
               }
             } catch {}
           })(),
-          (async () => { try { await fetchActivity() } catch {} })(),
+          ...(reuseAdminActivity ? [] : [(async () => { try { await fetchActivity() } catch {} })()]),
           ...(radarNeedsCourseList ? [] : [fetchAbilityRadar()]),
           (async () => { try { await fetchPage(1) } catch {} })()
         ]
         await Promise.allSettled(tasks)
-        initialDataReady.value = true
+        if (isCurrent()) initialDataReady.value = true
     }
 });
 </script>

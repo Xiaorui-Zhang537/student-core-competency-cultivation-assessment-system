@@ -316,6 +316,20 @@ onMounted(() => {
     window.removeEventListener('touchstart', updateMouse)
     window.removeEventListener('touchmove', updateMouse)
     cancelAnimationFrame(frameId)
+
+    // OGL Program.remove() only deletes the program, not its shaders.
+    gl.useProgram(null)
+    lines.forEach(({ polyline }) => {
+      scene.removeChild(polyline.mesh)
+      polyline.geometry.remove()
+      polyline.program.remove()
+      gl.deleteShader(polyline.program.vertexShader)
+      gl.deleteShader(polyline.program.fragmentShader)
+    })
+    lines.length = 0
+
+    // This renderer owns a dedicated canvas/context. Explicit loss is optional.
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
     if (gl.canvas && container && gl.canvas.parentNode === container) {
       container.removeChild(gl.canvas)
     }

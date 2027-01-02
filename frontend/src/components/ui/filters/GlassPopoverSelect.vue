@@ -69,7 +69,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch, CSSProperties, nextTick } from 'vue'
+import { ref, computed, watch, CSSProperties, nextTick } from 'vue'
 import Button from '@/components/ui/Button.vue'
 
 interface Option { label: string; value: string | number | boolean; disabled?: boolean }
@@ -180,21 +180,16 @@ function computePos() {
 }
 
 function openMenu() {
-  computePos()
   open.value = true
   emit('open')
   // set active index to current selected
   const i = props.options.findIndex(o => isSelected(o.value))
   activeIndex.value = i >= 0 ? i : 0
-  // attach scroll listeners to scrollable ancestors so popover follows within scrollable containers
-  attachScrollParents()
-  nextTick(() => computePos())
 }
 
 function closeMenu() {
   open.value = false
   emit('close')
-  detachScrollParents()
 }
 
 function toggle() {
@@ -233,21 +228,37 @@ function onDocClick(e: MouseEvent) {
   if (root && !root.contains(t)) closeMenu()
 }
 
-onMounted(() => {
+function onDocumentKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeMenu()
+}
+
+// Both local and teleported menus need dismissal while open.
+watch(open, (isOpen, _, onCleanup) => {
+  if (!isOpen) return
+  document.addEventListener('click', onDocClick)
+  document.addEventListener('keydown', onDocumentKeydown)
+  onCleanup(() => {
+    document.removeEventListener('click', onDocClick)
+    document.removeEventListener('keydown', onDocumentKeydown)
+  })
+}, { flush: 'sync' })
+
+// A local menu follows its anchor in CSS; only portal coordinates depend on layout.
+watch(() => open.value && props.teleport, (positioned, _, onCleanup) => {
+  if (!positioned) return
+  computePos()
+  let active = true
+  nextTick(() => { if (active) computePos() })
   window.addEventListener('resize', onWindow, { passive: true })
   window.addEventListener('scroll', onWindow, { passive: true })
-  document.addEventListener('click', onDocClick)
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu() })
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', onWindow)
-  window.removeEventListener('scroll', onWindow)
-  document.removeEventListener('click', onDocClick)
-  detachScrollParents()
-})
-
-watch(() => props.modelValue, () => { /* keep */ })
+  attachScrollParents()
+  onCleanup(() => {
+    active = false
+    window.removeEventListener('resize', onWindow)
+    window.removeEventListener('scroll', onWindow)
+    detachScrollParents()
+  })
+}, { flush: 'sync' })
 
 function attachScrollParents() {
   detachScrollParents()

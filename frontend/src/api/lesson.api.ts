@@ -1,9 +1,14 @@
+import type { PaginatedResponse } from '@/types/api';
 import type { Lesson } from '@/types/lesson';
 import { api } from './config';
 
 export const lessonApi = {
   getLessonsByCourse(courseId: string): Promise<Lesson[]> {
     return api.get(`/lessons/course/${courseId}`);
+  },
+
+  getLessonsByCoursePage(courseId: string, page: number, size: number): Promise<PaginatedResponse<Lesson>> {
+    return api.get(`/lessons/course/${courseId}/page`, { params: { page, size } });
   },
 
   // 课程整体进度（百分比，后端 BigDecimal 0-100）
@@ -22,6 +27,11 @@ export const lessonApi = {
     const params: any = {}
     if (studentId) params.studentId = studentId
     return api.get(`/lessons/course/${courseId}/student-progress`, { params })
+  },
+
+  // 课程总览仅需要登录学生的课节ID和进度；完整接口保持不变。
+  getMyCourseProgressSummary(courseId: string): Promise<Array<{ lessonId: string | number; progress: number }>> {
+    return api.get(`/lessons/course/${courseId}/student-progress`, { params: { view: 'map' } })
   },
 
   // New: get lesson materials via association table (方案A)

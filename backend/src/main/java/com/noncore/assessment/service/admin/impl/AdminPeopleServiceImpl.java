@@ -35,11 +35,7 @@ public class AdminPeopleServiceImpl implements AdminPeopleService {
         if (u == null || u.isDeleted()) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         if (!"student".equalsIgnoreCase(u.getRole())) throw new BusinessException(ErrorCode.INVALID_PARAMETER, "该用户不是学生");
 
-        Long enrolled = adminPeopleMapper.countEnrolledCourses(studentId);
-        Double completionRate = adminPeopleMapper.avgEnrollmentProgress(studentId);
-        Double avg = adminPeopleMapper.avgGradePercentage(studentId);
-        String lastActiveAt = adminPeopleMapper.lastActiveAt(studentId);
-        Long reports = adminPeopleMapper.countAbilityReports(studentId);
+        var metrics = adminPeopleMapper.getStudentMetrics(studentId);
         int safeLimit = (eventLimit == null || eventLimit < 1) ? 8 : Math.min(eventLimit, 30);
         java.util.List<com.noncore.assessment.dto.response.admin.AdminStudentCourseItemResponse> courses =
                 adminPeopleMapper.listStudentCourses(studentId);
@@ -49,11 +45,11 @@ public class AdminPeopleServiceImpl implements AdminPeopleService {
         u.setPassword(null);
         return AdminStudentDetailResponse.builder()
                 .student(u)
-                .enrolledCourses(enrolled == null ? 0L : enrolled)
-                .completionRate(completionRate)
-                .avgGradePercentage(avg)
-                .lastActiveAt(lastActiveAt)
-                .abilityReports(reports == null ? 0L : reports)
+                .enrolledCourses(metrics.enrolledCourses())
+                .completionRate(metrics.completionRate())
+                .avgGradePercentage(metrics.avgGradePercentage())
+                .lastActiveAt(metrics.lastActiveAt())
+                .abilityReports(metrics.abilityReports())
                 .courses(courses == null ? java.util.List.of() : courses)
                 .recentEvents(recentEvents == null ? java.util.List.of() : recentEvents)
                 .build();
@@ -65,16 +61,14 @@ public class AdminPeopleServiceImpl implements AdminPeopleService {
         if (u == null || u.isDeleted()) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         if (!"teacher".equalsIgnoreCase(u.getRole())) throw new BusinessException(ErrorCode.INVALID_PARAMETER, "该用户不是教师");
 
-        Long courses = adminPeopleMapper.countCoursesByTeacher(teacherId);
-        Long assignments = adminPeopleMapper.countAssignmentsByTeacher(teacherId);
-        Long activeEnrollments = adminPeopleMapper.countActiveEnrollmentsForTeacher(teacherId);
+        var counts = adminPeopleMapper.getTeacherCounts(teacherId);
 
         u.setPassword(null);
         return AdminTeacherDetailResponse.builder()
                 .teacher(u)
-                .courses(courses == null ? 0L : courses)
-                .assignments(assignments == null ? 0L : assignments)
-                .activeEnrollments(activeEnrollments == null ? 0L : activeEnrollments)
+                .courses(counts.courses())
+                .assignments(counts.assignments())
+                .activeEnrollments(counts.activeEnrollments())
                 .build();
     }
 }

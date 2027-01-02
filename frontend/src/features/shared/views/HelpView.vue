@@ -289,6 +289,9 @@
                 </Button>
               </div>
 
+              <p v-if="articleOpenFailed" role="alert" class="mb-4 text-sm text-error">
+                {{ isZh ? '这篇文章暂时打不开，请点击文章重试。' : 'Could not open this article. Select it again to retry.' }}
+              </p>
               <!-- 文章卡片列表 -->
               <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <card
@@ -315,7 +318,17 @@
               </div>
 
               <div
-                v-if="!helpStore.loading && helpStore.articles.length===0"
+                v-if="helpStore.failedArticleSearch"
+                class="rounded-3xl glass-ultraThin glass-tint-warning px-6 py-8 text-center"
+                role="alert"
+              >
+                <p>{{ isZh ? '帮助文章暂时无法加载。' : 'Could not load help articles.' }}</p>
+                <Button class="mt-4" size="sm" variant="outline" @click="helpStore.retryArticleSearch()">
+                  {{ t('common.retry') }}
+                </Button>
+              </div>
+              <div
+                v-else-if="!helpStore.loading && helpStore.articles.length===0"
                 class="rounded-3xl glass-ultraThin glass-tint-primary border border-dashed border-white/20 dark:border-white/10 px-6 py-8 text-center shadow-sm"
               >
                 <div class="text-sm font-medium text-base-content">
@@ -667,12 +680,15 @@
                       </div>
                       <Button size="sm" variant="outline" @click="helpStore.fetchMyTickets()">
                         <ArrowPathIcon class="w-4 h-4 mr-2" />
-                        {{ t('shared.common.latest') || '最新' }}
+                        {{ helpStore.ticketListFailed ? t('common.retry') : (t('shared.common.latest') || '最新') }}
                       </Button>
                     </div>
                   </template>
 
-                  <div v-if="helpStore.tickets.length === 0" class="text-sm text-subtle">
+                  <p v-if="helpStore.ticketListFailed" role="alert" class="mb-3 text-sm text-error">
+                    {{ isZh ? '工单列表未能刷新，点「重试」可重新加载。' : 'Could not refresh your tickets. Select Retry to reload the list.' }}
+                  </p>
+                  <div v-if="!helpStore.ticketListFailed && helpStore.tickets.length === 0" class="text-sm text-subtle">
                     {{ t('shared.common.empty') || '暂无内容' }}
                   </div>
 
@@ -877,7 +893,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted, computed, watch, nextTick } from 'vue'
+import { ref, reactive, onBeforeUnmount, onMounted, computed, watch, nextTick } from 'vue'
 import { useUIStore } from '@/stores/ui'
 import Card from '@/components/ui/Card.vue'
 import Badge from '@/components/ui/Badge.vue'
@@ -892,6 +908,7 @@ import GlassTextarea from '@/components/ui/inputs/GlassTextarea.vue'
 import { useI18n } from 'vue-i18n'
 const { t, locale } = useI18n()
 import { useHelpStore } from '@/stores/help'
+import { helpApi } from '@/api/help.api'
 import { useAuthStore } from '@/stores/auth'
 import type { HelpArticle } from '@/types/help'
 import { installCodeCopyHandler, renderMarkdown } from '@/shared/utils/markdownRenderer'
@@ -927,12 +944,14 @@ const isZh = computed(() => String(locale.value || '').toLowerCase().startsWith(
 
 // 状态
 const activeSection = ref('articles')
+let articleOpenVersion = 0
+const articleOpenFailed = ref(false)
 const searchQuery = ref('')
 const isSubmittingTicket = ref(false)
 const isReplyingTicket = ref(false)
 const selectedCategoryId = ref<number | null>(null)
 const sortMode = ref<'latest' | 'hot'>('hot')
-const isVoting = ref(false)
+const isVoting = computed(() => !!helpStore.article && helpStore.pendingVotes.has(helpStore.article.id))
 const ticketReply = ref('')
 const myTicketsPanelRef = ref<HTMLElement | null>(null)
 const lastHandledRouteTicketId = ref<number | null>(null)
@@ -950,9 +969,11 @@ const ticketForm = reactive({
 
 // 顶部 StartCard 统计
 const categoriesCount = computed(() => (helpStore.categories?.length || 0))
-const hotArticlesCount = computed(() => (helpStore.articles?.length || 0))
+const articleCountsUnavailable = computed(() => helpStore.loading || !!helpStore.failedArticleSearch)
+const hotArticlesCount = computed(() => articleCountsUnavailable.value ? '—' : helpStore.articles.length)
 const myTicketsCount = computed(() => (authStore.isAuthenticated ? (helpStore.tickets?.length || 0) : 0))
 const newArticles7dCount = computed(() => {
+  if (articleCountsUnavailable.value) return '—'
   const list = helpStore.articles || []
   const now = Date.now()
   const sevenDays = 7 * 24 * 60 * 60 * 1000
@@ -1128,6 +1149,8 @@ const servicePromises = computed(() => ([
 ]))
 
 const searchResultSummary = computed(() => {
+  if (helpStore.loading) return isZh.value ? '正在搜索帮助文章…' : 'Searching help articles…'
+  if (helpStore.failedArticleSearch) return isZh.value ? '搜索未完成。' : 'Search did not complete.'
   if (!hasSearchQuery.value) {
     return isZh.value
       ? `当前展示 ${helpStore.articles.length} 篇帮助内容，可直接按关键词或分类缩小范围。`
@@ -1455,14 +1478,16 @@ const escapeHtml = (value: string) => value
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+const highlightPatterns = computed(() =>
+  searchTerms.value.map(term => new RegExp(`(${escapeRegExp(escapeHtml(term))})`, 'ig'))
+)
+
 const highlightText = (value?: string | null) => {
   let output = escapeHtml(String(value || ''))
-  if (!searchTerms.value.length) return output
 
-  for (const term of searchTerms.value) {
-    const escapedTerm = escapeRegExp(escapeHtml(term))
+  for (const pattern of highlightPatterns.value) {
     output = output.replace(
-      new RegExp(`(${escapedTerm})`, 'ig'),
+      pattern,
       '<mark class="rounded-md px-1 py-0.5 bg-white/80 text-slate-800 ring-1 ring-white/45">$1</mark>'
     )
   }
@@ -1539,29 +1564,46 @@ const applySearchSuggestion = (keyword: string) => {
 
 function pickCategory(id: number | null) {
   selectedCategoryId.value = id
-  activeSection.value = 'articles'
-  helpStore.searchArticles(searchQuery.value || undefined, id === null ? undefined : id, undefined, sortMode.value)
+  searchHelp()
 }
 
 function changeSort(s: 'latest' | 'hot') {
   sortMode.value = s
-  activeSection.value = 'articles'
-  helpStore.searchArticles(searchQuery.value || undefined, selectedCategoryId.value === null ? undefined : selectedCategoryId.value, undefined, sortMode.value)
+  searchHelp()
 }
 
 async function openArticle(slug: string) {
-  await helpStore.fetchArticle(slug, true)
-  activeSection.value = 'articleDetail'
+  const version = ++articleOpenVersion
+  articleOpenFailed.value = false
+  try {
+    const article = await helpApi.getArticle(slug, true)
+    if (version !== articleOpenVersion || activeSection.value !== 'articles') return
+    // An article removed since the list loaded can have a successful but empty response.
+    if (!article?.id || !article.slug) {
+      articleOpenFailed.value = true
+      return
+    }
+    helpStore.article = article
+    activeSection.value = 'articleDetail'
+  } catch {
+    if (version === articleOpenVersion && activeSection.value === 'articles') {
+      articleOpenFailed.value = true
+    }
+  }
 }
 
 async function voteArticle(helpful: boolean) {
-  if (!helpStore.article) return
-  isVoting.value = true
+  const article = helpStore.article
+  if (!article || isVoting.value) return
+  const version = articleOpenVersion
+  const stillOpen = () => version === articleOpenVersion && activeSection.value === 'articleDetail'
   try {
-    await helpStore.voteOrFeedback(helpStore.article.id, { helpful })
+    const updated = await helpStore.voteOrFeedback(article.id, { helpful })
+    if (!stillOpen()) return
+    helpStore.article = updated
     uiStore.showNotification({ type: 'success', title: t('shared.help.feedback.thanks') || '感谢反馈', message: '' })
-  } finally {
-    isVoting.value = false
+  } catch (error) {
+    if (stillOpen()) throw error
   }
 }
 
@@ -1574,7 +1616,7 @@ async function deleteTicket(id: number) {
 async function openTicketDetail(id: number) {
   try {
     ticketReply.value = ''
-    await helpStore.fetchTicketDetail(id)
+    return await helpStore.fetchTicketDetail(id)
   } catch (error) {
     uiStore.showNotification({
       type: 'error',
@@ -1588,6 +1630,7 @@ async function focusTicketFromRoute() {
   const rawTicketId = Number((route.query as any)?.ticketId || 0)
   if (!rawTicketId || !authStore.isAuthenticated) {
     lastHandledRouteTicketId.value = null
+    helpStore.invalidateTicketDetail()
     return
   }
 
@@ -1600,14 +1643,22 @@ async function focusTicketFromRoute() {
   activeSection.value = 'support'
 
   try {
-    await helpStore.fetchMyTickets()
-    await openTicketDetail(rawTicketId)
+    // The ticket list and the requested discussion are independent reads.
+    helpStore.fetchMyTickets()
+    if (!(await openTicketDetail(rawTicketId))) return
     await nextTick()
+    if (activeSection.value !== 'support' || !isCurrentTicket(rawTicketId)) return
     myTicketsPanelRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   } catch {}
 }
 
+const clearSearchTimer = () => {
+  if (searchDebounceTimer !== null) clearTimeout(searchDebounceTimer)
+  searchDebounceTimer = null
+}
+
 const searchHelp = () => {
+  clearSearchTimer()
   activeSection.value = 'articles'
   helpStore.searchArticles(
     searchQuery.value || undefined,
@@ -1658,18 +1709,20 @@ const ticketTypeText = (type?: string) => {
   }
 }
 
+const ticketTimeFormatter = computed(() => new Intl.DateTimeFormat(locale.value || (isZh.value ? 'zh-CN' : 'en-US'), {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: !isZh.value
+}))
+
 const formatTicketTime = (value?: string) => {
   if (!value) return isZh.value ? '暂无' : 'N/A'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat(locale.value || (isZh.value ? 'zh-CN' : 'en-US'), {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: !isZh.value
-  }).format(date)
+  return ticketTimeFormatter.value.format(date)
 }
 
 const isCurrentTicket = (id?: number) => Number(helpStore.ticketDetail?.ticket?.id || 0) === Number(id || 0)
@@ -1748,14 +1801,17 @@ const replyToCurrentTicket = async () => {
   const currentId = helpStore.ticketDetail?.ticket?.id
   if (!currentId || !ticketReply.value.trim()) return
   isReplyingTicket.value = true
+  const version = helpStore.ticketDetailVersion
   try {
     await helpStore.replyTicket(currentId, ticketReply.value.trim())
-    ticketReply.value = ''
-    uiStore.showNotification({
-      type: 'success',
-      title: isZh.value ? '已发送' : 'Sent',
-      message: isZh.value ? '已追加到当前支持单' : 'Your reply has been added to this ticket'
-    })
+    if (version === helpStore.ticketDetailVersion) {
+      ticketReply.value = ''
+      uiStore.showNotification({
+        type: 'success',
+        title: isZh.value ? '已发送' : 'Sent',
+        message: isZh.value ? '已追加到当前支持单' : 'Your reply has been added to this ticket'
+      })
+    }
     await helpStore.fetchMyTickets()
   } catch (error) {
     uiStore.showNotification({
@@ -1774,8 +1830,8 @@ onMounted(() => {
   helpStore.fetchCategories().catch(() => {})
   // 初始加载热门文章
   helpStore.searchArticles(undefined, undefined, undefined, 'hot').catch(() => {})
-  if (authStore.isAuthenticated) {
-    helpStore.fetchMyTickets().catch(() => {})
+  if (authStore.isAuthenticated && !Number(route.query.ticketId)) {
+    helpStore.fetchMyTickets()
   }
   // 恢复分区：优先 query.section，其次 hash
   try {
@@ -1784,14 +1840,24 @@ onMounted(() => {
     const candidate = sectionFromQuery || sectionFromHash
     const allowed = new Set(['faq','articles','guide','support','feedback','articleDetail'])
     if (candidate && allowed.has(candidate)) {
-      activeSection.value = candidate
+      // The section URL has no article slug; a reload starts with an empty detail store.
+      activeSection.value = candidate === 'articleDetail' && !helpStore.article ? 'articles' : candidate
     }
   } catch {}
   focusTicketFromRoute().catch(() => {})
 })
 
+onBeforeUnmount(() => {
+  helpStore.invalidateTicketDetail()
+  ++articleOpenVersion
+  clearSearchTimer()
+  helpStore.invalidateArticleSearch()
+})
+
 // 分区变化时写回到 URL，避免主题/语言切换导致重置
 watch(activeSection, (s) => {
+  ++articleOpenVersion
+  articleOpenFailed.value = false
   try {
     const q = { ...(route.query as any), section: s }
     router.replace({ query: q })
@@ -1800,14 +1866,13 @@ watch(activeSection, (s) => {
 
 watch(searchQuery, (value, oldValue) => {
   if (value === oldValue) return
-  if (searchDebounceTimer) clearTimeout(searchDebounceTimer)
-  searchDebounceTimer = setTimeout(() => {
-    searchHelp()
-  }, 220)
+  clearSearchTimer()
+  helpStore.invalidateArticleSearch(true)
+  searchDebounceTimer = setTimeout(searchHelp, 220)
 })
 
 watch(
-  () => [route.query.ticketId, authStore.isAuthenticated],
+  [() => route.query.ticketId, () => authStore.isAuthenticated],
   () => {
     focusTicketFromRoute().catch(() => {})
   }

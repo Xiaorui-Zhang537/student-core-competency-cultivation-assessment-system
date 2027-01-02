@@ -44,7 +44,7 @@
       <card :hoverable="true" :hoverScale="false" padding="md" class="relative overflow-hidden rounded-2xl" tint="secondary">
         <div class="flex items-center justify-between mb-4">
           <h2 class="text-xl font-semibold">{{ t('teacher.courseDetail.sections.lessons') || '课程节次' }}</h2>
-          <Button size="sm" variant="outline" @click="reloadLessons">
+          <Button size="sm" variant="outline" @click="loadLessonList">
             <arrow-path-icon class="w-4 h-4 mr-1" />
             {{ t('teacher.courseDetail.actions.reloadLessons') || '刷新' }}
           </Button>
@@ -72,6 +72,8 @@
           </div>
           <div class="mt-4">
             <div class="text-sm mb-2">{{ t('teacher.courseDetail.sections.chapterList') }}</div>
+            <ErrorState v-if="chapterState === 'error'" :title="chapterUnavailable" :retry-label="t('common.retry')" @retry="retryChapters" />
+            <p v-else-if="chapterState === 'loading'" role="status" class="text-sm text-gray-500">{{ t('common.loading') }}</p>
             <!-- 外层容器圆角更大；内层章节项圆角略小，避免“内层像药丸、外层像矩形”的不协调 -->
             <ul
               class="rounded-2xl border p-2 space-y-2"
@@ -80,19 +82,19 @@
               <li v-for="c in chapters" :key="c.id"
                   class="p-3 flex items-center justify-between cursor-move relative rounded-xl"
                   v-glass
-                  draggable="true" @dragstart="onChapterDragStart(c)" @dragover.prevent @drop="onChapterDrop(c)">
+                  :draggable="chapterState === 'ready'" @dragstart="onChapterDragStart(c)" @dragover.prevent @drop="chapterState === 'ready' && onChapterDrop(c)">
                 <div class="min-w-0 relative">
                   <div class="text-sm font-medium truncate">{{ c.title }}</div>
                   <div class="text-xs text-gray-500 truncate">{{ c.description }}</div>
                 </div>
                 <div class="relative inline-flex items-center gap-2">
                   <span class="text-xs text-gray-400">#{{ c.orderIndex }}</span>
-                  <Button size="xs" variant="danger" icon="delete" @click.stop="deleteChapterRow(c)">
+                  <Button size="xs" variant="danger" icon="delete" :disabled="chapterState !== 'ready'" @click.stop="deleteChapterRow(c)">
                     {{ t('teacher.courseDetail.actions.deleteChapter') || '删除章节' }}
                   </Button>
                 </div>
               </li>
-              <li v-if="!chapters.length" class="p-3 text-center text-xs text-gray-500">{{ t('teacher.courseDetail.sections.noChapters') }}</li>
+              <li v-if="chapterState === 'ready' && !chapters.length" class="p-3 text-center text-xs text-gray-500">{{ t('teacher.courseDetail.sections.noChapters') }}</li>
             </ul>
           </div>
         </card>
@@ -128,6 +130,9 @@
               </Button>
             </div>
           </card>
+          <ErrorState v-if="assignmentState === 'error'" :title="assignmentUnavailable" :retry-label="t('common.retry')" @retry="retryAssignments" />
+          <ErrorState v-if="lessonListState === 'error'" :title="lessonListUnavailable" :retry-label="t('common.retry')" @retry="retryLessonList" />
+          <p v-else-if="lessonListState === 'loading'" role="status" class="text-sm text-gray-500">{{ t('common.loading') }}</p>
           <card v-for="l in lessons" :key="l.id" padding="md" tint="accent" class="border border-transparent relative overflow-hidden group" draggable="true" @dragstart="onDragStart(l)" @dragover.prevent @drop="onDrop(l)">
             <div class="flex items-center gap-3">
               <div class="font-medium flex-1 truncate">{{ l.title }}</div>
@@ -139,7 +144,8 @@
                 <div class="flex items-center gap-2 whitespace-nowrap">
                   <label class="text-sm whitespace-nowrap">{{ t('teacher.courseDetail.sections.chapterSelect') }}</label>
                   <div class="w-56">
-                    <glass-popover-select
+                    <span v-if="chapterState !== 'ready'" class="text-sm">{{ l._chapterId ? '#' + l._chapterId : (chapterState === 'loading' ? t('common.loading') : chapterUnavailable) }}</span>
+                    <glass-popover-select v-else
                       :options="chapterOptions"
                       size="sm"
                       :label="undefined"
@@ -159,13 +165,19 @@
                 <div class="flex items-center gap-2 whitespace-nowrap">
                   <label class="text-sm whitespace-nowrap">{{ t('teacher.courseDetail.sections.video') }}</label>
                   <glass-input class="w-80 md:w-96 flex-1 min-w-0 h-9 text-sm" :fullWidth="false" v-model="l._videoUrl" :placeholder="t('teacher.courseDetail.sections.videoUrlPh') as string" @change="() => saveVideoUrl(l)" />
-                  <Button size="sm" variant="primary" icon="search" class="whitespace-nowrap" @click="openVideoPicker(l)">{{ t('teacher.courseDetail.actions.selectVideoShort') }}</Button>
+                  <Button size="sm" variant="primary" icon="search" class="whitespace-nowrap" :disabled="videoState !== 'ready'" @click="openVideoPicker(l)">{{ t('teacher.courseDetail.actions.selectVideoShort') }}</Button>
                 </div>
                 <!-- 资料选择（独立一行，位于视频下方） -->
                 <div class="mt-3 flex items-center gap-2 whitespace-nowrap min-w-0">
                   <label class="text-sm whitespace-nowrap">{{ t('teacher.courseDetail.sections.materials') }}</label>
                   <div class="w-[28rem] max-w-full">
-                    <glass-multi-select
+                    <span v-if="l._materialState === 'loading'" role="status" class="text-sm">{{ t('common.loading') }}</span>
+                    <div v-else-if="l._materialState === 'error'" class="flex items-center gap-2">
+                      <span role="alert" class="text-sm">{{ materialUnavailable }}</span>
+                      <Button size="sm" variant="outline" @click="retryLessonMaterials(l)">{{ t('common.retry') }}</Button>
+                    </div>
+                    <span v-else-if="materialState !== 'ready'" class="text-sm">{{ materialNamesFor(l) || (materialState === 'loading' ? t('common.loading') : materialLibraryUnavailable) }}</span>
+                    <glass-multi-select v-else
                       :options="materialSelectOptions"
                       :model-value="(l._materialFileIds || []).map((v:any)=>String(v))"
                       @update:modelValue="(vals:any[]) => onMaterialMultiChange(l, vals)"
@@ -178,7 +190,8 @@
                 <div class="flex items-center gap-2">
                   <label class="text-sm">{{ t('teacher.courseDetail.sections.bindAssignment') }}</label>
                   <div class="w-56">
-                    <glass-popover-select
+                    <span v-if="assignmentState !== 'ready'" class="text-sm">{{ assignmentState === 'loading' ? t('common.loading') : bindingUnknown }}</span>
+                    <glass-popover-select v-else
                       :options="assignmentOptions"
                       size="sm"
                       :label="undefined"
@@ -207,7 +220,7 @@
               </div>
             </div>
           </card>
-          <div v-if="!lessons.length" class="text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noLessons') }}</div>
+          <div v-if="lessonListState === 'ready' && !lessons.length" class="text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noLessons') }}</div>
         </div>
       </card>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
@@ -222,7 +235,7 @@
               :upload-url="`${baseURL}/files/upload`"
               :upload-headers="uploadHeaders"
               :upload-data="{ purpose: 'course_material', relatedId: course.id }"
-              @upload-success="refreshMaterials"
+              @upload-success="loadMaterials"
               :compact="true"
               :dense="true"
             />
@@ -244,10 +257,15 @@
                 <Button size="sm" variant="danger" icon="delete" @click="confirmDelete(f.id, 'material')">{{ t('teacher.courseDetail.sections.delete') }}</Button>
               </div>
             </li>
-            <li v-if="!materials.length" class="py-6 text-center text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noMaterials') }}</li>
+            <li v-if="materialState === 'loading'" role="status" class="py-6 text-center text-sm">{{ t('common.loading') }}</li>
+            <li v-else-if="materialState === 'error'">
+              <ErrorState :title="materialLibraryUnavailable" :retry-label="t('common.retry')" @retry="retryMaterials" />
+            </li>
+            <li v-else-if="!materials.length" class="py-6 text-center text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noMaterials') }}</li>
           </ul>
           <pagination-bar
             class="mt-3"
+            v-if="materialState === 'ready'"
             :page="materialsPage"
             :page-size="materialsPageSize"
             :total-pages="materialsTotalPages"
@@ -268,7 +286,7 @@
               :upload-url="`${baseURL}/files/upload`"
               :upload-headers="uploadHeaders"
               :upload-data="{ purpose: 'course_video', relatedId: course.id }"
-              @upload-success="refreshVideos"
+              @upload-success="loadVideos"
               :compact="true"
               :dense="true"
             />
@@ -290,10 +308,15 @@
                 <Button size="sm" variant="danger" icon="delete" @click="confirmDelete(f.id, 'video')">{{ t('teacher.courseDetail.sections.delete') }}</Button>
               </div>
             </li>
-            <li v-if="!videos.length" class="py-6 text-center text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noVideos') }}</li>
+            <li v-if="videoState === 'loading'" role="status" class="py-6 text-center text-sm">{{ t('common.loading') }}</li>
+            <li v-else-if="videoState === 'error'">
+              <ErrorState :title="videoLibraryUnavailable" :retry-label="t('common.retry')" @retry="retryVideos" />
+            </li>
+            <li v-else-if="!videos.length" class="py-6 text-center text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noVideos') }}</li>
           </ul>
           <pagination-bar
             class="mt-3"
+            v-if="videoState === 'ready'"
             :page="videosPage"
             :page-size="videosPageSize"
             :total-pages="videosTotalPages"
@@ -330,11 +353,16 @@
             <Button size="sm" variant="success" icon="download" class="whitespace-nowrap" @click="downloadById(f.id, f)">{{ t('teacher.courseDetail.sections.download') }}</Button>
           </div>
         </li>
-        <li v-if="!videos.length" class="py-6 text-center text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noVideos') }}</li>
+        <li v-if="videoState === 'loading'" role="status" class="py-6 text-center text-sm">{{ t('common.loading') }}</li>
+        <li v-else-if="videoState === 'error'">
+          <ErrorState :title="videoLibraryUnavailable" :retry-label="t('common.retry')" @retry="retryVideos" />
+        </li>
+        <li v-else-if="!videos.length" class="py-6 text-center text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noVideos') }}</li>
       </ul>
       <pagination-bar
         class="mt-3"
-        :page="videosPage"
+        v-if="videoState === 'ready'"
+            :page="videosPage"
         :page-size="videosPageSize"
         :total-pages="videosTotalPages"
         :total-items="filteredVideos.length"
@@ -373,11 +401,16 @@
             <Button size="sm" variant="outline" @click="downloadById(f.id, f)">{{ t('teacher.courseDetail.sections.download') }}</Button>
           </div>
         </li>
-        <li v-if="!materials.length" class="py-6 text-center text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noMaterials') }}</li>
+        <li v-if="materialState === 'loading'" role="status" class="py-6 text-center text-sm">{{ t('common.loading') }}</li>
+        <li v-else-if="materialState === 'error'">
+          <ErrorState :title="materialLibraryUnavailable" :retry-label="t('common.retry')" @retry="retryMaterials" />
+        </li>
+        <li v-else-if="!materials.length" class="py-6 text-center text-sm text-gray-500">{{ t('teacher.courseDetail.sections.noMaterials') }}</li>
       </ul>
       <pagination-bar
         class="mt-3"
-        :page="materialsPage"
+        v-if="materialState === 'ready'"
+            :page="materialsPage"
         :page-size="materialsPageSize"
         :total-pages="materialsTotalPages"
         :total-items="filteredMaterials.length"
@@ -408,6 +441,9 @@ import { onMounted, onBeforeUnmount, onUnmounted, computed, ref, watch } from 'v
 import { useCourseStore } from '@/stores/course';
 import { courseApi } from '@/api/course.api';
 import { lessonApi } from '@/api/lesson.api';
+import { createLessonMaterialReader } from '../utils/lessonMaterialReader';
+import { useCourseLibrary } from '../utils/courseLibrary';
+import ErrorState from '@/components/ui/ErrorState.vue';
 import { assignmentApi } from '@/api/assignment.api';
 import { useRoute, useRouter } from 'vue-router';
 import apiClient, { baseURL } from '@/api/config';
@@ -436,7 +472,14 @@ const courseStore = useCourseStore();
 const uiStore = useUIStore()
 const route = useRoute();
 const router = useRouter();
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const assignmentUnavailable = computed(() => String(locale.value).startsWith('zh') ? '未能读取课节与作业的绑定关系。' : 'Assignment bindings could not be loaded.')
+const bindingUnknown = computed(() => String(locale.value).startsWith('zh') ? '绑定状态未知' : 'Binding unavailable')
+const lessonListUnavailable = computed(() => String(locale.value).startsWith('zh') ? '未能读取课节列表。' : 'Lessons could not be loaded.')
+const chapterUnavailable = computed(() => String(locale.value).startsWith('zh') ? '未能读取章节列表。' : 'Chapters could not be loaded.')
+const materialLibraryUnavailable = computed(() => String(locale.value).startsWith('zh') ? '未能读取课程资料。' : 'Could not load course materials.')
+const videoLibraryUnavailable = computed(() => String(locale.value).startsWith('zh') ? '未能读取课程视频。' : 'Could not load course videos.')
+const materialUnavailable = computed(() => String(locale.value).startsWith('zh') ? '未能读取此节次的资料。' : 'Could not load lesson materials.')
 
 const confirmDialog = useConfirmDialog({
   confirmText: (t('common.confirm') as string) || '确定',
@@ -485,11 +528,16 @@ const course = computed(() => {
   return cached && String(cached.id) === getCourseId() ? cached : null;
 });
 const lessons = ref<any[]>([]);
+const lessonListState = ref<'loading' | 'ready' | 'error'>('loading');
 const newLessonTitle = ref('');
 const newLessonIntro = ref('');
 const courseAssignments = ref<any[]>([]);
-const materials = ref<any[]>([]);
-const videos = ref<any[]>([]);
+const assignmentState = ref<'loading' | 'ready' | 'error'>('loading');
+let assignmentReadVersion = 0;
+let unmounted = false;
+const libraryCourseId = () => unmounted ? undefined : course.value?.id;
+const { files: materials, state: materialState, refresh: refreshMaterials, load: loadMaterials, retry: retryMaterials } = useCourseLibrary('course_material', libraryCourseId);
+const { files: videos, state: videoState, load: loadVideos, retry: retryVideos } = useCourseLibrary('course_video', libraryCourseId);
 const materialQuery = ref('');
 const videoQuery = ref('');
 const materialsPageSize = ref(10);
@@ -497,6 +545,8 @@ const videosPageSize = ref(10);
 const materialsPage = ref(1);
 const videosPage = ref(1);
 const chapters = ref<any[]>([]);
+const chapterState = ref<'loading' | 'ready' | 'error'>('loading');
+let chapterReadVersion = 0;
 const newChapterTitle = ref('');
 const newChapterDesc = ref('');
 const videoPickerVisible = ref(false);
@@ -516,19 +566,39 @@ const filteredVideos = computed(() => {
 const materialsTotalPages = computed(() => Math.max(1, Math.ceil(filteredMaterials.value.length / materialsPageSize.value)));
 const videosTotalPages = computed(() => Math.max(1, Math.ceil(filteredVideos.value.length / videosPageSize.value)));
 const paginatedMaterials = computed(() => {
+  if (materialState.value !== 'ready') return [];
   const start = (materialsPage.value - 1) * materialsPageSize.value;
   return filteredMaterials.value.slice(start, start + materialsPageSize.value);
 });
 const paginatedVideos = computed(() => {
+  if (videoState.value !== 'ready') return [];
   const start = (videosPage.value - 1) * videosPageSize.value;
   return filteredVideos.value.slice(start, start + videosPageSize.value);
 });
 
 // Multi-select options for lesson materials
-const materialSelectOptions = computed(() => (materials.value || []).map((f:any) => ({
-  label: String(f.originalName || f.fileName || `#${f.id}`),
-  value: String(f.id)
-})) )
+const materialSelectOptions = computed(() => (materials.value || []).map((f:any) => {
+  const value = String(f.id)
+  return { label: String(f.originalName || f.fileName || `#${value}`), value }
+}))
+
+// 选择器已经生成标准化 ID；多项保存时只索引到本次需要的位置。
+const findSaveMaterial = computed(() => {
+  const options = materialSelectOptions.value
+  const files = materials.value
+  const first = new Map<string, number>()
+  let next = 0
+  return (key: string) => {
+    let position = first.get(key)
+    while (position === undefined && next < options.length) {
+      const i = next++
+      const id = options[i].value
+      if (!first.has(id)) first.set(id, i)
+      if (id === key) position = i
+    }
+    return position === undefined ? undefined : files[position]
+  }
+})
 
 // Glass select options
 const chapterOptions = computed(() => [
@@ -616,26 +686,17 @@ const formatSize = (bytes?: number) => {
   return `${n.toFixed(1)} ${units[i]}`;
 };
 
-const refreshMaterials = async () => {
-  if (!course.value?.id) return;
-  const res: any = await fileApi.getRelatedFiles('course_material', course.value.id);
-  materials.value = res?.data || res || [];
-};
-const refreshVideos = async () => {
-  if (!course.value?.id) return;
-  const res: any = await fileApi.getRelatedFiles('course_video', course.value.id);
-  videos.value = res?.data || res || [];
-};
-
 const confirmDelete = async (fileId: string | number, kind: 'material'|'video') => {
   const ok = await confirmDialog.confirm({
     title: (t('common.confirm') as string) || '确定',
     message: (t('teacher.courseDetail.confirm.deleteFile') as string) || '确认删除该文件？'
   })
-  if (!ok) return
+  if (!ok || unmounted) return
+  const before = getCourseId()
   await fileApi.deleteFile(String(fileId));
+  if (unmounted || getCourseId() !== before) return
   if (kind === 'material') {
-    await refreshMaterials();
+    try { if (!await refreshMaterials()) return } catch { return }
     // 若课程库文件被删除，同时移除所有节次已绑定的该文件并同步到后端
     try {
       const idNum = Number(fileId)
@@ -649,12 +710,11 @@ const confirmDelete = async (fileId: string | number, kind: 'material'|'video') 
       }
     } catch {}
   } else {
-    await refreshVideos();
+    await loadVideos();
   }
 };
 
 // 只停止离开页面后尚未发出的首屏读取，保留刷新与写入后重载的原有流程。
-let unmounted = false;
 onBeforeUnmount(() => { unmounted = true; });
 
 onMounted(async () => {
@@ -680,51 +740,86 @@ onMounted(async () => {
       metadataLoading.value = false;
     }
   }
-  // 先加载课程层级附件，确保多选项可用，再加载节次与其资料绑定，避免刷新后短暂不同步
-  await refreshMaterials();
-  if (unmounted) return;
-  await refreshVideos();
-  if (unmounted) return;
-  await loadLessons('mount');
-  if (unmounted) return;
+  // 课程资料与视频各自确认/失败；并行加载，两者结束后再启动节次和绑定。
+  await Promise.all([loadMaterials(), loadVideos()]);
+  if (unmounted || getCourseId() !== courseId) return;
+  // 手动刷新已成功则复用；尚在读取时先加载绑定，若该请求失败再补一次首屏读取。
+  if (lessonReadState === 'loading') initialLessonFallback = true;
+  else if (lessonReadState === 'idle') await loadInitialLessonList();
+  if (unmounted || getCourseId() !== courseId) return;
   await reloadAssignments();
-  if (unmounted) return;
-  await reloadChapters();
+  if (unmounted || getCourseId() !== courseId) return;
+  await loadChapters();
 });
 
-const reloadLessons = () => loadLessons('reload');
-const loadLessons = async (source: 'mount' | 'reload') => {
+let lessonReadVersion = 0;
+let lessonReadState: 'idle' | 'loading' | 'ready' = 'idle';
+let initialLessonFallback = false;
+// Only replacing the confirmed lesson rows invalidates material reads.
+let materialVisit = 0;
+const readLessonMaterials = createLessonMaterialReader(lessonApi.getLessonMaterials, row =>
+  !unmounted && row._materialVisit === materialVisit && row._materialCourse === getCourseId());
+const canEditLessonMaterials = (row: any) => !unmounted && materialState.value === 'ready' && row?._materialState === 'ready' &&
+  row._materialVisit === materialVisit && row._materialCourse === getCourseId();
+const retryLessonMaterials = (row: any) => {
+  if (row._materialState === 'error') void readLessonMaterials(row);
+};
+const reloadLessons = async (waitForMaterials = true): Promise<void> => {
   const courseId = getCourseId();
-  if (!courseId) return;
-  const res: any = await lessonApi.getLessonsByCourse(courseId);
-  if (source === 'mount' && unmounted) return;
-  const arr = (res?.data || res || []) as any[];
-  lessons.value = arr.map((x: any) => ({
-    ...x,
-    _weight: x.weight ?? 1.0,
-    _videoUrl: x.videoUrl || '',
-    _assignmentId: assignmentIdByLesson.value.get(String(x.id)) ?? '',
-    _chapterId: x.chapterId ? String(x.chapterId) : '',
-    _content: x.content || x.description || '',
-    _allowScrubbing: x.allowScrubbing !== false,
-    _allowSpeedChange: x.allowSpeedChange !== false,
-    _materialFileIds: [] as Array<number>,
-    _materialFiles: [] as Array<any>
-  }));
-  // 加载每个节次的资料关联（方案A：lesson_materials）
+  if (!courseId || unmounted) return;
+  const version = ++lessonReadVersion;
+  lessonReadState = 'loading';
+  lessonListState.value = 'loading';
+  const isCurrent = () => !unmounted && getCourseId() === courseId && version === lessonReadVersion;
   try {
-    await Promise.all(lessons.value.map(async (l: any) => {
-      try {
-        const files: any = await lessonApi.getLessonMaterials(String(l.id));
-        const list = (files?.data || files || []) as any[];
-        l._materialFiles = list;
-        l._materialFileIds = list.map((f: any) => Number(f.id)).filter((v: any) => !isNaN(v));
-      } catch {
-        l._materialFileIds = [];
-        l._materialFiles = [];
-      }
+    const res: any = await lessonApi.getLessonsByCourse(courseId);
+    if (!isCurrent()) return;
+    const items = res?.data ?? res;
+    if (!Array.isArray(items) || items.some(x => !x || x.id == null)) throw new Error('Invalid lesson list');
+    const nextVisit = materialVisit + 1;
+    const rows = items.map((x: any) => ({
+      ...x,
+      _weight: x.weight ?? 1.0,
+      _videoUrl: x.videoUrl || '',
+      _assignmentId: assignmentIdByLesson.value.get(String(x.id)) ?? '',
+      _chapterId: x.chapterId ? String(x.chapterId) : '',
+      _content: x.content || x.description || '',
+      _allowScrubbing: x.allowScrubbing !== false,
+      _allowSpeedChange: x.allowSpeedChange !== false,
+      _materialVisit: nextVisit,
+      _materialCourse: courseId,
+      _materialState: 'loading',
+      _materialFileIds: [] as number[],
+      _materialFiles: [] as any[]
     }));
-  } catch {}
+    materialVisit = nextVisit;
+    lessonReadState = 'ready';
+    lessonListState.value = 'ready';
+    initialLessonFallback = false;
+    lessons.value = rows;
+  } catch (error) {
+    if (!isCurrent()) return;
+    lessonReadState = 'idle';
+    lessonListState.value = 'error';
+    if (initialLessonFallback) {
+      initialLessonFallback = false;
+      return reloadLessons(waitForMaterials);
+    }
+    throw error;
+  }
+  const pendingMaterials = Promise.all(lessons.value.map(readLessonMaterials));
+  if (waitForMaterials) await pendingMaterials;
+  else void pendingMaterials.catch(() => {});
+};
+const loadInitialLessonList = async () => {
+  // 节次确认后即可加载作业绑定、章节；独立的每节资料仍由队列和行级状态管理。
+  try { await reloadLessons(false); } catch { /* section provides explicit retry */ }
+};
+const loadLessonList = async () => {
+  try { await reloadLessons(); } catch { /* section provides explicit retry */ }
+};
+const retryLessonList = () => {
+  if (lessonListState.value === 'error') void loadLessonList();
 };
 
 // Lesson rows and assignment bindings are fetched separately. Either read can finish last.
@@ -741,13 +836,26 @@ const assignmentIdByLesson = computed(() => {
 
 const reloadAssignments = async () => {
   const courseId = getCourseId();
-  if (!courseId) return;
-  const res: any = await assignmentApi.getAssignmentsByCourse(courseId, { page: 1, size: 100 });
-  const items = res?.items || res?.data?.items || res?.data || res || [];
-  courseAssignments.value = items;
-  for (const l of lessons.value) {
-    l._assignmentId = assignmentIdByLesson.value.get(String(l.id)) ?? '';
+  if (!courseId || unmounted) return;
+  const version = ++assignmentReadVersion;
+  const isCurrent = () => !unmounted && getCourseId() === courseId && version === assignmentReadVersion;
+  assignmentState.value = 'loading';
+  try {
+    const res: any = await assignmentApi.getAssignmentsByCourse(courseId, { page: 1, size: 100 });
+    if (!isCurrent()) return;
+    const items = res?.items ?? res?.data?.items ?? res?.data ?? res;
+    if (!Array.isArray(items) || items.some(a => !a || (a.id == null && a.assignmentId == null))) throw new Error('Invalid assignment list');
+    courseAssignments.value = items;
+    for (const l of lessons.value) {
+      l._assignmentId = assignmentIdByLesson.value.get(String(l.id)) ?? '';
+    }
+    assignmentState.value = 'ready';
+  } catch {
+    if (isCurrent()) assignmentState.value = 'error';
   }
+};
+const retryAssignments = () => {
+  if (assignmentState.value === 'error') void reloadAssignments();
 };
 
 const saveWeight = async (l: any) => {
@@ -765,7 +873,31 @@ const savePlaybackFlags = async (l: any) => {
   await lessonApi.updateLessonContent(String(l.id), { allowScrubbing: Boolean(l._allowScrubbing), allowSpeedChange: Boolean(l._allowSpeedChange) });
 };
 
+// 非末次读取必须覆盖所选项；末次保留服务端顺序，并在末尾补上仍未返回的项。
+function confirmedMaterialIds(fetched: number[], selected: number[], lastAttempt: boolean): number[] | undefined {
+  let ordered: Set<number> | undefined
+  if (!lastAttempt) {
+    if (selected.length > fetched.length) return
+    // 少量或靠前的命中无需建索引；累计扫描一遍列表后用 Set，同时保留服务端顺序。
+    let budget = fetched.length
+    for (const id of selected) {
+      if (budget > 0) {
+        const i = fetched.indexOf(id)
+        if (i < 0) return
+        budget -= i + 1
+      } else {
+        ordered ??= new Set(fetched)
+        if (!ordered.has(id)) return
+      }
+    }
+  }
+  ordered ??= new Set(fetched)
+  if (lastAttempt) for (const id of selected) ordered.add(id)
+  return Array.from(ordered)
+}
+
 const saveMaterials = async (l: any) => {
+  if (!canEditLessonMaterials(l)) return;
   // 防抖与竞态保护：确保只以最后一次提交为准
   const key = String(l.id)
   if (!(saveMaterials as any)._seqMap) { (saveMaterials as any)._seqMap = new Map<string, number>() }
@@ -777,12 +909,20 @@ const saveMaterials = async (l: any) => {
   // 去重并过滤非法值
   const uniq: number[] = Array.from(new Set(ids.map((x:any)=>Number(x)).filter((x:any)=>!isNaN(x) && x>0)))
 
+  // 多项绑定复用当前资料库的首个匹配；重试时仍读取最新快照。
+  const findLibraryFile = (id: number) => {
+    const key = String(id)
+    return uniq.length > 1
+      ? findSaveMaterial.value(key)
+      : materials.value.find((m: any) => String(m.id) === key)
+  }
+
   // 乐观更新：先本地生效，避免“选中后立刻消失”的错觉
   l._materialFileIds = [...uniq]
   try {
     const mapped: any[] = []
     for (const id of uniq) {
-      const found = materials.value.find((m:any)=> String(m.id)===String(id))
+      const found = findLibraryFile(id)
       if (found) mapped.push(found)
     }
     l._materialFiles = mapped
@@ -800,21 +940,21 @@ const saveMaterials = async (l: any) => {
   const sleep = (ms:number) => new Promise(res => setTimeout(res, ms))
   const maxAttempts = 3
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (seqMap.get(key) !== mySeq) return // 等待保存或重试期间，可能已有新提交
     try {
       const files: any = await lessonApi.getLessonMaterials(String(l.id))
       if (seqMap.get(key) !== mySeq) return // 有新提交产生，丢弃旧响应
       const list = (files?.data || files || []) as any[]
       const fetchedIds: number[] = list.map((f: any) => Number(f.id)).filter((v: any) => !isNaN(v))
-      const coversAll = uniq.every(id => fetchedIds.includes(id))
-      if (coversAll || attempt === maxAttempts) {
-        const unionIds = Array.from(new Set([...fetchedIds, ...uniq]))
+      const unionIds = confirmedMaterialIds(fetchedIds, uniq, attempt === maxAttempts)
+      if (unionIds) {
         l._materialFileIds = unionIds
         const mapById = new Map<string, any>()
         for (const it of list) mapById.set(String(it.id), it)
         for (const id of unionIds) {
           const k = String(id)
           if (!mapById.has(k)) {
-            const found = materials.value.find((m:any)=> String(m.id)===k)
+            const found = findLibraryFile(id)
             if (found) mapById.set(k, found)
           }
         }
@@ -823,10 +963,11 @@ const saveMaterials = async (l: any) => {
       }
       await sleep(220)
     } catch {
+      if (seqMap.get(key) !== mySeq) return // 旧读取失败时也不能覆盖新提交
       if (attempt === maxAttempts) {
         const mapped: any[] = []
         for (const id of uniq) {
-          const found = materials.value.find((m:any)=> String(m.id)===String(id))
+          const found = findLibraryFile(id)
           if (found) mapped.push(found)
         }
         l._materialFiles = mapped
@@ -862,28 +1003,44 @@ function onContentInput(l: any) {
   debounceLesson(`c_${l.id}`, () => saveContent(l));
 }
 
-function materialNamesFor(l: any): string {
-  if (!Array.isArray(l._materialFileIds) || l._materialFileIds.length === 0) return ''
-  const names: string[] = []
-  for (const id of l._materialFileIds) {
-    const fromLesson = Array.isArray(l._materialFiles) ? l._materialFiles.find((m:any)=> String(m.id)===String(id)) : null
-    const f = fromLesson || materials.value.find((m: any) => String(m.id) === String(id))
-    if (f) names.push(f.originalName || f.fileName || `#${id}`)
-    else names.push(`#${id}`)
+// 资料库未就绪时显示已确认的节次绑定；重复键沿用原列表首次命中。
+function firstMaterialById(files: any[]) {
+  const index = new Map<string, any>()
+  for (const file of files) {
+    const key = String(file.id)
+    if (!index.has(key)) index.set(key, file)
   }
-  return names.join(', ')
+  return index
+}
+const libraryMaterialById = computed(() => firstMaterialById(materials.value))
+
+function materialNamesFor(l: any): string {
+  const ids = l._materialFileIds
+  if (!Array.isArray(ids) || !ids.length) return ''
+  const files = Array.isArray(l._materialFiles) ? l._materialFiles : []
+  // 单个绑定保持早停；多个绑定只遍历一次本节资料。
+  const local = ids.length > 1 ? firstMaterialById(files) : undefined
+  return ids.map((id: any) => {
+    const key = String(id)
+    const fromLesson = local ? local.get(key) : files.find((f: any) => String(f.id) === key)
+    const file = fromLesson || libraryMaterialById.value.get(key)
+    return file?.originalName || file?.fileName || `#${id}`
+  }).join(', ')
 }
 function materialNamesTitle(l: any): string {
   return materialNamesFor(l)
 }
 
 function onMaterialMultiChange(l: any, vals: any[]) {
+  if (!canEditLessonMaterials(l)) return;
   const ids = Array.isArray(vals) ? vals.map((v:any)=>Number(v)).filter((x:any)=>!isNaN(x) && x>0) : []
   l._materialFileIds = Array.from(new Set(ids))
   saveMaterials(l)
 }
 
 const bindAssignment = async (l: any) => {
+  if (assignmentState.value !== 'ready' || unmounted || l._materialCourse !== getCourseId() || l._materialVisit !== materialVisit) return;
+  const courseId = getCourseId();
   const aId = l._assignmentId;
   // 允许取消绑定：空即清除
   if (!aId) {
@@ -904,15 +1061,34 @@ const bindAssignment = async (l: any) => {
   }
   await assignmentApi.bindLesson(String(aId), String(l.id));
   // 绑定成功后刷新一次映射，确保回填稳定
-  try { await reloadAssignments(); } catch {}
+  if (!unmounted && getCourseId() === courseId) await reloadAssignments();
 };
 
 // Chapters CRUD & ordering
 const reloadChapters = async () => {
   const courseId = getCourseId();
-  if (!courseId) return;
-  const res: any = await chapterApi.listByCourse(courseId);
-  chapters.value = res?.data || res || [];
+  if (!courseId || unmounted) return;
+  const version = ++chapterReadVersion;
+  const isCurrent = () => !unmounted && getCourseId() === courseId && version === chapterReadVersion;
+  chapterState.value = 'loading';
+  try {
+    const res: any = await chapterApi.listByCourse(courseId);
+    if (!isCurrent()) return;
+    const items = res?.data ?? res;
+    if (!Array.isArray(items) || items.some(c => c?.id == null)) throw new Error('Invalid chapter list');
+    chapters.value = items;
+    chapterState.value = 'ready';
+  } catch (error) {
+    if (!isCurrent()) return;
+    chapterState.value = 'error';
+    throw error;
+  }
+};
+const loadChapters = async () => {
+  try { await reloadChapters(); } catch { /* section provides explicit retry */ }
+};
+const retryChapters = () => {
+  if (chapterState.value === 'error') void loadChapters();
 };
 
 const createChapter = async () => {
@@ -921,10 +1097,11 @@ const createChapter = async () => {
   await chapterApi.create({ courseId: Number(courseId), title: newChapterTitle.value.trim(), description: newChapterDesc.value.trim() });
   newChapterTitle.value = '';
   newChapterDesc.value = '';
-  await reloadChapters();
+  await loadChapters();
 };
 
 const saveChapter = async (l: any) => {
+  if (chapterState.value !== 'ready' || unmounted || l._materialCourse !== getCourseId() || l._materialVisit !== materialVisit) return;
   await lessonApi.updateLesson(String(l.id), { chapterId: l._chapterId ? Number(l._chapterId) : null } as any);
 };
 
@@ -936,7 +1113,7 @@ const createLesson = async () => {
   await lessonApi.createLesson({ courseId: Number(courseId), title: newLessonTitle.value, content: intro, description: intro, weight: 1.0 } as any);
   newLessonTitle.value = '';
   newLessonIntro.value = '';
-  await reloadLessons();
+  await loadLessonList();
 };
 
 // Drag sort
@@ -963,7 +1140,7 @@ const onDrop = async (target: any) => {
 let chapterDragItem: any = null;
 const onChapterDragStart = (c: any) => { chapterDragItem = c; };
 const onChapterDrop = async (target: any) => {
-  if (!chapterDragItem || chapterDragItem.id === target.id) return;
+  if (chapterState.value !== 'ready' || unmounted || !chapterDragItem || chapterDragItem.id === target.id) return;
   const arr = [...chapters.value];
   const from = arr.findIndex(x => x.id === chapterDragItem.id);
   const to = arr.findIndex(x => x.id === target.id);
@@ -992,6 +1169,7 @@ const deleteLessonRow = async (l: any) => {
 
 // 删除章节
 const deleteChapterRow = async (c: any) => {
+  if (chapterState.value !== 'ready' || unmounted) return;
   const ok = await confirmDialog.confirm({
     title: (t('common.confirm') as string) || '确定',
     message: String(t('teacher.courseDetail.confirm.deleteChapter') || '确认删除该章节？')
@@ -1014,15 +1192,16 @@ const deleteChapterRow = async (c: any) => {
 }
 
 // Video picker helpers
-const openVideoPicker = (l: any) => { videoPickerFor.value = l; videoPickerVisible.value = true; };
+const openVideoPicker = (l: any) => { if (unmounted || videoState.value !== 'ready') return; videoPickerFor.value = l; videoPickerVisible.value = true; };
 const chooseVideo = (file: any) => {
+  if (unmounted || videoState.value !== 'ready') return;
   if (!videoPickerFor.value) return;
   const downloadUrl = `${baseURL}/files/${file.id}/download`;
   videoPickerFor.value._videoUrl = downloadUrl;
   videoPickerVisible.value = false;
   saveVideoUrl(videoPickerFor.value);
 };
-const openMaterialPicker = (l: any) => { materialPickerFor.value = l; materialPickerVisible.value = true; };
+const openMaterialPicker = (l: any) => { if (!canEditLessonMaterials(l)) return; materialPickerFor.value = l; materialPickerVisible.value = true; };
 const isMaterialSelectedForTarget = (file: any): boolean => {
   const target = materialPickerFor.value
   if (!target || !Array.isArray(target._materialFileIds)) return false
@@ -1031,7 +1210,7 @@ const isMaterialSelectedForTarget = (file: any): boolean => {
 }
 const chooseMaterial = (file: any) => {
   const target = materialPickerFor.value
-  if (!target) return
+  if (!canEditLessonMaterials(target)) return
   if (!Array.isArray(target._materialFileIds)) target._materialFileIds = []
   const id = Number(file.id)
   if (!target._materialFileIds.includes(id)) target._materialFileIds.push(id)

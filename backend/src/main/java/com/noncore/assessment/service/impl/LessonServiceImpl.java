@@ -1,6 +1,7 @@
 package com.noncore.assessment.service.impl;
 
 import com.noncore.assessment.entity.Lesson;
+import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
 import com.noncore.assessment.entity.LessonProgress;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
@@ -20,6 +21,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 @Service
@@ -95,8 +97,7 @@ public class LessonServiceImpl implements LessonService {
     @Override
     public Lesson updateLesson(Long lessonId, Lesson lesson) {
         logger.info("更新章节信息，ID: {}", lessonId);
-        Lesson existingLesson = lessonMapper.selectLessonById(lessonId);
-        if (existingLesson == null) {
+        if (lessonMapper.selectActiveLessonId(lessonId) == null) {
             throw new BusinessException(ErrorCode.LESSON_NOT_FOUND);
         }
         // 字段互补：若仅提供其中一项，自动同步到另一项
@@ -117,8 +118,7 @@ public class LessonServiceImpl implements LessonService {
     @Override
     public void deleteLesson(Long lessonId) {
         logger.info("删除章节，ID: {}", lessonId);
-        Lesson lesson = lessonMapper.selectLessonById(lessonId);
-        if (lesson == null) {
+        if (lessonMapper.selectActiveLessonId(lessonId) == null) {
             throw new BusinessException(ErrorCode.LESSON_NOT_FOUND);
         }
         // 先清理 lesson_materials 关联，避免残留引用
@@ -142,10 +142,13 @@ public class LessonServiceImpl implements LessonService {
     @Override
     public PageResult<Lesson> getLessonsWithPagination(Long courseId, Integer page, Integer size) {
         logger.info("分页获取章节列表，课程ID: {}, 页码: {}, 每页大小: {}", courseId, page, size);
-        int offset = (page - 1) * size;
+        if (page == null || page < 1 || size == null || size < 1) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "页码和每页数量必须大于零");
+        }
+        long offset = (page - 1L) * size;
         List<Lesson> lessons = lessonMapper.selectLessonsWithPagination(courseId, offset, size);
         Integer total = lessonMapper.countLessonsByCourse(courseId);
-        return PageResult.of(lessons, page, size, total.longValue(), (total + size - 1) / size);
+        return PageResult.of(lessons, page, size, total.longValue(), (int) ((total.longValue() + size - 1) / size));
     }
 
     @Override
@@ -171,8 +174,7 @@ public class LessonServiceImpl implements LessonService {
         // 确保 courseId 贯通（用于课程层面的聚合统计与筛选）
         Long courseId = null;
         try {
-            Lesson l = lessonMapper.selectLessonById(lessonId);
-            if (l != null) courseId = l.getCourseId();
+            courseId = lessonMapper.selectCourseIdForProgress(lessonId);
         } catch (Exception ignore) { }
         boolean completed = progress != null && progress.compareTo(new BigDecimal("100")) >= 0;
         if (existingProgress != null) {
@@ -240,6 +242,11 @@ public class LessonServiceImpl implements LessonService {
     public List<LessonProgress> getStudentCourseProgress(Long studentId, Long courseId) {
         logger.info("获取学生课程进度，学生ID: {}, 课程ID: {}", studentId, courseId);
         return lessonProgressMapper.selectByStudentAndCourse(studentId, courseId);
+    }
+
+    @Override
+    public List<StudentLessonProgressSummary> getStudentCourseProgressSummary(Long studentId, Long courseId) {
+        return lessonProgressMapper.selectStudentCourseProgressSummary(studentId, courseId);
     }
 
     @Override
@@ -365,11 +372,7 @@ public class LessonServiceImpl implements LessonService {
     @Override
     public String getLessonNotes(Long studentId, Long lessonId) {
         logger.info("获取章节笔记，学生ID: {}, 章节ID: {}", studentId, lessonId);
-        LessonProgress progress = lessonProgressMapper.selectByStudentAndLesson(studentId, lessonId);
-        if (progress == null) {
-            return "";
-        }
-        return progress.getNotes() == null ? "" : progress.getNotes();
+        return Objects.requireNonNullElse(lessonProgressMapper.selectLessonNotes(studentId, lessonId), "");
     }
 
     @Override
@@ -378,7 +381,7 @@ public class LessonServiceImpl implements LessonService {
         if (rating < 1 || rating > 5) {
             throw new BusinessException(ErrorCode.RATING_OUT_OF_RANGE);
         }
-        Lesson lesson = lessonMapper.selectLessonById(lessonId);
+        Lesson lesson = lessonMapper.selectIdentityForRating(lessonId);
         if (lesson == null) {
             throw new BusinessException(ErrorCode.LESSON_NOT_FOUND);
         }
@@ -405,15 +408,24 @@ public class LessonServiceImpl implements LessonService {
     }
 
     @Override
+    public StudyMinutes getCourseProgressStudyMinutes(Long studentId, Long courseId) {
+        var totals = lessonProgressMapper.selectCourseProgressWatchTime(studentId, courseId);
+        if (totals == null) return new StudyMinutes(0L, 0L);
+        return new StudyMinutes(
+                TimeUnit.SECONDS.toMinutes(Optional.ofNullable(totals.courseSeconds()).orElse(0)),
+                TimeUnit.SECONDS.toMinutes(Optional.ofNullable(totals.weeklySeconds()).orElse(0L)));
+    }
+
+    @Override
     public Long getTotalStudyMinutes(Long studentId, Long courseId) {
-        return Optional.ofNullable(lessonProgressMapper.calculateTotalStudyTime(studentId, courseId))
-                .map(Integer::longValue)
-                .orElse(0L);
+        int seconds = Optional.ofNullable(lessonProgressMapper.calculateTotalStudyTime(studentId, courseId)).orElse(0);
+        return TimeUnit.SECONDS.toMinutes(seconds);
     }
 
     @Override
     public Long getWeeklyStudyMinutes(Long studentId) {
-        return Optional.ofNullable(lessonProgressMapper.calculateWeeklyStudyTime(studentId)).orElse(0L);
+        long seconds = Optional.ofNullable(lessonProgressMapper.calculateWeeklyStudyTime(studentId)).orElse(0L);
+        return TimeUnit.SECONDS.toMinutes(seconds);
     }
 
     @Override
@@ -430,8 +442,7 @@ public class LessonServiceImpl implements LessonService {
         logger.info("替换节次资料，lessonId={}, files={}", lessonId, fileIds);
         // 简单安全校验：文件必须存在
         if (fileIds != null && !fileIds.isEmpty()) {
-            java.util.List<com.noncore.assessment.entity.FileRecord> records = fileRecordMapper.selectByIds(fileIds);
-            if (records.size() != fileIds.size()) {
+            if (fileRecordMapper.selectExistingIds(fileIds).size() != fileIds.size()) {
                 throw new BusinessException(ErrorCode.INVALID_PARAMETER, "存在无效的文件ID");
             }
         }

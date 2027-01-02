@@ -291,9 +291,11 @@ const modelInfoItems = computed(() => modelOptions.value.map((m) => ({
   value: m.value,
 })))
 
+let pageActive = true
 const loadAssistantModels = async () => {
   try {
     const payload = await aiApi.getModels({ surface: 'assistant' })
+    if (!pageActive) return
     const models = Array.isArray(payload?.models) ? payload.models : []
     if (models.length) {
       modelOptions.value = models.map((m: AiModelOption) => ({
@@ -306,7 +308,7 @@ const loadAssistantModels = async () => {
       if (defaultModel) model.value = defaultModel as any
     }
   } catch {
-    showModelSelector.value = false
+    if (pageActive) showModelSelector.value = false
   }
 }
 
@@ -368,10 +370,14 @@ const removePending = (fileId: number) => {
 }
 
 // ---- 搜索 ----
-let searchTimer: any = null
-watch(q, () => {
-  if (searchTimer) clearTimeout(searchTimer)
-  searchTimer = setTimeout(() => { ai.fetchConversations({ q: q.value }) }, 300)
+let listRead = new AbortController()
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+watch(q, query => {
+  listRead.abort()
+  listRead = new AbortController()
+  const { signal } = listRead
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => { void ai.fetchConversations({ q: query }, signal) }, 300)
 })
 
 // ---- 会话操作 ----
@@ -494,16 +500,22 @@ const handlePickFiles = async (e: Event) => {
 
 // ---- 初始化 ----
 onMounted(async () => {
+  const initialRead = listRead.signal
   await loadAssistantModels()
-  await ai.fetchConversations({ page: 1, size: 50 })
+  if (!pageActive) return
+  if (!initialRead.aborted) await ai.fetchConversations({ page: 1, size: 50 }, initialRead)
+  if (!pageActive) return
   try {
     const res: any = await aiApi.getMemory()
     const data = res?.data ?? res
-    if (data) memory.value = { enabled: !!data.enabled, content: String(data.content || '') }
+    if (pageActive && data) memory.value = { enabled: !!data.enabled, content: String(data.content || '') }
   } catch {}
 })
 
 onUnmounted(() => {
+  pageActive = false
+  clearTimeout(searchTimer)
+  listRead.abort()
   if (memorySaveTimer) {
     clearTimeout(memorySaveTimer)
     memorySaveTimer = null

@@ -2,18 +2,16 @@
   <div class="p-6">
     <page-header :title="t('admin.sidebar.people')" :subtitle="t('admin.title')" />
 
-    <loading-overlay v-if="kpiLoading" class="mt-4" :text="String(t('common.loading') || '加载中…')" />
-    <error-state
-      v-else-if="kpiError"
-      class="mt-4"
-      :title="String(t('common.error') || '加载失败')"
-      :message="kpiError"
-      :retry-label="String(t('common.retry') || '重试')"
-      @retry="reloadKpis"
-    />
-
-    <div v-else class="mt-4 space-y-6">
+    <div class="mt-4 space-y-6">
       <admin-kpi-row :items="kpis" />
+      <div v-if="pendingKeys.size" role="status" class="text-sm text-subtle">{{ t('common.loading') }}</div>
+      <error-state
+        v-if="kpiError"
+        :title="String(t('common.error'))"
+        :message="kpiError"
+        :retry-label="String(t('common.retry'))"
+        @retry="retryFailedKpis"
+      />
       <filter-bar tint="secondary" align="center" :dense="false" class="rounded-full h-19">
         <template #left>
           <div class="flex items-center gap-3 flex-wrap">
@@ -51,31 +49,31 @@
         </template>
       </filter-bar>
 
-      <div v-show="tab === 'users'">
+      <div v-if="tableFilters.users" v-show="tab === 'users'">
         <admin-user-table
           mode="users"
-          :keyword="keyword"
-          :status="status"
+          :keyword="tableFilters.users.keyword"
+          :status="tableFilters.users.status"
           roleFixed=""
           :allowCreate="true"
           :allowRoleEdit="true"
         />
       </div>
-      <div v-show="tab === 'students'">
+      <div v-if="tableFilters.students" v-show="tab === 'students'">
         <admin-user-table
           mode="students"
-          :keyword="keyword"
-          :status="status"
+          :keyword="tableFilters.students.keyword"
+          :status="tableFilters.students.status"
           roleFixed="student"
           :allowCreate="false"
           :allowRoleEdit="false"
         />
       </div>
-      <div v-show="tab === 'teachers'">
+      <div v-if="tableFilters.teachers" v-show="tab === 'teachers'">
         <admin-user-table
           mode="teachers"
-          :keyword="keyword"
-          :status="status"
+          :keyword="tableFilters.teachers.keyword"
+          :status="tableFilters.teachers.status"
           roleFixed="teacher"
           :allowCreate="false"
           :allowRoleEdit="false"
@@ -86,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '@/components/ui/PageHeader.vue'
@@ -98,7 +96,7 @@ import GlassPopoverSelect from '@/components/ui/filters/GlassPopoverSelect.vue'
 import GlassSearchInput from '@/components/ui/inputs/GlassSearchInput.vue'
 import AdminKpiRow from '@/features/admin/components/AdminKpiRow.vue'
 import AdminUserTable from '@/features/admin/components/AdminUserTable.vue'
-import { useAdminCounts } from '@/features/admin/composables/useAdminCounts'
+import { InvalidAdminCountError, useAdminCounts } from '@/features/admin/composables/useAdminCounts'
 import { AcademicCapIcon, ArrowDownTrayIcon, ShieldCheckIcon, UserIcon, UsersIcon } from '@heroicons/vue/24/outline'
 import { adminApi } from '@/api/admin.api'
 import { downloadCsv } from '@/utils/download'
@@ -110,9 +108,23 @@ const router = useRouter()
 const counts = useAdminCounts()
 const ui = useUIStore()
 
-const keyword = ref(String((route.query as any)?.q || ''))
-const status = ref(String((route.query as any)?.status || ''))
-const tab = ref<'users' | 'students' | 'teachers'>((String((route.query as any)?.tab || 'users') as any) || 'users')
+type PeopleTab = 'users' | 'students' | 'teachers'
+function readTab(value: unknown): PeopleTab {
+  return value === 'teachers' || value === 'students' ? value : 'users'
+}
+function readFilters() {
+  return { tab: readTab(route.query.tab), keyword: String(route.query.q || ''), status: String(route.query.status || '') }
+}
+const initial = readFilters()
+const keyword = ref(initial.keyword)
+const status = ref(initial.status)
+const tab = ref(initial.tab)
+
+// 只给当前表格应用筛选。隐藏的表格保留分页，重新打开时再同步。
+const tableFilters = ref<Partial<Record<PeopleTab, { keyword: string; status: string }>>>({})
+watch([tab, keyword, status], ([key, keyword, status]) => {
+  tableFilters.value[key] = { keyword, status }
+}, { immediate: true })
 
 const statusOptions = [
   { label: String(t('admin.people.allStatus') || t('common.all') || '全部'), value: '' },
@@ -126,20 +138,32 @@ const tabOptions = computed(() => ([
   { label: t('admin.tabs.teachers') || '教师', value: 'teachers' },
 ]))
 
-const kpiLoading = ref(false)
-const kpiError = ref<string | null>(null)
-const totals = ref<{ users: number; students: number; teachers: number; disabled: number }>({ users: 0, students: 0, teachers: 0, disabled: 0 })
+const kpiQueries = { users: {}, students: { role: 'student' }, teachers: { role: 'teacher' }, disabled: { status: 'disabled' } } as const
+type KpiKey = keyof typeof kpiQueries
+const kpiKeys = Object.keys(kpiQueries) as KpiKey[]
+const totals = ref<Partial<Record<KpiKey, number>>>({})
+const pendingKeys = ref(new Set<KpiKey>())
+const errors = ref<Partial<Record<KpiKey, string>>>({})
+const failedKeys = computed(() => kpiKeys.filter(key => errors.value[key] !== undefined))
+const kpiError = computed(() => errors.value[failedKeys.value[0]])
+let active = true
 const exporting = ref(false)
+let exportVersion = 0
+function invalidateExport() { ++exportVersion; exporting.value = false }
+watch([tab, keyword, status], invalidateExport, { flush: 'sync' })
 
 const kpis = computed(() => ([
-  { label: t('admin.kpi.totalUsers') || '用户总数', value: totals.value.users, tint: 'info' as const, icon: UsersIcon },
-  { label: t('admin.kpi.students') || '学生', value: totals.value.students, tint: 'success' as const, icon: ShieldCheckIcon },
-  { label: t('admin.kpi.teachers') || '教师', value: totals.value.teachers, tint: 'accent' as const, icon: UserIcon },
-  { label: t('admin.kpi.disabledUsers') || '禁用账号', value: totals.value.disabled, tint: 'warning' as const, icon: UsersIcon },
+  { label: t('admin.kpi.totalUsers') || '用户总数', value: totals.value.users ?? '—', tint: 'info' as const, icon: UsersIcon },
+  { label: t('admin.kpi.students') || '学生', value: totals.value.students ?? '—', tint: 'success' as const, icon: ShieldCheckIcon },
+  { label: t('admin.kpi.teachers') || '教师', value: totals.value.teachers ?? '—', tint: 'accent' as const, icon: UserIcon },
+  { label: t('admin.kpi.disabledUsers') || '禁用账号', value: totals.value.disabled ?? '—', tint: 'warning' as const, icon: UsersIcon },
 ]))
 
 function syncQuery() {
-  router.replace({
+  if (route.name !== 'AdminPeople') return
+  const current = readFilters()
+  if (current.tab === tab.value && current.keyword === keyword.value && current.status === status.value) return
+  void router.replace({
     path: '/admin/people',
     query: {
       ...route.query,
@@ -150,52 +174,64 @@ function syncQuery() {
   })
 }
 
-function onPickTab(v: any) {
-  tab.value = String(v) as any
-  syncQuery()
+function onPickTab(value: unknown) {
+  tab.value = readTab(value)
 }
 
-watch([keyword, status], () => syncQuery(), { deep: false })
-watch(() => route.query, (q) => {
-  const nextTab = String((q as any)?.tab || tab.value) as any
-  if (nextTab && nextTab !== tab.value) tab.value = nextTab
-}, { deep: true })
+watch([tab, keyword, status], syncQuery)
+watch(() => route.query, () => {
+  if (route.name !== 'AdminPeople') return
+  const next = readFilters()
+  tab.value = next.tab
+  keyword.value = next.keyword
+  status.value = next.status
+})
 
-async function reloadKpis() {
-  kpiLoading.value = true
-  kpiError.value = null
+async function loadKpi(key: KpiKey) {
+  if (!active || pendingKeys.value.has(key)) return
+  pendingKeys.value.add(key)
+  delete errors.value[key]
   try {
-    const [users, students, teachers, disabled] = await Promise.all([
-      counts.countUsers({}),
-      counts.countUsers({ role: 'student' }),
-      counts.countUsers({ role: 'teacher' }),
-      counts.countUsers({ status: 'disabled' }),
-    ])
-    totals.value = { users, students, teachers, disabled }
-  } catch (e: any) {
-    kpiError.value = e?.message || 'Failed to load'
+    const value = await counts.countUsers(kpiQueries[key])
+    if (active) totals.value[key] = value
+  } catch (err) {
+    if (!active) return
+    const message = err && typeof err === 'object' && 'message' in err ? err.message : null
+    errors.value[key] = !(err instanceof InvalidAdminCountError) && typeof message === 'string' && message
+      ? message : String(t('admin.people.kpiUnavailable'))
   } finally {
-    kpiLoading.value = false
+    if (active) pendingKeys.value.delete(key)
   }
 }
 
-onMounted(reloadKpis)
+function retryFailedKpis() {
+  failedKeys.value.forEach(key => { void loadKpi(key) })
+}
+
+onMounted(() => { kpiKeys.forEach(key => { void loadKpi(key) }) })
+onBeforeUnmount(() => { active = false; invalidateExport() })
 
 async function exportCsv() {
+  if (!active || exporting.value) return
+  const version = ++exportVersion
+  const currentTab = tab.value
+  const isCurrent = () => active && exportVersion === version
   exporting.value = true
   try {
-    const role = tab.value === 'students' ? 'student' : (tab.value === 'teachers' ? 'teacher' : undefined)
+    const role = currentTab === 'students' ? 'student' : (currentTab === 'teachers' ? 'teacher' : undefined)
     const blob = await adminApi.exportUsersCsv({
       keyword: keyword.value.trim() || undefined,
       status: status.value.trim() || undefined,
       role,
     })
-    downloadCsv(blob, `people_${tab.value}.csv`)
+    if (!isCurrent()) return
+    downloadCsv(blob, `people_${currentTab}.csv`)
     ui.showNotification({ type: 'success', title: 'OK', message: String(t('admin.tools.download') || '已下载') })
   } catch (e: any) {
+    if (!isCurrent()) return
     ui.showNotification({ type: 'error', title: String(t('common.error') || '错误'), message: e?.message || 'Failed' })
   } finally {
-    exporting.value = false
+    if (isCurrent()) exporting.value = false
   }
 }
 </script>

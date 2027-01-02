@@ -49,11 +49,11 @@
             <div class="flex items-center gap-2">
               <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('shared.time') || '时间' }}</span>
               <div class="w-24">
-                <glass-popover-select :options="hourOptions" :model-value="hour" @update:modelValue="(v:any)=>hour = Number(v)" size="sm" :tint="tint" :teleport="true" />
+                <glass-popover-select :options="hourOptions" :model-value="hour" @update:modelValue="(v:any)=>setDraftTime(Number(v), minute)" size="sm" :tint="tint" :teleport="true" />
               </div>
               <span class="text-xs text-gray-500">:</span>
               <div class="w-24">
-                <glass-popover-select :options="minuteSelectOptions" :model-value="minute" @update:modelValue="(v:any)=>minute = Number(v)" size="sm" :tint="tint" :teleport="true" />
+                <glass-popover-select :options="minuteSelectOptions" :model-value="minute" @update:modelValue="(v:any)=>setDraftTime(hour, Number(v))" size="sm" :tint="tint" :teleport="true" />
               </div>
             </div>
             <div class="ml-auto flex items-center gap-2">
@@ -116,7 +116,10 @@ const minute = ref<number>(roundToStep((internal.value || new Date()).getMinutes
 
 const weekdays = ['日','一','二','三','四','五','六']
 
-const valueText = computed(() => formatDisplay(internal.value))
+// 日期时间必须确认才会写回表单。关闭时展示已提交值，不把日历草稿冒充为表单值。
+const valueText = computed(() => formatDisplay(
+  props.dateOnly || open.value ? internal.value : parseFromModel(props.modelValue)
+))
 const placeholderText = computed(() => (props.dateOnly ? (t('shared.date') as string || '选择日期') : (t('shared.datetime.hint') as string || '选择日期时间')))
 const truncateClass = computed(() => (props.size === 'sm' ? 'truncate' : ''))
 
@@ -136,6 +139,15 @@ const panelStyle = computed(() => {
 })
 
 function toggle() {
+  if (!open.value && !props.dateOnly) {
+    // 每次打开从当前表单恢复，包括由表单快捷按钮更新的日期。
+    internal.value = parseFromModel(props.modelValue)
+    const cursor = internal.value && Number.isFinite(internal.value.getTime()) ? internal.value : new Date()
+    panelYear.value = cursor.getFullYear()
+    panelMonth.value = cursor.getMonth()
+    hour.value = cursor.getHours()
+    minute.value = roundToStep(cursor.getMinutes(), props.minuteStep)
+  }
   open.value = !open.value
   if (open.value) {
     nudge()
@@ -153,6 +165,17 @@ function roundToStep(m:number, step:number) { return Math.round(m/step)*step % 6
 function parseFromModel(v?: string | null): Date | null {
   if (!v) return null
   try {
+    // 纯日期是日历上的一天，不是 UTC 午夜。带时间/偏移的值仍按原规则解析。
+    const civil = props.dateOnly && /^(\d{4})-(\d{2})-(\d{2})$/.exec(v)
+    if (civil) {
+      const [, year, month, dayOfMonth] = civil
+      const y = Number(year), m = Number(month), day = Number(dayOfMonth)
+      const date = new Date(0)
+      date.setHours(0, 0, 0, 0)
+      date.setFullYear(y, m - 1, day)
+      // Date 会把 2 月 30 日滚到 3 月；不要展示另一个日期。
+      return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === day ? date : null
+    }
     if (v.includes('T')) return new Date(v)
     if (v.includes(' ')) return new Date(v.replace(' ', 'T'))
     return new Date(v)
@@ -291,11 +314,14 @@ onUnmounted(() => {
 // 保持页面滚动不被锁定；仅在选择器内部控制滚动条样式
 
 // 当用户调整小时/分钟时，实时同步到内部日期并更新展示
-watch([hour, minute], ([h, m]) => {
+function setDraftTime(h: number, m: number) {
+  if (h === hour.value && m === minute.value) return
+  hour.value = h
+  minute.value = m
   const base = internal.value ? new Date(internal.value) : new Date()
   base.setHours(Number(h || 0), Number(m || 0), 0, 0)
   internal.value = base
-})
+}
 
 watch(open, async (isOpen) => {
   if (!isOpen) return

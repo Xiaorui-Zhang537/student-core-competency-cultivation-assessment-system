@@ -66,6 +66,17 @@
         WHERE name = #{name}
     </select>
 
+    <select id="selectIdByName" resultType="long">
+        SELECT id FROM tags WHERE name = #{name}
+    </select>
+
+    <select id="selectIdentitiesByNames" resultType="com.noncore.assessment.mapper.TagMapper$TagIdentity">
+        SELECT id, name FROM tags WHERE name IN
+        <foreach collection="names" item="name" open="(" separator="," close=")">
+            #{name}
+        </foreach>
+    </select>
+
     <!-- 更新标签 -->
     <update id="updateById" parameterType="com.noncore.assessment.entity.Tag">
         UPDATE tags

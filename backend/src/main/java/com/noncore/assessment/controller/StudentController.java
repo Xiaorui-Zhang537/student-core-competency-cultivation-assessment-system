@@ -96,14 +96,13 @@ public class StudentController extends BaseController {
             Long studentId = getCurrentUserId();
             // 进度（0-100）、总时长、本周时长、最近章节名
             Double progress = java.util.Optional.ofNullable(lessonService.getOverallProgress(studentId, courseId)).orElse(0.0);
-            Long total = java.util.Optional.ofNullable(lessonService.getTotalStudyMinutes(studentId, courseId)).orElse(0L);
-            Long weekly = java.util.Optional.ofNullable(lessonService.getWeeklyStudyMinutes(studentId)).orElse(0L);
+            var minutes = lessonService.getCourseProgressStudyMinutes(studentId, courseId);
             String lastTitle = lessonService.getLastStudiedLessonTitle(studentId);
             StudentCourseProgressResponse resp = StudentCourseProgressResponse.builder()
                     .courseId(courseId)
                     .progress(progress)
-                    .totalStudyMinutes(total)
-                    .weeklyStudyMinutes(weekly)
+                    .totalStudyMinutes(minutes.courseMinutes())
+                    .weeklyStudyMinutes(minutes.weeklyMinutes())
                     .lastStudiedLessonTitle(lastTitle)
                     .build();
             return ResponseEntity.ok(ApiResponse.success(resp));

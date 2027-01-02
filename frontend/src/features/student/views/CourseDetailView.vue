@@ -171,7 +171,12 @@
               <h3 class="text-lg font-semibold">{{ t('student.courses.detail.materials') }}</h3>
             </div>
             <div class="p-4">
-              <attachment-list :files="courseMaterials" :noCard="true" :hideHeader="true" :showDefaultDownload="false">
+              <div v-if="materialsState === 'loading'" role="status" class="text-sm text-muted">{{ t('common.loading') }}</div>
+              <error-state v-else-if="materialsState === 'error'"
+                           :title="t('student.courses.detail.materials')"
+                           :message="t('student.courses.detail.materialsLoadFailed')"
+                           :retry-label="t('common.retry')" @retry="retryCourseMaterials" />
+              <attachment-list v-else-if="courseMaterials.length" :files="courseMaterials" :noCard="true" :hideHeader="true" :showDefaultDownload="false">
                 <template #actions="{ file }">
                   <Button
                     size="sm"
@@ -186,7 +191,7 @@
                   </Button>
                 </template>
               </attachment-list>
-              <div v-if="!courseMaterials.length" class="text-sm text-muted mt-2">{{ t('student.courses.detail.noMaterials') }}</div>
+              <div v-else class="text-sm text-muted mt-2">{{ t('student.courses.detail.noMaterials') }}</div>
             </div>
           </card>
         </div>
@@ -358,6 +363,7 @@ const { t, locale } = useI18n()
 // State
 const courseProgress = ref<number>(0)
 const courseMaterials = ref<any[]>([])
+const materialsState = ref<'loading' | 'ready' | 'error'>('loading')
 const teacher = ref<any | null>(null)
 const students = ref<any[]>([])
 const studentsLoading = ref<boolean>(false)
@@ -680,7 +686,7 @@ async function loadAssignmentSummary(courseId: string) {
 
 async function loadStudentProgress(courseId: string) {
   try {
-    const res: any = await lessonApi.getStudentCourseProgressList(String(courseId))
+    const res: any = await lessonApi.getMyCourseProgressSummary(String(courseId))
     if (!courseLoadCurrent) return
     const arr = (res?.data || res || []) as any[]
     const map: Record<string, number> = {}
@@ -721,10 +727,27 @@ async function fetchCourseProgress(courseId: string, lessonProgress: Promise<voi
 }
 
 async function loadCourseMaterials(courseId: string) {
+  if (!courseLoadCurrent) return
+  materialsState.value = 'loading'
   try {
     const res: any = await fileApi.getRelatedFiles('course_material', Number(courseId))
-    if (courseLoadCurrent) courseMaterials.value = res?.data || res || []
-  } catch { if (courseLoadCurrent) courseMaterials.value = [] }
+    if (!courseLoadCurrent) return
+    const rows = res?.data ?? res
+    if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || (row.id ?? row.fileId) == null)) {
+      throw new Error('Invalid course materials list')
+    }
+    courseMaterials.value = rows
+    materialsState.value = 'ready'
+  } catch {
+    if (courseLoadCurrent) materialsState.value = 'error'
+  }
+}
+
+function retryCourseMaterials() {
+  const courseId = route.params.id as string
+  if (courseId && courseLoadCurrent && materialsState.value === 'error') {
+    void loadCourseMaterials(courseId)
+  }
 }
 
 // 仅允许常见可在线预览的类型显示“浏览”按钮
@@ -805,23 +828,15 @@ async function downloadFile(file: any) {
 }
 
 async function loadCourseParticipants(courseId: string) {
+  let basic: any = null
   studentsLoading.value = true
   try {
     const r: any = await studentApi.getCourseParticipants(courseId)
     if (!courseLoadCurrent) return
     const teachers = (r?.data?.teachers) || (r?.teachers) || []
     const classmates = (r?.data?.classmates) || (r?.classmates) || []
-    const basic = (teachers && teachers[0]) ? teachers[0] : null
-    let instructor = basic
-    if (basic && basic.id) {
-      try {
-        const prof: any = await userApi.getProfileById(String(basic.id))
-        // 合并：participants 基础字段 + 公开资料字段
-        instructor = { ...basic, ...(prof?.data || prof || {}) }
-      } catch {}
-      if (!courseLoadCurrent) return
-    }
-    teacher.value = instructor
+    basic = teachers?.[0] || null
+    teacher.value = basic
     // 学生列表仅保留必要字段，过滤当前登录用户
     const myId = (() => {
       try { return String(localStorage.getItem('userId') || '') } catch { return '' }
@@ -838,9 +853,16 @@ async function loadCourseParticipants(courseId: string) {
     students.value = normalized.filter((s: any) => !myId || String(s.id) !== myId)
   } catch {
     if (courseLoadCurrent) teacher.value = null
+    return
   } finally {
     if (courseLoadCurrent) studentsLoading.value = false
   }
+  // 参与者名单已就绪，公开资料仅用于补充讲师卡片。
+  if (!courseLoadCurrent || !basic?.id) return
+  try {
+    const prof: any = await userApi.getProfileById(String(basic.id))
+    if (courseLoadCurrent) teacher.value = { ...basic, ...(prof?.data || prof || {}) }
+  } catch { /* 保留参与者接口提供的讲师资料。 */ }
 }
 </script>
 

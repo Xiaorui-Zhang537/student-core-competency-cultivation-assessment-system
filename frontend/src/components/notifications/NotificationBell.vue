@@ -139,6 +139,7 @@
 import { computed, onMounted, ref, onBeforeUnmount, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useNotificationOpenIntent } from './useNotificationOpenIntent'
 import { useNotificationsStore } from '@/stores/notifications'
 import { storeToRefs } from 'pinia'
 import RippleButton from '@/components/ui/RippleButton.vue'
@@ -168,12 +169,13 @@ const props = withDefaults(defineProps<Props>(), {
 
 // Router
 const router = useRouter()
+const openIntent = useNotificationOpenIntent()
 
 // Store
 const notificationsStore = useNotificationsStore()
 const {
   notifications,
-  loading,
+  listLoading: loading,
   unreadCount,
   hasUnread
 } = storeToRefs(notificationsStore)
@@ -196,6 +198,7 @@ const toggleDropdown = async () => {
     return
   }
   try { window.dispatchEvent(new CustomEvent('ui:close-topbar-popovers')) } catch {}
+  openIntent.invalidate()
   isDropdownOpen.value = true
   
   if (isDropdownOpen.value) {
@@ -220,6 +223,7 @@ const toggleDropdown = async () => {
 }
 
 const closeDropdown = () => {
+  if (isDropdownOpen.value) openIntent.invalidate()
   isDropdownOpen.value = false
 }
 
@@ -233,14 +237,12 @@ const handleMarkAllAsRead = async () => {
 }
 
 const handleNotificationClick = async (notification: any) => {
-  // 如果未读，标记为已读
-  if (!notification.isRead) {
-    try {
-      await notificationsStore.markAsRead(notification.id)
-    } catch (error) {
-      console.error('标记已读失败:', error)
-    }
-  }
+  if (!isDropdownOpen.value) return
+  // A selection dismisses the teleported menu immediately. Reopening it is a
+  // new intent and must not be undone when the earlier receipt arrives.
+  isDropdownOpen.value = false
+  const result = await openIntent.prepare(notification.id, !notification.isRead)
+  if (result === 'inactive') return
 
   // 统一先进入详情页
   const path = window.location.pathname
@@ -248,7 +250,6 @@ const handleNotificationClick = async (notification: any) => {
     ? '/admin'
     : (path.startsWith('/teacher') ? '/teacher' : '/student')
   await router.push(`${prefix}/notifications/${notification.id}`)
-  closeDropdown()
 }
 
 const openNotificationCenter = () => {

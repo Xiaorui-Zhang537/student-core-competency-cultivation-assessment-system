@@ -99,6 +99,7 @@
             </button>
             <button
               v-if="canDelete"
+              :disabled="deletingSelf"
               type="button"
               class="w-full text-left px-3 py-2 rounded-xl text-sm hover-bg-soft"
               @click="onDeleteFromMenu"
@@ -116,7 +117,7 @@
         <glass-textarea v-model="replyContent" :rows="2" class="w-full" :placeholder="t('shared.community.detail.writeComment') as string" />
         <div class="mt-4 flex items-center gap-4">
           <emoji-picker variant="outline" tint="accent" size="sm" @select="onReplyEmojiSelect" />
-          <Button variant="primary" size="sm" :disabled="!replyContent.trim()" @click="submitReply">
+          <Button variant="primary" size="sm" :disabled="postingReply || !replyContent.trim()" @click="submitReply">
             <template #icon>
               <paper-airplane-icon class="w-4 h-4" />
             </template>
@@ -127,17 +128,21 @@
       </div>
 
       <!-- 子评论列表（递归） -->
-      <div class="mt-4 pl-4 border-l border-gray-200 dark:border-gray-600" v-if="replies.items.length">
+      <div class="mt-4 pl-4 border-l border-gray-200 dark:border-gray-600" v-if="replies.items.length || replies.total > 0 || failedReplyPage !== null">
         <CommentThread
           v-for="rc in replies.items"
-          :key="rc.id"
+          :key="String(rc.id)"
           :comment="rc"
           :post-id="postId"
           :admin-moderation="canAdminModerate"
           :post-title="props.postTitle"
           @deleted="handleChildDeleted"
         />
-        <Button v-if="replies.items.length < replies.total" variant="ghost" size="sm" class="mt-3" @click="loadMoreReplies">{{ t('shared.community.detail.more') }}</Button>
+        <div v-if="failedReplyPage !== null" class="mt-3 flex items-center gap-2">
+          <span role="alert" class="text-sm text-error">{{ replyReadFailureLabel }}</span>
+          <Button variant="ghost" size="sm" :disabled="repliesLoading" @click="retryReplies">{{ t('common.retry') }}</Button>
+        </div>
+        <Button v-else-if="replies.items.length < replies.total" variant="ghost" size="sm" class="mt-3" :disabled="repliesLoading" @click="loadMoreReplies">{{ t('shared.community.detail.more') }}</Button>
       </div>
     </div>
   </div>
@@ -168,7 +173,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed, watch } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useCommunityStore } from '@/stores/community'
 import {
@@ -201,13 +206,24 @@ const emit = defineEmits<{ (e: 'deleted', id: number): void }>()
 const authStore = useAuthStore()
 const communityStore = useCommunityStore()
 const router = useRouter()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const replyReadFailureLabel = computed(() => String(locale?.value).startsWith('zh') ? '回复加载失败。' : 'Could not load replies.')
 
 function displayUserName(u: any): string { return resolveUserDisplayName(u) || String(u?.nickname || u?.username || '') }
 
 const showReplyBox = ref(false)
 const replyContent = ref('')
+const postingReply = ref(false)
+const deletingSelf = ref(false)
 const replies = ref<{ items: any[]; page: number; size: number; total: number }>({ items: [], page: 0, size: 10, total: 0 })
+const repliesLoading = ref(false)
+const failedReplyPage = ref<number | null>(null)
+// A local delete or a changed server page invalidates the old offsets. Stage
+// the requested prefix separately so accepted rows stay visible during repair.
+let repair: { target: number; items: any[]; removed: Set<string>; seen: Set<string>; total?: number } | null = null
+let activeReplyPage: number | null = null
+let replyRead = 0
+let disposed = false
 const safeLikeCount = computed(() => {
   const v = (props.comment as any).likeCount ?? (props.comment as any).likesCount
   const n = Number(v)
@@ -240,24 +256,57 @@ const toggleReply = () => {
 }
 
 const submitReply = async () => {
-  if (!replyContent.value.trim()) return
-  await communityStore.postComment(props.postId, replyContent.value, props.comment.id)
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
-  replyContent.value = ''
-  showReplyBox.value = false
-  // 直接刷新该节点的子回复，并确保最新在顶部
-  await loadReplies(true)
+  const draft = replyContent.value
+  if (!draft.trim() || postingReply.value) return
+  postingReply.value = true
+  try {
+    const created = await communityStore.postComment(props.postId, draft, props.comment.id, () => !disposed)
+    if (!created || disposed) return
+    const { useUIStore } = await import('@/stores/ui')
+    if (disposed) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.commentPostedTitle') as string, message: t('shared.community.notify.commentPostedMsg') as string })
+    if (replyContent.value === draft) {
+      replyContent.value = ''
+      showReplyBox.value = false
+    }
+    await loadReplies(1, true)
+  } finally {
+    postingReply.value = false
+  }
 }
 
-const loadReplies = async (reset = false) => {
-  const nextPage = reset ? 1 : replies.value.page + 1
-  const { communityApi } = await import('@/api/community.api')
-  const res = await communityApi.getCommentsByPostId(props.postId, { page: nextPage, size: replies.value.size, parentId: props.comment.id })
+function validReplyId(id: unknown): boolean {
+  return (typeof id === 'number' && Number.isSafeInteger(id) && id > 0)
+      || (typeof id === 'string' && /^[1-9]\d*$/.test(id))
+}
+
+type ReplyPage = Awaited<ReturnType<typeof import('@/api/community.api').communityApi.getCommentsByPostId>>
+function pageNumber(value: unknown): number {
+  const n = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value
+  if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) throw new Error('Invalid reply pagination')
+  return n
+}
+
+function parseReplyPage(res: ReplyPage, postId: number, parentId: unknown, requested: number, size: number) {
+  const total = typeof res?.total === 'string' && /^\d+$/.test(res.total) ? Number(res.total) : res?.total
+  if (!Array.isArray(res?.items) || !Number.isSafeInteger(total) || total < 0
+      || res.items.some(row => !row || !validReplyId(row.id) || String(row.id) === String(parentId)
+          || (row.postId != null && String(row.postId) !== String(postId))
+          || (row.parentId != null && String(row.parentId) !== String(parentId)))) {
+    throw new Error('Invalid reply page')
+  }
+  const page = res.page === undefined ? requested : pageNumber(res.page)
+  const last = Math.max(1, Math.ceil(total / size))
+  const ids = res.items.map(row => String(row.id))
+  if ((res.size !== undefined && pageNumber(res.size) !== size)
+      || (page !== requested && (requested <= last || page !== last))
+      || res.items.length > Math.min(total, size) || new Set(ids).size !== ids.length
+      || (res.page !== undefined && res.items.length !== Math.min(size, Math.max(0, total - (page - 1) * size)))) {
+    throw new Error('Invalid reply pagination')
+  }
   const toBool = (v: any) => v === true || v === 1 || v === '1' || v === 'true'
   const toNum = (v: any) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0, n) : 0 }
-  const items = (res.items || []).map((c: any) => ({
+  const items = res.items.map((c: any) => ({
     ...c,
     likeCount: toNum(c.likeCount ?? c.likesCount ?? 0),
     isLiked: toBool(c.isLiked ?? c.liked ?? false),
@@ -265,41 +314,124 @@ const loadReplies = async (reset = false) => {
       ? { username: c.authorUsername || c.author_username, nickname: c.authorNickname || c.author_nickname, avatar: c.authorAvatar || c.author_avatar }
       : undefined),
   }))
-  const total = res.total || 0
-  replies.value = {
-    items: reset ? items : [...replies.value.items, ...items],
-    page: nextPage,
-    size: replies.value.size,
-    total
+  return { items, total, page, ids }
+}
+
+const loadReplies = async (page: number, supersede = false) => {
+  if (disposed || (repliesLoading.value && !supersede)) return
+  if (supersede) repair = null
+  const request = ++replyRead
+  const postId = props.postId, parentId = props.comment.id
+  const size = replies.value.size
+  repliesLoading.value = true
+  activeReplyPage = page
+  try {
+    const { communityApi } = await import('@/api/community.api')
+    while (request === replyRead) {
+      activeReplyPage = page
+      const res = await communityApi.getCommentsByPostId(postId, { page, size, parentId })
+      if (request !== replyRead) return
+      const { items, total, page: effectivePage, ids } = parseReplyPage(res, postId, parentId, page, size)
+      if (!repair && page > 1) {
+        const accepted = replies.value
+        const acceptedIds = new Set(accepted.items.map(row => String(row.id)))
+        if (effectivePage !== page || total !== accepted.total || ids.some(id => acceptedIds.has(id))) {
+          // This valid response belongs to different offsets. Do not append it;
+          // rebuild only the requested prefix, once, under this request owner.
+          repair = { target: page, items: [], removed: new Set(), seen: new Set() }
+          page = 1
+          continue
+        }
+        if (!items.length && accepted.items.length < total) throw new Error('Empty reply continuation')
+      }
+      if (repair) {
+        // A repeated or just-deleted ID is not a corrected prefix. Leave this
+        // page retryable rather than duplicating or resurrecting a visible row.
+        const { removed, seen } = repair
+        // PageHelper may clamp the requested page if another author removes rows.
+        // In that case the staged offsets no longer agree: Retry starts at page one.
+        if (effectivePage !== page
+            || (page > 1 && ((page - 1) * size >= total || repair.total !== total || ids.some(id => seen.has(id))))) {
+          repair.items = []
+          seen.clear()
+          repair.total = undefined
+          page = 1
+          throw new Error('Reply offsets changed')
+        }
+        if (items.length !== Math.min(size, Math.max(0, total - (page - 1) * size))
+            || ids.some(id => removed.has(id))) throw new Error('Invalid reply prefix')
+        repair.total = total
+        for (const id of ids) seen.add(id)
+        repair.items.push(...items)
+        if (page < repair.target && page * size < total) {
+          page++
+          continue
+        }
+      }
+      replies.value = {
+        items: repair ? repair.items : page === 1 ? items : [...replies.value.items, ...items],
+        page, size, total,
+      }
+      repair = null
+      failedReplyPage.value = null
+      break
+    }
+  } catch {
+    if (request === replyRead) failedReplyPage.value = page
+  } finally {
+    if (request === replyRead) {
+      activeReplyPage = null
+      repliesLoading.value = false
+    }
   }
 }
 
 const loadMoreReplies = async () => {
-  await loadReplies(false)
+  await loadReplies(replies.value.page + 1)
+}
+
+const retryReplies = () => {
+  if (failedReplyPage.value !== null) return loadReplies(failedReplyPage.value)
 }
 
 const handleChildDeleted = async (id: number) => {
-  // 从本地移除已删除的子回复
-  replies.value.items = replies.value.items.filter(i => i.id !== id)
-  replies.value.total = Math.max(0, replies.value.total - 1)
+  const current = replies.value
+  const survivors = current.items.filter(row => String(row.id) !== String(id))
+  if (survivors.length === current.items.length) return
+  const needsRepair = current.items.length < current.total || activeReplyPage !== null || failedReplyPage.value !== null || repair !== null
+  current.items = survivors
+  current.total = Math.max(0, current.total - 1)
+  if (!needsRepair) return
+
+  const target = Math.max(1, current.page, activeReplyPage ?? 0, failedReplyPage.value ?? 0, repair?.target ?? 0)
+  ++replyRead
+  repliesLoading.value = false
+  failedReplyPage.value = null
+  const removed = repair?.removed ?? new Set<string>()
+  removed.add(String(id))
+  repair = { target, items: [], removed, seen: new Set() }
+  await loadReplies(1)
 }
 
 const handleDeleteSelf = async () => {
-  if (!confirm(t('shared.community.confirm.deleteComment') as string)) return
-  await communityStore.deleteComment(props.comment.id, props.postId)
-  const { useUIStore } = await import('@/stores/ui')
-  const ui = useUIStore()
-  ui.showNotification({ type: 'success', title: t('shared.community.notify.commentDeletedTitle') as string, message: t('shared.community.notify.commentDeletedMsg') as string })
-  emit('deleted', props.comment.id)
+  if (deletingSelf.value || !confirm(t('shared.community.confirm.deleteComment') as string)) return
+  deletingSelf.value = true
+  try {
+    const deleted = await communityStore.deleteComment(props.comment.id, props.postId, () => !disposed)
+    if (!deleted || disposed) return
+    const { useUIStore } = await import('@/stores/ui')
+    if (disposed) return
+    useUIStore().showNotification({ type: 'success', title: t('shared.community.notify.commentDeletedTitle') as string, message: t('shared.community.notify.commentDeletedMsg') as string })
+    emit('deleted', props.comment.id)
+  } finally {
+    deletingSelf.value = false
+  }
 }
 
-onMounted(async () => {
-  await loadReplies(true)
-  document.addEventListener('click', onDocClick)
-})
-
+onMounted(() => loadReplies(1))
 onBeforeUnmount(() => {
-  document.removeEventListener('click', onDocClick)
+  disposed = true
+  ++replyRead
 })
 
 const toggleMenu = () => {
@@ -319,6 +451,13 @@ const onDocClick = (ev: MouseEvent) => {
   if (panel && panel.contains(target)) return
   closeMenu()
 }
+
+// 嵌套评论共用 document；只有打开的菜单才需要监听外部点击。
+watch(showMenu, (open, _, onCleanup) => {
+  if (!open) return
+  document.addEventListener('click', onDocClick)
+  onCleanup(() => document.removeEventListener('click', onDocClick))
+}, { flush: 'sync' })
 
 const onLikeComment = async () => {
   if (likeBusy.value) return

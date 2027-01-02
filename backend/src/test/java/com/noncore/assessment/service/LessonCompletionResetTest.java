@@ -1,6 +1,5 @@
 package com.noncore.assessment.service;
 
-import com.noncore.assessment.entity.Lesson;
 import com.noncore.assessment.entity.LessonProgress;
 import com.noncore.assessment.mapper.EnrollmentMapper;
 import com.noncore.assessment.mapper.LessonMapper;
@@ -51,6 +50,18 @@ class LessonCompletionResetTest {
         assertEquals(BigDecimal.ZERO, row.getProgress());
         assertEquals(Boolean.FALSE, row.getCompleted());
         assertNull(row.getCompletedAt());
+        assertEquals(8L, row.getCourseId());
+    }
+
+    @Test
+    void missingOrUnavailableCourseReferenceStillWritesProgressWithoutEnrollmentRefresh() {
+        for (boolean fails : new boolean[]{false, true}) {
+            Fixture f = fixture(null, null, fails);
+            assertTrue(f.service().updateStudentProgress(20L, 81L, new BigDecimal("20"), 2, 15));
+            assertNull(f.persisted().get().getCourseId());
+            assertEquals(15, f.persisted().get().getLastPosition());
+            assertNull(f.courseProgress().get());
+        }
     }
 
     private static LessonProgress completedRow() {
@@ -68,14 +79,17 @@ class LessonCompletionResetTest {
                            AtomicReference<Double> courseProgress) {}
 
     private static Fixture fixture(LessonProgress existing) {
+        return fixture(existing, 8L, false);
+    }
+
+    private static Fixture fixture(LessonProgress existing, Long courseId, boolean fails) {
         var written = new AtomicReference<LessonProgress>();
         var courseProgress = new AtomicReference<Double>();
         var lessonMapper = stub(LessonMapper.class, (proxy, method, args) -> {
-            assertEquals("selectLessonById", method.getName());
+            assertEquals("selectCourseIdForProgress", method.getName());
             assertEquals(81L, args[0]);
-            Lesson lesson = new Lesson();
-            lesson.setCourseId(8L);
-            return lesson;
+            if (fails) throw new IllegalStateException("fixture read failure");
+            return courseId;
         });
         var progressMapper = stub(LessonProgressMapper.class, (proxy, method, args) ->
                 switch (method.getName()) {

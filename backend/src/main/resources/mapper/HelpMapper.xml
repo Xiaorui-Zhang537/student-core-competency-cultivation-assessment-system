@@ -66,6 +66,12 @@
     ORDER BY sort ASC, id ASC
   </select>
 
+  <select id="getCategoryById" resultMap="HelpCategoryMap">
+    SELECT id, name, slug, sort, created_at, updated_at
+    FROM help_category
+    WHERE id = #{id}
+  </select>
+
   <select id="countCategorySlug" resultType="long">
     SELECT COUNT(1)
     FROM help_category
@@ -125,6 +131,10 @@
   <select id="getArticleBySlug" resultMap="HelpArticleMap">
     SELECT id, category_id, title, slug, content_md, content_html, tags, views, up_votes, down_votes, published, created_at, updated_at
     FROM help_article WHERE slug = #{slug} AND published = 1
+  </select>
+
+  <select id="selectExistingArticleId" resultType="java.lang.Long">
+    SELECT id FROM help_article WHERE id = #{id}
   </select>
 
   <select id="getArticleById" resultMap="HelpArticleMap">
@@ -242,6 +252,10 @@
     LEFT JOIN users u ON u.id = ht.user_id
     LEFT JOIN users admin_user ON admin_user.id = ht.assignee_admin_id
     WHERE ht.id = #{id}
+  </select>
+
+  <select id="selectTicketTarget" resultType="com.noncore.assessment.mapper.HelpMapper$TicketTarget">
+    SELECT id, user_id AS userId FROM help_ticket WHERE id = #{id}
   </select>
 
   <select id="pageTicketsForAdmin" resultMap="HelpTicketMap">

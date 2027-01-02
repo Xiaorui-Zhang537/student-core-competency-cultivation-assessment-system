@@ -106,6 +106,9 @@ public interface FileRecordMapper {
      */
     List<FileRecord> selectByIds(@Param("ids") java.util.List<Long> ids);
 
+    /** 仅返回已存在的文件 ID，供节次资料关联前校验。 */
+    List<Long> selectExistingIds(@Param("ids") List<Long> ids);
+
     /**
      * 批量重绑定文件到新的用途与关联ID
      */

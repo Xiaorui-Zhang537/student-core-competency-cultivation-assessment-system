@@ -69,6 +69,12 @@
         WHERE c.id = #{id} AND c.deleted = false
     </select>
 
+    <select id="selectCourseEditBaseline" resultMap="CourseResultMap">
+        SELECT c.id, c.title, c.enrollment_count, c.rating, c.review_count, c.created_at
+        FROM courses c
+        WHERE c.id = #{id} AND c.deleted = false
+    </select>
+
     <select id="selectCourseRosterHeader" resultType="com.noncore.assessment.mapper.projection.CourseRosterHeader">
         SELECT c.id, c.title, c.teacher_id AS teacherId
         FROM courses c

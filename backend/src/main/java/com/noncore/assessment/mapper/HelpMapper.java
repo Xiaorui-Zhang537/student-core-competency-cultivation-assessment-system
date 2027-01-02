@@ -14,6 +14,8 @@ import java.util.List;
 public interface HelpMapper {
     List<HelpCategory> listCategories();
 
+    HelpCategory getCategoryById(@Param("id") Long id);
+
     long countCategorySlug(@Param("slug") String slug, @Param("excludeId") Long excludeId);
 
     int insertCategory(HelpCategory category);
@@ -28,6 +30,8 @@ public interface HelpMapper {
                                         @Param("published") Boolean published);
 
     HelpArticle getArticleBySlug(@Param("slug") String slug);
+
+    Long selectExistingArticleId(@Param("id") Long id);
 
     HelpArticle getArticleById(@Param("id") Long id);
 
@@ -54,6 +58,10 @@ public interface HelpMapper {
     HelpTicket selectTicketByIdAndUser(@Param("id") Long id, @Param("userId") Long userId);
 
     HelpTicket selectTicketById(@Param("id") Long id);
+
+    record TicketTarget(Long id, Long userId) {}
+
+    TicketTarget selectTicketTarget(@Param("id") Long id);
 
     List<HelpTicket> pageTicketsForAdmin(@Param("status") String status,
                                          @Param("channel") String channel,

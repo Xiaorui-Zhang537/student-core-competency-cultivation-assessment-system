@@ -26,6 +26,12 @@ public interface LessonMapper {
      */
     Lesson selectLessonById(Long id);
 
+    Long selectActiveLessonId(@Param("id") Long id);
+
+    Lesson selectIdentityForRating(@Param("id") Long id);
+
+    Long selectCourseIdForProgress(@Param("id") Long id);
+
     /**
      * 更新章节
      */
@@ -45,7 +51,7 @@ public interface LessonMapper {
      * 分页查询章节
      */
     List<Lesson> selectLessonsWithPagination(@Param("courseId") Long courseId, 
-                                           @Param("offset") int offset, 
+                                           @Param("offset") long offset,
                                            @Param("size") Integer size);
 
     /**

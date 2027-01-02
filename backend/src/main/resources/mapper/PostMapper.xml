@@ -100,6 +100,11 @@
     </insert>
 
     <!-- 根据ID查询帖子 -->
+    <select id="selectCommentNotificationTarget" resultType="com.noncore.assessment.mapper.projection.PostNotificationTarget">
+        SELECT p.id, p.author_id AS authorId FROM posts p
+        WHERE p.id = #{id} AND p.deleted = false
+    </select>
+
     <select id="selectById" resultMap="BaseResultMap">
         SELECT <include refid="Base_Column_List"/>
         FROM posts p
@@ -190,6 +195,14 @@
     </update>
 
     <!-- 查询用户的帖子列表 -->
+    <select id="selectLatestActivityText" resultType="com.noncore.assessment.mapper.projection.CommunityActivityText">
+        SELECT p.title AS eventText, p.created_at AS createdAt
+        FROM posts p
+        WHERE p.author_id = #{userId} AND p.deleted = false AND p.status = 'published'
+        ORDER BY p.created_at DESC
+        LIMIT 1
+    </select>
+
     <select id="selectByUserId" resultMap="DetailResultMap">
         SELECT <include refid="Detail_Column_List"/>
         FROM posts p

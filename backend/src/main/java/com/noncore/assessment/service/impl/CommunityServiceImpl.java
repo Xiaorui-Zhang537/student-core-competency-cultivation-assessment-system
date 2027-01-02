@@ -1,5 +1,6 @@
 package com.noncore.assessment.service.impl;
 
+import com.noncore.assessment.mapper.projection.CommunityActivityText;
 import com.github.pagehelper.PageHelper;
 import com.github.pagehelper.PageInfo;
 import com.noncore.assessment.entity.*;
@@ -228,24 +229,24 @@ public class CommunityServiceImpl implements CommunityService {
         try {
             Long commenterId = comment.getAuthorId();
             Long postId = comment.getPostId();
-            Post post = postMapper.selectById(postId);
+            var post = postMapper.selectCommentNotificationTarget(postId);
             if (post != null) {
                 // 1) 通知帖子作者（如果评论者不是作者本人）
-                if (post.getAuthorId() != null && !post.getAuthorId().equals(commenterId)) {
+                if (post.authorId() != null && !post.authorId().equals(commenterId)) {
                     String snippet = comment.getContent() != null && comment.getContent().length() > 30
                             ? comment.getContent().substring(0, 30) + "..."
                             : (comment.getContent() != null ? comment.getContent() : "");
-                    notificationService.sendNotification(post.getAuthorId(), commenterId,
+                    notificationService.sendNotification(post.authorId(), commenterId,
                         "帖子被评论", "你的帖子收到了新评论：" + snippet,
                         "post", "general", "normal", "post", postId);
                 }
                 // 2) 如果是回复评论，通知父评论作者（如果不是同一人且不是帖子作者）
                 if (comment.getParentId() != null) {
-                    PostComment parent = postCommentMapper.selectById(comment.getParentId());
-                    if (parent != null && parent.getAuthorId() != null
-                            && !parent.getAuthorId().equals(commenterId)
-                            && !parent.getAuthorId().equals(post.getAuthorId())) {
-                        notificationService.sendNotification(parent.getAuthorId(), commenterId,
+                    Long parentAuthorId = postCommentMapper.selectReplyNotificationAuthor(comment.getParentId());
+                    if (parentAuthorId != null
+                            && !parentAuthorId.equals(commenterId)
+                            && !parentAuthorId.equals(post.authorId())) {
+                        notificationService.sendNotification(parentAuthorId, commenterId,
                             "评论被回复", "你的评论收到了新回复",
                             "post", "general", "normal", "post", postId);
                     }
@@ -368,14 +369,14 @@ public class CommunityServiceImpl implements CommunityService {
 
     @Override
     public PageResult<Post> searchPostsByTag(String tagName, int page, int size, Long userId) {
-        Tag tag = tagMapper.selectByName(tagName);
-        if (tag == null) {
+        Long tagId = tagMapper.selectIdByName(tagName);
+        if (tagId == null) {
             return PageResult.of(Collections.emptyList(), page, size, 0L, 0);
         }
 
         PageHelper.startPage(page, size);
         Map<String, Object> params = new HashMap<>();
-        List<Post> posts = postMapper.selectByTagId(tag.getId(), params);
+        List<Post> posts = postMapper.selectByTagId(tagId, params);
 
         PageInfo<Post> pageInfo = new PageInfo<>(posts);
         return PageResult.of(posts, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
@@ -384,13 +385,31 @@ public class CommunityServiceImpl implements CommunityService {
     @Override
     public PageResult<Post> getUserPosts(Long userId, int page, int size) {
         PageHelper.startPage(page, size);
-        Map<String, Object> params = new HashMap<>();
-        params.put("status", "published");
-
-        List<Post> posts = postMapper.selectByUserId(userId, params);
+        List<Post> posts = selectPublishedUserPosts(userId);
 
         PageInfo<Post> pageInfo = new PageInfo<>(posts);
         return PageResult.of(posts, pageInfo.getPageNum(), pageInfo.getPageSize(), pageInfo.getTotal(), pageInfo.getPages());
+    }
+
+    @Override
+    public Post getLatestPublishedUserPost(Long userId) {
+        PageHelper.startPage(1, 1, false);
+        List<Post> rows = selectPublishedUserPosts(userId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    @Override
+    public CommunityActivityText getLatestPostActivityText(Long userId) {
+        return postMapper.selectLatestActivityText(userId);
+    }
+
+    @Override
+    public CommunityActivityText getLatestCommentActivityText(Long userId) {
+        return postCommentMapper.selectLatestActivityText(userId);
+    }
+
+    private List<Post> selectPublishedUserPosts(Long userId) {
+        return postMapper.selectByUserId(userId, Map.of("status", "published"));
     }
 
     @Override
@@ -401,11 +420,20 @@ public class CommunityServiceImpl implements CommunityService {
     @Override
     public PageResult<PostComment> getUserComments(Long userId, int page, int size) {
         PageHelper.startPage(page, size);
-        Map<String, Object> params = new HashMap<>();
-        params.put("orderBy", "time");
-        List<PostComment> list = postCommentMapper.selectByUserId(userId, params);
+        List<PostComment> list = selectUserCommentsByTime(userId);
         PageInfo<PostComment> pi = new PageInfo<>(list);
         return PageResult.of(list, pi.getPageNum(), pi.getPageSize(), pi.getTotal(), pi.getPages());
+    }
+
+    @Override
+    public PostComment getLatestUserComment(Long userId) {
+        PageHelper.startPage(1, 1, false);
+        List<PostComment> rows = selectUserCommentsByTime(userId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private List<PostComment> selectUserCommentsByTime(Long userId) {
+        return postCommentMapper.selectByUserId(userId, Map.of("orderBy", "time"));
     }
 
     /**
@@ -420,9 +448,8 @@ public class CommunityServiceImpl implements CommunityService {
         }
 
         // 2. 找出已存在的标签和需要创建的新标签
-        List<Tag> existingTags = tagMapper.selectByNames(tagNames);
-        Map<String, Long> existingTagMap = existingTags.stream()
-                .collect(Collectors.toMap(Tag::getName, Tag::getId));
+        Map<String, Long> existingTagMap = tagMapper.selectIdentitiesByNames(tagNames).stream()
+                .collect(Collectors.toMap(TagMapper.TagIdentity::name, TagMapper.TagIdentity::id));
 
         List<Tag> newTagsToCreate = new ArrayList<>();
         for (String tagName : tagNames) {

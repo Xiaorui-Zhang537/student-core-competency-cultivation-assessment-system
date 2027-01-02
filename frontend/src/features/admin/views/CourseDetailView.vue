@@ -11,7 +11,7 @@
             </template>
             {{ t('common.back') || '返回' }}
           </Button>
-          <Button variant="warning" :disabled="courseLoading" @click="onExportCourseZip">
+          <Button variant="warning" :disabled="!confirmedCourse || exporting" @click="onExportCourseZip">
             <template #icon>
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0 4-4m-4 4-4-4M4 17.5v1A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5v-1" />
@@ -33,7 +33,7 @@
       @retry="reloadCourse"
     />
 
-    <div v-else class="mt-4 space-y-6">
+    <div v-else-if="confirmedCourse" class="mt-4 space-y-6">
       <!-- 概览（管理员增强版，只读） -->
       <card padding="md" tint="info">
           <div class="flex items-start gap-6">
@@ -90,7 +90,7 @@
                   <img :src="coverSrc" class="w-full h-full object-cover" :alt="String(courseTitle)" @error="clearCoverSrc()" />
                 </div>
                 <div v-else class="w-full h-36 flex items-center justify-center text-xs text-subtle">
-                  {{ t('admin.courses.noCover') || '无封面' }}
+                  {{ coverLoading ? t('common.loading') : (t('admin.courses.noCover') || '无封面') }}
                 </div>
               </div>
               <div class="mt-3 grid grid-cols-2 gap-2">
@@ -163,6 +163,8 @@ import { teacherApi } from '@/api/teacher.api'
 import { lessonApi } from '@/api/lesson.api'
 import apiClient, { baseURL } from '@/api/config'
 import { downloadBlobAsFile } from '@/utils/download'
+import { parseAdminCount } from '@/features/admin/composables/useAdminCounts'
+import { sameAdminResourceId } from '@/features/admin/composables/adminResourceIdentity'
 import { getCategoryVariant, getDifficultyVariant } from '@/shared/utils/badgeColor'
 import { localizeCategory, localizeDifficulty } from '@/shared/utils/localize'
 import { BookOpenIcon, ChartBarIcon, DocumentTextIcon, UsersIcon } from '@heroicons/vue/24/outline'
@@ -172,6 +174,7 @@ const route = useRoute()
 const router = useRouter()
 
 const courseId = String(route.params.id || '')
+const sameCourseScope = () => route.name === 'AdminCourseDetail' && String(route.params.id || '') === courseId
 
 type TabKey = 'content' | 'students' | 'grades' | 'reports'
 type TabOption = {
@@ -196,9 +199,13 @@ function onGradesCounts(v: { totalAssignments: number; totalStudents: number }) 
   gradesCounts.value = { ...gradesCounts.value, ...(v || {}) }
 }
 
-const reportsCounts = ref<{ totalReports: number }>({ totalReports: 0 })
+const reportsCounts = ref<{ totalReports: number | null }>({ totalReports: null })
+let reportsReported = false
 function onReportsCounts(v: { totalReports: number }) {
-  reportsCounts.value = { ...reportsCounts.value, ...(v || {}) }
+  const total = parseAdminCount(v?.totalReports)
+  if (total === undefined) return
+  reportsReported = true
+  reportsCounts.value.totalReports = total
 }
 
 const tabOptions = computed<TabOption[]>(() => {
@@ -208,7 +215,7 @@ const tabOptions = computed<TabOption[]>(() => {
       label: String(t('admin.courses.tabs.content') || '内容'),
       description: String(t('admin.courses.tabs.contentDesc') || '章节与资源'),
       icon: BookOpenIcon,
-      count: contentCounts.value.lessonCount ? contentCounts.value.lessonCount : null,
+      count: contentCounts.value.lessonCount,
       tone: 'violet',
     },
     {
@@ -232,7 +239,7 @@ const tabOptions = computed<TabOption[]>(() => {
       label: String(t('admin.courses.tabs.reports') || '报告'),
       description: String(t('admin.courses.tabs.reportsDesc') || '能力与历史'),
       icon: DocumentTextIcon,
-      count: reportsCounts.value.totalReports || null,
+      count: reportsCounts.value.totalReports,
       tone: 'emerald',
     },
   ]
@@ -250,6 +257,9 @@ const courseLoading = ref(true)
 const courseError = ref<string | null>(null)
 const course = ref<any>(null)
 const activeEnrollments = ref<number | null>(null)
+const exporting = ref(false)
+const confirmedCourse = computed(() => !courseLoading.value && !courseError.value && course.value !== null
+  && sameCourseScope())
 
 const courseTitle = computed(() => course.value?.title || (t('admin.sidebar.courses') || '课程'))
 const teacherName = computed(() => (course.value as any)?.teacherName || (course.value as any)?.teacher?.nickname || (course.value as any)?.teacher?.username || '-')
@@ -270,52 +280,67 @@ const createdAtText = computed(() => {
   return raw.replace('T', ' ').slice(0, 16)
 })
 
-const reportsCountText = computed(() => (reportsCounts.value.totalReports ? String(reportsCounts.value.totalReports) : '--'))
+const reportsCountText = computed(() => reportsCounts.value.totalReports ?? '--')
 
-const contentCounts = ref<{ lessonCount: number; chapterCount: number; materialCount: number; assignmentCount: number }>({
-  lessonCount: 0,
+const contentCounts = ref<{ lessonCount: number | null; chapterCount: number; materialCount: number | null; assignmentCount: number | null }>({
+  lessonCount: null,
   chapterCount: 0,
-  materialCount: 0,
-  assignmentCount: 0,
+  materialCount: null,
+  assignmentCount: null,
 })
 
-function onContentCounts(v: { lessonCount: number; chapterCount: number; materialCount: number; assignmentCount: number }) {
-  contentCounts.value = { ...contentCounts.value, ...(v || {}) }
+let contentReported = false
+function onContentCounts(v: { lessonCount: number; chapterCount: number; materialCount: number | null; assignmentCount: number | null }) {
+  const lessonCount = parseAdminCount(v?.lessonCount)
+  if (lessonCount === undefined) return
+  contentReported = true
+  contentCounts.value = { ...contentCounts.value, ...(v || {}), lessonCount }
+}
+
+async function preloadLessonCount() {
+  try {
+    const page = await lessonApi.getLessonsByCoursePage(courseId, 1, 1)
+    if (disposed || contentReported) return
+    const total = parseAdminCount(page?.total)
+    if (Array.isArray(page?.items) && total !== undefined && page.items.length <= total) {
+      contentCounts.value.lessonCount = total
+      return
+    }
+  } catch (error: unknown) {
+    // 旧服务可能未提供分页路由或映射；限流、网络和权限错误不重试完整列表。
+    const code = (error as { code?: number } | null)?.code
+    if (code == null || ![400, 404, 405, 500, 501].includes(code)) return
+  }
+  if (disposed || contentReported) return
+  const raw: unknown = await lessonApi.getLessonsByCourse(courseId)
+  const lessons = Array.isArray(raw) ? raw : (raw as { data?: unknown } | null)?.data
+  if (!disposed && !contentReported && Array.isArray(lessons) && lessons.every(lesson => lesson && lesson.id != null)) {
+    contentCounts.value.lessonCount = lessons.length
+  }
+}
+
+async function preloadGradeCounts() {
+  const raw: any = await teacherApi.getCourseAnalytics(courseId)
+  if (disposed) return
+  const data = raw?.data ?? raw
+  // 课程分析与未筛选的学生表现列表共用同一批选课学生。
+  const totalStudents = Number(data?.totalStudents ?? 0)
+  if (Number.isFinite(totalStudents)) overviewStudentTotal.value = totalStudents
+  const totalAssignments = Number(data?.totalAssignments ?? data?.assignmentCount ?? 0)
+  if (Number.isFinite(totalAssignments)) gradesCounts.value.totalAssignments = totalAssignments
+}
+
+async function preloadReportCount() {
+  const raw: any = await adminApi.pageAbilityReports({ page: 1, size: 1, courseId: Number(courseId) })
+  // 报告页列表已确认总数时，初始摘要的旧响应不能覆盖它。
+  if (disposed || reportsReported) return
+  const total = parseAdminCount(raw?.total)
+  if (total !== undefined) reportsCounts.value.totalReports = total
 }
 
 async function preloadTabCounts() {
-  const results = await Promise.allSettled([
-    lessonApi.getLessonsByCourse(courseId),
-    teacherApi.getCourseAnalytics(courseId),
-    adminApi.pageAbilityReports({ page: 1, size: 1, courseId: Number(courseId) }),
-  ])
-
-  const lessonsRes = results[0]
-  if (lessonsRes.status === 'fulfilled') {
-    const raw: any = lessonsRes.value
-    const list = raw?.data || raw || []
-    if (Array.isArray(list)) {
-      contentCounts.value.lessonCount = list.length
-    }
-  }
-
-  const gradesRes = results[1]
-  if (gradesRes.status === 'fulfilled') {
-    const raw: any = gradesRes.value
-    const data = raw?.data ?? raw
-    // 课程分析与未筛选的学生表现列表共用同一批选课学生。
-    const totalStudents = Number(data?.totalStudents ?? 0)
-    if (Number.isFinite(totalStudents)) overviewStudentTotal.value = totalStudents
-    const totalAssignments = Number(data?.totalAssignments ?? data?.assignmentCount ?? 0)
-    if (Number.isFinite(totalAssignments)) gradesCounts.value.totalAssignments = totalAssignments
-  }
-
-  const reportsRes = results[2]
-  if (reportsRes.status === 'fulfilled') {
-    const raw: any = reportsRes.value
-    const total = Number(raw?.total ?? 0)
-    if (Number.isFinite(total)) reportsCounts.value.totalReports = total
-  }
+  // 三个摘要彼此独立，慢章节/失败请求不阻塞已完成的统计展示。
+  await Promise.allSettled([preloadLessonCount(), preloadGradeCounts(), preloadReportCount()])
 }
 
 function normalizeStatus(v: any): string {
@@ -340,33 +365,55 @@ function statusVariant(v: any) {
 }
 
 let disposed = false
+let courseReadVersion = 0
 
 async function reloadCourse() {
+  if (disposed || (courseLoading.value && courseReadVersion > 0)) return
+  const version = ++courseReadVersion
+  const isCurrent = () => !disposed && version === courseReadVersion && sameCourseScope()
+  clearCoverSrc()
+  coverLoading.value = false
   courseLoading.value = true
   courseError.value = null
+  course.value = null
+  activeEnrollments.value = null
+  exporting.value = false
   try {
     const res: any = await adminApi.getCourse(courseId)
-    if (disposed) return
-    course.value = res?.course || res
-    activeEnrollments.value = Number(res?.activeEnrollments ?? null)
-    await loadCover()
+    if (!isCurrent()) return
+    const metadata = res && typeof res === 'object' && 'course' in res ? res.course : res
+    if (!metadata || typeof metadata !== 'object' || !sameAdminResourceId(metadata.id, courseId)) {
+      throw new Error(String(t('common.error') || '加载失败'))
+    }
+    course.value = metadata
+    // 旧版扁平响应可以没有在读总数；只有明确有效的统计才显示 0。
+    activeEnrollments.value = parseAdminCount(res?.activeEnrollments) ?? null
+    // 封面是非关键资源：课程资料和页签无需等待图片请求完成。
+    void loadCover(version)
   } catch (e: any) {
-    courseError.value = e?.message || 'Failed to load'
+    if (isCurrent()) courseError.value = e?.message || 'Failed to load'
   } finally {
-    courseLoading.value = false
+    if (isCurrent()) courseLoading.value = false
   }
 }
 
 async function onExportCourseZip() {
+  if (!confirmedCourse.value || exporting.value || disposed) return
+  const version = courseReadVersion
+  const isCurrent = () => !disposed && version === courseReadVersion && sameCourseScope()
+  exporting.value = true
   try {
     const blob = await adminApi.exportCourseDataZip({ courseId })
-    downloadBlobAsFile(blob as any, `course_${courseId}_all_data.zip`)
+    if (isCurrent()) downloadBlobAsFile(blob as any, `course_${courseId}_all_data.zip`)
   } catch (e: any) {
-    courseError.value = e?.message || 'Export failed'
+    if (isCurrent()) courseError.value = e?.message || 'Export failed'
+  } finally {
+    if (isCurrent()) exporting.value = false
   }
 }
 
 const coverSrc = ref('')
+const coverLoading = ref(false)
 let coverObjectUrl: string | null = null
 
 function isHttpUrl(v?: string) {
@@ -381,7 +428,9 @@ function clearCoverSrc() {
   coverSrc.value = ''
 }
 
-async function loadCover() {
+async function loadCover(version: number) {
+  const isCurrent = () => !disposed && version === courseReadVersion && sameCourseScope()
+  if (!isCurrent()) return
   const v: any = (course.value as any)?.coverImage
   if (!v) {
     clearCoverSrc()
@@ -392,16 +441,19 @@ async function loadCover() {
     coverSrc.value = String(v)
     return
   }
+  coverLoading.value = true
   try {
     const blob: any = await apiClient.get(`/files/${encodeURIComponent(String(v))}/preview`, { responseType: 'blob' })
-    if (disposed) return
+    if (!isCurrent()) return
     clearCoverSrc()
     coverObjectUrl = URL.createObjectURL(blob)
     coverSrc.value = coverObjectUrl
   } catch {
-    if (disposed) return
+    if (!isCurrent()) return
     clearCoverSrc()
     coverSrc.value = `${String(baseURL || '/api').replace(/\/+$/, '')}/files/${encodeURIComponent(String(v))}/preview`
+  } finally {
+    if (isCurrent()) coverLoading.value = false
   }
 }
 
@@ -410,7 +462,7 @@ onUnmounted(() => {
   clearCoverSrc()
 })
 
-const lessonsCountText = computed(() => (contentCounts.value.lessonCount ? String(contentCounts.value.lessonCount) : '--'))
+const lessonsCountText = computed(() => contentCounts.value.lessonCount ?? '--')
 
 watch(activeTab, (tab) => {
   router.replace({ path: route.path, query: { ...route.query, tab } })

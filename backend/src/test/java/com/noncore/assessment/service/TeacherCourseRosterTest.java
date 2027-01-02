@@ -2,7 +2,7 @@ package com.noncore.assessment.service;
 
 import com.noncore.assessment.dto.response.CourseStudentBasicItem;
 import com.noncore.assessment.mapper.projection.CourseRosterHeader;
-import com.noncore.assessment.entity.Enrollment;
+import com.noncore.assessment.mapper.projection.CourseRosterEnrollment;
 import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.EnrollmentMapper;
@@ -27,7 +27,7 @@ class TeacherCourseRosterTest {
     private final List<List<Long>> requestedBatches = new ArrayList<>();
     private final List<List<Long>> requestedGradeBatches = new ArrayList<>();
 
-    private TeacherStudentService service(List<Enrollment> roster, Function<List<Long>, List<CourseRosterUser>> results) {
+    private TeacherStudentService service(List<CourseRosterEnrollment> roster, Function<List<Long>, List<CourseRosterUser>> results) {
         var course = new CourseRosterHeader(7L, "Fixture", 9L);
         return new TeacherStudentServiceImpl(
                 mapper(UserMapper.class, "selectCourseRosterUsersByIds", args -> {
@@ -36,7 +36,7 @@ class TeacherCourseRosterTest {
                     requestedBatches.add(List.copyOf(batch));
                     return results.apply(batch);
                 }),
-                mapper(EnrollmentMapper.class, "selectEnrollmentsByCourseId", args -> roster),
+                mapper(EnrollmentMapper.class, "selectCourseRosterEnrollments", args -> roster),
                 mapper(GradeMapper.class, "calculateCourseAverageScores", args -> {
                     assertEquals(7L, args[0]);
                     @SuppressWarnings("unchecked")
@@ -50,7 +50,7 @@ class TeacherCourseRosterTest {
                     assertEquals(7L, args[0]);
                     return course;
                 }),
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, null, null);
     }
 
     private static <T> T mapper(Class<T> type, String allowedMethod, Function<Object[], Object> apply) {
@@ -125,8 +125,48 @@ class TeacherCourseRosterTest {
         assertEquals(List.of(List.of(1L)), requestedGradeBatches);
     }
 
-    private static Enrollment enrollment(Long id, Double progress) {
-        Enrollment enrollment = new Enrollment();
+    @Test
+    void buildsDisplayDataOnlyForTheRequestedPageButStillCountsAllMatches() {
+        var progressReads = new java.util.concurrent.atomic.AtomicInteger();
+        List<CourseRosterEnrollment> rows = LongStream.rangeClosed(1, 501).mapToObj(id -> {
+            CourseRosterEnrollment row = new CourseRosterEnrollment() {
+                @Override public Double getProgress() {
+                    progressReads.incrementAndGet();
+                    return 25.0;
+                }
+            };
+            row.setStudentId(id);
+            return row;
+        }).toList();
+        var service = service(rows, batch -> batch.stream().map(TeacherCourseRosterTest::user).toList());
+
+        var middle = service.getCourseStudentsBasic(9L, 7L, 25, 10, "SYNTHETIC");
+        assertEquals(501L, middle.getTotal());
+        assertEquals(LongStream.rangeClosed(241, 250).boxed().toList(),
+                middle.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
+        assertEquals(10, progressReads.get());
+
+        progressReads.set(0);
+        var last = service.getCourseStudentsBasic(9L, 7L, 51, 10, null);
+        assertEquals(501L, last.getTotal());
+        assertEquals(List.of(501L), last.getItems().stream().map(CourseStudentBasicItem::getStudentId).toList());
+        assertEquals(1, progressReads.get());
+
+        progressReads.set(0);
+        var beyond = service.getCourseStudentsBasic(9L, 7L, 61, 10, null);
+        assertEquals(501L, beyond.getTotal());
+        assertTrue(beyond.getItems().isEmpty());
+        assertEquals(0, progressReads.get());
+        assertEquals(List.of(LongStream.rangeClosed(241, 250).boxed().toList(), List.of(501L)), requestedGradeBatches);
+
+        var huge = service.getCourseStudentsBasic(9L, 7L, Integer.MAX_VALUE, Integer.MAX_VALUE, null);
+        assertEquals(501L, huge.getTotal());
+        assertTrue(huge.getItems().isEmpty());
+        assertEquals(0, progressReads.get());
+    }
+
+    private static CourseRosterEnrollment enrollment(Long id, Double progress) {
+        CourseRosterEnrollment enrollment = new CourseRosterEnrollment();
         enrollment.setStudentId(id);
         enrollment.setProgress(progress);
         return enrollment;

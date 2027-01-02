@@ -1,25 +1,25 @@
-/** Within one dashboard mount, share pending lookups and retry failures on the next refresh. */
-export function createDashboardSubmissionChecks(check: (assignmentId: string) => Promise<boolean>) {
-  const completed = new Set<string>()
-  const inFlight = new Map<string, Promise<void>>()
+import type { StudentDashboardData } from '@/types/student'
+import type { Submission } from '@/types/submission'
 
-  return async (assignments: readonly { id?: string | number | null }[] | null | undefined) => {
-    const ids = new Set((Array.isArray(assignments) ? assignments : [])
-      .map(row => String(row?.id ?? '').trim())
-      .filter(Boolean))
-    const checks: Promise<void>[] = []
-    for (const id of ids) {
-      if (completed.has(id)) continue
-      let pending = inFlight.get(id)
-      if (!pending) {
-        pending = Promise.resolve()
-          .then(() => check(id))
-          .then(ok => { if (ok) completed.add(id) }, () => { /* retry on a future refresh */ })
-          .finally(() => { inFlight.delete(id) })
-        inFlight.set(id, pending)
-      }
-      checks.push(pending)
-    }
-    await Promise.all(checks)
-  }
+type Assignments = StudentDashboardData['upcomingAssignments']
+
+function hasSubmitted(submission: Submission | null): boolean {
+  if (!submission) return false
+  const status = String(submission.status || '').toUpperCase()
+  return ['SUBMITTED', 'LATE', 'GRADED'].includes(status) ||
+    !!String(submission.content || '').trim() ||
+    (Array.isArray(submission.fileIds) && submission.fileIds.length > 0) || !!submission.submittedAt
+}
+
+/** Check only this aggregate's IDs. Never interpret a failed lookup as a missing submission. */
+export async function confirmUpcomingAssignments(
+  rows: Assignments,
+  read: (id: string) => Promise<Submission | null>,
+): Promise<Assignments> {
+  const ids = [...new Set(rows.map(row => String(row.id ?? '').trim()).filter(Boolean))]
+  const submitted = new Set<string>()
+  await Promise.all(ids.map(async id => {
+    if (hasSubmitted(await read(id))) submitted.add(id)
+  }))
+  return rows.filter(row => !submitted.has(String(row.id ?? '').trim()))
 }

@@ -22,7 +22,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onBeforeUnmount, nextTick, computed } from 'vue'
+import { ref, watch, computed } from 'vue'
 import { FaceSmileIcon } from '@heroicons/vue/24/outline'
 // @ts-ignore shim for vue-i18n types in this project
 import { useI18n } from 'vue-i18n'
@@ -80,17 +80,12 @@ const computePos = () => {
   pos.value = { left, top }
 }
 
-const toggle = async () => {
+const toggle = () => {
   if (!open.value) {
     computePos()
     open.value = true
-    await nextTick()
-    // 打开后再精确一次（获取到实际高度时）
-    computePos()
-    attachScrollParents()
   } else {
     open.value = false
-    detachScrollParents()
   }
 }
 
@@ -98,7 +93,6 @@ const pick = (e: string) => {
   emit('emoji', e)
   emit('select', e)
   open.value = false
-  detachScrollParents()
 }
 
 const onResize = () => { if (open.value) computePos() }
@@ -112,57 +106,31 @@ const onDocClick = (ev: MouseEvent) => {
   if (anchor && anchor.contains(target)) return
   if (panel && panel.contains(target)) return
   open.value = false
-  detachScrollParents()
 }
 
 // 关闭：Esc
 const onKeydown = (ev: KeyboardEvent) => {
   if (ev.key === 'Escape' && open.value) {
     open.value = false
-    detachScrollParents()
   }
 }
 
-// 跟随滚动：监听可滚动祖先
-let scrollParents: HTMLElement[] = []
-const isScrollable = (v: string) => v === 'auto' || v === 'scroll'
-const collectScrollParents = (el: HTMLElement | null) => {
-  const arr: HTMLElement[] = []
-  let cur: HTMLElement | null = el
-  while (cur && cur !== document.body) {
-    const style = window.getComputedStyle(cur)
-    if (isScrollable(style.overflowY) || isScrollable(style.overflowX)) arr.push(cur)
-    cur = cur.parentElement
-  }
-  const docEl = (document.scrollingElement || document.documentElement) as HTMLElement
-  if (docEl && !arr.includes(docEl)) arr.push(docEl)
-  return arr
-}
-const attachScrollParents = () => {
-  detachScrollParents()
-  scrollParents = collectScrollParents(btnRef.value as HTMLElement)
-  scrollParents.forEach(p => p.addEventListener('scroll', onResize, { passive: true }))
-}
-const detachScrollParents = () => {
-  if (!scrollParents.length) return
-  scrollParents.forEach(p => p.removeEventListener('scroll', onResize))
-  scrollParents = []
-}
-
-onMounted(() => {
+// Position the mounted panel, then observe input only for this open visit.
+watch(open, (active, _, onCleanup) => {
+  if (!active) return
+  computePos()
   window.addEventListener('resize', onResize)
+  // 捕获本页面祖先及文档滚动；不重复给每个滚动祖先注册同一回调。
   window.addEventListener('scroll', onResize, true)
   document.addEventListener('click', onDocClick)
   document.addEventListener('keydown', onKeydown)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('resize', onResize)
-  window.removeEventListener('scroll', onResize, true)
-  document.removeEventListener('click', onDocClick)
-  document.removeEventListener('keydown', onKeydown)
-  detachScrollParents()
-})
+  onCleanup(() => {
+    window.removeEventListener('resize', onResize)
+    window.removeEventListener('scroll', onResize, true)
+    document.removeEventListener('click', onDocClick)
+    document.removeEventListener('keydown', onKeydown)
+  })
+}, { flush: 'post' })
 </script>
 
 <style scoped>

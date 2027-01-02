@@ -1,5 +1,6 @@
 package com.noncore.assessment.service;
 
+import com.noncore.assessment.mapper.projection.CommunityActivityText;
 import com.noncore.assessment.entity.Post;
 import com.noncore.assessment.entity.PostComment;
 import com.noncore.assessment.entity.Tag;
@@ -156,6 +157,9 @@ public interface CommunityService {
      */
     PageResult<Post> getUserPosts(Long userId, int page, int size);
 
+    /** 最近一条已发布帖子；活动摘要不需要分页总数。 */
+    Post getLatestPublishedUserPost(Long userId);
+
     /**
      * 搜索标签
      *
@@ -169,4 +173,11 @@ public interface CommunityService {
      * 分页获取用户的评论列表（按时间排序）
      */
     PageResult<PostComment> getUserComments(Long userId, int page, int size);
+
+    /** 最近一条未删除评论，沿用用户评论列表的状态范围。 */
+    PostComment getLatestUserComment(Long userId);
+
+    /** 时间线仅取展示文本和创建时间；评论正文仍由 Java 按原规则截取。 */
+    CommunityActivityText getLatestPostActivityText(Long userId);
+    CommunityActivityText getLatestCommentActivityText(Long userId);
 } 

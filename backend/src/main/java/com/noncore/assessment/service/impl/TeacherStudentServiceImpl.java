@@ -6,6 +6,7 @@ import com.noncore.assessment.dto.response.CourseStudentBasicResponse;
 import com.noncore.assessment.dto.response.CourseStudentBasicItem;
 import com.noncore.assessment.entity.Course;
 import com.noncore.assessment.mapper.projection.CourseRosterHeader;
+import com.noncore.assessment.mapper.projection.CourseRosterEnrollment;
 import com.noncore.assessment.entity.Enrollment;
 import com.noncore.assessment.entity.User;
 import com.noncore.assessment.exception.BusinessException;
@@ -13,6 +14,9 @@ import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.CourseMapper;
 import com.noncore.assessment.mapper.EnrollmentMapper;
 import com.noncore.assessment.mapper.GradeMapper;
+import com.noncore.assessment.mapper.TeacherProfileRankMapper;
+import com.noncore.assessment.mapper.TeacherStudentMembershipMapper;
+import com.noncore.assessment.mapper.projection.StudentCourseMembership;
 import com.noncore.assessment.mapper.projection.CourseStudentAverage;
 import com.noncore.assessment.mapper.projection.CourseRosterUser;
 import com.noncore.assessment.mapper.SubmissionMapper;
@@ -34,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 @Service
 public class TeacherStudentServiceImpl implements TeacherStudentService {
@@ -42,6 +47,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
 
     private final UserMapper userMapper;
     private final GradeMapper gradeMapper;
+    private final TeacherProfileRankMapper profileRankMapper;
+    private final TeacherStudentMembershipMapper membershipMapper;
     private final CourseMapper courseMapper;
     private final EnrollmentMapper enrollmentMapper;
     private final LessonProgressMapper lessonProgressMapper;
@@ -60,9 +67,13 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                                      SubmissionMapper submissionMapper,
                                      com.noncore.assessment.service.AiConversationService aiConversationService,
                                      com.noncore.assessment.service.CommunityService communityService,
-                                     AbilityAnalyticsService abilityAnalyticsService) {
+                                     AbilityAnalyticsService abilityAnalyticsService,
+                                     TeacherProfileRankMapper profileRankMapper,
+                                     TeacherStudentMembershipMapper membershipMapper) {
         this.userMapper = userMapper;
         this.gradeMapper = gradeMapper;
+        this.profileRankMapper = profileRankMapper;
+        this.membershipMapper = membershipMapper;
         this.courseMapper = courseMapper;
         this.enrollmentMapper = enrollmentMapper;
         this.lessonProgressMapper = lessonProgressMapper;
@@ -73,6 +84,14 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         this.abilityAnalyticsService = abilityAnalyticsService;
     }
 
+    private int requireMembershipAndCount(Long teacherId, Long studentId) {
+        List<StudentCourseMembership> courses = membershipMapper.selectMemberships(studentId);
+        if (courses == null || courses.stream().noneMatch(c -> Objects.equals(c.teacherId(), teacherId))) {
+            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        }
+        return courses.size();
+    }
+
     @Override
     public TeacherStudentProfileResponse getStudentProfile(Long teacherId, Long studentId) {
         User user = userMapper.selectUserById(studentId);
@@ -80,13 +99,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             throw new BusinessException(ErrorCode.USER_NOT_FOUND);
         }
         // 仅允许查看与当前教师存在课程交集的学生
-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> Objects.equals(c.getTeacherId(), teacherId));
-        if (!hasIntersection) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
-
-        int courseCount = courses != null ? courses.size() : 0;
+        int courseCount = requireMembershipAndCount(teacherId, studentId);
         BigDecimal avg = gradeMapper.calculateAverageScore(studentId);
 
         // 计算总体完成率（可通过 LessonProgressMapper 的整体进度方法）
@@ -99,26 +112,11 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         Integer rank = null;
         Double percentile = null;
         if (avg != null) {
-            java.util.Set<Long> peerStudentIds = collectActiveStudentIdsByTeacher(teacherId);
-            peerStudentIds.add(studentId);
-
-            int higherCount = 0;
-            int totalRanked = 0;
-            for (Long peerStudentId : peerStudentIds) {
-                if (peerStudentId == null) {
-                    continue;
-                }
-                BigDecimal peerAverage = gradeMapper.calculateAverageScore(peerStudentId);
-                if (peerAverage != null) {
-                    totalRanked++;
-                    if (peerAverage.compareTo(avg) > 0) {
-                        higherCount++;
-                    }
-                }
-            }
-
+            // 单独读取排名快照；档案显示的目标均分仍以上面的首次读取为准。
+            var counts = profileRankMapper.selectCounts(teacherId, studentId, avg);
+            int totalRanked = counts.totalRanked();
             if (totalRanked > 0) {
-                rank = higherCount + 1;
+                rank = counts.higherCount() + 1;
                 percentile = totalRanked <= 1
                         ? 100.0
                         : round2(((totalRanked - rank) * 100.0) / (totalRanked - 1));
@@ -188,7 +186,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         }
 
         // 基于 Enrollment 获取选课学生ID列表
-        List<com.noncore.assessment.entity.Enrollment> enrollments = enrollmentMapper.selectEnrollmentsByCourseId(courseId);
+        List<CourseRosterEnrollment> enrollments = enrollmentMapper.selectCourseRosterEnrollments(courseId);
         if (enrollments == null || enrollments.isEmpty()) {
             return CourseStudentBasicResponse.builder()
                     .courseId(courseId)
@@ -201,8 +199,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         }
 
         // 保留选课记录的顺序和重复项；进度仍取同一学生的首条记录。
-        Map<Long, Enrollment> firstEnrollmentByStudentId = new LinkedHashMap<>();
-        for (Enrollment enrollment : enrollments) {
+        Map<Long, CourseRosterEnrollment> firstEnrollmentByStudentId = new LinkedHashMap<>();
+        for (CourseRosterEnrollment enrollment : enrollments) {
             if (enrollment.getStudentId() != null) {
                 firstEnrollmentByStudentId.putIfAbsent(enrollment.getStudentId(), enrollment);
             }
@@ -216,21 +214,28 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             }
         }
 
-        List<CourseStudentBasicItem> items = new ArrayList<>();
-        for (Enrollment enrollment : enrollments) {
+        int p = (page == null || page < 1) ? 1 : page;
+        int s = (size == null || size < 1) ? 10000 : size;
+        long offset = (long) (p - 1) * s;
+        long matched = 0;
+        String kw = keyword == null || keyword.trim().isEmpty() ? null : keyword.toLowerCase();
+        List<CourseStudentBasicItem> paged = new ArrayList<>();
+        for (CourseRosterEnrollment enrollment : enrollments) {
             Long sid = enrollment.getStudentId();
             CourseRosterUser u = userById.get(sid);
             if (u == null) continue;
-            if (keyword != null && !keyword.trim().isEmpty()) {
+            if (kw != null) {
                 String name = u.nickname() != null ? u.nickname() : u.username();
                 String no = u.studentNo();
-                String kw = keyword.toLowerCase();
                 String nm = name == null ? "" : name.toLowerCase();
                 String sno = no == null ? "" : no.toLowerCase();
                 if (!nm.contains(kw) && !sno.contains(kw)) {
                     continue;
                 }
             }
+            // 所有匹配行都计入总数，只有本页构造展示数据；保留选课原始顺序。
+            long index = matched++;
+            if (index < offset || paged.size() >= s) continue;
             Double progress = firstEnrollmentByStudentId.get(sid).getProgress();
             String displayName;
             boolean hasCnName = (u.lastName() != null && !u.lastName().isBlank()) || (u.firstName() != null && !u.firstName().isBlank());
@@ -242,7 +247,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
             } else {
                 displayName = u.username();
             }
-            items.add(CourseStudentBasicItem.builder()
+            paged.add(CourseStudentBasicItem.builder()
                     .studentId(sid)
                     .studentName(displayName)
                     .firstName(u.firstName())
@@ -257,18 +262,12 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                     .build());
         }
 
-        // 简单分页
-        int p = (page == null || page < 1) ? 1 : page;
-        int s = (size == null || size < 1) ? 10000 : size;
-        int from = (p - 1) * s;
-        int to = Math.min(from + s, items.size());
-        List<CourseStudentBasicItem> paged = from >= items.size() ? java.util.Collections.emptyList() : items.subList(from, to);
         fillRosterAverageGrades(courseId, paged);
 
         return CourseStudentBasicResponse.builder()
                 .courseId(course.id())
                 .courseTitle(course.title())
-                .total((long) items.size())
+                .total(matched)
                 .page(p)
                 .size(s)
                 .items(paged)
@@ -293,11 +292,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
     @Override
     public TeacherStudentActivityResponse getStudentActivity(Long teacherId, Long studentId, Integer days, Integer limit) {
         // 权限校验：必须存在课程交集
-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> java.util.Objects.equals(c.getTeacherId(), teacherId));
-        if (!hasIntersection) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        requireMembershipAndCount(teacherId, studentId);
 
         int safeDays = days == null || days < 1 ? 7 : Math.min(days, 365);
         int safeLimit = limit == null || limit < 1 ? 5 : Math.min(limit, 20);
@@ -307,7 +302,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         java.time.LocalDateTime maxAccess = enrollmentMapper.selectLatestAccessTimeByStudentId(studentId);
 
         // 近一周学习总时长（分钟）
-        Long weeklyMinutes = lessonProgressMapper.calculateWeeklyStudyTime(studentId);
+        Long weeklySeconds = lessonProgressMapper.calculateWeeklyStudyTime(studentId);
+        Long weeklyMinutes = weeklySeconds == null ? null : TimeUnit.SECONDS.toMinutes(weeklySeconds);
 
         // 只展示本教师与学生共同课程中的章节；学生自己的最近学习接口仍保留原字段。
         List<TeacherStudentActivityResponse.RecentLessonDto> recentDtos =
@@ -379,14 +375,13 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         } catch (Exception ignore) {}
         // 社区发问/回答：取最近一条帖子与评论
         try {
-            var myPosts = communityService.getUserPosts(studentId, 1, 1);
-            if (myPosts != null && myPosts.getItems() != null && !myPosts.getItems().isEmpty()) {
-                var p = myPosts.getItems().get(0);
-                java.util.Date created = p.getCreatedAt() == null ? null : java.util.Date.from(p.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
+            var p = communityService.getLatestPostActivityText(studentId);
+            if (p != null) {
+                java.util.Date created = p.createdAt() == null ? null : java.util.Date.from(p.createdAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
                 if (isWithinWindow(created, cutoff)) {
                     events.add(TeacherStudentActivityResponse.ActivityEventDto.builder()
                             .eventType("community_ask")
-                            .title(String.valueOf(p.getTitle()))
+                            .title(String.valueOf(p.eventText()))
                             .courseId(null)
                             .courseTitle(null)
                             .occurredAt(created)
@@ -395,12 +390,11 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
                             .build());
                 }
             }
-            var myComments = communityService.getUserComments(studentId, 1, 1);
-            if (myComments != null && myComments.getItems() != null && !myComments.getItems().isEmpty()) {
-                var c = myComments.getItems().get(0);
-                String snippet = c.getContent();
+            var c = communityService.getLatestCommentActivityText(studentId);
+            if (c != null) {
+                String snippet = c.eventText();
                 if (snippet != null && snippet.length() > 32) snippet = snippet.substring(0, 32);
-                java.util.Date created = c.getCreatedAt() == null ? null : java.util.Date.from(c.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
+                java.util.Date created = c.createdAt() == null ? null : java.util.Date.from(c.createdAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
                 if (isWithinWindow(created, cutoff)) {
                     events.add(TeacherStudentActivityResponse.ActivityEventDto.builder()
                             .eventType("community_answer")
@@ -416,18 +410,17 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         } catch (Exception ignore) {}
         // AI 对话：按学生ID读取其最近对话与消息（教师端已做课程交集校验）
         try {
-            var convs = aiConversationService.listConversations(studentId, null, null, null, 1, 1);
-            if (convs != null && convs.getItems() != null && !convs.getItems().isEmpty()) {
-                var c = convs.getItems().get(0);
+            var c = aiConversationService.findFirstConversationForActivity(studentId);
+            if (c != null) {
                 String title = c.getTitle();
                 java.util.Date occurredAt = c.getLastMessageAt() == null ? null : java.util.Date.from(c.getLastMessageAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
-                // 尝试拿到最近一次 user 提问内容片段
+                // 保留原消息第一页（最多 100 条）及其逆序查找逻辑
                 try {
-                    var msgs = aiConversationService.listMessages(studentId, c.getId(), 1, 100);
-                    if (msgs != null && msgs.getItems() != null && !msgs.getItems().isEmpty()) {
+                    var msgs = aiConversationService.listFirstMessagesForActivity(studentId, c.getId());
+                    if (msgs != null && !msgs.isEmpty()) {
                         String lastUser = null;
-                        for (int i = msgs.getItems().size() - 1; i >= 0; i--) {
-                            var m = msgs.getItems().get(i);
+                        for (int i = msgs.size() - 1; i >= 0; i--) {
+                            var m = msgs.get(i);
                             if (m != null && "user".equalsIgnoreCase(m.getRole()) && m.getContent() != null && !m.getContent().isBlank()) {
                                 lastUser = m.getContent().trim();
                                 break;
@@ -472,11 +465,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
     @Override
     public com.noncore.assessment.dto.response.TeacherStudentAlertsResponse getStudentAlerts(Long teacherId, Long studentId) {
         // 权限校验
-        List<Course> courses = courseMapper.findCoursesByStudentId(studentId);
-        boolean hasIntersection = courses != null && courses.stream().anyMatch(c -> java.util.Objects.equals(c.getTeacherId(), teacherId));
-        if (!hasIntersection) {
-            throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        }
+        requireMembershipAndCount(teacherId, studentId);
 
         java.util.List<TeacherStudentAlertsResponse.AlertItem> alerts = new java.util.ArrayList<>();
 
@@ -657,24 +646,6 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
         } catch (Exception ignore) {}
 
         return list;
-    }
-
-    private java.util.Set<Long> collectActiveStudentIdsByTeacher(Long teacherId) {
-        java.util.Set<Long> ids = new java.util.LinkedHashSet<>();
-        List<Long> teacherCourseIds = courseMapper.selectCourseIdsByTeacherId(teacherId);
-        if (teacherCourseIds == null || teacherCourseIds.isEmpty()) {
-            return ids;
-        }
-        for (Long courseId : teacherCourseIds) {
-            if (courseId == null) {
-                continue;
-            }
-            List<Long> studentIds = enrollmentMapper.findActiveStudentIdsByCourse(courseId);
-            if (studentIds != null) {
-                ids.addAll(studentIds);
-            }
-        }
-        return ids;
     }
 
     private static double round2(double value) {
