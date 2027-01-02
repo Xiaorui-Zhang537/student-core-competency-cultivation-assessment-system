@@ -101,13 +101,15 @@ public class LiteracyReviewController extends BaseController {
         verify(w, request.digest(), request.revision());
         var model = GradingModel.require(models.requireTeacherGradingModel(request.model()));
         var usage = new GradingUsage(model, !Boolean.FALSE.equals(request.thinking()));
-        String prompt = prompts.loadSystemPrompt("classpath:/prompts/ai_literacy_writing.txt");
-        String result = gradingCalls.call(() -> client.gradeWriting(List.of(Map.of("role", "system", "content", prompt),
-                Map.of("role", "user", "content", w.content())), usage));
+        String result = gradingCalls.call(() -> {
+            String prompt = prompts.loadSystemPrompt("classpath:/prompts/ai_literacy_writing.txt");
+            return client.gradeWriting(List.of(Map.of("role", "system", "content", prompt),
+                    Map.of("role", "user", "content", w.content())), usage);
+        });
         return ApiResponse.success(Map.of("items", parse(result, w.content()), "usage", usage.summary(1)));
     }
 
-    @ExceptionHandler(AiModelCallLimiter.Busy.class)
+    @ExceptionHandler(AiStreamPool.Busy.class)
     public ResponseEntity<ApiResponse<Void>> busyGradingCall() {
         return ResponseEntity.status(503).header("Retry-After", "15")
                 .body(ApiResponse.error(503, "当前 AI 批改请求较多，请稍后重试。"));

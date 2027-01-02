@@ -1,39 +1,33 @@
 package com.noncore.assessment.controller;
 
 import com.noncore.assessment.config.AiConfigProperties;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.util.Objects;
-import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
-/**
- * Bounds synchronous model calls as well as calls made inside the SSE worker.
- * A rejected call fails fast so request threads do not accumulate behind a slow provider.
- */
-public final class AiModelCallLimiter {
-    public static final class Busy extends RuntimeException {
-        public Busy() {
-            super("AI grading capacity exhausted");
-        }
+/** One grading permit per request, including all sequential samples and batch items. */
+@Component
+final class AiModelCallLimiter implements AutoCloseable {
+    private final AiStreamPool pool;
+
+    AiModelCallLimiter(AiConfigProperties config) {
+        var limits = config == null ? new AiConfigProperties() : config;
+        pool = new AiStreamPool("grading", limits.getGradingStreamLimit());
     }
 
-    private final Semaphore slots;
-
-    public AiModelCallLimiter(AiConfigProperties config) {
-        int limit = config == null ? 8 : config.getGradingCallLimit();
-        if (limit < 1 || limit > 256) {
-            throw new IllegalArgumentException("Invalid grading call limit");
-        }
-        this.slots = new Semaphore(limit, true);
+    <T> T call(Supplier<T> operation) {
+        return pool.call(operation);
     }
 
-    public <T> T call(Supplier<T> operation) {
-        Objects.requireNonNull(operation, "operation");
-        if (!slots.tryAcquire()) throw new Busy();
-        try {
-            return operation.get();
-        } finally {
-            slots.release();
-        }
+    SseEmitter open(Supplier<BiConsumer<SseEmitter, AtomicBoolean>> prepare) {
+        return pool.open(prepare);
+    }
+
+    @Override
+    public void close() {
+        pool.close();
     }
 }
