@@ -1,22 +1,22 @@
 <template>
   <div v-if="container" :class="wrapperClass">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div class="min-w-0">
-        <h1 class="text-2xl md:text-3xl font-bold truncate" style="color: var(--color-base-content)">{{ title }}</h1>
+        <h1 class="text-2xl md:text-3xl font-bold break-words leading-tight [text-wrap:balance]" style="color: var(--color-base-content)">{{ title }}</h1>
         <p v-if="subtitle" class="mt-1 text-muted whitespace-pre-line break-words prose-readable">{{ subtitle }}</p>
       </div>
-      <div class="shrink-0">
+      <div class="shrink-0 flex max-w-full flex-wrap items-center gap-2 sm:justify-end">
         <slot name="actions" />
       </div>
     </div>
   </div>
   <template v-else>
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div class="min-w-0">
-        <h1 class="text-2xl md:text-3xl font-bold truncate" style="color: var(--color-base-content)">{{ title }}</h1>
+        <h1 class="text-2xl md:text-3xl font-bold break-words leading-tight [text-wrap:balance]" style="color: var(--color-base-content)">{{ title }}</h1>
         <p v-if="subtitle" class="mt-1 text-muted whitespace-pre-line break-words prose-readable">{{ subtitle }}</p>
       </div>
-      <div class="shrink-0">
+      <div class="shrink-0 flex max-w-full flex-wrap items-center gap-2 sm:justify-end">
         <slot name="actions" />
       </div>
     </div>
