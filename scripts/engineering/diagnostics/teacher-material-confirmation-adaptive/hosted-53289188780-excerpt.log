@@ -1,0 +1,97 @@
+2027-01-02T11:11:38.9501808Z PASS exact 198 user paths unchanged; cumulative 182 product paths; current scoped teacher confirmation only
+2027-01-02T11:11:39.1111132Z Verified baseline: 9446ac523bac8d32b3741b7e27991d564b9d8118 288ff7b53c7f20acaeb9baa2556759c942e60021
+2027-01-02T11:11:39.1112859Z Verified candidate: 57c50d72da818844d93fcab42585b7d635703c2d 57c50d72da818844d93fcab42585b7d635703c2d
+2027-01-02T11:11:51.8914886Z # tests 30
+2027-01-02T11:11:51.8915977Z # pass 30
+2027-01-02T11:11:51.8916504Z # fail 0
+2027-01-02T11:11:52.0802203Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T11:12:31.2254988Z [32m✓ built in 20.39s[39m
+2027-01-02T11:12:32.1446005Z # tests 30
+2027-01-02T11:12:32.1446730Z # pass 30
+2027-01-02T11:12:32.1447121Z # fail 0
+2027-01-02T11:12:32.3257218Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T11:13:10.7245782Z [32m✓ built in 19.72s[39m
+2027-01-02T11:13:11.2151448Z PASS fullReverse-1 {"calls":1,"slots":1,"sets":1,"has":0,"inserts":2,"deletes":0,"rowIdReads":2} -> {"calls":1,"slots":1,"sets":1,"has":0,"inserts":1,"deletes":0,"rowIdReads":2} requests 1PUT/1GET
+2027-01-02T11:13:11.2170621Z PASS fullInOrder-1 {"calls":1,"slots":1,"sets":1,"has":0,"inserts":2,"deletes":0,"rowIdReads":2} -> {"calls":1,"slots":1,"sets":1,"has":0,"inserts":1,"deletes":0,"rowIdReads":2} requests 1PUT/1GET
+2027-01-02T11:13:11.2188933Z PASS missFirstShort-1 {"calls":3,"slots":0,"sets":1,"has":0,"inserts":1,"deletes":0,"rowIdReads":0} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":1,"deletes":0,"rowIdReads":0} requests 1PUT/3GET
+2027-01-02T11:13:11.2232636Z PASS missLastShort-1 {"calls":3,"slots":0,"sets":1,"has":0,"inserts":1,"deletes":0,"rowIdReads":0} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":1,"deletes":0,"rowIdReads":0} requests 1PUT/3GET
+2027-01-02T11:13:11.2262209Z PASS late-1 {"calls":3,"slots":1,"sets":1,"has":0,"inserts":2,"deletes":0,"rowIdReads":2} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":2,"deletes":0,"rowIdReads":2} requests 1PUT/3GET
+2027-01-02T11:13:11.2272683Z PASS equalLengthFirstAbsent-1 {"calls":3,"slots":3,"sets":1,"has":0,"inserts":2,"deletes":0,"rowIdReads":4} -> {"calls":2,"slots":2,"sets":1,"has":0,"inserts":2,"deletes":0,"rowIdReads":4} requests 1PUT/3GET
+2027-01-02T11:13:11.2326771Z PASS equalLengthLastAbsent-1 {"calls":3,"slots":3,"sets":1,"has":0,"inserts":2,"deletes":0,"rowIdReads":4} -> {"calls":2,"slots":2,"sets":1,"has":0,"inserts":2,"deletes":0,"rowIdReads":4} requests 1PUT/3GET
+2027-01-02T11:13:11.2395030Z PASS fullReverse-2 {"calls":2,"slots":3,"sets":1,"has":0,"inserts":4,"deletes":0,"rowIdReads":4} -> {"calls":1,"slots":2,"sets":1,"has":1,"inserts":2,"deletes":0,"rowIdReads":4} requests 1PUT/1GET
+2027-01-02T11:13:11.2409007Z PASS fullInOrder-2 {"calls":2,"slots":3,"sets":1,"has":0,"inserts":4,"deletes":0,"rowIdReads":4} -> {"calls":2,"slots":3,"sets":1,"has":0,"inserts":2,"deletes":0,"rowIdReads":4} requests 1PUT/1GET
+2027-01-02T11:13:11.2462606Z PASS missFirstShort-2 {"calls":3,"slots":3,"sets":1,"has":0,"inserts":3,"deletes":0,"rowIdReads":4} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":3,"deletes":0,"rowIdReads":4} requests 1PUT/3GET
+2027-01-02T11:13:11.2464944Z PASS missLastShort-2 {"calls":6,"slots":6,"sets":1,"has":0,"inserts":3,"deletes":0,"rowIdReads":4} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":3,"deletes":0,"rowIdReads":4} requests 1PUT/3GET
+2027-01-02T11:13:11.2484065Z PASS late-2 {"calls":6,"slots":7,"sets":1,"has":0,"inserts":4,"deletes":0,"rowIdReads":6} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":4,"deletes":0,"rowIdReads":6} requests 1PUT/3GET
+2027-01-02T11:13:11.2501695Z PASS equalLengthFirstAbsent-2 {"calls":3,"slots":6,"sets":1,"has":0,"inserts":4,"deletes":0,"rowIdReads":8} -> {"calls":2,"slots":4,"sets":1,"has":0,"inserts":4,"deletes":0,"rowIdReads":8} requests 1PUT/3GET
+2027-01-02T11:13:11.2523565Z PASS equalLengthLastAbsent-2 {"calls":6,"slots":9,"sets":1,"has":0,"inserts":4,"deletes":0,"rowIdReads":8} -> {"calls":4,"slots":6,"sets":1,"has":0,"inserts":4,"deletes":0,"rowIdReads":8} requests 1PUT/3GET
+2027-01-02T11:13:11.2582039Z PASS fullReverse-8 {"calls":8,"slots":36,"sets":1,"has":0,"inserts":16,"deletes":0,"rowIdReads":16} -> {"calls":1,"slots":8,"sets":1,"has":7,"inserts":8,"deletes":0,"rowIdReads":16} requests 1PUT/1GET
+2027-01-02T11:13:11.2592112Z PASS fullInOrder-8 {"calls":8,"slots":36,"sets":1,"has":0,"inserts":16,"deletes":0,"rowIdReads":16} -> {"calls":4,"slots":10,"sets":1,"has":4,"inserts":8,"deletes":0,"rowIdReads":16} requests 1PUT/1GET
+2027-01-02T11:13:11.2595247Z PASS missFirstShort-8 {"calls":3,"slots":21,"sets":1,"has":0,"inserts":15,"deletes":0,"rowIdReads":28} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":15,"deletes":0,"rowIdReads":28} requests 1PUT/3GET
+2027-01-02T11:13:11.2605153Z PASS missLastShort-8 {"calls":24,"slots":105,"sets":1,"has":0,"inserts":15,"deletes":0,"rowIdReads":28} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":15,"deletes":0,"rowIdReads":28} requests 1PUT/3GET
+2027-01-02T11:13:11.2613888Z PASS late-8 {"calls":24,"slots":106,"sets":1,"has":0,"inserts":16,"deletes":0,"rowIdReads":30} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":16,"deletes":0,"rowIdReads":30} requests 1PUT/3GET
+2027-01-02T11:13:11.2623487Z PASS equalLengthFirstAbsent-8 {"calls":3,"slots":24,"sets":1,"has":0,"inserts":16,"deletes":0,"rowIdReads":32} -> {"calls":2,"slots":16,"sets":1,"has":0,"inserts":16,"deletes":0,"rowIdReads":32} requests 1PUT/3GET
+2027-01-02T11:13:11.2658821Z PASS equalLengthLastAbsent-8 {"calls":24,"slots":108,"sets":1,"has":0,"inserts":16,"deletes":0,"rowIdReads":32} -> {"calls":8,"slots":20,"sets":3,"has":8,"inserts":32,"deletes":0,"rowIdReads":32} requests 1PUT/3GET
+2027-01-02T11:13:11.2669042Z PASS fullReverse-32 {"calls":32,"slots":528,"sets":1,"has":0,"inserts":64,"deletes":0,"rowIdReads":64} -> {"calls":1,"slots":32,"sets":1,"has":31,"inserts":32,"deletes":0,"rowIdReads":64} requests 1PUT/1GET
+2027-01-02T11:13:11.2680257Z PASS fullInOrder-32 {"calls":32,"slots":528,"sets":1,"has":0,"inserts":64,"deletes":0,"rowIdReads":64} -> {"calls":8,"slots":36,"sets":1,"has":24,"inserts":32,"deletes":0,"rowIdReads":64} requests 1PUT/1GET
+2027-01-02T11:13:11.2691624Z PASS missFirstShort-32 {"calls":3,"slots":93,"sets":1,"has":0,"inserts":63,"deletes":0,"rowIdReads":124} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":63,"deletes":0,"rowIdReads":124} requests 1PUT/3GET
+2027-01-02T11:13:11.2733023Z PASS missLastShort-32 {"calls":96,"slots":1581,"sets":1,"has":0,"inserts":63,"deletes":0,"rowIdReads":124} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":63,"deletes":0,"rowIdReads":124} requests 1PUT/3GET
+2027-01-02T11:13:11.2782680Z PASS late-32 {"calls":96,"slots":1582,"sets":1,"has":0,"inserts":64,"deletes":0,"rowIdReads":126} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":64,"deletes":0,"rowIdReads":126} requests 1PUT/3GET
+2027-01-02T11:13:11.2814625Z PASS equalLengthFirstAbsent-32 {"calls":3,"slots":96,"sets":1,"has":0,"inserts":64,"deletes":0,"rowIdReads":128} -> {"calls":2,"slots":64,"sets":1,"has":0,"inserts":64,"deletes":0,"rowIdReads":128} requests 1PUT/3GET
+2027-01-02T11:13:11.2850639Z PASS equalLengthLastAbsent-32 {"calls":96,"slots":1584,"sets":1,"has":0,"inserts":64,"deletes":0,"rowIdReads":128} -> {"calls":16,"slots":72,"sets":3,"has":48,"inserts":128,"deletes":0,"rowIdReads":128} requests 1PUT/3GET
+2027-01-02T11:13:11.2866118Z PASS fullReverse-64 {"calls":64,"slots":2080,"sets":1,"has":0,"inserts":128,"deletes":0,"rowIdReads":128} -> {"calls":1,"slots":64,"sets":1,"has":63,"inserts":64,"deletes":0,"rowIdReads":128} requests 1PUT/1GET
+2027-01-02T11:13:11.2885713Z PASS fullInOrder-64 {"calls":64,"slots":2080,"sets":1,"has":0,"inserts":128,"deletes":0,"rowIdReads":128} -> {"calls":11,"slots":66,"sets":1,"has":53,"inserts":64,"deletes":0,"rowIdReads":128} requests 1PUT/1GET
+2027-01-02T11:13:11.2902060Z PASS missFirstShort-64 {"calls":3,"slots":189,"sets":1,"has":0,"inserts":127,"deletes":0,"rowIdReads":252} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":127,"deletes":0,"rowIdReads":252} requests 1PUT/3GET
+2027-01-02T11:13:11.2933751Z PASS missLastShort-64 {"calls":192,"slots":6237,"sets":1,"has":0,"inserts":127,"deletes":0,"rowIdReads":252} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":127,"deletes":0,"rowIdReads":252} requests 1PUT/3GET
+2027-01-02T11:13:11.2964118Z PASS late-64 {"calls":192,"slots":6238,"sets":1,"has":0,"inserts":128,"deletes":0,"rowIdReads":254} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":128,"deletes":0,"rowIdReads":254} requests 1PUT/3GET
+2027-01-02T11:13:11.3072936Z PASS equalLengthFirstAbsent-64 {"calls":3,"slots":192,"sets":1,"has":0,"inserts":128,"deletes":0,"rowIdReads":256} -> {"calls":2,"slots":128,"sets":1,"has":0,"inserts":128,"deletes":0,"rowIdReads":256} requests 1PUT/3GET
+2027-01-02T11:13:11.3090736Z PASS equalLengthLastAbsent-64 {"calls":192,"slots":6240,"sets":1,"has":0,"inserts":128,"deletes":0,"rowIdReads":256} -> {"calls":22,"slots":132,"sets":3,"has":106,"inserts":256,"deletes":0,"rowIdReads":256} requests 1PUT/3GET
+2027-01-02T11:13:11.3092656Z PASS raw-strings {"calls":9,"slots":24,"sets":1,"has":0,"inserts":8,"deletes":0,"rowIdReads":28} -> {"calls":6,"slots":16,"sets":1,"has":0,"inserts":8,"deletes":0,"rowIdReads":28} requests 1PUT/3GET
+2027-01-02T11:13:11.3101240Z PASS extras only {"calls":0,"slots":0,"sets":1,"has":0,"inserts":1,"deletes":0,"rowIdReads":4} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":1,"deletes":0,"rowIdReads":4} requests 1PUT/1GET
+2027-01-02T11:13:11.3192271Z PASS empty both {"calls":0,"slots":0,"sets":1,"has":0,"inserts":0,"deletes":0,"rowIdReads":0} -> {"calls":0,"slots":0,"sets":1,"has":0,"inserts":0,"deletes":0,"rowIdReads":0} requests 1PUT/1GET
+2027-01-02T11:13:11.3194672Z PASS sparse selected, large server {"calls":3,"slots":600,"sets":1,"has":0,"inserts":204,"deletes":0,"rowIdReads":402} -> {"calls":1,"slots":201,"sets":1,"has":2,"inserts":201,"deletes":0,"rowIdReads":402} requests 1PUT/1GET
+2027-01-02T11:13:11.3202525Z PASS miss second in broad result {"calls":6,"slots":606,"sets":1,"has":0,"inserts":204,"deletes":0,"rowIdReads":804} -> {"calls":4,"slots":404,"sets":1,"has":0,"inserts":204,"deletes":0,"rowIdReads":804} requests 1PUT/3GET
+2027-01-02T11:13:11.3250499Z PASS miss first in broad result {"calls":3,"slots":603,"sets":1,"has":0,"inserts":204,"deletes":0,"rowIdReads":804} -> {"calls":2,"slots":402,"sets":1,"has":0,"inserts":204,"deletes":0,"rowIdReads":804} requests 1PUT/3GET
+2027-01-02T11:13:11.3257445Z PASS duplicate server with numeric string 01 {"calls":9,"slots":24,"sets":1,"has":0,"inserts":7,"deletes":0,"rowIdReads":16} -> {"calls":4,"slots":8,"sets":3,"has":2,"inserts":15,"deletes":0,"rowIdReads":16} requests 1PUT/3GET
+2027-01-02T11:13:11.3264317Z PASS coverage only final; server duplicate order {"calls":8,"slots":16,"sets":1,"has":0,"inserts":9,"deletes":0,"rowIdReads":18} -> {"calls":4,"slots":7,"sets":2,"has":1,"inserts":12,"deletes":0,"rowIdReads":18} requests 1PUT/3GET
+2027-01-02T11:13:11.3271698Z PASS non-finite and extras {"calls":2,"slots":7,"sets":1,"has":0,"inserts":8,"deletes":0,"rowIdReads":14} -> {"calls":2,"slots":7,"sets":1,"has":0,"inserts":6,"deletes":0,"rowIdReads":14} requests 1PUT/1GET
+2027-01-02T11:13:11.3273358Z Verified 44 paired cases, matching ID order, file label precedence, PUT, GET and 220ms retry sequence
+2027-01-02T11:13:14.2402558Z Google Chrome 158.0.8127.88 
+2027-01-02T11:13:14.8189673Z Compiled teacher route: old
+2027-01-02T11:13:28.5673562Z PASS compiled after single cold [ 1 ] file ID reads/index insertions/mutated maps [ 1, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:13:32.7772482Z PASS compiled after head2 cold [ 1, 2 ] file ID reads/index insertions/mutated maps [ 0, 2, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:13:38.0333405Z PASS compiled after head8 cold [ 1, 3, 5, 8 ] file ID reads/index insertions/mutated maps [ 0, 8, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:13:40.6113373Z PASS compiled after head8 warm [ 8, 5, 3 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:13:46.2786358Z PASS compiled after middle cold [ 86, 97, 101 ] file ID reads/index insertions/mutated maps [ 0, 101, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:13:49.4523536Z PASS compiled after middle warm [ 101, 97 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:13:53.9961398Z PASS compiled after tail cold [ 197, 199, 201 ] file ID reads/index insertions/mutated maps [ 0, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:13:56.1291528Z PASS compiled after tail warm [ 201, 199 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:14:00.8922834Z PASS compiled after absent cold [ 1, 999, 2 ] file ID reads/index insertions/mutated maps [ 0, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:14:02.9893224Z PASS compiled after absent warm [ 2, 999 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:14:10.3499765Z PASS compiled after success 1 selected after removal; optimistic decoded library ID reads 1 traffic PUT,GET
+2027-01-02T11:14:14.2231541Z PASS compiled after success 8 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2027-01-02T11:14:18.6567092Z PASS compiled after success 32 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2027-01-02T11:14:22.8013285Z PASS compiled after success 64 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2027-01-02T11:14:26.6512560Z PASS compiled after partial 8 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET,GET,GET
+2027-01-02T11:14:31.5973297Z PASS compiled after read-failure 8 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET,GET,GET
+2027-01-02T11:14:37.5002364Z PASS compiled after success 32 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2027-01-02T11:14:42.8293270Z PASS compiled after success 64 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2027-01-02T11:14:42.9207402Z Compiled teacher route: app
+2027-01-02T11:14:48.6872514Z PASS compiled after single cold [ 1 ] file ID reads/index insertions/mutated maps [ 1, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:14:52.7859949Z PASS compiled after head2 cold [ 1, 2 ] file ID reads/index insertions/mutated maps [ 0, 2, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:14:58.1423638Z PASS compiled after head8 cold [ 1, 3, 5, 8 ] file ID reads/index insertions/mutated maps [ 0, 8, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:15:00.0462712Z PASS compiled after head8 warm [ 8, 5, 3 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:15:05.0022932Z PASS compiled after middle cold [ 86, 97, 101 ] file ID reads/index insertions/mutated maps [ 0, 101, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:15:07.0939914Z PASS compiled after middle warm [ 101, 97 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:15:11.9542395Z PASS compiled after tail cold [ 197, 199, 201 ] file ID reads/index insertions/mutated maps [ 0, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:15:14.2853235Z PASS compiled after tail warm [ 201, 199 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:15:19.0614357Z PASS compiled after absent cold [ 1, 999, 2 ] file ID reads/index insertions/mutated maps [ 0, 201, 1 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:15:21.1561159Z PASS compiled after absent warm [ 2, 999 ] file ID reads/index insertions/mutated maps [ 0, 0, 0 ] no-save ready mount [ 925, 0, 0 ]
+2027-01-02T11:15:26.0825956Z PASS compiled after success 1 selected after removal; optimistic decoded library ID reads 1 traffic PUT,GET
+2027-01-02T11:15:29.8472281Z PASS compiled after success 8 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2027-01-02T11:15:33.7454840Z PASS compiled after success 32 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2027-01-02T11:15:37.9564639Z PASS compiled after success 64 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2027-01-02T11:15:43.6474595Z PASS compiled after partial 8 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET,GET,GET
+2027-01-02T11:15:49.4458378Z PASS compiled after read-failure 8 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET,GET,GET
+2027-01-02T11:15:55.5723172Z PASS compiled after success 32 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
+2027-01-02T11:16:00.8728451Z PASS compiled after success 64 selected after removal; optimistic decoded library ID reads 0 traffic PUT,GET
