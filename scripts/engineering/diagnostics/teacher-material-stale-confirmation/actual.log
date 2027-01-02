@@ -1,0 +1,15 @@
+Source 76150427a589e585250e0031f67bc2fadbc01fba Vue 3.5.29
+{"kind":"late-success","traffic":["PUT17","GET17","GET17","GET17","PUT17","GET17"],"ids":[3,2],"storedLabels":["New server 3","New server 2"],"unreadyLibraryDisplay":"New server 3, New server 2"}
+{"kind":"late-error","traffic":["PUT17","GET17","GET17","GET17","PUT17","GET17"],"ids":[3,2],"storedLabels":["Library 1"],"unreadyLibraryDisplay":"Library 3, Library 2"}
+{"kind":"stale-read-error","traffic":["PUT17","GET17","PUT17","GET17","GET17"],"obsoleteReads":1,"unreadyLibraryDisplay":"New server 3, New server 2"}
+{"kind":"sleep-pending","traffic":["PUT17","GET17","PUT17","GET17","GET17"],"obsoleteReads":1,"unreadyLibraryDisplay":"New server 3, New server 2"}
+{"kind":"old-put-pending","traffic":["PUT17","PUT17","GET17","GET17"],"obsoleteReads":1,"unreadyLibraryDisplay":"New server 3, New server 2"}
+{"kind":"other-lesson valid final fallback","traffic":["PUT17","GET17","GET17","GET17","PUT18","GET18"],"lesson17":"Library 1","lesson18":"New server 3, New server 2"}
+Source 462a1e983fd097fa5ca03ffb4dfe4048d7803c63 Vue 3.5.29
+{"kind":"late-success","traffic":["PUT17","GET17","GET17","GET17","PUT17","GET17"],"ids":[3,2],"storedLabels":["New server 3","New server 2"],"unreadyLibraryDisplay":"New server 3, New server 2"}
+{"kind":"late-error","traffic":["PUT17","GET17","GET17","GET17","PUT17","GET17"],"ids":[3,2],"storedLabels":["Library 1"],"unreadyLibraryDisplay":"Library 3, Library 2"}
+{"kind":"stale-read-error","traffic":["PUT17","GET17","PUT17","GET17","GET17"],"obsoleteReads":1,"unreadyLibraryDisplay":"New server 3, New server 2"}
+{"kind":"sleep-pending","traffic":["PUT17","GET17","PUT17","GET17","GET17"],"obsoleteReads":1,"unreadyLibraryDisplay":"New server 3, New server 2"}
+{"kind":"old-put-pending","traffic":["PUT17","PUT17","GET17","GET17"],"obsoleteReads":1,"unreadyLibraryDisplay":"New server 3, New server 2"}
+{"kind":"other-lesson valid final fallback","traffic":["PUT17","GET17","GET17","GET17","PUT18","GET18"],"lesson17":"Library 1","lesson18":"New server 3, New server 2"}
+Observed six identical scenarios per tree. Diagnostic confirms the existing stale-failure behavior, not a fix.

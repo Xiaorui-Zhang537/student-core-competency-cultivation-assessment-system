@@ -1,0 +1,29 @@
+Exact blob 462a1e983fd097fa5ca03ffb4dfe4048d7803c63 Vue 3.5.29
+PASS baseline stale-third-success PUT17 GET17 GET17 GET17 PUT17 GET17 waits 220,220
+PASS baseline stale-third-error PUT17 GET17 GET17 GET17 PUT17 GET17 waits 220,220
+PASS baseline different-lesson PUT17 GET17 GET17 GET17 PUT18 GET18 waits 220,220
+PASS baseline stale-first-error PUT17 GET17 PUT17 GET17 GET17 waits 220
+PASS baseline sleep-after-partial PUT17 GET17 PUT17 GET17 GET17 waits 220
+PASS baseline sleep-after-error PUT17 GET17 PUT17 GET17 GET17 waits 220
+PASS baseline late-old-put PUT17 PUT17 GET17 GET17 waits none
+PASS baseline different-row-object-same-id PUT17 GET17 PUT17 GET17 GET17 waits 220
+PASS baseline late-old-put-rejected PUT17 PUT17 GET17 waits none
+PASS baseline new-write-rejected-then-old-success PUT17 GET17 PUT17 waits none
+PASS baseline current-final-error PUT17 GET17 GET17 GET17 waits 220,220
+PASS baseline current-second-covered PUT17 GET17 GET17 waits 220
+PASS baseline library-refresh-while-current PUT17 GET17 GET17 waits 220
+Exact blob 277c2f04d2472b8a06ac6d2eaad15df9de0d5e6a Vue 3.5.29
+PASS candidate stale-third-success PUT17 GET17 GET17 GET17 PUT17 GET17 waits 220,220
+PASS candidate stale-third-error PUT17 GET17 GET17 GET17 PUT17 GET17 waits 220,220
+PASS candidate different-lesson PUT17 GET17 GET17 GET17 PUT18 GET18 waits 220,220
+PASS candidate stale-first-error PUT17 GET17 PUT17 GET17 waits none
+PASS candidate sleep-after-partial PUT17 GET17 PUT17 GET17 waits 220
+PASS candidate sleep-after-error PUT17 GET17 PUT17 GET17 waits 220
+PASS candidate late-old-put PUT17 PUT17 GET17 waits none
+PASS candidate different-row-object-same-id PUT17 GET17 PUT17 GET17 waits none
+PASS candidate late-old-put-rejected PUT17 PUT17 GET17 waits none
+PASS candidate new-write-rejected-then-old-success PUT17 GET17 PUT17 waits none
+PASS candidate current-final-error PUT17 GET17 GET17 GET17 waits 220,220
+PASS candidate current-second-covered PUT17 GET17 GET17 waits 220
+PASS candidate library-refresh-while-current PUT17 GET17 GET17 waits 220
+Verified 13 baseline and 13 candidate cases
