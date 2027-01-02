@@ -1,0 +1,89 @@
+diff --git a/frontend/src/features/student/views/CourseDetailView.vue b/frontend/src/features/student/views/CourseDetailView.vue
+index 1550371..ab1295a 100644
+--- a/frontend/src/features/student/views/CourseDetailView.vue
++++ b/frontend/src/features/student/views/CourseDetailView.vue
+@@ -171,7 +171,12 @@
+               <h3 class="text-lg font-semibold">{{ t('student.courses.detail.materials') }}</h3>
+             </div>
+             <div class="p-4">
+-              <attachment-list :files="courseMaterials" :noCard="true" :hideHeader="true" :showDefaultDownload="false">
++              <div v-if="materialsState === 'loading'" role="status" class="text-sm text-muted">{{ t('common.loading') }}</div>
++              <error-state v-else-if="materialsState === 'error'"
++                           :title="t('student.courses.detail.materials')"
++                           :message="t('student.courses.detail.materialsLoadFailed')"
++                           :retry-label="t('common.retry')" @retry="retryCourseMaterials" />
++              <attachment-list v-else-if="courseMaterials.length" :files="courseMaterials" :noCard="true" :hideHeader="true" :showDefaultDownload="false">
+                 <template #actions="{ file }">
+                   <Button
+                     size="sm"
+@@ -186,7 +191,7 @@
+                   </Button>
+                 </template>
+               </attachment-list>
+-              <div v-if="!courseMaterials.length" class="text-sm text-muted mt-2">{{ t('student.courses.detail.noMaterials') }}</div>
++              <div v-else class="text-sm text-muted mt-2">{{ t('student.courses.detail.noMaterials') }}</div>
+             </div>
+           </card>
+         </div>
+@@ -358,6 +363,7 @@ const { t, locale } = useI18n()
+ // State
+ const courseProgress = ref<number>(0)
+ const courseMaterials = ref<any[]>([])
++const materialsState = ref<'loading' | 'ready' | 'error'>('loading')
+ const teacher = ref<any | null>(null)
+ const students = ref<any[]>([])
+ const studentsLoading = ref<boolean>(false)
+@@ -721,10 +727,27 @@ async function fetchCourseProgress(courseId: string, lessonProgress: Promise<voi
+ }
+ 
+ async function loadCourseMaterials(courseId: string) {
++  if (!courseLoadCurrent) return
++  materialsState.value = 'loading'
+   try {
+     const res: any = await fileApi.getRelatedFiles('course_material', Number(courseId))
+-    if (courseLoadCurrent) courseMaterials.value = res?.data || res || []
+-  } catch { if (courseLoadCurrent) courseMaterials.value = [] }
++    if (!courseLoadCurrent) return
++    const rows = res?.data ?? res
++    if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object' || (row.id ?? row.fileId) == null)) {
++      throw new Error('Invalid course materials list')
++    }
++    courseMaterials.value = rows
++    materialsState.value = 'ready'
++  } catch {
++    if (courseLoadCurrent) materialsState.value = 'error'
++  }
++}
++
++function retryCourseMaterials() {
++  const courseId = route.params.id as string
++  if (courseId && courseLoadCurrent && materialsState.value === 'error') {
++    void loadCourseMaterials(courseId)
++  }
+ }
+ 
+ // 仅允许常见可在线预览的类型显示“浏览”按钮
+diff --git a/frontend/src/locales/en-US/student.json b/frontend/src/locales/en-US/student.json
+index 412fb4b..1a48a7f 100644
+--- a/frontend/src/locales/en-US/student.json
++++ b/frontend/src/locales/en-US/student.json
+@@ -81,6 +81,7 @@
+       "confirmUnenroll": "Are you sure you want to unenroll?",
+       "detail": {
+         "lessonListLoadFailed": "The lesson list could not be loaded.",
++        "materialsLoadFailed": "The course materials could not be loaded.",
+         "contents": "Course Contents",
+         "completed": "Completed",
+         "markCompleted": "Mark as Completed",
+diff --git a/frontend/src/locales/zh-CN/student.json b/frontend/src/locales/zh-CN/student.json
+index d5110ee..cd4b984 100644
+--- a/frontend/src/locales/zh-CN/student.json
++++ b/frontend/src/locales/zh-CN/student.json
+@@ -82,6 +82,7 @@
+       "confirmUnenroll": "确定要退课吗？",
+       "detail": {
+         "lessonListLoadFailed": "课时目录暂时无法加载。",
++        "materialsLoadFailed": "课程资料暂时无法加载。",
+         "contents": "课程内容",
+         "completed": "已完成",
+         "markCompleted": "标记完成",
