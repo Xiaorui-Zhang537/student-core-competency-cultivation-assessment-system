@@ -1,0 +1,18 @@
+PASS before Asia/Hong_Kong ordinary {"initial":"5/11/2099","active":["11"],"selection":"2099-05-17","readback":"5/17/2099","lists":2}
+PASS before Asia/Hong_Kong leap {"initial":"2/29/2028","active":["29"],"selection":"2028-03-01","readback":"3/1/2028","lists":2}
+PASS before Asia/Hong_Kong year-edge {"initial":"1/1/2027","active":["1"],"selection":"2027-01-17","readback":"1/17/2027","lists":2}
+PASS before Asia/Hong_Kong invalid-leap {"initial":"3/1/2027","active":["1"],"readback":"3/1/2027","lists":1}
+PASS before Asia/Hong_Kong invalid-month {"initial":"Invalid Date","active":[],"readback":"Invalid Date","lists":1}
+PASS before Asia/Hong_Kong offset {"initial":"5/11/2099","active":["11"],"readback":"5/11/2099","lists":1}
+PASS before Asia/Hong_Kong localtime {"initial":"5/11/2099","active":["11"],"readback":"5/11/2099","lists":1}
+PASS before Asia/Hong_Kong legacy {"initial":"5/7/2099","active":["7"],"readback":"5/7/2099","lists":1}
+PASS before Asia/Hong_Kong empty {"initial":"Date","active":[],"readback":"Date","lists":1}
+PASS before America/Los_Angeles ordinary {"initial":"5/10/2099","active":["10"],"selection":"2099-05-17","readback":"5/16/2099","lists":2}
+PASS before America/Los_Angeles leap {"initial":"2/28/2028","active":["28"],"selection":"2028-03-01","readback":"2/29/2028","lists":2}
+PASS before America/Los_Angeles year-edge {"initial":"12/31/2026","active":["31"],"selection":"2026-12-17","readback":"12/16/2026","lists":2}
+PASS before America/Los_Angeles invalid-leap {"initial":"2/28/2027","active":["28"],"readback":"2/28/2027","lists":1}
+PASS before America/Los_Angeles invalid-month {"initial":"Invalid Date","active":[],"readback":"Invalid Date","lists":1}
+PASS before America/Los_Angeles offset {"initial":"5/10/2099","active":["10"],"readback":"5/10/2099","lists":1}
+PASS before America/Los_Angeles localtime {"initial":"5/11/2099","active":["11"],"readback":"5/11/2099","lists":1}
+PASS before America/Los_Angeles legacy {"initial":"5/7/2099","active":["7"],"readback":"5/7/2099","lists":1}
+PASS before America/Los_Angeles empty {"initial":"Date","active":[],"readback":"Date","lists":1}

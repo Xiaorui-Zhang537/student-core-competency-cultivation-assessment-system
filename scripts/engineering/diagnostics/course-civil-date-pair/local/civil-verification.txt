@@ -1,0 +1,29 @@
+Exact baseline commit, tree, frontend tree, source blob:
+ff871b1312db51a2891bccd2297c095226435aa0
+dc6b16420f59dbcefef88843c4cfd2b830e76955
+76882d1ad39426cee71df7edaa3639c1742b7300
+e67dc17f0a34bf0b1b2d80d3f6ccd738ba4cab10
+Exact candidate tree, frontend tree, source blob:
+ac763ab75df1c2f1390e9a42b67ddd4836289afb
+4006badcfcd716f550252695a355870a58dbaf5d
+055bb30f8521c6a91f39ad10a5c43b565d262d8d
+Source file, patch, paired driver, fully pinned workflow Git blob hashes:
+055bb30f8521c6a91f39ad10a5c43b565d262d8d
+427336d22925e7424f482eedee3edbbfc02347ba
+afe1cc65ef3b86c5ed6a87f9cfd224cd1cfe76ca
+3f16e4b4806bee94fcc6c32ba02a703b20ada4bc
+18
+a7ecee45197662ee2e765abcf7871a96cf95e55ca98570e6e23dbda50c738b5d  civil-exact-before.log
+18
+cf02c2fbd7602d9eec5fbb183807210268fa96dd19198bb7624d25661576c224  civil-after.log
+14
+bde0eb577bab7c96709d06821fda1544c46ebeb806a3ae05f40d2d43ebd8e4bf  civil-datetime-regression.log
+4
+96b6a3b173ee859ec755330c001886d7b5d8fbbbd43f5cd9b2950d24bdf4c4de  civil-invalid-recovery.log
+ℹ tests 30
+ℹ pass 30
+ℹ fail 0
+11	0	frontend/src/components/ui/inputs/GlassDateTimePicker.vue
+SHA-256 of GNU sorted dist file manifests, first product then civil candidate:
+2acf092fcd439a32686997bfff6a89663f8d9db13b1776ac3579dbdd1432b1db  civil-candidate.dist.sha256
+e88c85a2b66bd1c4cdebd8f63bfd2b8c68069975812730fcba1e50bd9ed98c90  civil-civil-ui.dist.sha256

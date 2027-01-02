@@ -1,0 +1,22 @@
+diff --git a/frontend/src/components/ui/inputs/GlassDateTimePicker.vue b/frontend/src/components/ui/inputs/GlassDateTimePicker.vue
+index e67dc17f0a34bf0b1b2d80d3f6ccd738ba4cab10..055bb30f8521c6a91f39ad10a5c43b565d262d8d 100644
+--- a/frontend/src/components/ui/inputs/GlassDateTimePicker.vue
++++ b/frontend/src/components/ui/inputs/GlassDateTimePicker.vue
+@@ -165,6 +165,17 @@ function roundToStep(m:number, step:number) { return Math.round(m/step)*step % 6
+ function parseFromModel(v?: string | null): Date | null {
+   if (!v) return null
+   try {
++    // 纯日期是日历上的一天，不是 UTC 午夜。带时间/偏移的值仍按原规则解析。
++    const civil = props.dateOnly && /^(\d{4})-(\d{2})-(\d{2})$/.exec(v)
++    if (civil) {
++      const [, year, month, dayOfMonth] = civil
++      const y = Number(year), m = Number(month), day = Number(dayOfMonth)
++      const date = new Date(0)
++      date.setHours(0, 0, 0, 0)
++      date.setFullYear(y, m - 1, day)
++      // Date 会把 2 月 30 日滚到 3 月；不要展示另一个日期。
++      return date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === day ? date : null
++    }
+     if (v.includes('T')) return new Date(v)
+     if (v.includes(' ')) return new Date(v.replace(' ', 'T'))
+     return new Date(v)

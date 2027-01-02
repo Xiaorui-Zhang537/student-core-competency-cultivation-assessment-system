@@ -1,0 +1,47 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> student-assessment-platform@0.3.8 test
+> node --experimental-strip-types --test tests/*.mjs
+
+(node:41) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ 50 rows use at most six slots, including retries, and release them after exceptions (14.493544ms)
+✔ only visible, valid, distinct IDs are checked; a new refresh reads them again (2.889301ms)
+✔ rapid page switches discard obsolete queued checks, never overlap the same ID and keep the latest page (4.185432ms)
+✔ a repeated ID waits for its previous response but unrelated work can start (3.087844ms)
+✔ unmount stops queued work and prevents late failures from scheduling retries (7.09875ms)
+✔ shared buttons balance labels and allow narrow-screen emergency wrapping (1.637437ms)
+✔ icon-only buttons use a square touch target independent of label padding (0.318484ms)
+✔ single period compares with the class, preserving zero and missing evidence (2.367161ms)
+✔ comparison uses student B only, even when a class average exists (0.27221ms)
+✔ compact and legacy full/old-backend values, rounding and nulls produce the same map (5.838591ms)
+✔ empty success or any read failure settles once without retry (6.68518ms)
+✔ pending old course completion or failure cannot write map/readiness after leaving (3.091733ms)
+✔ filter bars isolate left and right content for narrow screens (1.444211ms)
+(node:56) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ a slow preview cannot block a same-text resubmission or clear its loading flag (4.681633ms)
+✔ switching submissions and back with identical text cannot resurrect an old read or error (2.14435ms)
+✔ a model change keeps the draft attributed to its request and requires explicit confirmation (3.401011ms)
+✔ a mismatched model response does not replace teacher evidence or enable saving (1.765243ms)
+✔ a save conflict preserves edits and a late result after unmount is ignored (3.032076ms)
+✔ double clicks, unsaved edits and obsolete controls never issue extra requests (2.022631ms)
+✔ shared page headers keep long bilingual titles readable on narrow screens (1.263204ms)
+✔ recognizes positive numeric IDs and exact decimal strings without losing precision (1.702111ms)
+✔ does not confirm an unsuccessful, empty, malformed or ambiguous receipt (0.195955ms)
+✔ confirmed resubmissions are reviewable despite inconsistent timestamp formats (1.861031ms)
+✔ returned or legacy data retain the existing date and deadline fallbacks (0.601111ms)
+✔ reviews identify the exact displayed revision without rounding string IDs (2.268329ms)
+✔ only a genuinely absent submission omits both fields (0.599027ms)
+✔ returns keep the displayed version when a grade ID survives resubmission (0.344349ms)
+✔ selects the displayed file despite reversed related-list ordering (1.387338ms)
+✔ uses stored path to resolve duplicate display names (0.496733ms)
+✔ supports legacy links and a unique original name but never substitutes another attachment (0.418635ms)
+ℹ tests 30
+ℹ suites 0
+ℹ pass 30
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 926.99803
