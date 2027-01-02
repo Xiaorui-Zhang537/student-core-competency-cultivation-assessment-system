@@ -1,0 +1,28 @@
+2027-01-02T14:15:43.4657011Z PASS exact 204 protected paths unchanged; only student course materials read status and retry changed
+2027-01-02T14:15:43.6080240Z Verified baseline: a8e9bb6ed06b9ad7266beaf60dfeed870f1c54e1 117a17b7b4c9e9166233a1b0150b880b411de18e
+2027-01-02T14:15:43.6081193Z Verified candidate: 30e593164bf9deb4399479bc7b12d43ca6ed04e3 30e593164bf9deb4399479bc7b12d43ca6ed04e3
+2027-01-02T14:15:56.4978667Z # tests 32
+2027-01-02T14:16:36.8831899Z [32m✓ built in 20.99s[39m
+2027-01-02T14:16:37.9422486Z # tests 32
+2027-01-02T14:17:18.0946162Z [32m✓ built in 20.86s[39m
+2027-01-02T14:17:18.4555070Z Google Chrome 158.0.8127.88 
+2027-01-02T14:17:23.2138529Z PASS before healthy {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:25.1339678Z PASS before empty {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:27.8023461Z PASS before wrapped {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:30.3349231Z PASS before http {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:32.8991191Z PASS before business-cn {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:35.0762716Z PASS before malformed {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:37.2820134Z PASS before recover-empty {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:39.9621997Z PASS before again {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:41.5736976Z PASS before leave {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:46.0370893Z {"mode":"after","scenario":"repeated failure then wrapped rows","listReads":3,"courseReads":1,"lessonProgressReads":1,"overallProgressReads":1,"destination":12,"writes":0,"errors":0}
+2027-01-02T14:17:48.8114639Z PASS after healthy {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:50.2562179Z PASS after empty {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:52.1906497Z PASS after wrapped {"materialGET":1,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:55.2477160Z PASS after http {"materialGET":2,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:17:58.8444209Z PASS after business-cn {"materialGET":2,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:18:02.3399584Z PASS after malformed {"materialGET":2,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:18:05.4390605Z PASS after recover-empty {"materialGET":2,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:18:09.5906011Z PASS after again {"materialGET":3,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:18:12.7928575Z PASS after leave {"materialGET":2,"siblings":[1,1,1,1,1,1],"foreign":0,"errors":0}
+2027-01-02T14:18:16.7796727Z {"mode":"after","scenario":"repeated failure then wrapped rows","listReads":3,"courseReads":1,"lessonProgressReads":1,"overallProgressReads":1,"destination":12,"writes":0,"errors":0}
