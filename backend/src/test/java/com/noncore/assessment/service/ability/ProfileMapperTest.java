@@ -230,6 +230,30 @@ public class ProfileMapperTest {
     }
 
     @Test
+    void publishedGradeAcceptsOnlyVerifiedNewWorkAsDraft() {
+        try (var session = factory.openSession(true)) {
+            var controller = grades(session, 9, "TEACHER");
+            jdbc.update("UPDATE submissions SET submitted_at=NOW(), status='submitted', submission_count=2 WHERE id=1");
+            jdbc.update("UPDATE grades SET status='published', submission_id=1, reviewed_submission_count=NULL,"
+                    + " published_at=NOW() WHERE id=1");
+            var draft = Grade.builder().studentId(11L).assignmentId(1L).submissionId(1L)
+                    .score(java.math.BigDecimal.ONE).status("draft").build();
+            draft.setSubmissionCount(2);
+            assertThrows(BusinessException.class, () -> controller.createGrade(draft));
+            jdbc.update("UPDATE grades SET reviewed_submission_count=1 WHERE id=1");
+            for (int revision : new int[]{1, 3}) {
+                draft.setSubmissionCount(revision);
+                assertThrows(BusinessException.class, () -> controller.createGrade(draft));
+            }
+            assertEquals("published", jdbc.queryForObject("SELECT status FROM grades WHERE id=1", String.class));
+            draft.setSubmissionCount(2);
+            assertEquals(1L, controller.createGrade(draft).getBody().getData().getId());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM grades WHERE id=1 AND status='draft'"
+                    + " AND reviewed_submission_count=2 AND published_at IS NULL", Integer.class));
+        }
+    }
+
+    @Test
     void staleDraftCannotDowngradePublishedGrade() {
         try (var session = factory.openSession(true)) {
             var controller = grades(session, 9, "TEACHER");

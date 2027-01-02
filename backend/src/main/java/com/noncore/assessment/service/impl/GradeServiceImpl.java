@@ -666,19 +666,21 @@ public class GradeServiceImpl implements GradeService {
         // 已有成绩沿用先锁成绩、再锁复核范围的顺序。首次写入不能先锁空索引区间。
         Long id = grade.getId();
         if (id == null) id = publicationMapper.findGradeId(grade.getStudentId(), grade.getAssignmentId());
-        if (id != null && !id.equals(publicationMapper.lockGradeId(grade.getStudentId(), grade.getAssignmentId()))) {
-            throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
-        }
         if (id != null) {
-            Grade existing = publicationMapper.lockReviewGrade(id, grade.getStudentId(), grade.getAssignmentId());
-            if (existing == null) throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
-            // 已发布成绩不能被旧窗口以草稿写回；显式发布的同一稿件仍可走原有复核流程。
-            if ("published".equals(existing.getStatus()) && !"published".equals(grade.getStatus())) {
+            Grade existing = publicationMapper.lockReviewGrade(grade.getStudentId(), grade.getAssignmentId());
+            if (existing == null || !id.equals(existing.getId())) {
                 throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
             }
-            Integer currentCount = existing.getSubmissionCount() == null ? 0 : existing.getSubmissionCount();
-            if (!Objects.equals(existing.getSubmissionId(), grade.getSubmissionId())
-                    || !Objects.equals(currentCount, grade.getSubmissionCount())) {
+            Long previous = existing.getSubmissionId();
+            Integer reviewed = existing.getSubmissionCount();
+            if (previous != null && (!previous.equals(grade.getSubmissionId())
+                    || (reviewed != null && reviewed > grade.getSubmissionCount()))) {
+                throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+            }
+            // 只有缺交后的首稿或可证明的重交才能另存草稿。未知历史版本不能降级已发布成绩。
+            boolean newWork = grade.getSubmissionId() != null && (previous == null
+                    || (reviewed != null && reviewed > 0 && reviewed < grade.getSubmissionCount()));
+            if ("published".equals(existing.getStatus()) && !"published".equals(grade.getStatus()) && !newWork) {
                 throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
             }
         }

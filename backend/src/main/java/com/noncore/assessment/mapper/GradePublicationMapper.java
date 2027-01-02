@@ -29,21 +29,15 @@ public interface GradePublicationMapper {
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     Long lockGradeId(@Param("studentId") Long studentId, @Param("assignmentId") Long assignmentId);
 
-    // 评分写入前读取并锁住当前成绩，校验旧窗口携带的稿件版本及已发布状态。
+    // 锁定成绩并读取上次实际复核的版本。当前稿件由 lockReviewMaxScore 在下一步校验。
     @Select("""
-            SELECT g.id, g.student_id AS studentId, g.assignment_id AS assignmentId,
-                   g.submission_id AS submissionId,
-                   COALESCE(s.submission_count, g.reviewed_submission_count, 0) AS submissionCount,
-                   g.status, g.published_at AS publishedAt
-            FROM grades g
-            LEFT JOIN submissions s ON s.id=g.submission_id
-            WHERE g.id=#{id} AND g.student_id=#{studentId} AND g.assignment_id=#{assignmentId}
-              AND g.deleted=false
+            SELECT id, submission_id AS submissionId, reviewed_submission_count AS submissionCount, status
+            FROM grades
+            WHERE student_id=#{studentId} AND assignment_id=#{assignmentId} AND deleted=false
             FOR UPDATE
             """)
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
-    Grade lockReviewGrade(@Param("id") Long id, @Param("studentId") Long studentId,
-                          @Param("assignmentId") Long assignmentId);
+    Grade lockReviewGrade(@Param("studentId") Long studentId, @Param("assignmentId") Long assignmentId);
 
     @Select("""
             <script>

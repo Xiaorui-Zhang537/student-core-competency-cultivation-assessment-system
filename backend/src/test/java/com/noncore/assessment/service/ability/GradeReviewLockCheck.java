@@ -62,7 +62,7 @@ final class GradeReviewLockCheck {
         var mapper = (GradePublicationMapper) Proxy.newProxyInstance(GradePublicationMapper.class.getClassLoader(),
                 new Class<?>[]{GradePublicationMapper.class}, (proxy, method, args) -> {
                     switch (method.getName()) {
-                        case "findGradeId", "lockGradeId" -> {
+                        case "findGradeId" -> {
                             calls.add(method.getName() + ":" + args[0] + "/" + args[1]);
                             return args[1];
                         }
@@ -74,10 +74,10 @@ final class GradeReviewLockCheck {
                             return BigDecimal.TEN;
                         }
                         case "lockReviewGrade" -> {
-                            var id = (Long) args[0];
-                            var student = (Long) args[1];
-                            var assignment = (Long) args[2];
-                            var current = Grade.builder().id(id).studentId(student).assignmentId(assignment)
+                            var student = (Long) args[0];
+                            var assignment = (Long) args[1];
+                            calls.add("lockReviewGrade:" + student + "/" + assignment);
+                            var current = Grade.builder().id(assignment).studentId(student).assignmentId(assignment)
                                     .submissionId(student == 12L ? 4L : assignment).status("draft").build();
                             current.setSubmissionCount(1);
                             return current;
@@ -101,9 +101,9 @@ final class GradeReviewLockCheck {
         assertEquals(ErrorCode.INVALID_PARAMETER.getCode(), failure.getCode());
         assertTrue(calls.isEmpty());
         service.batchGrading(List.of(c, b, a), 9L, false);
-        assertEquals(List.of("findGradeId:11/1", "lockGradeId:11/1", "findGradeId:11/2", "lockGradeId:11/2",
+        assertEquals(List.of("findGradeId:11/1", "lockReviewGrade:11/1", "findGradeId:11/2", "lockReviewGrade:11/2",
                 "scope:11", "write:11/1", "scope:11", "write:11/2",
-                "findGradeId:12/1", "lockGradeId:12/1", "scope:12", "write:12/1"), calls);
+                "findGradeId:12/1", "lockReviewGrade:12/1", "scope:12", "write:12/1"), calls);
     }
 
     static void sharedGrade(JdbcTemplate sql, SqlSessionFactory factory) {
@@ -124,7 +124,7 @@ final class GradeReviewLockCheck {
         var secondRequested = new CountDownLatch(1);
         var intercept = (GradePublicationMapper) Proxy.newProxyInstance(GradePublicationMapper.class.getClassLoader(),
                 new Class<?>[]{GradePublicationMapper.class}, (proxy, method, args) -> {
-                    if (method.getName().equals("lockGradeId") && Long.valueOf(2).equals(args[1])) {
+                    if (method.getName().equals("lockReviewGrade") && Long.valueOf(2).equals(args[1])) {
                         secondRequested.countDown();
                     }
                     try {

@@ -207,6 +207,14 @@ class GradeIsolationMysqlIT {
             assertEquals(0, sql.queryForObject("SELECT reviewed_submission_count FROM grades WHERE id=?", Integer.class, created.getId()));
             sql.update("INSERT INTO submissions VALUES (34,23,11,1,'2026-02-01','submitted')");
             assertThrows(BusinessException.class, () -> tx.execute(t -> service.publishGrade(created.getId(), 9L, true)));
+            var first = Grade.builder().studentId(11L).assignmentId(23L).submissionId(34L)
+                    .score(BigDecimal.TEN).status("draft").build();
+            var firstReview = tx.execute(t -> service.upsertGradeAndMaybePublish(first, false, 7L, false));
+            assertEquals(created.getId(), firstReview.getId());
+            assertEquals(1, sql.queryForObject("SELECT COUNT(*) FROM grades WHERE id=? AND submission_id=34"
+                    + " AND reviewed_submission_count=1 AND status='draft' AND published_at IS NULL",
+                    Integer.class, created.getId()));
+            assertEquals(List.of(1L, 2L, 3L, created.getId()), notices);
         }
     }
 }
