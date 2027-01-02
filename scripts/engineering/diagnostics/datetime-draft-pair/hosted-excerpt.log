@@ -1,0 +1,42 @@
+2027-01-02T13:16:18.4032045Z PASS exact 198 protected paths unchanged; only date-time picker draft changed
+2027-01-02T13:16:18.5032685Z Verified baseline: 795e0b7c68545f0c205e10162226c95358d69c26 99e55bf479d1d71126aa7f5c965146ff6c3d0477
+2027-01-02T13:16:18.5033648Z Verified candidate: dc6b16420f59dbcefef88843c4cfd2b830e76955 dc6b16420f59dbcefef88843c4cfd2b830e76955
+2027-01-02T13:16:28.3150145Z # tests 30
+2027-01-02T13:16:28.3150383Z # pass 30
+2027-01-02T13:16:28.3150504Z # fail 0
+2027-01-02T13:16:28.4525591Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T13:16:56.4534286Z [32m✓ built in 14.89s[39m
+2027-01-02T13:16:57.2395348Z # tests 30
+2027-01-02T13:16:57.2395568Z # pass 30
+2027-01-02T13:16:57.2395692Z # fail 0
+2027-01-02T13:16:57.3770345Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T13:17:26.1749948Z [32m✓ built in 14.94s[39m
+2027-01-02T13:17:28.4273960Z Google Chrome 158.0.8127.88 
+2027-01-02T13:17:37.5468127Z PASS before dismiss {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/17/2099, 12:15:00 PM","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:17:39.0995604Z PASS before reopen {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/17/2099, 12:15:00 PM","writes":["2099-05-17 12:15:00"]}
+2027-01-02T13:17:40.4037322Z PASS before confirm {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-17 12:15:00"]}
+2027-01-02T13:17:41.7018482Z PASS before clear {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":[]}
+2027-01-02T13:17:42.9353767Z PASS before blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:15:00 PM","afterDismiss":"1/8/2027, 9:15:00 PM","writes":[]}
+2027-01-02T13:17:44.1190943Z PASS before invalid {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:15:00 PM","afterDismiss":"1/8/2027, 9:15:00 PM","writes":[]}
+2027-01-02T13:17:45.3073505Z PASS before editor-cancel {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/17/2099, 12:15:00 PM","writes":[]}
+2027-01-02T13:17:46.2843265Z PASS before course-date {"initial":"5/11/2099","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:17:47.3463011Z PASS before quick-date {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:17:48.8767057Z PASS before time {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-17 14:15:00"]}
+2027-01-02T13:17:50.5782533Z PASS before time-only {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 13:40:00"]}
+2027-01-02T13:17:52.1173800Z PASS before nonstep {"initial":"5/11/2099, 12:17:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 12:17:00"]}
+2027-01-02T13:17:53.2601831Z PASS before confirm-blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:17:55.0593767Z PASS after dismiss {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:17:56.4494211Z PASS after reopen {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:17:57.7662250Z PASS after confirm {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-17 12:15:00"]}
+2027-01-02T13:17:59.0769566Z PASS after clear {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":[]}
+2027-01-02T13:18:00.1924604Z PASS after blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:15:00 PM","afterDismiss":"Pick date & time (minute precision)","writes":[]}
+2027-01-02T13:18:01.2368347Z PASS after invalid {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:20:00 PM","afterDismiss":"Pick date & time (minute precision)","writes":[]}
+2027-01-02T13:18:02.3491521Z PASS after editor-cancel {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":[]}
+2027-01-02T13:18:03.3500333Z PASS after course-date {"initial":"5/11/2099","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:18:04.3901124Z PASS after quick-date {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:18:05.8332016Z PASS after time {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:18:07.3940274Z PASS after time-only {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 13:40:00"]}
+2027-01-02T13:18:08.9696623Z PASS after nonstep {"initial":"5/11/2099, 12:17:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 12:17:00"]}
+2027-01-02T13:18:10.1104180Z PASS after confirm-blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:18:12.4464255Z PASS before two scheduled date-time controls keep independent state {"publishAt":"2099-05-02 08:25:00","dueDate":"2099-05-17 12:15:00","writeCount":1}
+2027-01-02T13:18:14.7422733Z PASS after two scheduled date-time controls keep independent state {"publishAt":"2099-05-02 08:25:00","dueDate":"2099-05-17 12:15:00","writeCount":1}

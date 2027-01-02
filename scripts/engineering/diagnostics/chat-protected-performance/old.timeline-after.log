@@ -1,0 +1,13 @@
+AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+544 !== 200
+
+    at run (<fixture-root>/scripts/engineering/full-candidate-mysql/drawer-timeline.cjs:103:30)
+    at async <fixture-root>/scripts/engineering/full-candidate-mysql/drawer-timeline.cjs:141:7 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 544,
+  expected: 200,
+  operator: 'strictEqual',
+  diff: 'simple'
+}

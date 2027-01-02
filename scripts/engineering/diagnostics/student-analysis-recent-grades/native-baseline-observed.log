@@ -1,0 +1,19 @@
+PASS exact product=11ef64f07e4e8ac77b91bfe645f88f241e3255bb backend=87abb6b4ccfc767b2b00f6f6f44cebc672d54a04 kit=b22cda4b3505d4231d7066ca499804637117aea5
+[INFO] Tests run: 163, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+PASS offline preflight: verified JAR 456d217efa5c1e548b9ec0fced2f309356bafb754539676ae84ba1c2cb0ca4a9; packaged native DDL has 46 table names
+PASS native MySQL DDL loaded: 46 tables
+NATIVE fixture collation/version 8.4.13	utf8mb4_0900_ai_ci	utf8mb4_0900_ai_ci
+NATIVE actual title collations assignments	title	utf8mb4_0900_ai_ci
+NATIVE fixture matching rows / feedback bytes 4810 0 0
+NATIVE fixture matching rows / feedback bytes 4811 1 0
+NATIVE fixture matching rows / feedback bytes 4812 1000 3276800
+PASS baseline HTTP 4810 7d SELECTs=1,rows=0 items=0 []
+PASS baseline HTTP 4810 30d SELECTs=1,rows=0 items=0 []
+PASS baseline HTTP 4810 term SELECTs=1,rows=0 items=0 []
+PASS baseline HTTP 4811 7d SELECTs=1,rows=1 items=1 [{"assignmentTitle": "", "courseTitle": "", "score": 11.25, "gradedAt": ""}]
+PASS baseline HTTP 4811 30d SELECTs=1,rows=1 items=1 [{"assignmentTitle": "", "courseTitle": "", "score": 11.25, "gradedAt": ""}]
+PASS baseline HTTP 4811 term SELECTs=1,rows=1 items=1 [{"assignmentTitle": "", "courseTitle": "", "score": 11.25, "gradedAt": ""}]
+PASS baseline HTTP 4812 7d SELECTs=1,rows=1000 items=10 [{"assignmentTitle": "", "courseTitle": "", "score": 1.01, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.0, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.29, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.28, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.27, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.26, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.25, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.24, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.23, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.22, "gradedAt": ""}]
+PASS baseline HTTP 4812 30d SELECTs=1,rows=1000 items=10 [{"assignmentTitle": "", "courseTitle": "", "score": 1.01, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.0, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.29, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.28, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.27, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.26, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.25, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.24, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.23, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.22, "gradedAt": ""}]
+PASS baseline HTTP 4812 term SELECTs=1,rows=1000 items=10 [{"assignmentTitle": "", "courseTitle": "", "score": 1.01, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.0, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.29, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.28, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.27, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.26, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.25, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.24, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.23, "gradedAt": ""}, {"assignmentTitle": "", "courseTitle": "", "score": 1.22, "gradedAt": ""}]

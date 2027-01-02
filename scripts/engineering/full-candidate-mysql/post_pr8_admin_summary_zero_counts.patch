@@ -1,0 +1,127 @@
+diff --git a/frontend/src/features/admin/components/course/ReportsPanel.vue b/frontend/src/features/admin/components/course/ReportsPanel.vue
+index f1257b06..69846963 100644
+--- a/frontend/src/features/admin/components/course/ReportsPanel.vue
++++ b/frontend/src/features/admin/components/course/ReportsPanel.vue
+@@ -251,6 +251,7 @@ import GlassSearchInput from '@/components/ui/inputs/GlassSearchInput.vue'
+ import GlassModal from '@/components/ui/GlassModal.vue'
+ import AbilityReportDetailContent from '@/shared/views/AbilityReportDetailContent.vue'
+ import { adminApi, type AbilityReport } from '@/api/admin.api'
++import { parseAdminCount } from '@/features/admin/composables/useAdminCounts'
+ import { assignmentApi } from '@/api/assignment.api'
+ import { submissionApi } from '@/api/submission.api'
+ import { downloadBlobAsFile } from '@/utils/download'
+@@ -425,8 +426,8 @@ async function loadReports() {
+       search: kw || undefined,
+     })
+     if (!current()) return
+-    const count = Number(res?.total)
+-    if (!Array.isArray(res?.items) || res.total == null || !Number.isSafeInteger(count) || count < 0) {
++    const count = parseAdminCount(res?.total)
++    if (!Array.isArray(res?.items) || count === undefined) {
+       throw new Error(String(t('common.error') || '加载失败'))
+     }
+     reports.value = res.items
+diff --git a/frontend/src/features/admin/views/CourseDetailView.vue b/frontend/src/features/admin/views/CourseDetailView.vue
+index b5de6535..edcb8350 100644
+--- a/frontend/src/features/admin/views/CourseDetailView.vue
++++ b/frontend/src/features/admin/views/CourseDetailView.vue
+@@ -199,11 +199,13 @@ function onGradesCounts(v: { totalAssignments: number; totalStudents: number })
+   gradesCounts.value = { ...gradesCounts.value, ...(v || {}) }
+ }
+ 
+-const reportsCounts = ref<{ totalReports: number }>({ totalReports: 0 })
++const reportsCounts = ref<{ totalReports: number | null }>({ totalReports: null })
+ let reportsReported = false
+ function onReportsCounts(v: { totalReports: number }) {
++  const total = parseAdminCount(v?.totalReports)
++  if (total === undefined) return
+   reportsReported = true
+-  reportsCounts.value = { ...reportsCounts.value, ...(v || {}) }
++  reportsCounts.value.totalReports = total
+ }
+ 
+ const tabOptions = computed<TabOption[]>(() => {
+@@ -213,7 +215,7 @@ const tabOptions = computed<TabOption[]>(() => {
+       label: String(t('admin.courses.tabs.content') || '内容'),
+       description: String(t('admin.courses.tabs.contentDesc') || '章节与资源'),
+       icon: BookOpenIcon,
+-      count: contentCounts.value.lessonCount ? contentCounts.value.lessonCount : null,
++      count: contentCounts.value.lessonCount,
+       tone: 'violet',
+     },
+     {
+@@ -237,7 +239,7 @@ const tabOptions = computed<TabOption[]>(() => {
+       label: String(t('admin.courses.tabs.reports') || '报告'),
+       description: String(t('admin.courses.tabs.reportsDesc') || '能力与历史'),
+       icon: DocumentTextIcon,
+-      count: reportsCounts.value.totalReports || null,
++      count: reportsCounts.value.totalReports,
+       tone: 'emerald',
+     },
+   ]
+@@ -278,10 +280,10 @@ const createdAtText = computed(() => {
+   return raw.replace('T', ' ').slice(0, 16)
+ })
+ 
+-const reportsCountText = computed(() => (reportsCounts.value.totalReports ? String(reportsCounts.value.totalReports) : '--'))
++const reportsCountText = computed(() => reportsCounts.value.totalReports ?? '--')
+ 
+-const contentCounts = ref<{ lessonCount: number; chapterCount: number; materialCount: number | null; assignmentCount: number | null }>({
+-  lessonCount: 0,
++const contentCounts = ref<{ lessonCount: number | null; chapterCount: number; materialCount: number | null; assignmentCount: number | null }>({
++  lessonCount: null,
+   chapterCount: 0,
+   materialCount: null,
+   assignmentCount: null,
+@@ -289,16 +291,19 @@ const contentCounts = ref<{ lessonCount: number; chapterCount: number; materialC
+ 
+ let contentReported = false
+ function onContentCounts(v: { lessonCount: number; chapterCount: number; materialCount: number | null; assignmentCount: number | null }) {
++  const lessonCount = parseAdminCount(v?.lessonCount)
++  if (lessonCount === undefined) return
+   contentReported = true
+-  contentCounts.value = { ...contentCounts.value, ...(v || {}) }
++  contentCounts.value = { ...contentCounts.value, ...(v || {}), lessonCount }
+ }
+ 
+ async function preloadLessonCount() {
+   try {
+     const page = await lessonApi.getLessonsByCoursePage(courseId, 1, 1)
+     if (disposed || contentReported) return
+-    if (Array.isArray(page?.items) && Number.isSafeInteger(page.total) && page.total >= 0) {
+-      contentCounts.value.lessonCount = page.total
++    const total = parseAdminCount(page?.total)
++    if (Array.isArray(page?.items) && total !== undefined && page.items.length <= total) {
++      contentCounts.value.lessonCount = total
+       return
+     }
+   } catch (error: unknown) {
+@@ -309,7 +314,7 @@ async function preloadLessonCount() {
+   if (disposed || contentReported) return
+   const raw: unknown = await lessonApi.getLessonsByCourse(courseId)
+   const lessons = Array.isArray(raw) ? raw : (raw as { data?: unknown } | null)?.data
+-  if (!disposed && !contentReported && Array.isArray(lessons)) {
++  if (!disposed && !contentReported && Array.isArray(lessons) && lessons.every(lesson => lesson && lesson.id != null)) {
+     contentCounts.value.lessonCount = lessons.length
+   }
+ }
+@@ -329,8 +334,8 @@ async function preloadReportCount() {
+   const raw: any = await adminApi.pageAbilityReports({ page: 1, size: 1, courseId: Number(courseId) })
+   // 报告页列表已确认总数时，初始摘要的旧响应不能覆盖它。
+   if (disposed || reportsReported) return
+-  const total = Number(raw?.total ?? 0)
+-  if (Number.isFinite(total)) reportsCounts.value.totalReports = total
++  const total = parseAdminCount(raw?.total)
++  if (total !== undefined) reportsCounts.value.totalReports = total
+ }
+ 
+ async function preloadTabCounts() {
+@@ -457,7 +462,7 @@ onUnmounted(() => {
+   clearCoverSrc()
+ })
+ 
+-const lessonsCountText = computed(() => (contentCounts.value.lessonCount ? String(contentCounts.value.lessonCount) : '--'))
++const lessonsCountText = computed(() => contentCounts.value.lessonCount ?? '--')
+ 
+ watch(activeTab, (tab) => {
+   router.replace({ path: route.path, query: { ...route.query, tab } })

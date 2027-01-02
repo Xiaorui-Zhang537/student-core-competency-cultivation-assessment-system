@@ -1,0 +1,1 @@
+{"role":"student","scenario":"search","mode":"before","ops":["list:","memory","list:old","list:new","list:slow","list:latest","list:empty","list:error","list:recover"],"result":{"duringNewDebounce":["Wrong search"],"afterLateFailure":[]},"pageErrors":0,"unexpected":0,"staticIconStubs":0}

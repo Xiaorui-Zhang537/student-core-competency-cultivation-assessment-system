@@ -1,0 +1,6 @@
+ROUTE other-debug-owner /assets/vendor-motion-rQufiNQo.js
+ROUTE other-debug-owner /assets/AuthLayout-mtBU-iNA.js
+ROUTE other-debug-owner /assets/AuthLayout-DSIHL_kK.css
+ROUTE other-debug-owner /assets/LoginView-BiUceb5z.js
+PASS optional synthetic debug-handle owner after retained= true real owned instance disposed= 1
+PASS after other-debug-owner

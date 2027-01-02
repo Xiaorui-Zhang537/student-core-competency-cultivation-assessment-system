@@ -1,0 +1,122 @@
+name: Post-PR8 student course progress map paired read
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-student-course-progress-list-pair.yml'
+      - 'scripts/engineering/diagnostics/student-course-progress-list/progress-list-pair.py'
+      - 'scripts/engineering/diagnostics/student-course-progress-list/progress-list-candidate.patch'
+permissions:
+  contents: read
+jobs:
+  native-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Pin and materialize exact baseline, candidate and disposable validation kit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          d="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/student-course-progress-list"
+          test "$(git hash-object "$d/read-shape.py")" = d4fe073cc28183eb5f00ff7e58a3ae365565c557
+          test "$(git hash-object "$d/progress-list-pair.py")" = 17cd0247884c2df184976230ba5a43ba6ced68cf
+          test "$(git hash-object "$d/progress-list-candidate.patch")" = 9f48411892ebadd58743088f4ed61ca2be9f2c3d
+          root="$RUNNER_TEMP/post-pr8-student-course-progress-list-pair"
+          mkdir -p "$root/git" "$root/verify"
+          git -C "$root/git" init -q
+          product=c8bed8164b75b799b0d35d9d07df84782e31ab61
+          kitrev=e4356341ed7e601a0395bfb46fdeb10845820ce4
+          kitpath=scripts/engineering/full-candidate-mysql
+          git -C "$root/git" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$product" "$kitrev"
+          test "$(git -C "$root/git" rev-parse "$product^{tree}")" = cb76e907a9a3949d0589f3dad682431c634c2340
+          test "$(git -C "$root/git" rev-parse "$product:backend")" = a0846db3f25e823eb02277eb6ff377397af31395
+          test "$(git -C "$root/git" rev-parse "$kitrev:$kitpath")" = ba209405880ade67911019946b271b129eaf6c98
+          git -C "$root/git" archive "$kitrev" "$kitpath" | tar -x -C "$root/verify"
+          git -C "$root/git" worktree add --quiet --detach "$root/baseline" "$product"
+          git -C "$root/git" worktree add --quiet --detach "$root/candidate" "$product"
+          git -C "$root/candidate" apply --index --check "$d/progress-list-candidate.patch"
+          git -C "$root/candidate" apply --index "$d/progress-list-candidate.patch"
+          got=$(git -C "$root/candidate" write-tree)
+          test "$got" = db6d1c30c7aa767ccfb71d6043996cfb67ff9abd
+          test "$(git -C "$root/candidate" rev-parse "$got:backend")" = 3384f1015c843ceba430f8f847e3fca4448505b1
+          test "$(git -C "$root/candidate" rev-parse "$got:frontend")" = 5bd370c2db449ba0a0374e16ceccb194238ee50b
+          test "$(git -C "$root/candidate" rev-parse "$got:frontend/src/features/student/views/LessonDetailView.vue")" = a8ec3e6411546b9670059b6b95f0d4f722821889
+          echo "PASS exact base $product, base tree cb76e907a9a3949d0589f3dad682431c634c2340, candidate tree $got, candidate backend 3384f1015c843ceba430f8f847e3fca4448505b1"
+      - name: Clean verify base and candidate; separate JARs
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-student-course-progress-list-pair"
+          grep -Eq '^JAVA_VERSION="17([.]|")' "$JAVA_HOME/release"
+          for mode in baseline candidate; do
+            mvn -B -ntp "-Dmaven.repo.local=$root/maven" -f "$root/$mode/backend/pom.xml" clean verify
+            sha256sum "$root/$mode/backend/target/student-assessment-system-1.0.5.jar" | cut -d ' ' -f1 > "$root/$mode.sha256"
+          done
+      - name: Separate native MySQL + exact owned JVMs, raw legacy parity, actual compact body and exact Vue map
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-student-course-progress-list-pair"
+          d="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/student-course-progress-list"
+          export PYTHONPATH="$root/verify/scripts/engineering/full-candidate-mysql"
+          image=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image"
+          iid=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image")
+          [[ "$iid" =~ ^sha256:[a-f0-9]{64}$ ]]
+          for mode in baseline candidate; do
+            timeout --kill-after=45s 500s python3 -B -u "$d/progress-list-pair.py" run --mode "$mode" \
+              --jar "$root/$mode/backend/target/student-assessment-system-1.0.5.jar" --sha256 "$(cat "$root/$mode.sha256")" \
+              --java "$JAVA_HOME/bin/java" --mysql-image "$iid" --out "$root/$mode.json" \
+              --source "$root/$mode/frontend/src/features/student/views/CourseDetailView.vue" --node "$(command -v node)"
+          done
+          python3 -B -u "$d/progress-list-pair.py" compare "$root/baseline.json" "$root/candidate.json"
+  frontend-contract:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify exact candidate source and build with locked dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          root="$RUNNER_TEMP/post-pr8-student-course-progress-list-front"
+          mkdir -p "$root/git"
+          patch="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/student-course-progress-list/progress-list-candidate.patch"
+          test "$(git hash-object "$patch")" = 9f48411892ebadd58743088f4ed61ca2be9f2c3d
+          git -C "$root/git" init -q
+          product=c8bed8164b75b799b0d35d9d07df84782e31ab61
+          git -C "$root/git" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" "$product"
+          test "$(git -C "$root/git" rev-parse "$product^{tree}")" = cb76e907a9a3949d0589f3dad682431c634c2340
+          git -C "$root/git" worktree add --quiet --detach "$root/app" "$product"
+          git -C "$root/app" apply --index --check "$patch"
+          git -C "$root/app" apply --index "$patch"
+          got=$(git -C "$root/app" write-tree)
+          test "$got" = db6d1c30c7aa767ccfb71d6043996cfb67ff9abd
+          test "$(git -C "$root/app" rev-parse "$got:frontend")" = 5bd370c2db449ba0a0374e16ceccb194238ee50b
+          echo "PASS exact frontend tree 5bd370c2db449ba0a0374e16ceccb194238ee50b"
+          cd "$root/app/frontend"
+          # Only the download host changes in the ephemeral copy; integrity remains locked.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          npm test
+          VITE_API_BASE_URL=/api npm run build

@@ -1,0 +1,14 @@
+PASS after STUDENT missing {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+PASS after STUDENT button-course {"url":"/student/courses","submissions":1,"mainRequests":1}
+PASS after STUDENT enter-course {"url":"/student/courses","submissions":1,"mainRequests":1}
+PASS after STUDENT clear-blank {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+PASS after STUDENT help {"url":"/student/help","submissions":1,"mainRequests":1}
+PASS after STUDENT special-chars {"url":"/student/dashboard","submissions":1,"mainRequests":1}
+PASS after STUDENT grade {"url":"/student/analysis","submissions":1,"mainRequests":1}
+PASS after TEACHER missing {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+PASS after TEACHER button-course {"url":"/teacher/courses","submissions":1,"mainRequests":1}
+PASS after TEACHER enter-course {"url":"/teacher/courses","submissions":1,"mainRequests":1}
+PASS after TEACHER clear-blank {"url":"/expired-course-bookmark%20%E8%AF%BE%E7%A8%8B","submissions":0,"mainRequests":1}
+PASS after TEACHER help {"url":"/teacher/help","submissions":1,"mainRequests":1}
+PASS after TEACHER special-chars {"url":"/teacher/dashboard","submissions":1,"mainRequests":1}
+PASS after TEACHER grade {"url":"/teacher/analytics","submissions":1,"mainRequests":1}

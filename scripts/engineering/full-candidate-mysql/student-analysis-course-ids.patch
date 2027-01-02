@@ -1,0 +1,41 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/CourseMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/CourseMapper.java
+index 885f3c4..833a961 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/CourseMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/CourseMapper.java
+@@ -94,2 +94,2 @@ public interface CourseMapper {
+-    /** 同步学习进度时只读取课程 ID，保留选课顺序及可能的重复行。 */
+-    List<Long> selectCourseIdsForProgressSync(@Param("studentId") Long studentId);
++    /** 仅需已选课程 ID 时使用；保留选课顺序及可能的重复行。 */
++    List<Long> selectCourseIdsByStudentId(@Param("studentId") Long studentId);
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/EnrollmentServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/EnrollmentServiceImpl.java
+index 5280a6a..5678c99 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/EnrollmentServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/EnrollmentServiceImpl.java
+@@ -325 +325 @@ public class EnrollmentServiceImpl implements EnrollmentService {
+-        List<Long> courseIds = courseMapper.selectCourseIdsForProgressSync(studentId);
++        List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/StudentAnalysisServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/StudentAnalysisServiceImpl.java
+index a1882c4..0805be9 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/StudentAnalysisServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/StudentAnalysisServiceImpl.java
+@@ -12 +11,0 @@ import com.noncore.assessment.entity.Assignment;
+-import com.noncore.assessment.entity.Course;
+@@ -150,2 +149,2 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
+-            List<Course> myCourses = courseMapper.selectCoursesByStudentId(studentId);
+-            if (myCourses == null || myCourses.isEmpty()) {
++            List<Long> courseIds = courseMapper.selectCourseIdsByStudentId(studentId);
++            if (courseIds == null || courseIds.isEmpty()) {
+@@ -154,3 +153,3 @@ public class StudentAnalysisServiceImpl implements StudentAnalysisService {
+-            for (Course c : myCourses) {
+-                if (c == null || c.getId() == null) continue;
+-                List<Assignment> list = assignmentMapper.selectAnalysisAssignmentsByCourseId(c.getId());
++            for (Long courseId : courseIds) {
++                if (courseId == null) continue;
++                List<Assignment> list = assignmentMapper.selectAnalysisAssignmentsByCourseId(courseId);
+diff --git a/backend/src/main/resources/mapper/CourseMapper.xml b/backend/src/main/resources/mapper/CourseMapper.xml
+index bd41e61..da41fd1 100644
+--- a/backend/src/main/resources/mapper/CourseMapper.xml
++++ b/backend/src/main/resources/mapper/CourseMapper.xml
+@@ -170 +170 @@
+-    <select id="selectCourseIdsForProgressSync" resultType="long">
++    <select id="selectCourseIdsByStudentId" resultType="long">

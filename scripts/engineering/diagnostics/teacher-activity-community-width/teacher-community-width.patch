@@ -1,0 +1,211 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/PostCommentMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/PostCommentMapper.java
+index 536d7207b33b78c2d13851ffe532b70abc9d3137..4293e0c501c185bad57bc15dc54ab74c17565361 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/PostCommentMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/PostCommentMapper.java
+@@ -1,5 +1,6 @@
+ package com.noncore.assessment.mapper;
+ 
++import com.noncore.assessment.mapper.projection.CommunityActivityText;
+ import com.noncore.assessment.entity.PostComment;
+ import org.apache.ibatis.annotations.Mapper;
+ import org.apache.ibatis.annotations.Param;
+@@ -116,6 +117,8 @@ public interface PostCommentMapper {
+      */
+     List<PostComment> selectByUserId(@Param("userId") Long userId, @Param("params") Map<String, Object> params);
+ 
++    CommunityActivityText selectLatestActivityText(@Param("userId") Long userId);
++
+     /**
+      * 根据用户ID查询评论总数
+      *
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/PostMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/PostMapper.java
+index a63e49a77373fe086af458b87f97b13f777ca9b8..6044ec64b5481ef9f9b77b9a17d356ada69f770c 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/PostMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/PostMapper.java
+@@ -1,5 +1,6 @@
+ package com.noncore.assessment.mapper;
+ 
++import com.noncore.assessment.mapper.projection.CommunityActivityText;
+ import com.noncore.assessment.entity.Post;
+ import com.noncore.assessment.mapper.projection.PostNotificationTarget;
+ import org.apache.ibatis.annotations.Mapper;
+@@ -139,6 +140,8 @@ public interface PostMapper {
+      */
+     List<Post> selectByUserId(@Param("userId") Long userId, @Param("params") Map<String, Object> params);
+ 
++    CommunityActivityText selectLatestActivityText(@Param("userId") Long userId);
++
+     /**
+      * 查询用户的帖子总数
+      *
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/CommunityActivityText.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/CommunityActivityText.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..08703c5f6805dfca7e7d29b431082474918fdb36
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/CommunityActivityText.java
+@@ -0,0 +1,6 @@
++package com.noncore.assessment.mapper.projection;
++
++import java.time.LocalDateTime;
++
++/** Latest community event before the timeline applies its time window and Java text truncation. */
++public record CommunityActivityText(String eventText, LocalDateTime createdAt) {}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/CommunityService.java b/backend/src/main/java/com/noncore/assessment/service/CommunityService.java
+index ab0ccb6d6a5b35228f9032a600d9c137f0abf16d..1f9e4f899d0187c127c03c552812eebdcb8870ba 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/CommunityService.java
++++ b/backend/src/main/java/com/noncore/assessment/service/CommunityService.java
+@@ -1,5 +1,6 @@
+ package com.noncore.assessment.service;
+ 
++import com.noncore.assessment.mapper.projection.CommunityActivityText;
+ import com.noncore.assessment.entity.Post;
+ import com.noncore.assessment.entity.PostComment;
+ import com.noncore.assessment.entity.Tag;
+@@ -175,4 +176,8 @@ public interface CommunityService {
+ 
+     /** 最近一条未删除评论，沿用用户评论列表的状态范围。 */
+     PostComment getLatestUserComment(Long userId);
++
++    /** 时间线仅取展示文本和创建时间；评论正文仍由 Java 按原规则截取。 */
++    CommunityActivityText getLatestPostActivityText(Long userId);
++    CommunityActivityText getLatestCommentActivityText(Long userId);
+ } 
+\ No newline at end of file
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/CommunityServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/CommunityServiceImpl.java
+index 1183e55dd2d02c4657823212307fb22b87edebba..a7620cd461ecb0caa1efc3ca48528652f558f0a4 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/CommunityServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/CommunityServiceImpl.java
+@@ -1,5 +1,6 @@
+ package com.noncore.assessment.service.impl;
+ 
++import com.noncore.assessment.mapper.projection.CommunityActivityText;
+ import com.github.pagehelper.PageHelper;
+ import com.github.pagehelper.PageInfo;
+ import com.noncore.assessment.entity.*;
+@@ -397,6 +398,16 @@ public class CommunityServiceImpl implements CommunityService {
+         return rows.isEmpty() ? null : rows.get(0);
+     }
+ 
++    @Override
++    public CommunityActivityText getLatestPostActivityText(Long userId) {
++        return postMapper.selectLatestActivityText(userId);
++    }
++
++    @Override
++    public CommunityActivityText getLatestCommentActivityText(Long userId) {
++        return postCommentMapper.selectLatestActivityText(userId);
++    }
++
+     private List<Post> selectPublishedUserPosts(Long userId) {
+         return postMapper.selectByUserId(userId, Map.of("status", "published"));
+     }
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+index e0afb13776d1530f171cf15b88f4122452005f3c..03fcc6fc2038824bf9de88d97192e7f6baefa0c3 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+@@ -375,13 +375,13 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+         } catch (Exception ignore) {}
+         // 社区发问/回答：取最近一条帖子与评论
+         try {
+-            var p = communityService.getLatestPublishedUserPost(studentId);
++            var p = communityService.getLatestPostActivityText(studentId);
+             if (p != null) {
+-                java.util.Date created = p.getCreatedAt() == null ? null : java.util.Date.from(p.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
++                java.util.Date created = p.createdAt() == null ? null : java.util.Date.from(p.createdAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
+                 if (isWithinWindow(created, cutoff)) {
+                     events.add(TeacherStudentActivityResponse.ActivityEventDto.builder()
+                             .eventType("community_ask")
+-                            .title(String.valueOf(p.getTitle()))
++                            .title(String.valueOf(p.eventText()))
+                             .courseId(null)
+                             .courseTitle(null)
+                             .occurredAt(created)
+@@ -390,11 +390,11 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+                             .build());
+                 }
+             }
+-            var c = communityService.getLatestUserComment(studentId);
++            var c = communityService.getLatestCommentActivityText(studentId);
+             if (c != null) {
+-                String snippet = c.getContent();
++                String snippet = c.eventText();
+                 if (snippet != null && snippet.length() > 32) snippet = snippet.substring(0, 32);
+-                java.util.Date created = c.getCreatedAt() == null ? null : java.util.Date.from(c.getCreatedAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
++                java.util.Date created = c.createdAt() == null ? null : java.util.Date.from(c.createdAt().atZone(java.time.ZoneId.systemDefault()).toInstant());
+                 if (isWithinWindow(created, cutoff)) {
+                     events.add(TeacherStudentActivityResponse.ActivityEventDto.builder()
+                             .eventType("community_answer")
+diff --git a/backend/src/main/resources/mapper/PostCommentMapper.xml b/backend/src/main/resources/mapper/PostCommentMapper.xml
+index ba44a2eb2e9076d31c30c31eed718a31940cf228..88c692c021b4330ee3a55fbf63bb97458be1bf7e 100644
+--- a/backend/src/main/resources/mapper/PostCommentMapper.xml
++++ b/backend/src/main/resources/mapper/PostCommentMapper.xml
+@@ -154,6 +154,14 @@
+     </select>
+ 
+     <!-- 根据用户ID查评论 -->
++    <select id="selectLatestActivityText" resultType="com.noncore.assessment.mapper.projection.CommunityActivityText">
++        SELECT c.content AS eventText, c.created_at AS createdAt
++        FROM post_comments c
++        WHERE c.author_id = #{userId} AND c.deleted = false
++        ORDER BY c.created_at DESC
++        LIMIT 1
++    </select>
++
+     <select id="selectByUserId" resultMap="DetailResultMap">
+         SELECT <include refid="Detail_Column_List"/>
+         FROM post_comments c
+diff --git a/backend/src/main/resources/mapper/PostMapper.xml b/backend/src/main/resources/mapper/PostMapper.xml
+index e87eab27b23d28c7efca631ef14e9ff009a39acf..7d70e735eccad9bffca455a7d39ddc5089fd1dd5 100644
+--- a/backend/src/main/resources/mapper/PostMapper.xml
++++ b/backend/src/main/resources/mapper/PostMapper.xml
+@@ -195,6 +195,14 @@
+     </update>
+ 
+     <!-- 查询用户的帖子列表 -->
++    <select id="selectLatestActivityText" resultType="com.noncore.assessment.mapper.projection.CommunityActivityText">
++        SELECT p.title AS eventText, p.created_at AS createdAt
++        FROM posts p
++        WHERE p.author_id = #{userId} AND p.deleted = false AND p.status = 'published'
++        ORDER BY p.created_at DESC
++        LIMIT 1
++    </select>
++
+     <select id="selectByUserId" resultMap="DetailResultMap">
+         SELECT <include refid="Detail_Column_List"/>
+         FROM posts p
+diff --git a/backend/src/test/java/com/noncore/assessment/service/TeacherActivityCommunityTest.java b/backend/src/test/java/com/noncore/assessment/service/TeacherActivityCommunityTest.java
+index 9fb3a2863b11f05edb0f93a0510cd341a45adb1c..ba11d902d6c48e2f2b1953bee8a163b611fbebc0 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/TeacherActivityCommunityTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/TeacherActivityCommunityTest.java
+@@ -87,8 +87,10 @@ class TeacherActivityCommunityTest {
+                 post(db,id,7,"published",false,"old post",old.plusSeconds(id));
+                 comment(db,id,7,"published",false,"old reply",old.plusSeconds(id));
+             }
+-            String longReply = "0123456789".repeat(4);
++            String longReply = "答".repeat(31) + "🧪extra"; // 第 32 个 Java 字符单元位于代理对中。
++            String longBody = "S".repeat(32768);
+             post(db,201,7,"published",false,"visible",recent);
++            db.update("UPDATE posts SET content=? WHERE id=201",longBody);
+             post(db,202,7,"draft",false,"not published",recent.plusHours(1));
+             post(db,203,7,"published",true,"deleted",recent.plusHours(2));
+             comment(db,201,7,"hidden",false,longReply,recent.plusMinutes(3));
+@@ -130,6 +132,7 @@ class TeacherActivityCommunityTest {
+                 assertEquals(201L,firstC.getTotal());
+                 assertEquals("visible",firstP.getItems().get(0).getTitle());
+                 assertEquals(longReply,firstC.getItems().get(0).getContent());
++                assertEquals(longBody,firstP.getItems().get(0).getContent());
+                 var paged = trace.drain();
+                 assertEquals(4,paged.size(),paged.toString());
+                 var rowSql = paged.stream().filter(q -> !isCount(q)).toList();
+@@ -157,7 +160,10 @@ class TeacherActivityCommunityTest {
+                     assertEquals(c.times,events.stream().map(e -> new Timestamp(e.getOccurredAt().getTime()).toLocalDateTime()).toList());
+                     assertTrue(events.stream().allMatch(e -> e.getLink()==null && e.getCourseId()==null
+                             && e.getCourseTitle()==null && e.getDurationSeconds()==null));
+-                    assertEquals(rowSql,trace.drain(), "timeline must execute only the two unchanged LIMIT queries; student=" + c.student);
++                    assertEquals(List.of(
++                            "select p.title as eventtext, p.created_at as createdat from posts p where p.author_id = ? and p.deleted = false and p.status = 'published' order by p.created_at desc limit 1",
++                            "select c.content as eventtext, c.created_at as createdat from post_comments c where c.author_id = ? and c.deleted = false order by c.created_at desc limit 1"
++                    ),trace.drain(), "same first rows/count policy; only two timeline fields, student=" + c.student);
+                 }
+             }
+         }

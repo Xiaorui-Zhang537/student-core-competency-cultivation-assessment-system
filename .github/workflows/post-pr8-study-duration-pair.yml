@@ -1,0 +1,126 @@
+name: Post-PR8 study duration paired native regression
+# Exact dependency identity cache only.
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-study-duration-pair.yml'
+permissions:
+  contents: read
+jobs:
+  study-duration:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble immutable post-PR8 baseline and independently staged optimization
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-study-duration"
+          mkdir -p "$root/git" "$root/old" "$root/app"
+          git -C "$root/git" init -q
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          active_main=62f9632bc36059fb2ca1052c59e3fdac93830791
+          baseline=300337f056c8b316148b61f56aa329464269525b
+          expected_baseline_tree=22a7eff0bd6d977274299dfd28fca0ab6b22403e
+          candidate=99aafb83ab90f7844073305a365fd7cc59c1e2c7
+          expected_candidate_tree=efaf600f6cbcfc2390c9acb2c1ec365d1e542c0c
+          git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$active_main" "$baseline" "$candidate"
+          test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
+          test "$(git -C "$root/git" rev-parse "$candidate^{tree}")" = "$expected_candidate_tree"
+          test "$(git -C "$root/git" rev-parse "$candidate^")" = "$baseline"
+          # Protect every changed user path, including modes/additions/deletions,
+          # not only files that conflict on textual merge.
+          git -C "$root/git" diff --name-only -z "$handoff" "$active_main" > "$root/protected"
+          git -C "$root/git" diff --name-only -z "$baseline" "$candidate" > "$root/changed"
+          git -C "$root/git" diff --name-only -z "$active_main" "$candidate" > "$root/allchanges"
+          python3 - "$root/protected" "$root/changed" "$root/allchanges" <<'PY'
+          import pathlib, sys
+          paths = lambda path: set(pathlib.Path(path).read_bytes().split(b'\0')) - {b''}
+          protected, changed, allchanges = map(paths, sys.argv[1:])
+          expected = {p.encode() for p in (
+              "backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java",
+              "backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java",
+              "backend/src/test/java/com/noncore/assessment/service/StudyDurationMinutesTest.java",
+          )}
+          assert len(protected) == 175 and not protected & allchanges, protected & allchanges
+          assert changed == expected, changed
+          print("PASS exact 175 user paths unchanged; three scoped duration paths")
+          PY
+          git -C "$root/git" archive "$baseline" backend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$candidate" backend | tar -x -C "$root/app"
+          echo "Verified baseline: $baseline $expected_baseline_tree"
+          echo "Verified candidate: $candidate $expected_candidate_tree"
+      # Same strict source/runner/JDK/Maven dependency identity as the verified
+      # historical evidence cache, not a partial restore or a build artifact cache.
+      - name: Identify exact Maven dependency inputs
+        id: maven_inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          cd "$RUNNER_TEMP/post-pr8-study-duration"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          key=$(bash "$kit/maven-cache-key.sh")
+          [[ "$key" =~ ^stucore-road-maven-v2-[0-9a-f]{64}-exact$ ]]
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Restore exact verified Maven dependencies
+        id: maven_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}
+      - name: Build baseline and candidate with locked Maven dependencies
+        shell: bash
+        env:
+          MAVEN_EXACT_HIT: ${{ steps.maven_cache.outputs.cache-hit == 'true' }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-study-duration"
+          repo="$RUNNER_TEMP/stucore-maven-repo"
+          if [[ "$MAVEN_EXACT_HIT" != true && -e "$repo" ]]; then
+            mv "$repo" "$RUNNER_TEMP/stucore-unused-maven-cache"
+          fi
+          mkdir -p "$repo"
+          offline=()
+          if [[ "$MAVEN_EXACT_HIT" == true ]]; then offline=(-o); fi
+          for v in old app; do
+            mvn "${offline[@]}" -B -ntp "-Dmaven.repo.local=$repo" -f "$root/$v/backend/pom.xml" clean verify
+            jar="$root/$v/backend/target/student-assessment-system-1.0.5.jar"
+            test -f "$jar"
+            sha256sum "$jar" | cut -d ' ' -f1 > "$root/$v.sha256"
+          done
+      - name: Paired normal HTTP study duration with native MySQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-study-duration"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          python3 -B -u scripts/engineering/full-candidate-mysql/post_pr8_study_duration_pair.py \
+            --baseline "$root/old/backend/target/student-assessment-system-1.0.5.jar" \
+            --candidate "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
+            --baseline-sha "$(cat "$root/old.sha256")" --candidate-sha "$(cat "$root/app.sha256")" \
+            --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"
+      # Cache only dependencies after the entire isolated native job is green.
+      - name: Save verified exact Maven dependency cache on a miss
+        if: success() && steps.maven_cache.outcome == 'success' && steps.maven_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/stucore-maven-repo
+          key: ${{ steps.maven_inputs.outputs.key }}

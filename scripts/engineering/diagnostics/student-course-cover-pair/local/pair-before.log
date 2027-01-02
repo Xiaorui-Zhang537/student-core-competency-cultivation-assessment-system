@@ -1,0 +1,8 @@
+PASS before shared ["common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview"] {"made":12,"revoked":12,"live":0,"aborted":0} [1]
+PASS before fallback ["common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download"] {"made":12,"revoked":12,"live":0,"aborted":0} [1]
+PASS before overlap ["common/preview","common/preview","common/preview","common/preview"] {"made":3,"revoked":3,"live":0,"aborted":1} [1,2,1]
+PASS before replace ["common/preview","common/preview","common/preview","common/preview"] {"made":2,"revoked":2,"live":0,"aborted":2} [1,2,1]
+PASS before rotate ["common/preview","common/preview","common/preview","common/preview"] {"made":2,"revoked":2,"live":0,"aborted":2} [1,2]
+PASS before hard-fail ["common/preview","common/preview","common/download","common/download","common/preview"] {"made":1,"revoked":1,"live":0,"aborted":0} [1,2]
+PASS before distinct ["file-a/preview","file-b/preview"] {"made":2,"revoked":2,"live":0,"aborted":0} [1]
+PASS before unmount ["common/preview","common/preview"] {"made":0,"revoked":0,"live":0,"aborted":2} [1]

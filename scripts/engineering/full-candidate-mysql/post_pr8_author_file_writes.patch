@@ -1,0 +1,233 @@
+diff --git a/frontend/src/features/shared/views/CommunityView.vue b/frontend/src/features/shared/views/CommunityView.vue
+index 40c05cdb..cf86d02a 100644
+--- a/frontend/src/features/shared/views/CommunityView.vue
++++ b/frontend/src/features/shared/views/CommunityView.vue
+@@ -354,16 +354,17 @@
+                 :autoUpload="true"
+                 :upload-url="`${baseURL}/files/upload`"
+                 :upload-headers="uploadHeaders"
++                :disabled="savingEdit || editFilesState === 'error'"
+                 :key="editFileVisit"
+                 v-bind="editFileUpload"
+                 @upload-error="onPostUploadError"
+               />
+               <p v-if="editFilesState === 'loading'" role="status" class="mt-3 text-sm">{{ t('common.loading') }}</p>
+               <div v-else-if="editFilesState === 'error'" class="mt-3">
+-                <p role="alert" class="text-sm">{{ writeLabel('editFilesUnavailable') }}</p>
++                <p role="alert" class="text-sm">{{ writeLabel(editDeleteUnconfirmed ? 'deleteUnconfirmed' : 'editFilesUnavailable') }}</p>
+                 <Button size="sm" type="button" variant="outline" @click="refreshEditAttachments()">{{ t('common.retry') }}</Button>
+               </div>
+-              <div v-else-if="editAttachments.length" class="mt-3">
++              <div v-if="editAttachments.length" class="mt-3">
+                 <h4 class="text-sm font-medium mb-2">{{ t('shared.community.modal.existingTitle') }}</h4>
+                 <ul class="divide-y divide-gray-200 dark:divide-gray-700">
+                   <li v-for="f in editAttachments" :key="f.id" class="py-2 flex items-center justify-between">
+@@ -373,7 +374,7 @@
+                     </div>
+                     <div class="flex items-center gap-2">
+                       <Button size="sm" variant="outline" type="button" @click="downloadEditAttachment(f)">{{ t('shared.community.modal.download') }}</Button>
+-                      <Button size="sm" variant="danger" type="button" @click="deleteEditAttachment(f.id)">{{ t('shared.community.modal.delete') }}</Button>
++                      <Button size="sm" variant="danger" type="button" :disabled="editFilesState !== 'ready' || deletingFiles.has(String(f.id))" @click="deleteEditAttachment(f.id)">{{ t('shared.community.modal.delete') }}</Button>
+                     </div>
+                   </li>
+                 </ul>
+@@ -459,6 +460,7 @@ const { t, locale } = useI18n({ useScope: 'global' })
+ const { t: writeLabel } = useI18n({ useScope: 'local', messages: {
+   "en-US": {
+     "retryAttachments": "Retry attachments",
++    "deleteUnconfirmed": "Deletion was not confirmed. Check the attachment list before trying again.",
+     "editFilesUnavailable": "Could not load existing attachments.",
+     "editUnconfirmed": "Save not confirmed. Your edits are still here. Check the post before saving again.",
+     "createUnconfirmed": "No confirmation received. Your draft is still here. Check the post list before publishing again.",
+@@ -466,6 +468,7 @@ const { t: writeLabel } = useI18n({ useScope: 'local', messages: {
+   },
+   "zh-CN": {
+     "retryAttachments": "重试附件",
++    "deleteUnconfirmed": "未收到删除确认。请先重新读取附件列表，再决定是否删除。",
+     "editFilesUnavailable": "未能读取此帖的已有附件。",
+     "editUnconfirmed": "未收到保存确认，编辑内容已保留。请先核对帖子，再决定是否重新保存。",
+     "createUnconfirmed": "未收到发帖确认，草稿已保留。请先查看帖子列表，再决定是否重新发布。",
+@@ -531,6 +534,9 @@ const postEditUploader = ref();
+ const postUploadData = reactive<{ purpose: string; relatedId?: string | number }>({ purpose: 'community_post' });
+ const editFileVisit = ref(0)
+ let editFileRead = 0
++const deletingFiles = reactive(new Set<string>())
++const confirmedFileDeletes = new Set<string>()
++const editDeleteUnconfirmed = ref(false)
+ const editFilesState = ref<'loading' | 'ready' | 'error'>('loading')
+ const editAttachments = ref<any[]>([]);
+ const uploadHeaders = {
+@@ -652,6 +658,10 @@ const onEditPost = (post: any) => {
+   editModal.form.tags = Array.isArray(post.tags) ? post.tags.map((t:any)=> String(t.name || t)) : []
+   editModal.form.allowComments = Boolean((post as any).allowComments ?? true)
+   ++editFileVisit.value
++  deletingFiles.clear()
++  confirmedFileDeletes.clear()
++  editDeleteUnconfirmed.value = false
++  editAttachments.value = []
+   void refreshEditAttachments()
+ }
+ 
+@@ -664,7 +674,7 @@ const handleUpdatePost = async () => {
+     const confirmed = await communityStore.updatePost(id, {
+       title, category: categoryIdToLabel[category] || category, content, allowComments,
+       tags: Array.isArray(tags) ? [...tags] : [],
+-    })
++    }, () => !listClosed)
+     if (listClosed) return
+     if (!confirmed) {
+       editUnconfirmed.value = true
+@@ -709,7 +719,7 @@ const handleCreatePost = async () => {
+         title: newPost.title, content: newPost.content,
+         category: categoryIdToLabel[newPost.category] || newPost.category,
+         allowComments: true, tags: [...new Set(newPost.selectedTags)]
+-      })
++      }, () => !listClosed)
+       if (listClosed) return
+       const id = confirmedRecordId(result)
+       if (!id) {
+@@ -756,14 +766,16 @@ const refreshEditAttachments = async () => {
+   if (!id || !isCurrentFileVisit(visit)) return
+   const read = ++editFileRead
+   const isCurrent = () => read === editFileRead && isCurrentFileVisit(visit)
+-  editAttachments.value = []
+   editFilesState.value = 'loading'
+   try {
+     const result: unknown = await fileApi.getRelatedFiles('community_post', id)
+     if (!isCurrent()) return
+     const files = result && typeof result === 'object' && 'data' in result ? result.data : result
+-    if (!Array.isArray(files)) throw new Error('Invalid attachment list')
++    // Never present an ambiguous row or an older snapshot as a fresh actionable list.
++    if (!Array.isArray(files) || files.some(file => confirmedRecordId(file) === undefined
++        || confirmedFileDeletes.has(String(file.id)))) throw new Error('Invalid or stale attachment list')
+     editAttachments.value = files
++    editDeleteUnconfirmed.value = false
+     editFilesState.value = 'ready'
+   } catch {
+     if (isCurrent()) editFilesState.value = 'error'
+@@ -787,9 +799,27 @@ const editFileUpload = computed(() => {
+ 
+ const deleteEditAttachment = async (fileId: number | string) => {
+   const visit = editFileVisit.value
+-  if (!isCurrentFileVisit(visit) || editFilesState.value !== 'ready') return
+-  await fileApi.deleteFile(String(fileId))
+-  if (isCurrentFileVisit(visit)) await refreshEditAttachments()
++  const key = String(fileId)
++  if (!isCurrentFileVisit(visit) || editFilesState.value !== 'ready' || deletingFiles.has(key)
++      || !editAttachments.value.some(file => String(file.id) === key)) return
++  deletingFiles.add(key)
++  try {
++    const receipt: unknown = await fileApi.deleteFile(key)
++    if (!isCurrentFileVisit(visit)) return
++    // The endpoint returns ApiResponse<Void>. The client may unwrap its data to null.
++    if (receipt !== null && !(typeof receipt === 'object' && receipt && 'code' in receipt
++        && receipt.code === 200 && !('data' in receipt))) throw new Error('Missing delete receipt')
++    confirmedFileDeletes.add(key)
++    editAttachments.value = editAttachments.value.filter(file => String(file.id) !== key)
++    await refreshEditAttachments()
++  } catch {
++    if (!isCurrentFileVisit(visit)) return
++    ++editFileRead
++    editDeleteUnconfirmed.value = true
++    editFilesState.value = 'error'
++  } finally {
++    if (isCurrentFileVisit(visit)) deletingFiles.delete(key)
++  }
+ }
+ 
+ const downloadEditAttachment = async (f: any) => {
+diff --git a/frontend/src/features/shared/views/PostDetailView.vue b/frontend/src/features/shared/views/PostDetailView.vue
+index f1e318fd..1feb682d 100644
+--- a/frontend/src/features/shared/views/PostDetailView.vue
++++ b/frontend/src/features/shared/views/PostDetailView.vue
+@@ -210,6 +210,7 @@
+         <div class="modal glass-thick p-6 max-w-2xl w-full mx-4 max-h-[80vh] overflow-y-auto" v-glass="{ strength: 'thick', interactive: true }">
+           <h3 class="text-lg font-medium text-gray-900 dark:text-white mb-4">{{ t('shared.community.modal.editTitle') }}</h3>
+           <form @submit.prevent="handleUpdateCurrentPost" class="space-y-4">
++            <p v-if="detailEditUnconfirmed" role="alert">{{ commentLabel('editFailed') }}</p>
+             <div>
+               <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('shared.community.modal.title') }}</label>
+               <glass-input v-model="editCurrent.form.title" />
+@@ -306,8 +307,8 @@ const { t, locale } = useI18n({ useScope: 'global' })
+ const { t: commentLabel } = useI18n({
+   useScope: 'local',
+   messages: {
+-    'en-US': { readFailed: 'Could not load comments.', postLoadFailed: 'Could not load this post.', attachmentListLoadFailed: 'Could not load attachments.', attachmentDownloadFailed: 'Could not download this file.' },
+-    'zh-CN': { readFailed: '评论加载失败。', postLoadFailed: '暂时无法加载此帖子。', attachmentListLoadFailed: '暂时无法加载附件。', attachmentDownloadFailed: '此附件下载失败。' },
++    'en-US': { editFailed: 'Save not confirmed. Your edits are still here. Check the post before saving again.', readFailed: 'Could not load comments.', postLoadFailed: 'Could not load this post.', attachmentListLoadFailed: 'Could not load attachments.', attachmentDownloadFailed: 'Could not download this file.' },
++    'zh-CN': { editFailed: '未收到保存确认，编辑内容已保留。请先核对帖子，再决定是否重新保存。', readFailed: '评论加载失败。', postLoadFailed: '暂时无法加载此帖子。', attachmentListLoadFailed: '暂时无法加载附件。', attachmentDownloadFailed: '此附件下载失败。' },
+   },
+ })
+ const isDark = computed(() => document.documentElement.classList.contains('dark'))
+@@ -422,6 +423,7 @@ const adminBlock = reactive<{ visible: boolean; reason: string }>({
+ const openEditCurrentPost = () => {
+   if (!currentPost.value || savingDetailEdit.value) return
+   ++detailEditVisit
++  detailEditUnconfirmed.value = false
+   editCurrent.visible = true
+   editCurrent.form.title = currentPost.value.title
+   // 将后端中文分类转换为前端英文 id（保持选项值稳定）
+@@ -434,20 +436,26 @@ const openEditCurrentPost = () => {
+ 
+ let detailEditVisit = 0
+ const savingDetailEdit = ref(false)
++const detailEditUnconfirmed = ref(false)
+ const handleUpdateCurrentPost = async () => {
+   const id = activePostId.value
+   if (!id || !editCurrent.visible || savingDetailEdit.value || commentsClosed) return
+   const visit = detailEditVisit
+   const isCurrent = () => visit === detailEditVisit && !commentsClosed && routePostId.value === id
+   savingDetailEdit.value = true
++  detailEditUnconfirmed.value = false
+   try {
+     const confirmed = await communityStore.updatePost(id, {
+       title: editCurrent.form.title,
+       category: categoryIdToLabel[editCurrent.form.category] || editCurrent.form.category,
+       content: editCurrent.form.content,
+       allowComments: editCurrent.form.allowComments,
+-    })
+-    if (!confirmed || !isCurrent()) return
++    }, isCurrent)
++    if (!isCurrent()) return
++    if (!confirmed) {
++      detailEditUnconfirmed.value = true
++      return
++    }
+     // Confirmed writes are never retried to repair a failed detail GET.
+     editCurrent.visible = false
+     currentPost.value = null
+diff --git a/frontend/src/stores/community.ts b/frontend/src/stores/community.ts
+index 65817a45..0fc8adf1 100644
+--- a/frontend/src/stores/community.ts
++++ b/frontend/src/stores/community.ts
+@@ -159,8 +159,16 @@ export const useCommunityStore = defineStore('community', () => {
+   };
+ 
+   // 创建与列表刷新分别确认；读取失败不能触发再次发帖。
+-  const createPost = (data: PostCreationRequest) =>
+-    handleApiCall(() => communityApi.createPost(data), uiStore, '发布帖子失败');
++  // A stale visit must not report a write failure in a different post's view.
++  const writeForVisit = async <T>(request: () => Promise<T>, isCurrent: () => boolean) => {
++    try { return await request(); }
++    catch (error) {
++      if (isCurrent()) throw error;
++      return null;
++    }
++  };
++  const createPost = (data: PostCreationRequest, isCurrent: () => boolean) =>
++    handleApiCall(() => writeForVisit(() => communityApi.createPost(data), isCurrent), uiStore, '发布帖子失败');
+ 
+   const toggleLikePost = async (id: number) => {
+     const response = await handleApiCall(
+@@ -201,9 +209,9 @@ export const useCommunityStore = defineStore('community', () => {
+     return { removedFromPage };
+   }
+ 
+-  const updatePost = async (id: number, data: Partial<PostCreationRequest>) => {
++  const updatePost = async (id: number, data: Partial<PostCreationRequest>, isCurrent: () => boolean) => {
+     const response = await handleApiCall(
+-      () => communityApi.updatePost(id, data),
++      () => writeForVisit(() => communityApi.updatePost(id, data), isCurrent),
+       uiStore,
+       '编辑帖子失败'
+     );

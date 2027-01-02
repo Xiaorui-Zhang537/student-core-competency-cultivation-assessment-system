@@ -1,0 +1,4 @@
+{"mode":"after","scenario":"covers","calls":["page1","catalog","page2"],"files":["/api/files/cover1/preview","/api/files/cover13/preview"]}
+{"mode":"after","scenario":"filtered","calls":["page1","catalog","page2"],"files":[]}
+{"mode":"after","scenario":"leave","calls":["page1","catalog","page2","page1","catalog"],"files":[]}
+{"mode":"after","scenario":"revisit","calls":["page1","catalog","page2","page1","catalog","page1"],"files":[]}

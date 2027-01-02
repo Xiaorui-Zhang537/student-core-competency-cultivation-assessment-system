@@ -1,0 +1,64 @@
+name: Class statistics native MySQL benchmark (isolated)
+
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/class-stats-mysql.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Reconstruct the two approved comparison versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/stucore-ability-mysql"
+          mkdir -p "$root/git" "$root/current" "$root/earlier" "$root/verify"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          R=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          G=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          E=151cde61d42a1d76ec80c0236183e348452d1344
+          N=56d8d304fc351a2e8465aa26683777d818019d18
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "$remote" "$R" "$G" "$E" "$N" "$GITHUB_SHA"
+          t=$(git -C "$root/git" merge-tree --write-tree "$R" "$G")
+          prefix=$(git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$t" -p "$R" -p "$G" -m 'Temporary app composition')
+          early=$(git -C "$root/git" merge-tree --write-tree "$prefix" "$E")
+          now=$(git -C "$root/git" merge-tree --write-tree "$prefix" "$N")
+          test "$early" = 758a590b4af52e866d5d5984793e2e6d5d171b9e
+          test "$now" = 86f37099c02d5eaffe51aeaa39ff383c20d3c9e5
+          echo "Earlier tree $early; current tree $now"
+          git -C "$root/git" archive "$early" backend | tar -x -C "$root/earlier"
+          git -C "$root/git" archive "$now" backend | tar -x -C "$root/current"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
+
+      - name: Build and compare strict JSON semantics and controlled HTTP latency
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-ability-mysql"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          current="$root/current/backend/target/student-assessment-system-1.0.5.jar"
+          earlier="$root/earlier/backend/target/student-assessment-system-1.0.5.jar"
+          mvn -B -ntp -f "$root/current/backend/pom.xml" clean verify
+          mvn -B -ntp -f "$root/earlier/backend/pom.xml" clean verify
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          python3 -m unittest discover -s "$kit" -p 'test_*.py' -v
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Pinned MySQL image: $image_ref; local ID $image_id"
+          python3 -u "$kit/compare_class_stats.py" --java "$JAVA_HOME/bin/java" --image "$image_id" \
+            --current "$current" --current-sha "$(sha256sum "$current" | cut -d ' ' -f1)" \
+            --earlier "$earlier" --earlier-sha "$(sha256sum "$earlier" | cut -d ' ' -f1)"

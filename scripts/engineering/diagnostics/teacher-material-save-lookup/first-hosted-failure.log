@@ -1,0 +1,41 @@
+2026-12-31T16:10:10.2108118Z PASS exact 176 user paths unchanged; scoped teacher lesson material save lookup only
+2026-12-31T16:10:21.6465606Z # tests 23
+2026-12-31T16:10:21.6466040Z # pass 23
+2026-12-31T16:10:21.6466217Z # fail 0
+2026-12-31T16:10:54.5008576Z # tests 23
+2026-12-31T16:10:54.5008807Z # pass 23
+2026-12-31T16:10:54.5008921Z # fail 0
+2026-12-31T16:11:28.1294225Z PASS dense-8 library file ID reads 1580 -> 202 network PUT,GET waits 
+2026-12-31T16:11:28.1348291Z PASS dense-32 library file ID reads 5936 -> 202 network PUT,GET waits 
+2026-12-31T16:11:28.1433975Z PASS dense-64 library file ID reads 10848 -> 202 network PUT,GET waits 
+2026-12-31T16:11:28.1463926Z PASS one-first library file ID reads 1 -> 1 network PUT,GET waits 
+2026-12-31T16:11:28.1519306Z PASS one-absent library file ID reads 202 -> 202 network PUT,GET waits 
+2026-12-31T16:11:28.1520394Z PASS empty library file ID reads 0 -> 0 network PUT,GET waits 
+2026-12-31T16:11:28.1520888Z PASS not-ready library file ID reads 0 -> 0 network  waits 
+2026-12-31T16:11:28.1521415Z PASS write-fails library file ID reads 603 -> 202 network PUT waits 
+2026-12-31T16:11:28.1545645Z PASS partial-final-replace library file ID reads 1398 -> 404 network PUT,GET,GET,GET waits 220,220
+2026-12-31T16:11:28.1607167Z PASS read-fail-final-replace library file ID reads 1604 -> 404 network PUT,GET,GET,GET waits 220,220
+2026-12-31T16:11:28.1683928Z PASS second-read-covers library file ID reads 401 -> 202 network PUT,GET,GET waits 220
+2026-12-31T16:11:28.1687668Z PASS old successful read after newer one cannot overwrite the newer result, PUTs and GETs stay independent
+2026-12-31T16:11:41.6423333Z PASS compiled before success 1 selected after removal; optimistic decoded library ID reads 1 traffic PUT,GET
+2026-12-31T16:11:45.0387814Z PASS compiled before success 8 selected after removal; optimistic decoded library ID reads 1572 traffic PUT,GET
+2026-12-31T16:12:01.6322934Z FAIL before 32 success [] [] []
+2026-12-31T16:12:01.7671553Z locator.click: Timeout 15000ms exceeded.
+2026-12-31T16:12:01.7678878Z       - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events
+2026-12-31T16:12:01.7682785Z     - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events
+2026-12-31T16:12:01.7686185Z       - <nav data-v-07227519="" class="sticky top-0 z-40 px-6 pt-6 pb-6">…</nav> intercepts pointer events
+2026-12-31T16:12:01.7689359Z       - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events
+2026-12-31T16:12:01.7691860Z       - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events
+2026-12-31T16:12:01.7694708Z       - <nav data-v-07227519="" class="sticky top-0 z-40 px-6 pt-6 pb-6">…</nav> intercepts pointer events
+2026-12-31T16:12:01.7696290Z       - <nav data-v-07227519="" class="sticky top-0 z-40 px-6 pt-6 pb-6">…</nav> intercepts pointer events
+2026-12-31T16:12:01.7698235Z       - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events
+2026-12-31T16:12:01.7700206Z     - <nav data-v-07227519="" class="sticky top-0 z-40 px-6 pt-6 pb-6">…</nav> intercepts pointer events
+2026-12-31T16:12:01.7706152Z     '      - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events',
+2026-12-31T16:12:01.7708484Z     '    - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events',
+2026-12-31T16:12:01.7710457Z     '      - <nav data-v-07227519="" class="sticky top-0 z-40 px-6 pt-6 pb-6">…</nav> intercepts pointer events',
+2026-12-31T16:12:01.7712656Z     '      - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events',
+2026-12-31T16:12:01.7715966Z     '      - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events',
+2026-12-31T16:12:01.7728467Z     '      - <nav data-v-07227519="" class="sticky top-0 z-40 px-6 pt-6 pb-6">…</nav> intercepts pointer events',
+2026-12-31T16:12:01.7730249Z     '      - <nav data-v-07227519="" class="sticky top-0 z-40 px-6 pt-6 pb-6">…</nav> intercepts pointer events',
+2026-12-31T16:12:01.7732445Z     '      - <textarea rows="2" value="" placeholder="Enter a short intro for this lesson..." class="input rounded-2xl border placeholder-muted w-full bg-transparent w-full"></textarea> from <div class="md:col-span-2">…</div> subtree intercepts pointer events',
+2026-12-31T16:12:01.7734349Z     '    - <nav data-v-07227519="" class="sticky top-0 z-40 px-6 pt-6 pb-6">…</nav> intercepts pointer events',

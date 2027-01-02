@@ -1,0 +1,40 @@
+diff --git a/frontend/src/i18n/index.ts b/frontend/src/i18n/index.ts
+index 3c037ee..f7d4da3 100644
+--- a/frontend/src/i18n/index.ts
++++ b/frontend/src/i18n/index.ts
+@@ -94,13 +94,10 @@ const localeMessages = import.meta.glob<Record<string, any>>('../locales/{zh-CN,
+ // Namespaces required across the app (ensure consistent loading on init and language switch)
+ export const REQUIRED_NAMESPACES = ['common', 'app', 'layout', 'teacher', 'shared', 'auth', 'student', 'admin', 'notifications'] as const
+ 
+-export async function loadLocaleMessages(locale: SupportedLocale | string, namespaces: string[]): Promise<void> {
+-  const normalized = normalizeLocale(String(locale)) || DEFAULT_LOCALE
++function mergeNamespaces(normalized: SupportedLocale, namespaces: readonly string[], targetLocales: readonly string[]): void {
+   const loaded: Record<string, boolean> = (i18n.global as any).__loaded || {}
+-  // 同步合并到别名（防止外部将 locale 设为 zh/en 而非标准码）
+-  const aliasLocales: string[] = normalized === 'zh-CN' ? ['zh-CN', 'zh'] : normalized === 'en-US' ? ['en-US', 'en'] : [normalized]
+   for (const ns of namespaces) {
+-    for (const loc of aliasLocales) {
++    for (const loc of targetLocales) {
+       const key = `${loc}:${ns}`
+       if (loaded[key]) continue
+       try {
+@@ -120,10 +117,18 @@ export async function loadLocaleMessages(locale: SupportedLocale | string, names
+   ;(i18n.global as any).__loaded = loaded
+ }
+ 
++export async function loadLocaleMessages(locale: SupportedLocale | string, namespaces: readonly string[]): Promise<void> {
++  const normalized = normalizeLocale(String(locale)) || DEFAULT_LOCALE
++  mergeNamespaces(normalized, namespaces, [normalized, normalized.slice(0, 2)])
++}
++
+ export async function setLocale(locale: SupportedLocale): Promise<void> {
+   const normalized = normalizeLocale(locale) || DEFAULT_LOCALE
+   if (!SUPPORTED_LOCALES.includes(normalized)) return
+-  await loadLocaleMessages(normalized, [...REQUIRED_NAMESPACES])
++  // vue-i18n consults fallbackLocale only if its dictionary has already been registered.
++  // The short alias is needed only on an actual language selection, not for fallback lookup.
++  if (normalized !== DEFAULT_LOCALE) mergeNamespaces(DEFAULT_LOCALE, REQUIRED_NAMESPACES, [DEFAULT_LOCALE])
++  await loadLocaleMessages(normalized, REQUIRED_NAMESPACES)
+   i18n.global.locale.value = normalized
+   localStorage.setItem('locale', normalized)
+ }

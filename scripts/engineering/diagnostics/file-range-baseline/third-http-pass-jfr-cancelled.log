@@ -1,0 +1,59 @@
+2026-12-31T13:22:01.3760904Z 51bf5a4ee339: Pulling fs layer
+2026-12-31T13:22:01.3761137Z 14ebe452d8f4: Pulling fs layer
+2026-12-31T13:22:01.3761874Z ab3fdfa7a225: Pulling fs layer
+2026-12-31T13:22:01.3762115Z 3eb24cccd949: Pulling fs layer
+2026-12-31T13:22:01.3762384Z 37f7c69a0814: Pulling fs layer
+2026-12-31T13:22:01.3762946Z 70d17fb929f0: Pulling fs layer
+2026-12-31T13:22:01.3763158Z 856508f7edef: Waiting
+2026-12-31T13:22:01.3763356Z 51bf5a4ee339: Waiting
+2026-12-31T13:22:01.3763587Z 14ebe452d8f4: Waiting
+2026-12-31T13:22:01.3764313Z ab3fdfa7a225: Waiting
+2026-12-31T13:22:01.3764520Z 3eb24cccd949: Waiting
+2026-12-31T13:22:01.3764762Z 37f7c69a0814: Waiting
+2026-12-31T13:22:01.3772319Z 70d17fb929f0: Waiting
+2026-12-31T13:22:01.4977292Z 8acca03bca52: Verifying Checksum
+2026-12-31T13:22:01.4977641Z 8acca03bca52: Download complete
+2026-12-31T13:22:01.5159819Z 32785181df94: Verifying Checksum
+2026-12-31T13:22:01.5160372Z 32785181df94: Download complete
+2026-12-31T13:22:01.5754691Z 51bf5a4ee339: Verifying Checksum
+2026-12-31T13:22:01.5755178Z 51bf5a4ee339: Download complete
+2026-12-31T13:22:01.6059606Z 4a474cbbca80: Verifying Checksum
+2026-12-31T13:22:01.6059960Z 4a474cbbca80: Download complete
+2026-12-31T13:22:01.6186938Z 856508f7edef: Verifying Checksum
+2026-12-31T13:22:01.6187378Z 856508f7edef: Download complete
+2026-12-31T13:22:01.6350811Z 14ebe452d8f4: Verifying Checksum
+2026-12-31T13:22:01.6351262Z 14ebe452d8f4: Download complete
+2026-12-31T13:22:01.6766029Z 3eb24cccd949: Download complete
+2026-12-31T13:22:01.7341521Z 70d17fb929f0: Verifying Checksum
+2026-12-31T13:22:01.7342042Z 70d17fb929f0: Download complete
+2026-12-31T13:22:01.9151514Z ab3fdfa7a225: Verifying Checksum
+2026-12-31T13:22:01.9151863Z ab3fdfa7a225: Download complete
+2026-12-31T13:22:02.0295320Z 37f7c69a0814: Verifying Checksum
+2026-12-31T13:22:02.0295950Z 37f7c69a0814: Download complete
+2026-12-31T13:22:02.5305589Z 4a474cbbca80: Pull complete
+2026-12-31T13:22:05.7410866Z 8acca03bca52: Pull complete
+2026-12-31T13:22:05.7628721Z 32785181df94: Pull complete
+2026-12-31T13:22:05.9730478Z 856508f7edef: Pull complete
+2026-12-31T13:22:05.9861883Z 51bf5a4ee339: Pull complete
+2026-12-31T13:22:05.9936142Z 14ebe452d8f4: Pull complete
+2026-12-31T13:22:07.3374827Z ab3fdfa7a225: Pull complete
+2026-12-31T13:22:07.3501764Z 3eb24cccd949: Pull complete
+2026-12-31T13:22:14.9685215Z 37f7c69a0814: Pull complete
+2026-12-31T13:22:14.9772211Z 70d17fb929f0: Pull complete
+2026-12-31T13:22:14.9812651Z Digest: sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+2026-12-31T13:22:14.9819942Z Status: Downloaded newer image for mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+2026-12-31T13:22:14.9828545Z docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+2026-12-31T13:22:15.1586780Z PASS offline preflight: verified JAR 456d217efa5c1e548b9ec0fced2f309356bafb754539676ae84ba1c2cb0ca4a9; packaged native DDL has 46 table names
+2026-12-31T13:22:15.2529525Z Synthetic audio file bytes: 8388608 SHA256: 75405ccb8e8becb9a0d4683a9ef3eec12a944a39ce9d5d42b127efa8d409fc95
+2026-12-31T13:22:22.8534737Z PASS isolated server: MySQL 8.4.13, empty app schema
+2026-12-31T13:22:25.3704725Z PASS native MySQL DDL loaded: 46 tables
+2026-12-31T13:22:25.5309447Z PASS packaged native MySQL schema and synthetic role seed
+2026-12-31T13:22:33.4588964Z {"case": "full", "expectedHeaders": {"acceptRanges": "bytes", "contentLength": "8388608", "contentRange": null, "contentType": "audio/wav (optional charset=UTF-8)", "status": 200}, "observedHeaders": {"acceptRanges": "bytes", "contentEncoding": null, "contentLength": "8388608", "contentRange": null, "contentType": "audio/wav;charset=UTF-8", "status": 200, "transferEncoding": null}}
+2026-12-31T13:22:33.7220382Z {"case": "first", "expectedHeaders": {"acceptRanges": "bytes", "contentLength": "65536", "contentRange": "bytes 0-65535/8388608", "contentType": "audio/wav (optional charset=UTF-8)", "status": 206}, "observedHeaders": {"acceptRanges": "bytes", "contentEncoding": null, "contentLength": "65536", "contentRange": "bytes 0-65535/8388608", "contentType": "audio/wav;charset=UTF-8", "status": 206, "transferEncoding": null}}
+2026-12-31T13:22:33.9621402Z {"case": "interior", "expectedHeaders": {"acceptRanges": "bytes", "contentLength": "65536", "contentRange": "bytes 3145728-3211263/8388608", "contentType": "audio/wav (optional charset=UTF-8)", "status": 206}, "observedHeaders": {"acceptRanges": "bytes", "contentEncoding": null, "contentLength": "65536", "contentRange": "bytes 3145728-3211263/8388608", "contentType": "audio/wav;charset=UTF-8", "status": 206, "transferEncoding": null}}
+2026-12-31T13:22:34.2077329Z {"case": "tail", "expectedHeaders": {"acceptRanges": "bytes", "contentLength": "65536", "contentRange": "bytes 8323072-8388607/8388608", "contentType": "audio/wav (optional charset=UTF-8)", "status": 206}, "observedHeaders": {"acceptRanges": "bytes", "contentEncoding": null, "contentLength": "65536", "contentRange": "bytes 8323072-8388607/8388608", "contentType": "audio/wav;charset=UTF-8", "status": 206, "transferEncoding": null}}
+2026-12-31T13:22:34.3582964Z PASS authenticated synthetic student GET full/first/interior/open-tail ranges, headers, exact bodies and events
+2026-12-31T13:24:08.3341501Z ##[error]The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled.
+2026-12-31T13:24:09.6758365Z ##[error]The operation was canceled.
+2026-12-31T13:24:09.7387648Z Cleaning up orphan processes
+2026-12-31T13:24:09.9232480Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-java@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

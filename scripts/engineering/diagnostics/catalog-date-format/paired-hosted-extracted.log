@@ -1,0 +1,45 @@
+2026-12-31T16:21:05.0841820Z PASS exact 176 user paths unchanged; only student catalogue displayed date formatter changed
+2026-12-31T16:21:05.1828631Z Verified baseline: ce024324e7196141b39a6684eb44b21e3a9507e1 e1a39993df8d30eecabf24a774b26bb39f5b8b62
+2026-12-31T16:21:05.1829457Z Verified candidate: bd3393230f0a5ea80cead09de48b5f9f1cb98d9f bd3393230f0a5ea80cead09de48b5f9f1cb98d9f
+2026-12-31T16:21:13.4474444Z # tests 23
+2026-12-31T16:21:13.4474659Z # pass 23
+2026-12-31T16:21:13.4474763Z # fail 0
+2026-12-31T16:21:39.8699736Z [32m✓ built in 13.75s[39m
+2026-12-31T16:21:40.7803194Z # tests 23
+2026-12-31T16:21:40.7803525Z # pass 23
+2026-12-31T16:21:40.7803702Z # fail 0
+2026-12-31T16:22:07.6239209Z [32m✓ built in 13.83s[39m
+2026-12-31T16:22:10.6418597Z PASS before catalog date rows 1 en-US Asia/Hong_Kong edges false {"direct":6,"constructed":0,"format":0,"batches":3,"selfMs":13.700000000011642} network own,catalog
+2026-12-31T16:22:11.7480779Z PASS before catalog date rows 1 en-US America/Los_Angeles edges false {"direct":6,"constructed":0,"format":0,"batches":3,"selfMs":0.6999999999825377} network own,catalog
+2026-12-31T16:22:13.2931598Z PASS before catalog date rows 10 en-US Asia/Hong_Kong edges false {"direct":60,"constructed":0,"format":0,"batches":12,"selfMs":15.10000000000582} network own,catalog
+2026-12-31T16:22:14.5569241Z PASS before catalog date rows 10 en-US America/Los_Angeles edges false {"direct":60,"constructed":0,"format":0,"batches":12,"selfMs":3.699999999953434} network own,catalog
+2026-12-31T16:22:16.3114668Z PASS before catalog date rows 20 en-US Asia/Hong_Kong edges false {"direct":120,"constructed":0,"format":0,"batches":22,"selfMs":16.69999999999709} network own,catalog
+2026-12-31T16:22:18.1291739Z PASS before catalog date rows 20 en-US America/Los_Angeles edges false {"direct":120,"constructed":0,"format":0,"batches":22,"selfMs":7.500000000043656} network own,catalog
+2026-12-31T16:22:19.9474236Z PASS before catalog date rows 4 en-US Asia/Hong_Kong edges true {"direct":18,"constructed":0,"format":0,"batches":5,"selfMs":11.199999999967986} network own,catalog
+2026-12-31T16:22:21.6654789Z PASS before catalog date rows 4 en-US America/Los_Angeles edges true {"direct":18,"constructed":0,"format":0,"batches":5,"selfMs":1.6000000000058208} network own,catalog
+2026-12-31T16:22:23.6418006Z PASS before same page language switch en→zh, no English native date formatting
+2026-12-31T16:22:24.9534111Z PASS before catalog date rows 4 zh-CN Asia/Hong_Kong edges true {"direct":0,"constructed":0,"format":0,"batches":0,"selfMs":0} network own,catalog
+2026-12-31T16:22:26.1383462Z PASS before catalog date rows 4 zh-CN America/Los_Angeles edges true {"direct":0,"constructed":0,"format":0,"batches":0,"selfMs":0} network own,catalog
+2026-12-31T16:22:27.8924022Z PASS after catalog date rows 1 en-US Asia/Hong_Kong edges false {"direct":0,"constructed":3,"format":6,"batches":3,"selfMs":8.10000000000582} network own,catalog
+2026-12-31T16:22:29.0974334Z PASS after catalog date rows 1 en-US America/Los_Angeles edges false {"direct":0,"constructed":3,"format":6,"batches":3,"selfMs":0.39999999999417923} network own,catalog
+2026-12-31T16:22:30.5665981Z PASS after catalog date rows 10 en-US Asia/Hong_Kong edges false {"direct":0,"constructed":12,"format":60,"batches":12,"selfMs":7.7000000000116415} network own,catalog
+2026-12-31T16:22:31.6872557Z PASS after catalog date rows 10 en-US America/Los_Angeles edges false {"direct":0,"constructed":12,"format":60,"batches":12,"selfMs":1.4999999999563443} network own,catalog
+2026-12-31T16:22:33.1449239Z PASS after catalog date rows 20 en-US Asia/Hong_Kong edges false {"direct":0,"constructed":22,"format":120,"batches":22,"selfMs":10.300000000032014} network own,catalog
+2026-12-31T16:22:34.4160266Z PASS after catalog date rows 20 en-US America/Los_Angeles edges false {"direct":0,"constructed":22,"format":120,"batches":22,"selfMs":2.1000000000203727} network own,catalog
+2026-12-31T16:22:35.8133180Z PASS after catalog date rows 4 en-US Asia/Hong_Kong edges true {"direct":0,"constructed":5,"format":18,"batches":5,"selfMs":9.69999999999709} network own,catalog
+2026-12-31T16:22:36.7237222Z PASS after catalog date rows 4 en-US America/Los_Angeles edges true {"direct":0,"constructed":5,"format":18,"batches":5,"selfMs":0.6000000000058208} network own,catalog
+2026-12-31T16:22:39.3756927Z PASS after same page language switch en→zh, no English native date formatting
+2026-12-31T16:22:41.1560248Z PASS after catalog date rows 4 zh-CN Asia/Hong_Kong edges true {"direct":0,"constructed":0,"format":0,"batches":0,"selfMs":0} network own,catalog
+2026-12-31T16:22:42.7597774Z PASS after catalog date rows 4 zh-CN America/Los_Angeles edges true {"direct":0,"constructed":0,"format":0,"batches":0,"selfMs":0} network own,catalog
+2026-12-31T16:22:47.9267788Z {"mode":"after","scenario":"failed-then-rows","locale":"en-US","calls":["own","catalog","catalog","catalog"],"visibleRows":2}
+2026-12-31T16:22:53.3933250Z {"mode":"after","scenario":"malformed-then-empty","locale":"zh-CN","calls":["own","catalog","catalog","catalog"],"visibleRows":0}
+2026-12-31T16:22:55.6775996Z {"mode":"after","scenario":"bad-row-wrapped-success","locale":"en-US","calls":["own","catalog","catalog"],"visibleRows":2}
+2026-12-31T16:22:56.9987873Z {"mode":"after","scenario":"empty","locale":"en-US","calls":["own","catalog"],"visibleRows":0}
+2026-12-31T16:22:58.7975543Z {"mode":"after","scenario":"early","locale":"en-US","calls":["own","catalog"],"visibleRows":2}
+2026-12-31T16:23:02.2911573Z {"mode":"after","scenario":"revisit","locale":"zh-CN","calls":["own","catalog","own","catalog"],"visibleRows":2}
+2026-12-31T16:23:09.7041455Z {"mode":"after","scenario":"partial-member","calls":["page","catalog","check","DELETE","refresh","check"]}
+2026-12-31T16:23:16.3282469Z {"mode":"after","scenario":"partial-new","calls":["page","catalog","check","POST","refresh","check"]}
+2026-12-31T16:23:22.8112160Z {"mode":"after","scenario":"error-retry","calls":["page","catalog","check","check"]}
+2026-12-31T16:23:27.2207745Z {"mode":"after","scenario":"no-total","calls":["page","catalog","check"]}
+2026-12-31T16:23:31.0387245Z {"mode":"after","scenario":"complete","calls":["page","catalog"]}
+2026-12-31T16:23:36.7789012Z {"mode":"after","scenario":"late","calls":["page","catalog","check","page","catalog"]}

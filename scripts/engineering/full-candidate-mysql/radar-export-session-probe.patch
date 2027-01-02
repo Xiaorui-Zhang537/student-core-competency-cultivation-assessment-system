@@ -1,0 +1,200 @@
+diff --git a/backend/src/test/java/com/noncore/assessment/service/RadarExportSessionProbeTest.java b/backend/src/test/java/com/noncore/assessment/service/RadarExportSessionProbeTest.java
+new file mode 100644
+index 0000000..fbd4263
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/service/RadarExportSessionProbeTest.java
+@@ -0,0 +1,194 @@
++package com.noncore.assessment.service;
++
++import com.noncore.assessment.controller.AbilityAnalyticsController;
++import com.noncore.assessment.dto.request.AbilityRadarQuery;
++import com.noncore.assessment.dto.response.AbilityRadarResponse;
++import com.noncore.assessment.entity.Course;
++import com.noncore.assessment.entity.User;
++import com.noncore.assessment.mapper.AbilityAnalyticsMapper;
++import com.noncore.assessment.mapper.AbilityReportMapper;
++import com.noncore.assessment.mapper.AssignmentMapper;
++import com.noncore.assessment.mapper.CourseMapper;
++import com.noncore.assessment.mapper.EnrollmentMapper;
++import com.noncore.assessment.mapper.LessonMapper;
++import com.noncore.assessment.mapper.LessonProgressMapper;
++import com.noncore.assessment.mapper.UserMapper;
++import com.noncore.assessment.service.impl.AbilityAnalyticsServiceImpl;
++import com.noncore.assessment.service.impl.AnalyticsQueryServiceImpl;
++
++import org.apache.ibatis.annotations.Select;
++import org.h2.jdbcx.JdbcDataSource;
++import org.junit.jupiter.api.Test;
++import org.mybatis.spring.SqlSessionFactoryBean;
++import org.mybatis.spring.SqlSessionTemplate;
++import org.springframework.aop.framework.ProxyFactory;
++import org.springframework.jdbc.datasource.DataSourceTransactionManager;
++import org.springframework.transaction.UnexpectedRollbackException;
++import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
++import org.springframework.transaction.interceptor.TransactionInterceptor;
++import org.springframework.transaction.support.TransactionSynchronizationManager;
++
++import java.lang.reflect.Proxy;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.sql.SQLException;
++import com.noncore.assessment.service.impl.InMemoryCacheServiceImpl;
++import java.util.UUID;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.function.BiFunction;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++/**
++ * Diagnostic only, against the unmodified application. The H2 sequence detects physical
++ * SELECTs of one repeated mapper key; these are not production SQL counts. A second
++ * connection simulates a commit between two students, without race-prone sleeps.
++ */
++class RadarExportSessionProbeTest {
++    interface ProbeMapper {
++        @Select("SELECT NEXT VALUE FOR probe_reads")
++        long probe();
++
++        @Select("SELECT score FROM probe_grade WHERE id=1")
++        int readClassGrade();
++    }
++
++    private record Result(byte[] bytes, List<Long> reads, List<Boolean> readOnly, double secondClassGrade) {}
++
++    @Test
++    void currentAndCandidateSessions() throws Exception {
++        var current = run(false, false);
++        var candidate = run(true, false);
++        assertArrayEquals(current.bytes(), candidate.bytes());
++        assertEquals(List.of(1L, 2L, 3L, 4L, 5L), current.reads());
++        assertEquals(List.of(false, true, true, true, true), current.readOnly());
++        assertEquals(List.of(1L, 1L, 1L, 2L, 3L), candidate.reads());
++        assertEquals(List.of(true, true, true, true, true), candidate.readOnly());
++    }
++
++    @Test
++    void caughtRadarFailureIsNotEquivalent() throws Exception {
++        assertNotNull(run(false, true).bytes());
++        assertThrows(UnexpectedRollbackException.class, () -> run(true, true));
++    }
++
++    @Test
++    void changedClassGradeWouldBeStoredInSecondCacheEntryDifferently() throws Exception {
++        var current = run(false, false, true);
++        var candidate = run(true, false, true);
++        assertEquals(93.0, current.secondClassGrade());
++        assertEquals(81.0, candidate.secondClassGrade());
++        assertFalse(java.util.Arrays.equals(current.bytes(), candidate.bytes()));
++    }
++
++    private static Result run(boolean explicitFalse, boolean simulateFailure) throws Exception {
++        return run(explicitFalse, simulateFailure, false);
++    }
++
++    private static Result run(boolean explicitFalse, boolean simulateFailure, boolean updateBetweenStudents)
++            throws Exception {
++        var source = new JdbcDataSource();
++        source.setURL("jdbc:h2:mem:" + UUID.randomUUID());
++        var manager = new DataSourceTransactionManager(source);
++        var factory = new SqlSessionFactoryBean();
++        factory.setDataSource(source);
++        var sessionFactory = factory.getObject();
++        sessionFactory.getConfiguration().addMapper(ProbeMapper.class);
++        var probe = new SqlSessionTemplate(sessionFactory).getMapper(ProbeMapper.class);
++        try (var keepAlive = source.getConnection(); var statement = keepAlive.createStatement()) {
++            statement.execute("CREATE SEQUENCE probe_reads START WITH 1");
++            statement.execute("CREATE TABLE probe_grade(id INT PRIMARY KEY, score INT)");
++            statement.execute("INSERT INTO probe_grade VALUES(1,81)");
++            List<Boolean> readOnly = new ArrayList<>();
++            List<Long> reads = new ArrayList<>();
++            CourseMapper courseMapper = stub(CourseMapper.class, (name, args) -> {
++                assertEquals("selectCourseById", name);
++                readOnly.add(TransactionSynchronizationManager.isActualTransactionActive()
++                        && TransactionSynchronizationManager.isCurrentTransactionReadOnly());
++                reads.add(probe.probe());
++                if (updateBetweenStudents && reads.size() == 3) {
++                    try {
++                        assertEquals(1, statement.executeUpdate("UPDATE probe_grade SET score = 93 WHERE id=1"));
++                    } catch (SQLException ex) {
++                        throw new AssertionError(ex);
++                    }
++                }
++                var course = new Course();
++                course.setId(7L);
++                course.setTeacherId(9L);
++                return course;
++            });
++            UserMapper users = stub(UserMapper.class, (name, args) -> switch (name) {
++                case "selectUserById" -> null;
++                case "selectStudentsByCourseId" -> List.of(student(20), student(21));
++                default -> throw new AssertionError(name);
++            });
++            var rows = List.of("道德认知", "学习态度", "学习能力", "学习方法").stream()
++                    .map(dim -> Map.<String, Object>of("dimensionName", dim, "score", 75)).toList();
++            var failOnce = new AtomicBoolean(simulateFailure);
++            var cache = new InMemoryCacheServiceImpl();
++            var metrics = stub(AbilityAnalyticsMapper.class, (name, args) -> switch (name) {
++                case "selectClassOrCourseDimensionAvg" -> rows;
++                case "selectStudentDimensionAvg" -> {
++                    if (failOnce.getAndSet(false)) throw new IllegalStateException("synthetic transient read failure");
++                    yield rows;
++                }
++                case "selectCourseGradeAvg" -> Map.of("avgRatio",
++                        args[2] == null ? probe.readClassGrade() / 100.0 : 0.79);
++                case "selectCourseWeights" -> List.of();
++                default -> throw new AssertionError(name);
++            });
++            var reports = stub(AbilityReportMapper.class, (name, args) -> {
++                assertEquals("selectReportsForRadar", name);
++                return List.of();
++            });
++            AbilityAnalyticsService radar = proxied(new AbilityAnalyticsServiceImpl(
++                    metrics, courseMapper, cache, null, null, reports, users), manager);
++            AnalyticsQueryService analytics = proxied(new AnalyticsQueryServiceImpl(users, courseMapper,
++                    stub(AssignmentMapper.class, (n, a) -> List.of()), null,
++                    stub(LessonProgressMapper.class, (n, a) -> List.of()),
++                    stub(LessonMapper.class, (n, a) -> 0),
++                    stub(EnrollmentMapper.class, (n, a) -> List.of()), null, radar), manager);
++            AnalyticsQueryService candidate = stub(AnalyticsQueryService.class, (name, args) -> {
++                assertEquals("getCourseStudentPerformance", name);
++                assertEquals(9, args.length);
++                return analytics.getCourseStudentPerformance(9L, 7L, 1, 100_000, null,
++                        "radar", null, null, null, false);
++            });
++            var controller = new AbilityAnalyticsController(radar, explicitFalse ? candidate : analytics, null) {
++                @Override protected Long getCurrentUserId() { return 9L; }
++            };
++            var query = new AbilityRadarQuery();
++            query.setCourseId(7L);
++            byte[] bytes = controller.exportRadarCsv(query, "all").getBody();
++            assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
++            var second = cache.get("radar:9:7:null:21:null:null", AbilityRadarResponse.class).orElseThrow();
++            return new Result(bytes, reads, readOnly, second.getClassAvgScores().get(4));
++        }
++    }
++
++    private static User student(long id) {
++        var student = new User();
++        student.setId(id);
++        student.setUsername("fixture-" + id);
++        return student;
++    }
++
++    @SuppressWarnings("unchecked")
++    private static <T> T proxied(T target, DataSourceTransactionManager manager) {
++        var factory = new ProxyFactory(target);
++        factory.setProxyTargetClass(true);
++        var interceptor = new TransactionInterceptor();
++        interceptor.setTransactionManager(manager);
++        interceptor.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
++        interceptor.afterPropertiesSet();
++        factory.addAdvice(interceptor);
++        return (T) factory.getProxy();
++    }
++
++    private static <T> T stub(Class<T> type, BiFunction<String, Object[], Object> body) {
++        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[]{type},
++                (proxy, method, args) -> body.apply(method.getName(), args)));
++    }
++}

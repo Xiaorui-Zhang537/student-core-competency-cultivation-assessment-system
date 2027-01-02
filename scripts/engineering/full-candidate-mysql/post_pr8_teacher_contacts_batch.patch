@@ -1,0 +1,267 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/TeacherContactEnrollmentMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/TeacherContactEnrollmentMapper.java
+new file mode 100644
+index 00000000..69805014
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/TeacherContactEnrollmentMapper.java
+@@ -0,0 +1,30 @@
++package com.noncore.assessment.mapper;
++
++import com.noncore.assessment.mapper.projection.TeacherContactEnrollmentRow;
++import org.apache.ibatis.annotations.Mapper;
++import org.apache.ibatis.annotations.Param;
++import org.apache.ibatis.annotations.Select;
++
++import java.util.List;
++
++@Mapper
++public interface TeacherContactEnrollmentMapper {
++    /** IDs come only from the already verified teacher-owned course header selection. */
++    @Select("""
++        <script>
++        SELECT e.course_id AS courseId, u.id, u.username, u.nickname, u.avatar, e.enrolled_at AS enrolledAt
++        FROM users u
++        INNER JOIN enrollments e ON u.id = e.student_id
++        WHERE e.course_id IN
++        <foreach collection="courseIds" item="courseId" open="(" separator="," close=")">#{courseId}</foreach>
++        AND u.deleted = false AND e.status IN ('active','completed')
++        <if test="keyword != null">
++          AND (u.nickname LIKE #{keyword} OR u.username LIKE #{keyword}
++               OR u.student_no LIKE #{keyword} OR u.teacher_no LIKE #{keyword})
++        </if>
++        ORDER BY e.course_id, e.enrolled_at DESC
++        </script>
++        """)
++    List<TeacherContactEnrollmentRow> selectByCourses(@Param("courseIds") List<Long> courseIds,
++                                                     @Param("keyword") String keyword);
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/TeacherContactEnrollmentRow.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/TeacherContactEnrollmentRow.java
+new file mode 100644
+index 00000000..dec8b1b6
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/TeacherContactEnrollmentRow.java
+@@ -0,0 +1,8 @@
++package com.noncore.assessment.mapper.projection;
++
++import java.time.LocalDateTime;
++
++/** Course key and original contact display/order fields. */
++public record TeacherContactEnrollmentRow(Long courseId, Long id, String username, String nickname,
++                                          String avatar, LocalDateTime enrolledAt) {
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherContactsServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherContactsServiceImpl.java
+index a9e6231b..3597e83c 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherContactsServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherContactsServiceImpl.java
+@@ -3,55 +3,87 @@ package com.noncore.assessment.service.impl;
+ import com.noncore.assessment.dto.response.TeacherContactsResponse;
+ import com.noncore.assessment.mapper.CourseMapper;
+ import com.noncore.assessment.mapper.UserMapper;
++import com.noncore.assessment.mapper.TeacherContactEnrollmentMapper;
+ import com.noncore.assessment.mapper.projection.TeacherContactCourse;
++import com.noncore.assessment.mapper.projection.TeacherContactEnrollmentRow;
+ import com.noncore.assessment.mapper.projection.TeacherContactStudent;
+ import com.noncore.assessment.service.TeacherContactsService;
+ import org.springframework.stereotype.Service;
+ 
++import java.time.LocalDateTime;
+ import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.HashSet;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Objects;
++import java.util.Set;
+ 
+ @Service
+ public class TeacherContactsServiceImpl implements TeacherContactsService {
+ 
++    private static final int COURSES_PER_BATCH = 200;
+     private final CourseMapper courseMapper;
+     private final UserMapper userMapper;
++    private final TeacherContactEnrollmentMapper enrollmentMapper;
+ 
+-    public TeacherContactsServiceImpl(CourseMapper courseMapper, UserMapper userMapper) {
++    public TeacherContactsServiceImpl(CourseMapper courseMapper, UserMapper userMapper,
++                                      TeacherContactEnrollmentMapper enrollmentMapper) {
+         this.courseMapper = courseMapper;
+         this.userMapper = userMapper;
++        this.enrollmentMapper = enrollmentMapper;
+     }
+ 
+     @Override
+     public TeacherContactsResponse listContactsByCourses(Long teacherId, String keyword) {
+-        List<TeacherContactCourse> courses = courseMapper.selectTeacherContactCourses(teacherId);
++        List<TeacherContactCourse> courses = courseMapper.selectTeacherContactCourses(teacherId).stream()
++                .filter(c -> Objects.equals(teacherId, c.teacherId())).toList();
+         List<TeacherContactsResponse.Group> groups = new ArrayList<>();
+         String kw = (keyword == null || keyword.isBlank()) ? null : ("%" + keyword.trim() + "%");
+-        for (TeacherContactCourse c : courses) {
+-            if (!Objects.equals(teacherId, c.teacherId())) continue;
+-            List<TeacherContactStudent> students = userMapper.selectTeacherContactStudents(c.id(), kw);
+-            if (students == null || students.isEmpty()) continue;
+-            List<TeacherContactsResponse.Person> persons = new ArrayList<>();
+-            for (TeacherContactStudent u : students) {
+-                final String nick = u.nickname();
+-                final String guessName = (nick != null && !nick.isBlank()) ? nick : u.username();
+-                persons.add(TeacherContactsResponse.Person.builder()
+-                        .id(u.id())
+-                        .username(u.username())
+-                        .nickname(nick)
+-                        .displayName(guessName)
+-                        .avatar(u.avatar())
+-                        .build());
++        for (int start = 0; start < courses.size(); start += COURSES_PER_BATCH) {
++            List<TeacherContactCourse> batch = courses.subList(start, Math.min(start + COURSES_PER_BATCH, courses.size()));
++            List<Long> ids = batch.stream().map(TeacherContactCourse::id).toList();
++            Map<Long, List<TeacherContactEnrollmentRow>> byCourse = new HashMap<>();
++            boolean batchReadable = true;
++            try {
++                for (TeacherContactEnrollmentRow row : enrollmentMapper.selectByCourses(ids, kw)) {
++                    byCourse.computeIfAbsent(row.courseId(), ignored -> new ArrayList<>()).add(row);
++                }
++            } catch (Exception unavailable) {
++                // Preserve the established per-course read behavior if the batched query is unavailable.
++                batchReadable = false;
++            }
++            for (TeacherContactCourse c : batch) {
++                List<TeacherContactEnrollmentRow> rows = byCourse.getOrDefault(c.id(), List.of());
++                List<TeacherContactsResponse.Person> persons = new ArrayList<>();
++                if (!batchReadable || hasTiedEnrollmentTimes(rows)) {
++                    // The old query has no tie-breaker. Preserve its actual per-course order.
++                    List<TeacherContactStudent> old = userMapper.selectTeacherContactStudents(c.id(), kw);
++                    if (old != null) for (TeacherContactStudent u : old) {
++                        persons.add(person(u.id(), u.username(), u.nickname(), u.avatar()));
++                    }
++                } else {
++                    for (TeacherContactEnrollmentRow u : rows) {
++                        persons.add(person(u.id(), u.username(), u.nickname(), u.avatar()));
++                    }
++                }
++                if (!persons.isEmpty()) {
++                    groups.add(TeacherContactsResponse.Group.builder()
++                            .courseId(c.id()).courseTitle(c.title()).students(persons).build());
++                }
+             }
+-            groups.add(TeacherContactsResponse.Group.builder()
+-                    .courseId(c.id())
+-                    .courseTitle(c.title())
+-                    .students(persons)
+-                    .build());
+         }
+         return TeacherContactsResponse.builder().groups(groups).build();
+     }
+-}
+ 
++    private static boolean hasTiedEnrollmentTimes(List<TeacherContactEnrollmentRow> rows) {
++        Set<LocalDateTime> seen = new HashSet<>();
++        for (TeacherContactEnrollmentRow row : rows) if (!seen.add(row.enrolledAt())) return true;
++        return false;
++    }
+ 
++    private static TeacherContactsResponse.Person person(Long id, String username, String nick, String avatar) {
++        return TeacherContactsResponse.Person.builder().id(id).username(username).nickname(nick)
++                .displayName(nick != null && !nick.isBlank() ? nick : username).avatar(avatar).build();
++    }
++}
+diff --git a/backend/src/test/java/com/noncore/assessment/mapper/TeacherContactsBatchTest.java b/backend/src/test/java/com/noncore/assessment/mapper/TeacherContactsBatchTest.java
+new file mode 100644
+index 00000000..7afb73a2
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/mapper/TeacherContactsBatchTest.java
+@@ -0,0 +1,96 @@
++package com.noncore.assessment.mapper;
++
++import com.noncore.assessment.controller.TeacherController;
++import com.noncore.assessment.dto.response.TeacherContactsResponse;
++import com.noncore.assessment.service.impl.TeacherContactsServiceImpl;
++import org.apache.ibatis.builder.xml.XMLMapperBuilder;
++import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
++import org.apache.ibatis.executor.statement.StatementHandler;
++import org.apache.ibatis.io.Resources;
++import org.apache.ibatis.mapping.Environment;
++import org.apache.ibatis.plugin.*;
++import org.apache.ibatis.session.*;
++import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
++import org.junit.jupiter.api.Test;
++
++import java.sql.Connection;
++import java.util.*;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class TeacherContactsBatchTest {
++    @Intercepts(@Signature(type=StatementHandler.class, method="prepare", args={Connection.class,Integer.class}))
++    public static final class ReadCounter implements Interceptor {
++        final List<String> sql = new ArrayList<>();
++        public Object intercept(Invocation i) throws Throwable {
++            sql.add(((StatementHandler)i.getTarget()).getBoundSql().getSql());
++            return i.proceed();
++        }
++    }
++
++    @Test
++    void batchesOnlyOwnedCoursesWithoutChangingContactGroups() throws Exception {
++        var ds = new UnpooledDataSource("org.h2.Driver","jdbc:h2:mem:"+UUID.randomUUID()+";MODE=MySQL","sa","");
++        try (var c=ds.getConnection(); var s=c.createStatement()) {
++            s.execute("CREATE TABLE courses(id BIGINT PRIMARY KEY, title VARCHAR, teacher_id BIGINT, deleted BOOLEAN, created_at INT)");
++            s.execute("CREATE TABLE users(id BIGINT PRIMARY KEY, username VARCHAR, nickname VARCHAR, avatar VARCHAR, student_no VARCHAR, teacher_no VARCHAR, deleted BOOLEAN)");
++            s.execute("CREATE TABLE enrollments(course_id BIGINT, student_id BIGINT, status VARCHAR, enrolled_at DATETIME)");
++            for(int i=1;i<=201;i++) s.execute("INSERT INTO courses VALUES("+i+",'Course "+i+"',7,FALSE,"+i+")");
++            s.execute("INSERT INTO courses VALUES(202,'Other',8,FALSE,202),(203,'Deleted',7,TRUE,203)");
++            s.execute("INSERT INTO users VALUES (1,'a','Alex','a.png','S01',NULL,FALSE),(2,'b','  ',NULL,NULL,'T02',FALSE),(3,'deleted','Bad',NULL,NULL,NULL,TRUE),(4,'c','Alex',NULL,NULL,NULL,FALSE)");
++            s.execute("INSERT INTO enrollments VALUES(1,1,'active','2025-01-01 00:00:11'),(1,2,'completed','2025-01-01 00:00:10'),(1,1,'active','2025-01-01 00:00:09'),(201,2,'active','2025-01-01 00:00:20'),(201,1,'active','2025-01-01 00:00:12'),(201,4,'active','2025-01-01 00:00:12'),(1,3,'active','2025-01-01 00:00:30'),(1,4,'dropped','2025-01-01 00:00:50'),(202,1,'active','2025-01-01 00:00:40'),(203,2,'completed','2025-01-01 00:00:40'),(201,2,'completed',NULL),(201,1,'active',NULL)");
++            var cfg = new Configuration(new Environment("fixture",new JdbcTransactionFactory(),ds));
++            var count = new ReadCounter();
++            cfg.addInterceptor(count);
++            for (String name:List.of("CourseMapper","UserMapper")) {
++                var f="mapper/"+name+".xml";
++                try(var in=Resources.getResourceAsStream(f)){new XMLMapperBuilder(in,cfg,f,cfg.getSqlFragments()).parse();}
++            }
++            cfg.addMapper(TeacherContactEnrollmentMapper.class);
++            var factory=new SqlSessionFactoryBuilder().build(cfg);
++            for (String kw:Arrays.asList(null,"  ","  S01 ","T02","A_ex","absent")) {
++                try(var session=factory.openSession()) {
++                    var ctrl=controller(session,7L);
++                    count.sql.clear();
++                    var actual=Objects.requireNonNull(ctrl.getContacts(kw).getBody()).getData();
++                    long actualQueries=count.sql.size();
++                    // One header, two batches; only a tied visible course uses the legacy read.
++                    assertEquals(kw==null || kw.isBlank() || kw.equals("A_ex") ? 4 : 3, actualQueries);
++                    var courses=session.getMapper(CourseMapper.class).selectTeacherContactCourses(7L);
++                    String keyword=kw==null || kw.isBlank()?null:"%"+kw.trim()+"%";
++                    List<TeacherContactsResponse.Group> expected=new ArrayList<>();
++                    for(var course:courses){
++                        var rows=session.getMapper(UserMapper.class).selectTeacherContactStudents(course.id(),keyword);
++                        if(rows.isEmpty())continue;
++                        var people=rows.stream().map(u->TeacherContactsResponse.Person.builder()
++                            .id(u.id()).username(u.username()).nickname(u.nickname()).avatar(u.avatar())
++                            .displayName(u.nickname()!=null&&!u.nickname().isBlank()?u.nickname():u.username()).build()).toList();
++                        expected.add(TeacherContactsResponse.Group.builder().courseId(course.id()).courseTitle(course.title()).students(people).build());
++                    }
++                    var mapper=new com.fasterxml.jackson.databind.ObjectMapper();
++                    assertEquals(mapper.valueToTree(TeacherContactsResponse.builder().groups(expected).build()),mapper.valueToTree(actual));
++                }
++            }
++            try(var session=factory.openSession()) {
++                var service = new TeacherContactsServiceImpl(session.getMapper(CourseMapper.class), session.getMapper(UserMapper.class),
++                    (ids, keyword) -> { throw new IllegalStateException("fixture unavailable batch"); });
++                count.sql.clear();
++                var fallback = service.listContactsByCourses(7L, "S01");
++                assertEquals(List.of(201L, 1L), fallback.getGroups().stream().map(TeacherContactsResponse.Group::getCourseId).toList());
++                assertEquals(202, count.sql.size(), "failed batch preserves the existing per-course reads");
++            }
++            try(var session=factory.openSession()) {
++                count.sql.clear();
++                assertTrue(Objects.requireNonNull(controller(session,9L).getContacts(null).getBody()).getData().getGroups().isEmpty());
++                assertEquals(1,count.sql.size(),"no owned courses: no enrollment query");
++            }
++        }
++    }
++
++    private static TeacherController controller(SqlSession session,Long id) {
++        var service=new TeacherContactsServiceImpl(session.getMapper(CourseMapper.class),session.getMapper(UserMapper.class),session.getMapper(TeacherContactEnrollmentMapper.class));
++        return new TeacherController(null,null,null,null,service) {
++            @Override protected Long getCurrentUserId(){return id;}
++        };
++    }
++}

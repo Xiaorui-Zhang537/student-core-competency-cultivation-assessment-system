@@ -1,0 +1,46 @@
+diff --git a/frontend/src/features/teacher/views/CourseDetailView.vue b/frontend/src/features/teacher/views/CourseDetailView.vue
+index 6c1d3c2900b272f6bdff294a3550118cd1bb650c..76150427a589e585250e0031f67bc2fadbc01fba 100644
+--- a/frontend/src/features/teacher/views/CourseDetailView.vue
++++ b/frontend/src/features/teacher/views/CourseDetailView.vue
+@@ -577,10 +577,28 @@ const paginatedVideos = computed(() => {
+ });
+ 
+ // Multi-select options for lesson materials
+-const materialSelectOptions = computed(() => (materials.value || []).map((f:any) => ({
+-  label: String(f.originalName || f.fileName || `#${f.id}`),
+-  value: String(f.id)
+-})) )
++const materialSelectOptions = computed(() => (materials.value || []).map((f:any) => {
++  const value = String(f.id)
++  return { label: String(f.originalName || f.fileName || `#${value}`), value }
++}))
++
++// 选择器已经生成标准化 ID；多项保存时只索引到本次需要的位置。
++const findSaveMaterial = computed(() => {
++  const options = materialSelectOptions.value
++  const files = materials.value
++  const first = new Map<string, number>()
++  let next = 0
++  return (key: string) => {
++    let position = first.get(key)
++    while (position === undefined && next < options.length) {
++      const i = next++
++      const id = options[i].value
++      if (!first.has(id)) first.set(id, i)
++      if (id === key) position = i
++    }
++    return position === undefined ? undefined : files[position]
++  }
++})
+ 
+ // Glass select options
+ const chapterOptions = computed(() => [
+@@ -872,7 +890,7 @@ const saveMaterials = async (l: any) => {
+   const findLibraryFile = (id: number) => {
+     const key = String(id)
+     return uniq.length > 1
+-      ? libraryMaterialById.value.get(key)
++      ? findSaveMaterial.value(key)
+       : materials.value.find((m: any) => String(m.id) === key)
+   }
+ 

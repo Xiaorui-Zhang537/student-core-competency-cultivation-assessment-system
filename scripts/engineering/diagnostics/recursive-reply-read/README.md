@@ -1,0 +1,7 @@
+# Recursive reply read recovery: exact current-state diagnostic
+
+Normal teacher community list → post, synthetic loopback GET only, no real data or writes. Exact compiled baseline 9e668b924781c0c0de335ec57f588772cc8199bc tree24a3a6aed324db023b6d953e1392da4648ac272e and chat candidate tree7b2604290e558f1270e131061fd949021d88207d. Run recursive-reply-read.cjs DIST before against each; the runner includes an after mode inherited from prior evidence, not run or claimed as current-fix evidence. Actual before diagnostics three per build, same byte-identical raw logs SHA256 380acf9e20760c137f5765dac7bee8b5be126222af2ff887e9754e63a4c096fb.
+- Initial recursive child list parent8 page1 size10 returns 503; no local warning/Retry/Load more, sibling parent9 child renders and read only once. No pageerror event, not a crash diagnosis.
+- Page2 503: existing first page remains, manual Load more repeats page2, recovers; no local warning or Retry.
+- Unmount held initial read: no stale UI/pageerrors or further reads.
+Source frontend/src/components/comments/CommentThread.vue blob bf6ade31d756cb111116b85936ed1de8a396d563 is unprotected. Earlier evidence e604796 fixed a similar issue on older independent tree da050b418862e57c4383dedf84a2154fb5b735a9; do not cherry-pick or overwrite later work. Next scoped change should make current per-thread failure visible and retryable, preserve accepted rows, correct page number, sibling ownership and latest/leave guards; keep write behavior unchanged, do not alter access control or backend.

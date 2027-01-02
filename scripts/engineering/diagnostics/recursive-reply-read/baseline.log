@@ -1,0 +1,3 @@
+{"kind":"initial","scoped":[[8,1,10]],"retry":0,"notice":0,"writes":0,"unexpected":[],"pageErrors":[]}
+{"kind":"page2","scoped":[[8,1,10],[8,2,10],[8,2,10]],"retry":0,"notice":0,"writes":0,"unexpected":[],"pageErrors":[]}
+{"kind":"unmount","scoped":[[8,1,10]],"retry":0,"notice":0,"writes":0,"unexpected":[],"pageErrors":[]}

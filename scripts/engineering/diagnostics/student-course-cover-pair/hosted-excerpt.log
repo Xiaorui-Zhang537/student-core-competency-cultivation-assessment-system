@@ -1,0 +1,34 @@
+2027-01-02T12:16:23.2106209Z PASS exact 198 protected paths unchanged; only student course cover read coalescing changed
+2027-01-02T12:16:23.3244011Z Verified baseline: 39dd7cd432a9fc1dea858dcc6b743e71510d4427 a3004e8250d797890d2bc59edbf9e8394a0d116d
+2027-01-02T12:16:23.3245166Z Verified candidate: b40a23e9c148bcefb411711656e7272c48b3b6ef b40a23e9c148bcefb411711656e7272c48b3b6ef
+2027-01-02T12:16:36.9584829Z # tests 30
+2027-01-02T12:16:36.9585356Z # pass 30
+2027-01-02T12:16:36.9585625Z # fail 0
+2027-01-02T12:16:37.1411139Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T12:17:14.7220686Z [32m✓ built in 19.32s[39m
+2027-01-02T12:17:15.6779325Z # tests 30
+2027-01-02T12:17:15.6779621Z # pass 30
+2027-01-02T12:17:15.6779766Z # fail 0
+2027-01-02T12:17:15.8554460Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T12:17:52.7114496Z [32m✓ built in 19.15s[39m
+2027-01-02T12:17:54.5051716Z Google Chrome 158.0.8127.88 
+2027-01-02T12:18:10.3265872Z PASS before shared ["common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview"] {"made":12,"revoked":12,"live":0,"aborted":0} [1]
+2027-01-02T12:18:17.1751447Z PASS before fallback ["common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/preview","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download"] {"made":12,"revoked":12,"live":0,"aborted":0} [1]
+2027-01-02T12:18:26.1717300Z PASS before overlap ["common/preview","common/preview","common/preview","common/preview"] {"made":3,"revoked":3,"live":0,"aborted":1} [1,2,1]
+2027-01-02T12:18:33.5555935Z PASS before replace ["common/preview","common/preview","common/preview","common/preview"] {"made":2,"revoked":2,"live":0,"aborted":2} [1,2,1]
+2027-01-02T12:18:39.7875710Z PASS before rotate ["common/preview","common/preview","common/preview","common/preview"] {"made":2,"revoked":2,"live":0,"aborted":2} [1,2]
+2027-01-02T12:18:45.4535158Z PASS before hard-fail ["common/preview","common/preview","common/download","common/download","common/preview"] {"made":1,"revoked":1,"live":0,"aborted":0} [1,2]
+2027-01-02T12:18:47.9231154Z PASS before distinct ["file-a/preview","file-b/preview"] {"made":2,"revoked":2,"live":0,"aborted":0} [1]
+2027-01-02T12:18:51.2357300Z PASS before unmount ["common/preview","common/preview"] {"made":0,"revoked":0,"live":0,"aborted":2} [1]
+2027-01-02T12:19:00.4981176Z PASS after shared ["common/preview"] {"made":12,"revoked":12,"live":0,"aborted":0} [1]
+2027-01-02T12:19:08.5483117Z PASS after fallback ["common/preview","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download","common/download"] {"made":12,"revoked":12,"live":0,"aborted":0} [1]
+2027-01-02T12:19:15.5335561Z PASS after overlap ["common/preview","common/preview","common/preview"] {"made":3,"revoked":3,"live":0,"aborted":0} [1,2,1]
+2027-01-02T12:19:23.5277938Z PASS after replace ["common/preview","common/preview"] {"made":2,"revoked":2,"live":0,"aborted":1} [1,2,1]
+2027-01-02T12:19:29.0115230Z PASS after rotate ["common/preview","common/preview"] {"made":2,"revoked":2,"live":0,"aborted":1} [1,2]
+2027-01-02T12:19:33.6761718Z PASS after hard-fail ["common/preview","common/download","common/download","common/preview"] {"made":1,"revoked":1,"live":0,"aborted":0} [1,2]
+2027-01-02T12:19:37.0838501Z PASS after distinct ["file-a/preview","file-b/preview"] {"made":2,"revoked":2,"live":0,"aborted":0} [1]
+2027-01-02T12:19:40.0056279Z PASS after unmount ["common/preview"] {"made":0,"revoked":0,"live":0,"aborted":1} [1]
+2027-01-02T12:19:45.1319245Z {"mode":"after","scenario":"covers","calls":["page1","catalog","page2"],"files":["/api/files/cover1/preview","/api/files/cover13/preview"]}
+2027-01-02T12:19:51.1784701Z {"mode":"after","scenario":"filtered","calls":["page1","catalog","page2"],"files":[]}
+2027-01-02T12:19:58.0829338Z {"mode":"after","scenario":"leave","calls":["page1","catalog","page2","page1","catalog"],"files":[]}
+2027-01-02T12:20:05.7853166Z {"mode":"after","scenario":"revisit","calls":["page1","catalog","page2","page1","catalog","page1"],"files":[]}

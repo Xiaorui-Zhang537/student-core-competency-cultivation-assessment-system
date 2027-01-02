@@ -1,0 +1,17 @@
+diff --git a/frontend/src/features/teacher/views/CourseDetailView.vue b/frontend/src/features/teacher/views/CourseDetailView.vue
+index b0bac396..e5a0a5b6 100644
+--- a/frontend/src/features/teacher/views/CourseDetailView.vue
++++ b/frontend/src/features/teacher/views/CourseDetailView.vue
+@@ -722,10 +722,8 @@ onMounted(async () => {
+       metadataLoading.value = false;
+     }
+   }
+-  // 先加载课程层级附件，确保多选项可用，再加载节次与其资料绑定，避免刷新后短暂不同步
+-  await loadMaterials();
+-  if (unmounted || getCourseId() !== courseId) return;
+-  await loadVideos();
++  // 课程资料与视频各自确认/失败；并行加载，两者结束后再启动节次和绑定。
++  await Promise.all([loadMaterials(), loadVideos()]);
+   if (unmounted || getCourseId() !== courseId) return;
+   // 手动刷新已成功则复用；尚在读取时先加载绑定，若该请求失败再补一次首屏读取。
+   if (lessonReadState === 'loading') initialLessonFallback = true;

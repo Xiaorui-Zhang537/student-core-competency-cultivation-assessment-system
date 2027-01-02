@@ -1,0 +1,104 @@
+name: Post-PR8 admin course metadata scope browser pair
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-admin-course-metadata-scope.yml'
+      - 'scripts/engineering/full-candidate-mysql/post_pr8_admin_course_metadata_scope.*'
+permissions:
+  contents: read
+jobs:
+  frontend-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble exact frontend pair and protect user changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-admin-course-metadata-scope"
+          mkdir -p "$root/git" "$root/old" "$root/app"
+          git -C "$root/git" init -q
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          active_main=ffce5af22f1422e205ca1027818a445e82e51c8a
+          baseline=634217b2ce1cfae055e4b3b64393fabf392a95c9
+          expected_baseline_tree=1ec6a832d27079cf5167b54f3765a29a2c7e873b
+          expected_candidate_tree=a8ef87f0cf4ff6870350864f00239c867921b11a
+          git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$active_main" "$baseline"
+          test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
+          patch="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql/post_pr8_admin_course_metadata_scope.patch"
+          test "$(git hash-object "$patch")" = b79c9d064a81fbd5d655f2a7a38d29e8b3fa238d
+          export GIT_INDEX_FILE="$root/isolation.index"
+          git -C "$root/git" read-tree "$baseline"
+          git -C "$root/git" apply --cached "$patch"
+          candidate=$(git -C "$root/git" write-tree)
+          test "$candidate" = "$expected_candidate_tree"
+          git -C "$root/git" diff --name-only -z "$handoff" "$active_main" > "$root/protected"
+          git -C "$root/git" diff --name-only -z "$baseline" "$candidate" > "$root/changed"
+          git -C "$root/git" diff --name-only -z "$active_main" "$candidate" > "$root/allchanges"
+          python3 - "$root/protected" "$root/changed" "$root/allchanges" <<'PY'
+          import pathlib, sys
+          paths = lambda path: set(pathlib.Path(path).read_bytes().split(b'\0')) - {b''}
+          protected, changed, allchanges = map(paths, sys.argv[1:])
+          expected = {b"frontend/src/features/admin/views/CourseDetailView.vue", b"frontend/src/features/admin/views/TeacherDetailView.vue", b"frontend/src/features/admin/composables/adminResourceIdentity.ts"}
+          assert len(protected) == 176 and not protected & allchanges, protected & allchanges
+          assert changed == expected, changed
+          print("PASS exact 176 user paths unchanged; scoped read lifecycle only")
+          PY
+          git -C "$root/git" archive "$baseline" frontend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$candidate" frontend | tar -x -C "$root/app"
+          echo "Verified baseline: $baseline $expected_baseline_tree"
+          echo "Verified candidate: $candidate $expected_candidate_tree"
+      - name: Build exact frontend pair with frozen dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-admin-course-metadata-scope"
+          cmp "$root/old/frontend/package.json" "$root/app/frontend/package.json"
+          cmp "$root/old/frontend/package-lock.json" "$root/app/frontend/package-lock.json"
+          cd "$root/app/frontend"
+          # Only the download host is changed in the ephemeral copy; SRI remains locked.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          cd "$root/old/frontend"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          for v in old app; do
+            (cd "$root/$v/frontend/dist"; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/$v.frontend.sha256"
+            sha256sum "$root/$v.frontend.sha256"
+          done
+      - name: Verify current detail read lifecycle and paired regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-admin-course-metadata-scope"
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          cd "$kit/browser-driver"
+          npm ci --ignore-scripts --no-audit --no-fund
+          export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
+          test "$(git hash-object "$kit/post_pr8_admin_course_metadata_scope.cjs")" = ae73a673277f3c4d292a514ff80d09f8e7cbf821
+          timeout --kill-after=5s 300s node "$kit/post_pr8_admin_course_metadata_scope.cjs" "$root/old/frontend/dist" before
+          timeout --kill-after=5s 300s node "$kit/post_pr8_admin_course_metadata_scope.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/admin-course-cover.cjs")" = 9f84812730a5609cb38913445d58e2c88cad5663
+          timeout --kill-after=5s 300s node "$kit/admin-course-cover.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/post_pr8_admin_course_cover_nonblocking.cjs")" = 4bbcd62ce6041e4f36fb30d092a44fbd69fb3d97
+          timeout --kill-after=5s 300s node "$kit/post_pr8_admin_course_cover_nonblocking.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/post_pr8_admin_teacher_detail_scope.cjs")" = 5f0b463b8a16bdd8ad27d8ad89163cfd565cecea
+          timeout --kill-after=5s 300s node "$kit/post_pr8_admin_teacher_detail_scope.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/post_pr8_admin_course_summary_scope.cjs")" = 84f682d2bf91c2ca96e79073771ef7dfe998c0ef
+          timeout --kill-after=5s 300s node "$kit/post_pr8_admin_course_summary_scope.cjs" "$root/app/frontend/dist" after

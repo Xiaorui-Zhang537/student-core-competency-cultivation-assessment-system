@@ -1,0 +1,71 @@
+name: Post-PR8 normal file range JFR baseline
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-file-range-baseline.yml'
+      - 'scripts/engineering/diagnostics/file-range-baseline/post_pr8_file_range_baseline.py'
+permissions:
+  contents: read
+jobs:
+  range-baseline:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Identify exact product, pinned native fixture kit, and diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          diag="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/file-range-baseline/post_pr8_file_range_baseline.py"
+          test "$(git hash-object "$diag")" = 307296d5426f2b549f94d275c8ffe164e8f738c7
+          root="$RUNNER_TEMP/post-pr8-file-range-baseline"
+          mkdir -p "$root/git" "$root/app" "$root/verify"
+          git -C "$root/git" init -q
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          product=8f33adaaeda047014d342d886efe2138ff4e69d2
+          kitrev=e4356341ed7e601a0395bfb46fdeb10845820ce4
+          kitpath=scripts/engineering/full-candidate-mysql
+          git -C "$root/git" fetch --no-tags "$remote" "$product" "$kitrev"
+          echo "Observed product=$(git -C "$root/git" rev-parse "$product^{commit}") tree=$(git -C "$root/git" rev-parse "$product^{tree}") backend=$(git -C "$root/git" rev-parse "$product:backend") fixture=$(git -C "$root/git" rev-parse "$kitrev:$kitpath")"
+          test "$(git -C "$root/git" rev-parse "$product^{tree}")" = 9210daaa85ed4aecc5d030c87c6fdd909fe15c2a
+          test "$(git -C "$root/git" rev-parse "$product:backend")" = 87abb6b4ccfc767b2b00f6f6f44cebc672d54a04
+          test "$(git -C "$root/git" rev-parse "$kitrev:$kitpath")" = ba209405880ade67911019946b271b129eaf6c98
+          git -C "$root/git" archive "$product" backend | tar -x -C "$root/app"
+          git -C "$root/git" archive "$kitrev" "$kitpath" | tar -x -C "$root/verify"
+          echo "PASS exact product=$product tree=9210daaa85ed4aecc5d030c87c6fdd909fe15c2a backend=87abb6b4ccfc767b2b00f6f6f44cebc672d54a04 fixture=$kitrev"
+      - name: Verify exact backend and package pinned baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-file-range-baseline"
+          grep -Eq '^JAVA_VERSION="17([.]|")' "$JAVA_HOME/release"
+          test -x "$JAVA_HOME/bin/jcmd"
+          test -x "$JAVA_HOME/bin/javac"
+          mvn -B -ntp "-Dmaven.repo.local=$root/maven" -f "$root/app/backend/pom.xml" clean verify
+          jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
+          sha256sum "$jar" | cut -d ' ' -f1 > "$root/jar.sha256"
+      - name: Verify normal authenticated stream response and actual JVM file-read bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-file-range-baseline"
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          diag="$GITHUB_WORKSPACE/scripts/engineering/diagnostics/file-range-baseline/post_pr8_file_range_baseline.py"
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          PYTHONPATH="$kit" timeout --kill-after=45s 500s python3 -B -u "$diag" \
+            --jar "$root/app/backend/target/student-assessment-system-1.0.5.jar" \
+            --sha256 "$(cat "$root/jar.sha256")" --java "$JAVA_HOME/bin/java" --mysql-image "$image_id"

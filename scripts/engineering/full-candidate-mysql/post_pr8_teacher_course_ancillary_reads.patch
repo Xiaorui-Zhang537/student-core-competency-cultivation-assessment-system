@@ -1,0 +1,42 @@
+diff --git a/frontend/src/features/teacher/views/CourseDetailView.vue b/frontend/src/features/teacher/views/CourseDetailView.vue
+index 7f6364db..b0bac396 100644
+--- a/frontend/src/features/teacher/views/CourseDetailView.vue
++++ b/frontend/src/features/teacher/views/CourseDetailView.vue
+@@ -729,7 +729,7 @@ onMounted(async () => {
+   if (unmounted || getCourseId() !== courseId) return;
+   // 手动刷新已成功则复用；尚在读取时先加载绑定，若该请求失败再补一次首屏读取。
+   if (lessonReadState === 'loading') initialLessonFallback = true;
+-  else if (lessonReadState === 'idle') await loadLessonList();
++  else if (lessonReadState === 'idle') await loadInitialLessonList();
+   if (unmounted || getCourseId() !== courseId) return;
+   await reloadAssignments();
+   if (unmounted || getCourseId() !== courseId) return;
+@@ -748,7 +748,7 @@ const canEditLessonMaterials = (row: any) => !unmounted && materialState.value =
+ const retryLessonMaterials = (row: any) => {
+   if (row._materialState === 'error') void readLessonMaterials(row);
+ };
+-const reloadLessons = async (): Promise<void> => {
++const reloadLessons = async (waitForMaterials = true): Promise<void> => {
+   const courseId = getCourseId();
+   if (!courseId || unmounted) return;
+   const version = ++lessonReadVersion;
+@@ -787,11 +787,17 @@ const reloadLessons = async (): Promise<void> => {
+     lessonListState.value = 'error';
+     if (initialLessonFallback) {
+       initialLessonFallback = false;
+-      return reloadLessons();
++      return reloadLessons(waitForMaterials);
+     }
+     throw error;
+   }
+-  await Promise.all(lessons.value.map(readLessonMaterials));
++  const pendingMaterials = Promise.all(lessons.value.map(readLessonMaterials));
++  if (waitForMaterials) await pendingMaterials;
++  else void pendingMaterials.catch(() => {});
++};
++const loadInitialLessonList = async () => {
++  // 节次确认后即可加载作业绑定、章节；独立的每节资料仍由队列和行级状态管理。
++  try { await reloadLessons(false); } catch { /* section provides explicit retry */ }
+ };
+ const loadLessonList = async () => {
+   try { await reloadLessons(); } catch { /* section provides explicit retry */ }

@@ -1,0 +1,395 @@
+diff --git a/frontend/src/features/admin/composables/useAdminCounts.ts b/frontend/src/features/admin/composables/useAdminCounts.ts
+index ac9a70e3..b33644fe 100644
+--- a/frontend/src/features/admin/composables/useAdminCounts.ts
++++ b/frontend/src/features/admin/composables/useAdminCounts.ts
+@@ -1,10 +1,11 @@
+ import { ref } from 'vue'
+ import { adminApi } from '@/api/admin.api'
+ 
+-type CacheEntry = { at: number; value: number; courseRequest?: number }
++type CacheEntry = { at: number; value: number; session?: string | null }
+ 
+ const countCache = new Map<string, CacheEntry>()
+-let courseRequest = 0
++// 同一状态并发刷新时，过期响应不得重新写入缓存（包括新请求失败之后）。
++const pendingStrictCounts = new Map<string, symbol>()
+ 
+ function num(v: any): number {
+   const n = Number(v)
+@@ -15,22 +16,42 @@ async function cachedCount(key: string, fetcher: () => Promise<number>, ttlMs =
+   const now = Date.now()
+   const hit = countCache.get(key)
+   if (hit && now - hit.at <= ttlMs) return hit.value
+-  const request = key.startsWith('courses:') ? ++courseRequest : undefined
+   const value = await fetcher()
+-  // 同一课程统计键可能并发未命中，旧响应不能覆盖较新的成功结果。
+-  if (request === undefined) {
+-    countCache.set(key, { at: now, value })
+-  } else if (request > (countCache.get(key)?.courseRequest ?? 0)) {
+-    countCache.set(key, { at: now, value, courseRequest: request })
+-  }
++  countCache.set(key, { at: now, value })
+   return value
+ }
+ 
++export class InvalidAdminCountError extends Error {}
++
++async function strictCachedCount(key: string, fetchTotal: () => Promise<unknown>, invalidMessage: string, ttlMs = 12_000): Promise<number> {
++  const session = localStorage.getItem('token')
++  const now = Date.now()
++  const hit = countCache.get(key)
++  if (hit && hit.session === session && now - hit.at <= ttlMs) return hit.value
++  const request = Symbol()
++  pendingStrictCounts.set(key, request)
++  try {
++    const raw = await fetchTotal()
++    const value = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw
++    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
++      throw new InvalidAdminCountError(invalidMessage)
++    }
++    if (localStorage.getItem('token') !== session) throw new InvalidAdminCountError(invalidMessage)
++    if (pendingStrictCounts.get(key) === request) countCache.set(key, { at: now, value, session })
++    return value
++  } finally {
++    if (pendingStrictCounts.get(key) === request) pendingStrictCounts.delete(key)
++  }
++}
++
+ export function useAdminCounts() {
+   const loading = ref(false)
+   const error = ref<string | null>(null)
+ 
+   function clearCache(prefix?: string) {
++    for (const key of pendingStrictCounts.keys()) {
++      if (!prefix || key.startsWith(prefix)) pendingStrictCounts.delete(key)
++    }
+     if (!prefix) {
+       countCache.clear()
+       return
+@@ -42,26 +63,16 @@ export function useAdminCounts() {
+ 
+   async function countUsers(params: { role?: string; status?: string; keyword?: string; includeDeleted?: boolean }, ttlMs?: number) {
+     const key = `users:${JSON.stringify(params || {})}`
+-    return cachedCount(
+-      key,
+-      async () => {
+-        const res = await adminApi.pageUsers({ page: 1, size: 1, ...params })
+-        return num((res as any)?.total)
+-      },
+-      ttlMs
+-    )
++    return strictCachedCount(key, async () => (await adminApi.pageUsers({ page: 1, size: 1, ...params }))?.total,
++      'Invalid user count', ttlMs)
+   }
+ 
+   async function countCourses(params: { status?: string; query?: string; category?: string; difficulty?: string; teacherId?: number }, ttlMs?: number) {
+     const key = `courses:${JSON.stringify(params || {})}`
+-    return cachedCount(
+-      key,
+-      async () => {
+-        const res: any = await adminApi.pageCourses({ page: 1, size: 1, ...params })
+-        return num(res?.total)
+-      },
+-      ttlMs
+-    )
++    return strictCachedCount(key, async () => {
++      const res = await adminApi.pageCourses({ page: 1, size: 1, ...params })
++      return res && typeof res === 'object' && 'total' in res ? res.total : undefined
++    }, 'Invalid course count', ttlMs)
+   }
+ 
+   async function countPosts(params: { status?: string; keyword?: string; category?: string; pinned?: boolean; includeDeleted?: boolean }, ttlMs?: number) {
+diff --git a/frontend/src/features/admin/views/CoursesView.vue b/frontend/src/features/admin/views/CoursesView.vue
+index f0f8a460..c514c674 100644
+--- a/frontend/src/features/admin/views/CoursesView.vue
++++ b/frontend/src/features/admin/views/CoursesView.vue
+@@ -5,8 +5,12 @@
+     </div>
+ 
+     <div class="mt-4 space-y-6">
+-      <loading-overlay v-if="statsLoading" :text="String(t('common.loading') || '加载中…')" />
+-      <admin-kpi-row v-else :items="statsKpis" />
++      <loading-overlay v-if="stats?.initialLoading" :text="String(t('common.loading'))" />
++      <admin-kpi-row v-else-if="stats" :items="statsKpis" />
++      <div v-if="stats && !stats.initialLoading && failedKeys.length" role="status" class="flex items-center gap-2 text-sm">
++        <span>{{ t('admin.courses.statsUnavailable') }}</span>
++        <Button size="sm" variant="outline" @click="retryStats">{{ t('common.retry') }}</Button>
++      </div>
+       <!-- filters (under KPI cards) -->
+       <filter-bar tint="secondary" align="center" :dense="false" class="rounded-full h-19">
+         <template #left>
+@@ -196,43 +200,52 @@ const difficultyOptions = computed(() => ([
+   { label: String(t('shared.course.difficultyMap.advanced') || 'advanced'), value: 'advanced' },
+ ]))
+ 
+-const statsLoading = ref(false)
+-const stats = ref<{ total: number; draft: number; published: number; archived: number }>({ total: 0, draft: 0, published: 0, archived: 0 })
+-
+-const statsKpis = ref<any[]>([])
++const statKeys = ['total', 'draft', 'published', 'archived'] as const
++type StatKey = typeof statKeys[number]
++type StatScope = {
++  initialLoading: boolean
++  query?: string
++  difficulty?: string
++  totals: Partial<Record<StatKey, number>>
++  failed: Set<StatKey>
++}
++const stats = ref<StatScope | null>(null)
++const failedKeys = computed(() => [...(stats.value?.failed || [])])
++const statsKpis = computed(() => [
++  { label: t('admin.kpi.totalCourses'), value: stats.value?.totals.total ?? '-', tint: 'info' as const, icon: AcademicCapIcon },
++  { label: t('admin.courseStatus.draft'), value: stats.value?.totals.draft ?? '-', tint: 'secondary' as const, icon: PencilSquareIcon },
++  { label: t('admin.courseStatus.published'), value: stats.value?.totals.published ?? '-', tint: 'success' as const, icon: CheckBadgeIcon },
++  { label: t('admin.courseStatus.archived'), value: stats.value?.totals.archived ?? '-', tint: 'warning' as const, icon: ArchiveBoxIcon },
++])
+ 
+-// 列表及其统计共用一次加载的版本号，避免 A → B → A 时旧响应重新生效。
+ let loadVersion = 0
+ let debounceTimer: ReturnType<typeof setTimeout> | undefined
+ 
+-async function reloadStats(version: number, q?: string, diff?: string) {
+-  statsLoading.value = true
++async function loadStat(scope: StatScope, key: StatKey) {
++  scope.failed.delete(key)
+   try {
+-    const [total, draft, published, archived] = await Promise.all([
+-      counts.countCourses({ query: q, difficulty: diff }),
+-      counts.countCourses({ query: q, difficulty: diff, status: 'draft' }),
+-      counts.countCourses({ query: q, difficulty: diff, status: 'published' }),
+-      counts.countCourses({ query: q, difficulty: diff, status: 'archived' }),
+-    ])
+-    if (version !== loadVersion) return
+-    stats.value = { total, draft, published, archived }
+-    statsKpis.value = [
+-      { label: t('admin.kpi.totalCourses') || '课程总数', value: total, tint: 'info', icon: AcademicCapIcon },
+-      { label: t('admin.courseStatus.draft') || 'draft', value: draft, tint: 'secondary', icon: PencilSquareIcon },
+-      { label: t('admin.courseStatus.published') || 'published', value: published, tint: 'success', icon: CheckBadgeIcon },
+-      { label: t('admin.courseStatus.archived') || 'archived', value: archived, tint: 'warning', icon: ArchiveBoxIcon },
+-    ]
++    const count = await counts.countCourses({
++      query: scope.query, difficulty: scope.difficulty, status: key === 'total' ? undefined : key,
++    })
++    if (scope === stats.value) scope.totals[key] = count
+   } catch {
+-    if (version !== loadVersion) return
+-    // KPI 失败不阻塞列表
+-    statsKpis.value = [
+-      { label: t('admin.kpi.totalCourses') || '课程总数', value: '-', tint: 'info', icon: AcademicCapIcon },
+-    ]
+-  } finally {
+-    if (version === loadVersion) statsLoading.value = false
++    if (scope === stats.value) scope.failed.add(key)
+   }
+ }
+ 
++function reloadStats(query?: string, difficulty?: string) {
++  stats.value = { query, difficulty, initialLoading: true, totals: {}, failed: new Set() }
++  const scope = stats.value
++  void Promise.all(statKeys.map(key => loadStat(scope, key))).then(() => {
++    if (scope === stats.value) scope.initialLoading = false
++  })
++}
++
++function retryStats() {
++  const scope = stats.value
++  if (scope) failedKeys.value.forEach(key => { void loadStat(scope, key) })
++}
++
+ function normalizeStatus(v: any): string {
+   const s = String(v || '').trim()
+   return s.toLowerCase()
+@@ -281,10 +294,9 @@ async function reload() {
+     total.value = Number(res?.total || 0)
+     totalPages.value = Number(res?.totalPages || 1)
+     // 课程概览卡片：按当前 query 维度统计（不受 status filter 影响）
+-    void reloadStats(version, q, diff)
++    reloadStats(q, diff)
+   } catch (e: any) {
+     if (version !== loadVersion) return
+-    statsLoading.value = false
+     error.value = e?.message || 'Failed to load'
+   } finally {
+     if (version === loadVersion) loading.value = false
+@@ -296,8 +308,7 @@ watch([query, status, difficulty], ([q, , diff], [oldQ, , oldDiff]) => {
+   loadVersion++
+   loading.value = true
+   if (q !== oldQ || diff !== oldDiff) {
+-    statsKpis.value = []
+-    statsLoading.value = false
++    stats.value = null
+   }
+   page.value = 1
+   clearTimeout(debounceTimer)
+@@ -305,6 +316,7 @@ watch([query, status, difficulty], ([q, , diff], [oldQ, , oldDiff]) => {
+ }, { flush: 'sync' })
+ 
+ onBeforeUnmount(() => {
++  stats.value = null
+   loadVersion++
+   clearTimeout(debounceTimer)
+ })
+diff --git a/frontend/src/features/admin/views/PeopleView.vue b/frontend/src/features/admin/views/PeopleView.vue
+index f0f3589c..91894703 100644
+--- a/frontend/src/features/admin/views/PeopleView.vue
++++ b/frontend/src/features/admin/views/PeopleView.vue
+@@ -2,18 +2,16 @@
+   <div class="p-6">
+     <page-header :title="t('admin.sidebar.people')" :subtitle="t('admin.title')" />
+ 
+-    <loading-overlay v-if="kpiLoading" class="mt-4" :text="String(t('common.loading') || '加载中…')" />
+-    <error-state
+-      v-else-if="kpiError"
+-      class="mt-4"
+-      :title="String(t('common.error') || '加载失败')"
+-      :message="kpiError"
+-      :retry-label="String(t('common.retry') || '重试')"
+-      @retry="reloadKpis"
+-    />
+-
+-    <div v-else class="mt-4 space-y-6">
++    <div class="mt-4 space-y-6">
+       <admin-kpi-row :items="kpis" />
++      <div v-if="pendingKeys.size" role="status" class="text-sm text-subtle">{{ t('common.loading') }}</div>
++      <error-state
++        v-if="kpiError"
++        :title="String(t('common.error'))"
++        :message="kpiError"
++        :retry-label="String(t('common.retry'))"
++        @retry="retryFailedKpis"
++      />
+       <filter-bar tint="secondary" align="center" :dense="false" class="rounded-full h-19">
+         <template #left>
+           <div class="flex items-center gap-3 flex-wrap">
+@@ -86,7 +84,7 @@
+ </template>
+ 
+ <script setup lang="ts">
+-import { computed, onMounted, ref, watch } from 'vue'
++import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+ import { useI18n } from 'vue-i18n'
+ import { useRoute, useRouter } from 'vue-router'
+ import PageHeader from '@/components/ui/PageHeader.vue'
+@@ -98,7 +96,7 @@ import GlassPopoverSelect from '@/components/ui/filters/GlassPopoverSelect.vue'
+ import GlassSearchInput from '@/components/ui/inputs/GlassSearchInput.vue'
+ import AdminKpiRow from '@/features/admin/components/AdminKpiRow.vue'
+ import AdminUserTable from '@/features/admin/components/AdminUserTable.vue'
+-import { useAdminCounts } from '@/features/admin/composables/useAdminCounts'
++import { InvalidAdminCountError, useAdminCounts } from '@/features/admin/composables/useAdminCounts'
+ import { AcademicCapIcon, ArrowDownTrayIcon, ShieldCheckIcon, UserIcon, UsersIcon } from '@heroicons/vue/24/outline'
+ import { adminApi } from '@/api/admin.api'
+ import { downloadCsv } from '@/utils/download'
+@@ -126,16 +124,22 @@ const tabOptions = computed(() => ([
+   { label: t('admin.tabs.teachers') || '教师', value: 'teachers' },
+ ]))
+ 
+-const kpiLoading = ref(false)
+-const kpiError = ref<string | null>(null)
+-const totals = ref<{ users: number; students: number; teachers: number; disabled: number }>({ users: 0, students: 0, teachers: 0, disabled: 0 })
++const kpiQueries = { users: {}, students: { role: 'student' }, teachers: { role: 'teacher' }, disabled: { status: 'disabled' } } as const
++type KpiKey = keyof typeof kpiQueries
++const kpiKeys = Object.keys(kpiQueries) as KpiKey[]
++const totals = ref<Partial<Record<KpiKey, number>>>({})
++const pendingKeys = ref(new Set<KpiKey>())
++const errors = ref<Partial<Record<KpiKey, string>>>({})
++const failedKeys = computed(() => kpiKeys.filter(key => errors.value[key] !== undefined))
++const kpiError = computed(() => errors.value[failedKeys.value[0]])
++let active = true
+ const exporting = ref(false)
+ 
+ const kpis = computed(() => ([
+-  { label: t('admin.kpi.totalUsers') || '用户总数', value: totals.value.users, tint: 'info' as const, icon: UsersIcon },
+-  { label: t('admin.kpi.students') || '学生', value: totals.value.students, tint: 'success' as const, icon: ShieldCheckIcon },
+-  { label: t('admin.kpi.teachers') || '教师', value: totals.value.teachers, tint: 'accent' as const, icon: UserIcon },
+-  { label: t('admin.kpi.disabledUsers') || '禁用账号', value: totals.value.disabled, tint: 'warning' as const, icon: UsersIcon },
++  { label: t('admin.kpi.totalUsers') || '用户总数', value: totals.value.users ?? '—', tint: 'info' as const, icon: UsersIcon },
++  { label: t('admin.kpi.students') || '学生', value: totals.value.students ?? '—', tint: 'success' as const, icon: ShieldCheckIcon },
++  { label: t('admin.kpi.teachers') || '教师', value: totals.value.teachers ?? '—', tint: 'accent' as const, icon: UserIcon },
++  { label: t('admin.kpi.disabledUsers') || '禁用账号', value: totals.value.disabled ?? '—', tint: 'warning' as const, icon: UsersIcon },
+ ]))
+ 
+ function syncQuery() {
+@@ -161,25 +165,29 @@ watch(() => route.query, (q) => {
+   if (nextTab && nextTab !== tab.value) tab.value = nextTab
+ }, { deep: true })
+ 
+-async function reloadKpis() {
+-  kpiLoading.value = true
+-  kpiError.value = null
++async function loadKpi(key: KpiKey) {
++  if (!active || pendingKeys.value.has(key)) return
++  pendingKeys.value.add(key)
++  delete errors.value[key]
+   try {
+-    const [users, students, teachers, disabled] = await Promise.all([
+-      counts.countUsers({}),
+-      counts.countUsers({ role: 'student' }),
+-      counts.countUsers({ role: 'teacher' }),
+-      counts.countUsers({ status: 'disabled' }),
+-    ])
+-    totals.value = { users, students, teachers, disabled }
+-  } catch (e: any) {
+-    kpiError.value = e?.message || 'Failed to load'
++    const value = await counts.countUsers(kpiQueries[key])
++    if (active) totals.value[key] = value
++  } catch (err) {
++    if (!active) return
++    const message = err && typeof err === 'object' && 'message' in err ? err.message : null
++    errors.value[key] = !(err instanceof InvalidAdminCountError) && typeof message === 'string' && message
++      ? message : String(t('admin.people.kpiUnavailable'))
+   } finally {
+-    kpiLoading.value = false
++    if (active) pendingKeys.value.delete(key)
+   }
+ }
+ 
+-onMounted(reloadKpis)
++function retryFailedKpis() {
++  failedKeys.value.forEach(key => { void loadKpi(key) })
++}
++
++onMounted(() => { kpiKeys.forEach(key => { void loadKpi(key) }) })
++onBeforeUnmount(() => { active = false })
+ 
+ async function exportCsv() {
+   exporting.value = true
+diff --git a/frontend/src/locales/en-US/admin.json b/frontend/src/locales/en-US/admin.json
+index 0e85a069..53992a88 100644
+--- a/frontend/src/locales/en-US/admin.json
++++ b/frontend/src/locales/en-US/admin.json
+@@ -104,6 +104,7 @@
+       }
+     },
+     "people": {
++      "kpiUnavailable": "Unable to load the user count.",
+       "hint": "One filter set for all tabs.",
+       "gotoCourseGrades": "View grades by course",
+       "tabSelectorLabel": "Person Type",
+@@ -190,6 +191,7 @@
+       }
+     },
+     "courses": {
++      "statsUnavailable": "Some course counts are unavailable.",
+       "assignmentsUnavailable": "Related assignments could not be loaded.",
+       "statusLabel": "Status",
+       "statusDistTitle": "Course status distribution",
+diff --git a/frontend/src/locales/zh-CN/admin.json b/frontend/src/locales/zh-CN/admin.json
+index 6a5a1d72..b4344352 100644
+--- a/frontend/src/locales/zh-CN/admin.json
++++ b/frontend/src/locales/zh-CN/admin.json
+@@ -104,6 +104,7 @@
+       }
+     },
+     "people": {
++      "kpiUnavailable": "暂时无法获取人员统计。",
+       "hint": "同一套筛选应用到各 Tab",
+       "gotoCourseGrades": "按课程查看成绩",
+       "tabSelectorLabel": "人员类型",
+@@ -190,6 +191,7 @@
+       }
+     },
+     "courses": {
++      "statsUnavailable": "部分课程统计暂时无法获取。",
+       "assignmentsUnavailable": "关联作业暂时无法加载。",
+       "statusLabel": "状态",
+       "statusDistTitle": "课程状态分布",

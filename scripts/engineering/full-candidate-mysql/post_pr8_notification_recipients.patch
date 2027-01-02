@@ -1,0 +1,229 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/CourseNotificationRecipientMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/CourseNotificationRecipientMapper.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..961001cda99d74c1d07fe2016440c55d7eb7fd94
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/CourseNotificationRecipientMapper.java
+@@ -0,0 +1,19 @@
++package com.noncore.assessment.mapper;
++
++import org.apache.ibatis.annotations.Mapper;
++import org.apache.ibatis.annotations.Param;
++import org.apache.ibatis.annotations.Select;
++import java.util.List;
++
++@Mapper
++public interface CourseNotificationRecipientMapper {
++    // Keep one recipient per matching enrollment, in the original enrollment order.
++    @Select("""
++            SELECT u.id
++            FROM users u
++            INNER JOIN enrollments e ON u.id = e.student_id
++            WHERE e.course_id = #{courseId} AND u.deleted = false AND e.status IN ('active','completed')
++            ORDER BY e.enrolled_at DESC
++            """)
++    List<Long> selectIds(@Param("courseId") Long courseId);
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/NotificationServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/NotificationServiceImpl.java
+index 6fd876a92c1f27d9871c1f745cb636b4821ffcdc..b8dd6bb6b8abd63942eb6a70afb9268424362ed0 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/NotificationServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/NotificationServiceImpl.java
+@@ -37,6 +37,7 @@ public class NotificationServiceImpl implements NotificationService {
+     private final com.noncore.assessment.mapper.ChatMapper chatMapper;
+     private final com.noncore.assessment.mapper.ChatAttachmentMapper chatAttachmentMapper;
+     private final UserMapper userMapper;
++    private final CourseNotificationRecipientMapper recipientMapper;
+     private final CourseMapper courseMapper;
+     private final AssignmentMapper assignmentMapper;
+     private final GradeMapper gradeMapper;
+@@ -52,9 +53,11 @@ public class NotificationServiceImpl implements NotificationService {
+                                  CourseMapper courseMapper, AssignmentMapper assignmentMapper,
+                                  GradeMapper gradeMapper, CacheService cacheService,
+                                  com.noncore.assessment.mapper.ChatAttachmentMapper chatAttachmentMapper,
+-                                 com.noncore.assessment.mapper.ChatMapper chatMapper) {
++                                 com.noncore.assessment.mapper.ChatMapper chatMapper,
++                                 CourseNotificationRecipientMapper recipientMapper) {
+         this.notificationMapper = notificationMapper;
+         this.userMapper = userMapper;
++        this.recipientMapper = recipientMapper;
+         this.courseMapper = courseMapper;
+         this.assignmentMapper = assignmentMapper;
+         this.gradeMapper = gradeMapper;
+@@ -438,9 +441,7 @@ public class NotificationServiceImpl implements NotificationService {
+             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
+         }
+ 
+-        // 获取课程学生列表
+-        List<User> students = userMapper.selectStudentsByCourseId(assignment.getCourseId());
+-        List<Long> studentIds = students.stream().map(User::getId).toList();
++        List<Long> studentIds = recipientMapper.selectIds(assignment.getCourseId());
+ 
+         String title;
+         String content = switch (type) {
+@@ -475,9 +476,7 @@ public class NotificationServiceImpl implements NotificationService {
+             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
+         }
+ 
+-        // 获取课程学生列表
+-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
+-        List<Long> studentIds = students.stream().map(User::getId).toList();
++        List<Long> studentIds = recipientMapper.selectIds(courseId);
+ 
+         String title;
+         String content = switch (type) {
+diff --git a/backend/src/test/java/com/noncore/assessment/service/CourseNotificationRecipientsTest.java b/backend/src/test/java/com/noncore/assessment/service/CourseNotificationRecipientsTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5fa4430235e26db1c7672ddb22da263830b4653
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/service/CourseNotificationRecipientsTest.java
+@@ -0,0 +1,112 @@
++package com.noncore.assessment.service;
++
++import com.noncore.assessment.controller.NotificationController;
++import com.noncore.assessment.entity.Assignment;
++import com.noncore.assessment.entity.Course;
++import com.noncore.assessment.mapper.*;
++import com.noncore.assessment.service.impl.NotificationServiceImpl;
++import org.apache.ibatis.builder.xml.XMLMapperBuilder;
++import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
++import org.apache.ibatis.io.Resources;
++import org.apache.ibatis.mapping.Environment;
++import org.apache.ibatis.session.Configuration;
++import org.apache.ibatis.session.SqlSessionFactoryBuilder;
++import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
++import org.junit.jupiter.api.Test;
++import org.springframework.transaction.support.TransactionSynchronizationManager;
++
++import java.lang.reflect.Proxy;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.UUID;
++import java.util.function.Function;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class CourseNotificationRecipientsTest {
++    @Test
++    void writesTheOriginalRecipientSequenceIncludingCompletedAndDuplicateEnrollments() throws Exception {
++        var db = new UnpooledDataSource("org.h2.Driver", "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL", "sa", "");
++        try (var conn = db.getConnection(); var sql = conn.createStatement()) {
++            sql.execute("CREATE TABLE users(id BIGINT PRIMARY KEY, deleted BOOLEAN)");
++            sql.execute("CREATE TABLE enrollments(course_id BIGINT,student_id BIGINT,status VARCHAR,enrolled_at INT)");
++            sql.execute("""
++                CREATE TABLE notifications(id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
++                user_id BIGINT, sender_id BIGINT, title VARCHAR, content VARCHAR, type VARCHAR, priority VARCHAR,
++                is_read BOOLEAN, related_type VARCHAR, related_id BIGINT, expired_at TIMESTAMP,
++                created_at TIMESTAMP, updated_at TIMESTAMP, deleted BOOLEAN)
++                """);
++            sql.execute("INSERT INTO users VALUES (1,FALSE),(2,FALSE),(3,FALSE),(4,TRUE),(5,FALSE),(6,NULL)");
++            sql.execute("""
++                INSERT INTO enrollments VALUES (10,1,'active',20),(10,2,'completed',40),(10,1,'active',10),
++                (10,3,'dropped',60),(10,4,'active',70),(11,5,'active',80),(10,6,'active',90)
++                """);
++            var cfg = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
++            cfg.addMapper(CourseNotificationRecipientMapper.class);
++            String file = "mapper/NotificationMapper.xml";
++            try (var in = Resources.getResourceAsStream(file)) {
++                new XMLMapperBuilder(in, cfg, file, cfg.getSqlFragments()).parse();
++            }
++            try (var session = new SqlSessionFactoryBuilder().build(cfg).openSession()) {
++                var recipients = session.getMapper(CourseNotificationRecipientMapper.class);
++                var bound = cfg.getMappedStatement(CourseNotificationRecipientMapper.class.getName()+".selectIds")
++                        .getBoundSql(Map.of("courseId",10L));
++                try (var stmt = conn.prepareStatement(bound.getSql())) {
++                    stmt.setLong(1,10);
++                    try (var result = stmt.executeQuery()) {
++                        assertEquals(1, result.getMetaData().getColumnCount());
++                        assertEquals("id", result.getMetaData().getColumnLabel(1).toLowerCase(java.util.Locale.ROOT));
++                    }
++                }
++                var course = oneMethod(CourseMapper.class, "selectCourseById", args ->
++                        Course.builder().id((Long)args[0]).teacherId(9L).title("Example").build());
++                var assignment = oneMethod(AssignmentMapper.class, "selectAssignmentById", args ->
++                        Assignment.builder().id((Long)args[0]).courseId(10L).title("Task").build());
++                var service = new NotificationServiceImpl(session.getMapper(NotificationMapper.class),
++                        null, course, assignment, null, null, null, null, recipients);
++                var controller = new NotificationController(service, null, null);
++                TransactionSynchronizationManager.initSynchronization();
++                try {
++                    var sent = Map.of("successCount",3,"failCount",0);
++                    assertEquals(sent,controller.sendCourseNotification(10L,"course_updated",null).getBody().getData());
++                    assertEquals(sent,controller.sendAssignmentNotification(55L,"custom","fixture").getBody().getData());
++                    assertEquals(Map.of("successCount",0,"failCount",0,"errors",List.of("接收者列表为空")),
++                            controller.sendCourseNotification(12L,"new_lesson",null).getBody().getData());
++                    try (var st = session.getConnection().createStatement(); var rows = st.executeQuery(
++                            "SELECT * FROM notifications ORDER BY id")) {
++                        var ids = new ArrayList<Long>();
++                        while (rows.next()) {
++                            boolean first = ids.size() < 3;
++                            ids.add(rows.getLong("user_id"));
++                            assertEquals(9L,rows.getLong("sender_id"));
++                            assertEquals(first ? "course" : "assignment",rows.getString("related_type"));
++                            assertEquals(rows.getString("related_type"),rows.getString("type"));
++                            assertEquals(first ? 10L : 55L,rows.getLong("related_id"));
++                            assertEquals(first ? "课程更新" : "作业通知",rows.getString("title"));
++                            assertEquals(first ? "课程《Example》已更新，请查看最新内容" : "fixture",rows.getString("content"));
++                            assertEquals("normal",rows.getString("priority"));
++                            assertFalse(rows.getBoolean("is_read"));
++                            assertFalse(rows.getBoolean("deleted"));
++                        }
++                        assertEquals(List.of(2L,1L,1L,2L,1L,1L),ids);
++                    }
++                    session.rollback(); // Never dispatch notifications outside the disposable transaction.
++                } finally {
++                    TransactionSynchronizationManager.clearSynchronization();
++                }
++                sql.execute("UPDATE enrollments SET enrolled_at=40 WHERE course_id=10 AND student_id=1 AND enrolled_at=20");
++                var tied = recipients.selectIds(10L);
++                assertEquals(List.of(1L,2L),tied.subList(0,2).stream().sorted().toList());
++                assertEquals(List.of(1L),tied.subList(2,tied.size()));
++            }
++        }
++    }
++
++    private static <T> T oneMethod(Class<T> type,String name,Function<Object[],Object> action) {
++        return type.cast(Proxy.newProxyInstance(type.getClassLoader(),new Class<?>[]{type}, (proxy,method,args)->{
++            assertEquals(name,method.getName());
++            return action.apply(args);
++        }));
++    }
++}
+diff --git a/backend/src/test/java/com/noncore/assessment/service/NotificationBatchCommitTest.java b/backend/src/test/java/com/noncore/assessment/service/NotificationBatchCommitTest.java
+index 17f5ef9ddec425044a900bb9be424d95df0496a8..41968c121029893e1a51cd6a7881a64d7bc53a34 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/NotificationBatchCommitTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/NotificationBatchCommitTest.java
+@@ -43,7 +43,7 @@ class NotificationBatchCommitTest {
+                 if (key.endsWith(":2002")) throw new IllegalStateException("test cache failure");
+             }
+         };
+-        service = new NotificationServiceImpl(mapper, null, null, null, null, cache, null, null);
++        service = new NotificationServiceImpl(mapper, null, null, null, null, cache, null, null, null);
+         var emitter = NotificationServiceImpl.class.getDeclaredField("sseService");
+         emitter.setAccessible(true);
+         emitter.set(service, new NotificationSseService() {
+diff --git a/backend/src/test/java/com/noncore/assessment/service/NotificationListPageTest.java b/backend/src/test/java/com/noncore/assessment/service/NotificationListPageTest.java
+index 71f7f2d74fbbb70a8b372baf1061e7a11662cd73..5bfb87929ca80c04d17c437932b448a8550df6ad 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/NotificationListPageTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/NotificationListPageTest.java
+@@ -64,7 +64,7 @@ class NotificationListPageTest {
+             }
+             try (var session = new SqlSessionFactoryBuilder().build(cfg).openSession()) {
+                 var service = new NotificationServiceImpl(session.getMapper(NotificationMapper.class),
+-                        null, null, null, null, null, null, null);
++                        null, null, null, null, null, null, null, null);
+                 var synced = new ArrayList<Long>();
+                 var reminders = (AbilityService) Proxy.newProxyInstance(AbilityService.class.getClassLoader(),
+                         new Class<?>[]{AbilityService.class}, (proxy, method, args) -> {
+diff --git a/backend/src/test/java/com/noncore/assessment/service/NotificationStatsQueryTest.java b/backend/src/test/java/com/noncore/assessment/service/NotificationStatsQueryTest.java
+index 60a6e651de5bf4eb0760650592e24eae05fa34ca..670c93843f71802ce0a46d23626afb10280baf9d 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/NotificationStatsQueryTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/NotificationStatsQueryTest.java
+@@ -54,7 +54,7 @@ class NotificationStatsQueryTest {
+             };
+             try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
+                 var service = new NotificationServiceImpl(session.getMapper(NotificationMapper.class),
+-                        null, null, null, null, cache, null, null);
++                        null, null, null, null, cache, null, null, null);
+                 for (long user : List.of(7L, 8L, 9L)) {
+                     int total = user == 7 ? 5 : user == 8 ? 1 : 0;
+                     int unread = user == 7 ? 2 : user == 8 ? 1 : 0;

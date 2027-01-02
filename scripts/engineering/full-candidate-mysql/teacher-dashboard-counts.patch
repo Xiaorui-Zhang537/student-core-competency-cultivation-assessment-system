@@ -1,0 +1,55 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java
+index a671107..c1fb8e9 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/AssignmentMapper.java
+@@ -67,0 +68,2 @@ public interface AssignmentMapper {
++    int countAnalyticsCourseAssignments(@Param("courseId") Long courseId);
++
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/UserMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/UserMapper.java
+index 0c5cf6d..a6dc3fa 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/UserMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/UserMapper.java
+@@ -88,0 +89,2 @@ public interface UserMapper {
++    int countAnalyticsCourseStudents(@Param("courseId") Long courseId);
++
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
+index 80fed32..3a46947 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
+@@ -113,2 +113,2 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
+-        List<Assignment> assignments = assignmentMapper.selectAssignmentsByCourseId(courseId);
++        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
++        int totalAssignments = assignmentMapper.countAnalyticsCourseAssignments(courseId);
+@@ -134,2 +133,0 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+-        int totalStudents = students.size();
+-        int totalAssignments = assignments.size();
+@@ -195 +193 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+-        List<User> students = userMapper.selectStudentsByCourseId(courseId);
++        int totalStudents = userMapper.countAnalyticsCourseStudents(courseId);
+@@ -202 +200 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+-            .totalStudents(students.size())
++            .totalStudents(totalStudents)
+diff --git a/backend/src/main/resources/mapper/AssignmentMapper.xml b/backend/src/main/resources/mapper/AssignmentMapper.xml
+index b3fc2a5..06c92e4 100644
+--- a/backend/src/main/resources/mapper/AssignmentMapper.xml
++++ b/backend/src/main/resources/mapper/AssignmentMapper.xml
+@@ -110,0 +111,6 @@
++    <select id="countAnalyticsCourseAssignments" parameterType="long" resultType="int">
++        SELECT COUNT(*)
++        FROM assignments
++        WHERE course_id = #{courseId} AND deleted = false
++    </select>
++
+diff --git a/backend/src/main/resources/mapper/UserMapper.xml b/backend/src/main/resources/mapper/UserMapper.xml
+index 4ca0d84..70d0f51 100644
+--- a/backend/src/main/resources/mapper/UserMapper.xml
++++ b/backend/src/main/resources/mapper/UserMapper.xml
+@@ -240,0 +241,7 @@
++    <select id="countAnalyticsCourseStudents" parameterType="long" resultType="int">
++        SELECT COUNT(*)
++        FROM users u
++        INNER JOIN enrollments e ON u.id = e.student_id
++        WHERE e.course_id = #{courseId} AND u.deleted = false AND e.status IN ('active','completed')
++    </select>
++

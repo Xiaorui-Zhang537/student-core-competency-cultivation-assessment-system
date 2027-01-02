@@ -1,0 +1,101 @@
+name: Post-PR8 teacher course ancillary reads browser pair
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/post-pr8-teacher-course-ancillary-reads.yml'
+      - 'scripts/engineering/full-candidate-mysql/post_pr8_teacher_course_ancillary_reads.*'
+      - 'scripts/engineering/full-candidate-mysql/post_pr8_teacher_course_ancillary_pool.cjs'
+permissions:
+  contents: read
+jobs:
+  frontend-pair:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Assemble exact frontend pair and protect user changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/post-pr8-teacher-course-ancillary-reads"
+          mkdir -p "$root/git" "$root/old" "$root/app"
+          git -C "$root/git" init -q
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          handoff=a3bd65b38fbb57d49ea4cb00c51a16a0e550e1f5
+          active_main=ffce5af22f1422e205ca1027818a445e82e51c8a
+          baseline=95899176dbb1fa3ba20dfe2d6a3d1d58326d6b19
+          expected_baseline_tree=d92307f8d929f1a711ab92b73b17df100e5899fa
+          expected_candidate_tree=24bd933942cc0fd1dba0d109e5556291fb3ca7c7
+          git -C "$root/git" fetch --no-tags "$remote" "$handoff" "$active_main" "$baseline"
+          test "$(git -C "$root/git" rev-parse "$baseline^{tree}")" = "$expected_baseline_tree"
+          patch="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql/post_pr8_teacher_course_ancillary_reads.patch"
+          test "$(git hash-object "$patch")" = e25704f5cf79a81431832c9b4f3e3d24396f2f5a
+          export GIT_INDEX_FILE="$root/isolation.index"
+          git -C "$root/git" read-tree "$baseline"
+          git -C "$root/git" apply --cached "$patch"
+          candidate=$(git -C "$root/git" write-tree)
+          test "$candidate" = "$expected_candidate_tree"
+          git -C "$root/git" diff --name-only -z "$handoff" "$active_main" > "$root/protected"
+          git -C "$root/git" diff --name-only -z "$baseline" "$candidate" > "$root/changed"
+          git -C "$root/git" diff --name-only -z "$active_main" "$candidate" > "$root/allchanges"
+          python3 - "$root/protected" "$root/changed" "$root/allchanges" <<'PY'
+          import pathlib, sys
+          paths = lambda path: set(pathlib.Path(path).read_bytes().split(b'\0')) - {b''}
+          protected, changed, allchanges = map(paths, sys.argv[1:])
+          expected = {b"frontend/src/features/teacher/views/CourseDetailView.vue"}
+          assert len(protected) == 176 and not protected & allchanges, protected & allchanges
+          assert changed == expected, changed
+          print("PASS exact 176 user paths unchanged; one scoped detail read lifecycle")
+          PY
+          git -C "$root/git" archive "$baseline" frontend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$candidate" frontend | tar -x -C "$root/app"
+          echo "Verified baseline: $baseline $expected_baseline_tree"
+          echo "Verified candidate: $candidate $expected_candidate_tree"
+      - name: Build exact frontend pair with frozen dependency graph
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-course-ancillary-reads"
+          cmp "$root/old/frontend/package.json" "$root/app/frontend/package.json"
+          cmp "$root/old/frontend/package-lock.json" "$root/app/frontend/package-lock.json"
+          cd "$root/app/frontend"
+          # Only the download host is changed in the ephemeral copy; SRI remains locked.
+          node -e 'const f=require("node:fs"),p="package-lock.json",l=JSON.parse(f.readFileSync(p)); for(const e of Object.values(l.packages)){if(e.resolved?.startsWith("https://registry.npmmirror.com/")){if(!e.integrity)throw Error("Unpinned tarball");e.resolved=e.resolved.replace("registry.npmmirror.com","registry.npmjs.org")}}f.writeFileSync(p,JSON.stringify(l))'
+          npm ci --no-audit --no-fund
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          cd "$root/old/frontend"
+          ln -s "$root/app/frontend/node_modules" node_modules
+          npm test
+          VITE_API_BASE_URL=/api npm run build
+          for v in old app; do
+            (cd "$root/$v/frontend/dist"; LC_ALL=C find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$root/$v.frontend.sha256"
+            sha256sum "$root/$v.frontend.sha256"
+          done
+      - name: Verify current detail read lifecycle and paired regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/post-pr8-teacher-course-ancillary-reads"
+          kit="$GITHUB_WORKSPACE/scripts/engineering/full-candidate-mysql"
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          cd "$kit/browser-driver"
+          npm ci --ignore-scripts --no-audit --no-fund
+          export CHROMIUM_EXECUTABLE="$chrome" PLAYWRIGHT_MODULE="$PWD/node_modules/playwright-core"
+          test "$(git hash-object "$kit/post_pr8_teacher_course_ancillary_reads.cjs")" = e05417443f1d6f826a56fd4230a38d734bbbab8b
+          timeout --kill-after=5s 300s node "$kit/post_pr8_teacher_course_ancillary_reads.cjs" "$root/old/frontend/dist" before
+          timeout --kill-after=5s 300s node "$kit/post_pr8_teacher_course_ancillary_reads.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/post_pr8_teacher_course_ancillary_pool.cjs")" = cc19f55540713a9e22bf039094e18d8a37030e0b
+          timeout --kill-after=5s 300s node "$kit/post_pr8_teacher_course_ancillary_pool.cjs" "$root/app/frontend/dist" after
+          test "$(git hash-object "$kit/teacher-lesson-refresh-order-pending.cjs")" = 69f766c50e629863d5193825f7f7acbcd609396b
+          timeout --kill-after=5s 300s node "$kit/teacher-lesson-refresh-order-pending.cjs" "$root/app/frontend/dist" after

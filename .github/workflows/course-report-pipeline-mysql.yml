@@ -1,0 +1,68 @@
+name: Course report radar payload comparison (isolated)
+
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/course-report-pipeline-mysql.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  classroom:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Reassemble exact draft candidate without an old overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/stucore-report-pipeline"
+          mkdir -p "$root/git" "$root/app" "$root/old" "$root/verify"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          reconstruction=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          grading=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          submission=0bdeb3d3e04729d04749a022bb590ff59dfe0f49
+          earlier=5f26cb795a6484aac5b811d2706fb4b37dcf71b6
+          earlier_tree=8c0b3162a8d7ce6b31c3fa44e58a75bd1d4b1bee
+          expected_tree=08525c4a1e4763b9c2941e00ff5a33e9d154b775
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "$remote" "$reconstruction" "$grading" "$submission" "$earlier" "$GITHUB_SHA"
+          x=$(git -C "$root/git" merge-tree --write-tree "$reconstruction" "$grading")
+          combined=$(printf '%s\n' 'Ephemeral candidate merge' | git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$x" -p "$reconstruction" -p "$grading")
+          tree=$(git -C "$root/git" merge-tree --write-tree "$combined" "$submission")
+          test "$tree" = "$expected_tree"
+          echo "Verified combined source tree: $tree"
+          test "$(git -C "$root/git" rev-parse "$tree:frontend")" = febd130769571839577e5253058db1f589287c03
+          git -C "$root/git" archive "$tree" backend | tar -x -C "$root/app"
+          old=$(git -C "$root/git" merge-tree --write-tree "$combined" "$earlier")
+          test "$old" = "$earlier_tree"
+          echo "Verified earlier combined source tree: $old"
+          git -C "$root/git" archive "$old" backend | tar -x -C "$root/old"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
+
+      - name: Compare native query counts with paired fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/stucore-report-pipeline"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -f "$root/app/backend/pom.xml" clean verify
+          mvn -B -ntp -f "$root/old/backend/pom.xml" clean verify
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          old="$root/old/backend/target/student-assessment-system-1.0.5.jar"
+          current="$root/app/backend/target/student-assessment-system-1.0.5.jar"
+          python3 -m unittest discover -s "$kit" -p 'test_*.py' -q
+          python3 -u "$kit/compare_radar_payload.py" \
+            --old "$old" --old-sha "$(sha256sum "$old" | cut -d ' ' -f1)" \
+            --current "$current" --current-sha "$(sha256sum "$current" | cut -d ' ' -f1)" \
+            --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id"

@@ -1,0 +1,17 @@
+fixture,sort_buffer,course,rows,columns_full,columns_two,unequal_positions,first_page10_equal,first_page10_members_equal
+legacy,32768,7,201,12,2,0,True,True
+legacy,32768,8,503,12,2,0,True,True
+legacy,32768,9,1001,12,2,506,False,True
+legacy,32768,10,4001,12,2,3895,False,False
+legacy,262144,7,201,12,2,0,True,True
+legacy,262144,8,503,12,2,0,True,True
+legacy,262144,9,1001,12,2,0,True,True
+legacy,262144,10,4001,12,2,0,True,True
+unique,32768,7,201,12,2,0,True,True
+unique,32768,8,503,12,2,0,True,True
+unique,32768,9,1001,12,2,506,False,True
+unique,32768,10,4001,12,2,3895,False,False
+unique,262144,7,201,12,2,0,True,True
+unique,262144,8,503,12,2,0,True,True
+unique,262144,9,1001,12,2,0,True,True
+unique,262144,10,4001,12,2,0,True,True

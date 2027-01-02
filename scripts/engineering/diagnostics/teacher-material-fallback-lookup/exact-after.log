@@ -1,0 +1,13 @@
+MEASURE after failure lessons 6 files/lesson 8 decoded-file id reads {"L":48,"G":0}
+PASS after failure 8 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE after failure lessons 6 files/lesson 32 decoded-file id reads {"L":192,"G":0}
+PASS after failure 32 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE after failure lessons 6 files/lesson 64 decoded-file id reads {"L":384,"G":0}
+PASS after failure 64 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE after failure lessons 6 files/lesson 1 decoded-file id reads {"L":6,"G":0}
+PASS after failure 1 ready reads {"L":0,"G":0} mock uploads 0
+MEASURE after failure lessons 6 files/lesson 0 decoded-file id reads {"L":0,"G":0}
+PASS after failure 0 ready reads {"L":0,"G":0} mock uploads 0
+OBSERVE after ready to held refresh (includes other rendering) {"L":576,"G":44}
+MEASURE after retained lessons 6 files/lesson 32 decoded-file id reads {"L":192,"G":0}
+PASS after retained 32 ready reads {"L":0,"G":0} mock uploads 2

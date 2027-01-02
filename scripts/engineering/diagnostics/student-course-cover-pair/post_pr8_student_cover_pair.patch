@@ -1,0 +1,65 @@
+diff --git a/frontend/src/features/student/views/CoursesView.vue b/frontend/src/features/student/views/CoursesView.vue
+index ad842b25..a041dba0 100644
+--- a/frontend/src/features/student/views/CoursesView.vue
++++ b/frontend/src/features/student/views/CoursesView.vue
+@@ -602,7 +602,33 @@ function pruneCovers(keep: ReadonlySet<string>) {
+   for (const key of keys) if (!keep.has(key)) releaseCover(key)
+ }
+ 
+-async function loadCover(course: StudentCourse) {
++// 仅合并同一轮列表读取中路径相同的预览请求；每张卡片仍独立持有和释放自己的对象 URL。
++type CoverRead = { controller: AbortController; result: Promise<Blob>; consumers: Set<AbortSignal> }
++async function readCoverPreview(reads: Map<string, CoverRead>, path: string, signal: AbortSignal): Promise<Blob> {
++  let pending = reads.get(path)
++  if (!pending) {
++    const controller = new AbortController()
++    const result = api.get<Blob>(path, { responseType: 'blob', signal: controller.signal })
++    pending = { controller, result, consumers: new Set() }
++    reads.set(path, pending)
++  }
++  const read = pending
++  read.consumers.add(signal)
++  function release() {
++    if (!read.consumers.delete(signal) || read.consumers.size || reads.get(path) !== read) return
++    reads.delete(path)
++    if (signal.aborted) read.controller.abort()
++  }
++  signal.addEventListener('abort', release, { once: true })
++  try {
++    return await read.result
++  } finally {
++    signal.removeEventListener('abort', release)
++    release()
++  }
++}
++
++async function loadCover(course: StudentCourse, reads: Map<string, CoverRead>) {
+   const source = coverSource(course)
+   const key = coverKey(course)
+   if (!source || isDirectCover(source) || coverUrls.has(key) || coverLoads.has(key) || coverFailures.has(key)) return
+@@ -612,7 +638,11 @@ async function loadCover(course: StudentCourse) {
+   const isCurrent = () => ownsCovers() && coverLoads.get(key) === controller && courseCoverKeys.value.has(key)
+   const base = `/files/${encodeURIComponent(source)}`
+   async function fetchCover(type: 'preview' | 'download') {
+-    const blob = await api.get<Blob>(`${base}/${type}`, { responseType: 'blob', signal: controller.signal })
++    const path = `${base}/${type}`
++    // 下载兜底可能稍后才发起，仍然按卡片独立请求。
++    const blob = type === 'preview'
++      ? await readCoverPreview(reads, path, controller.signal)
++      : await api.get<Blob>(path, { responseType: 'blob', signal: controller.signal })
+     if (isCurrent()) coverUrls.set(key, URL.createObjectURL(blob))
+   }
+ 
+@@ -633,7 +663,11 @@ async function loadCover(course: StudentCourse) {
+ watch([pageLoaded, courseCoverKeys, filteredCourses, () => authStore.user?.id], ([ready, keys, visible]) => {
+   const own = ownsCovers()
+   pruneCovers(own ? keys : new Set())
+-  if (ready && own) for (const course of visible) void loadCover(course)
++  if (ready && own) {
++    // 不跨刷新、翻页或筛选轮次复用请求。
++    const reads = new Map<string, CoverRead>()
++    for (const course of visible) void loadCover(course, reads)
++  }
+ }, { flush: 'post' })
+ 
+ let pageActive = true

@@ -1,0 +1,19 @@
+SOURCE 76150427a589e585250e0031f67bc2fadbc01fba Vue 3.5.29
+PASS full-reverse selected 1 GET 1 waits - calls/slot reads per GET 1/1 total slots 1
+PASS miss-first-final-partial selected 1 GET 3 waits 220,220 calls/slot reads per GET 1/0, 1/0, 1/0 total slots 0
+PASS miss-last-final-partial selected 1 GET 3 waits 220,220 calls/slot reads per GET 1/0, 1/0, 1/0 total slots 0
+PASS miss-last-twice-then-covered selected 1 GET 3 waits 220,220 calls/slot reads per GET 1/0, 1/0, 1/1 total slots 1
+PASS full-reverse selected 8 GET 1 waits - calls/slot reads per GET 8/36 total slots 36
+PASS miss-first-final-partial selected 8 GET 3 waits 220,220 calls/slot reads per GET 1/7, 1/7, 1/7 total slots 21
+PASS miss-last-final-partial selected 8 GET 3 waits 220,220 calls/slot reads per GET 8/35, 8/35, 8/35 total slots 105
+PASS miss-last-twice-then-covered selected 8 GET 3 waits 220,220 calls/slot reads per GET 8/35, 8/35, 8/36 total slots 106
+PASS full-reverse selected 32 GET 1 waits - calls/slot reads per GET 32/528 total slots 528
+PASS miss-first-final-partial selected 32 GET 3 waits 220,220 calls/slot reads per GET 1/31, 1/31, 1/31 total slots 93
+PASS miss-last-final-partial selected 32 GET 3 waits 220,220 calls/slot reads per GET 32/527, 32/527, 32/527 total slots 1581
+PASS miss-last-twice-then-covered selected 32 GET 3 waits 220,220 calls/slot reads per GET 32/527, 32/527, 32/528 total slots 1582
+PASS full-reverse selected 64 GET 1 waits - calls/slot reads per GET 64/2080 total slots 2080
+PASS miss-first-final-partial selected 64 GET 3 waits 220,220 calls/slot reads per GET 1/63, 1/63, 1/63 total slots 189
+PASS miss-last-final-partial selected 64 GET 3 waits 220,220 calls/slot reads per GET 64/2079, 64/2079, 64/2079 total slots 6237
+PASS miss-last-twice-then-covered selected 64 GET 3 waits 220,220 calls/slot reads per GET 64/2079, 64/2079, 64/2080 total slots 6238
+PASS duplicate and invalid IDs incl raw noncanonical string fallback selected 3 GET 3 waits 220,220 calls/slot reads per GET 3/8, 3/8, 3/8 total slots 24
+PASS empty selection preserves server-only extra selected 0 GET 1 waits - calls/slot reads per GET 0/0 total slots 0

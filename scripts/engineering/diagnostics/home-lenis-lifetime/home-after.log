@@ -1,0 +1,19 @@
+ROUTE abandon /assets/vendor-motion-rQufiNQo.js
+ROUTE abandon /assets/AuthLayout-mtBU-iNA.js
+ROUTE abandon /assets/AuthLayout-DSIHL_kK.css
+ROUTE abandon /assets/LoginView-BiUceb5z.js
+OBSERVE abandon {"path":"/auth/login","doc":"0.asxjcy6eqpm","instances":[],"global":false,"rootLenis":false}
+ROUTE abandon /assets/vendor-motion-rQufiNQo.js
+PASS after real return/reload healthy single Lenis
+PASS after abandon
+ROUTE normal /assets/vendor-motion-rQufiNQo.js
+ROUTE normal /assets/AuthLayout-mtBU-iNA.js
+ROUTE normal /assets/AuthLayout-DSIHL_kK.css
+ROUTE normal /assets/LoginView-BiUceb5z.js
+OBSERVE normal {"path":"/auth/login","doc":"0.fs4v6hs0e5o","instances":[{"path":"/","frames":{"/":10},"destroy":1}],"global":false,"rootLenis":false}
+PASS after normal
+ROUTE reduced /assets/AuthLayout-mtBU-iNA.js
+ROUTE reduced /assets/AuthLayout-DSIHL_kK.css
+ROUTE reduced /assets/LoginView-BiUceb5z.js
+OBSERVE reduced {"path":"/auth/login","doc":"0.1x0xan2crwf","instances":[],"global":false,"rootLenis":false}
+PASS after reduced

@@ -1,0 +1,64 @@
+// Compiled Vue app, ordinary teacher chip removal. Every network request is intercepted locally.
+const A=require('node:assert/strict'),P=require('node:path'),fs=require('node:fs')
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright-core')
+const dist=P.resolve(process.argv[2]),mode=process.argv[3],origin='http://127.0.0.1:39718';A(['before','after'].includes(mode))
+const frame=pg=>pg.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))
+const wait=async(f,why)=>{let until=Date.now()+17000;while(!await f()){A(Date.now()<until,why);await new Promise(r=>setTimeout(r,10))}}
+async function run(br,n,kind){
+ const pg=await br.newPage({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:1400,height:1000}})
+ const bound=Array.from({length:n+1},(_,i)=>n===1?i+1:201-n+i),selected=bound.slice(0,-1),library=Array.from({length:201},(_,i)=>({id:(i+1)%2===0?String(i+1):i+1,originalName:'Library '+(i+1),_countFile:true}))
+ const title='Lesson Fixture',log=[],errors=[],violations=[];let put,gets=0,submitted=false,settled=0;
+ const labels=xs=>xs.map(x=>'Library '+x)
+ try{
+  pg.setDefaultTimeout(15000)
+  await pg.addInitScript(()=>{
+   localStorage.setItem('locale','en-US');localStorage.setItem('token','synthetic');window.EventSource=class{addEventListener(){}close(){}}
+   window.libraryIDReads=0;const parse=JSON.parse
+   JSON.parse=function(...args){const result=parse.apply(this,args);if(Array.isArray(result?.data))for(const f of result.data)if(f?._countFile){let v=f.id;Object.defineProperty(f,'id',{configurable:true,enumerable:true,get(){window.libraryIDReads++;return v}})}return result}
+  })
+  pg.on('pageerror',e=>errors.push(e.message));await pg.routeWebSocket('**/*',s=>s.close())
+  await pg.route('**/*',async r=>{
+   const q=r.request(),u=new URL(q.url()),k=u.pathname,m=q.method();
+   if(u.origin!==origin){violations.push('origin '+u.origin);return r.abort()}
+   const ok=data=>r.fulfill({json:{code:200,data}}),fail=()=>r.fulfill({status:503,json:{message:'Synthetic unavailable'}})
+   if(m!=='GET'){if(m==='PUT'&&k==='/api/lessons/70100/content'){A.deepEqual(q.postDataJSON(),{materialFileIds:selected});log.push('PUT');submitted=true;put=r;return}
+    violations.push(m+' '+k);return r.abort()}
+   if(!k.startsWith('/api/')){const f=P.resolve(dist,P.extname(k)?'.'+k:'index.html');A(f.startsWith(dist+P.sep));return fs.existsSync(f)?r.fulfill({path:f}):r.abort()}
+   if(k==='/api/users/profile')return ok({id:19,role:'TEACHER',username:'Fixture'})
+   if(k==='/api/courses/701')return ok({id:701,title:'Course',teacherId:19})
+   if(k==='/api/files/related'){A.equal(u.searchParams.get('relatedId'),'701');const purpose=u.searchParams.get('purpose');A(['course_material','course_video'].includes(purpose));return ok(purpose==='course_material'?library:[])}
+   if(k==='/api/lessons/course/701')return ok([{id:70100,courseId:701,title}])
+   if(k==='/api/lessons/70100/materials'){
+    if(!submitted)return ok(bound.map(id=>({id,originalName:'Lesson '+id})))
+    ++gets;log.push('GET');let promise
+    if(kind==='read-failure')promise=fail()
+    else if(kind==='partial'&&gets<3)promise=ok(selected.slice(0,-1).map(id=>({id,originalName:'Server '+id})))
+    else if(kind==='partial')promise=ok([{id:7,originalName:'Extra'},...selected.slice(0,-1).reverse().map(id=>({id,originalName:'Server '+id}))])
+    else promise=ok([...selected].reverse().map(id=>({id,originalName:'Server '+id})))
+    await promise;settled++;return
+   }
+   if(k==='/api/assignments')return ok({items:[],total:0})
+   return ok(/unread.*count/i.test(k)?0:[])
+  })
+  await pg.goto(origin+'/teacher/courses/701',{waitUntil:'domcontentloaded'})
+  const row=pg.locator('main [draggable=true]').filter({has:pg.getByText(title,{exact:true})}),chips=row.locator('.ui-chip')
+  const names=()=>chips.allTextContents().then(a=>a.map(s=>s.trim()))
+  await wait(async()=>JSON.stringify(await names())===JSON.stringify(labels(bound)),'initial bindings')
+  await frame(pg);await pg.evaluate(()=>{window.libraryIDReads=0})
+  // Toggle off the last visible, already selected chip; hold the mocked PUT for a stable checkpoint.
+  // Dense seeded selections can overflow the visible chip container beneath the sticky navigation.
+  // Dispatch on the real rendered chip for that stress case, not on the view model or a private handler.
+  if(n>=32)await chips.last().dispatchEvent('click');else await chips.last().click()
+  await wait(()=>!!put,'one PUT');await frame(pg)
+  const reads=await pg.evaluate(()=>window.libraryIDReads);A.deepEqual(await names(),labels(selected))
+  if(n>=8){if(mode==='before')A(reads>=n*(200-n),'expected old repeated decoded-file reads: '+reads);else A(reads<=2*library.length+40,'unexpected candidate decoded-file reads: '+reads)}
+  await put.fulfill({json:{code:200,data:{}}});const attempts=['read-failure','partial'].includes(kind)?3:1
+  await wait(()=>settled===attempts,'save follow-up read count');await frame(pg)
+  const expected=kind==='read-failure'?selected:kind==='partial'?[7,...selected.slice(0,-1).reverse(),selected.at(-1)]:[...selected].reverse()
+  await wait(async()=>JSON.stringify(await names())===JSON.stringify(labels(expected)),'confirmed bindings')
+  A.deepEqual(log,['PUT',...Array(attempts).fill('GET')]);A.deepEqual(errors,[]);A.deepEqual(violations,[])
+  console.log('PASS compiled',mode,kind,n,'selected after removal; optimistic decoded library ID reads',reads,'traffic',log.join(','))
+ }catch(e){console.error('FAIL',mode,n,kind,log,errors,violations);throw e}finally{await pg.close()}
+}
+;(async()=>{const br=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_EXECUTABLE,args:['--no-sandbox','--disable-dev-shm-usage']})
+ try{for(const n of [1,8,32,64])await run(br,n,'success');await run(br,8,'partial');await run(br,8,'read-failure')}finally{await br.close()}})().catch(e=>{console.error(e);process.exitCode=1})

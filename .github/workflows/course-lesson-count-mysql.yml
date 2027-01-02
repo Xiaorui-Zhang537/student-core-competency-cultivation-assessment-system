@@ -1,0 +1,63 @@
+name: Course report lesson count parity (isolated)
+
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/course-lesson-count-mysql.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Compare repeated course lesson counts on the real teacher report
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/stucore-report-mysql"
+          mkdir -p "$root/git" "$root/app" "$root/candidate" "$root/verify"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          R=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          G=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          N=7b02f462032d4afaa159dd5e7d75cbf851260652
+          C=f5d03eb062d8c34e1c51173ab92848a58abb6e59
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "$remote" "$R" "$G" "$N" "$C" "$GITHUB_SHA"
+          t=$(git -C "$root/git" merge-tree --write-tree "$R" "$G")
+          prefix=$(git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$t" -p "$R" -p "$G" -m 'Temporary app composition')
+          tree=$(git -C "$root/git" merge-tree --write-tree "$prefix" "$N")
+          test "$tree" = e70957f1d30b2143ae696ae073c14409b014749e
+          echo "Fixed candidate tree: $tree"
+          git -C "$root/git" archive "$tree" backend | tar -x -C "$root/app"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
+          test "$(git -C "$root/git" rev-parse "$C^")" = "$N"
+          candidate=$(git -C "$root/git" merge-tree --write-tree "$prefix" "$C")
+          test "$candidate" = ed8bb9ffafb20a0d723e4f085b049e132af4a620
+          echo "Fixed lesson count candidate tree: $candidate"
+          git -C "$root/git" archive "$candidate" backend | tar -x -C "$root/candidate"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -f "$root/app/backend/pom.xml" clean verify
+          mvn -B -ntp -f "$root/candidate/backend/pom.xml" clean verify
+          jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
+          new="$root/candidate/backend/target/student-assessment-system-1.0.5.jar"
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          python3 -m unittest discover -s "$kit" -p 'test_*.py' -q
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Pinned MySQL image: $image_ref; local ID $image_id"
+          python3 -u "$kit/compare_report_lesson_activity.py" --course-lesson-count --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" \
+            --before "$jar" --before-sha "$(sha256sum "$jar" | cut -d ' ' -f1)" \
+            --after "$new" --after-sha "$(sha256sum "$new" | cut -d ' ' -f1)"
+          python3 -u "$kit/compare_report_lesson_activity.py" --course-lesson-count --large --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" \
+            --before "$jar" --before-sha "$(sha256sum "$jar" | cut -d ' ' -f1)" \
+            --after "$new" --after-sha "$(sha256sum "$new" | cut -d ' ' -f1)"

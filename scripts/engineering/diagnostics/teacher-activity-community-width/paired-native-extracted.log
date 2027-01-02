@@ -1,0 +1,38 @@
+2026-12-31T17:19:47.7515605Z [INFO] Tests run: 167, Failures: 0, Errors: 0, Skipped: 0
+2026-12-31T17:19:48.8384796Z [INFO] BUILD SUCCESS
+2026-12-31T17:20:15.5045897Z [INFO] Tests run: 167, Failures: 0, Errors: 0, Skipped: 0
+2026-12-31T17:20:16.4671561Z [INFO] BUILD SUCCESS
+2026-12-31T17:20:16.7255378Z PASS both complete, identical 167-case Java suites including strengthened six-scenario community activity guard
+2026-12-31T17:20:29.3332573Z PASS offline preflight: verified JAR ddb49e8ba81e85f6b26bf5b38cce384a62e975646dc31cf654e80effe4fd0bfe; packaged native DDL has 46 table names
+2026-12-31T17:20:35.9778946Z PASS isolated server: MySQL 8.4.13, empty app schema
+2026-12-31T17:20:38.8568501Z PASS native MySQL DDL loaded: 46 tables
+2026-12-31T17:20:39.0347309Z PASS packaged native MySQL schema and synthetic role seed
+2026-12-31T17:20:49.3273156Z PASS old empty PostMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:20:49.3275094Z PASS old empty PostCommentMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:20:49.5230412Z PASS old both-tied PostMapper: 1 bounded SELECT, 1 JDBC row(s), 19 result columns
+2026-12-31T17:20:49.5231713Z PASS old both-tied PostCommentMapper: 1 bounded SELECT, 1 JDBC row(s), 14 result columns
+2026-12-31T17:20:49.6513322Z PASS public own-post list returns full 32768-byte body, one published row and exact pagination count
+2026-12-31T17:20:49.8088833Z PASS old post-only PostMapper: 1 bounded SELECT, 1 JDBC row(s), 19 result columns
+2026-12-31T17:20:49.8094487Z PASS old post-only PostCommentMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:20:49.9602458Z PASS old comment-only PostMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:20:49.9604040Z PASS old comment-only PostCommentMapper: 1 bounded SELECT, 1 JDBC row(s), 14 result columns
+2026-12-31T17:20:50.1889371Z PASS old expired PostMapper: 1 bounded SELECT, 1 JDBC row(s), 19 result columns
+2026-12-31T17:20:50.1892187Z PASS old expired PostCommentMapper: 1 bounded SELECT, 1 JDBC row(s), 14 result columns
+2026-12-31T17:20:50.1893617Z PASS preserved ask/answer equal-time ordering, no SQL cutoff, Java UTF-16 prefix, hidden non-deleted reply and excluded draft/deleted rows
+2026-12-31T17:20:50.6075796Z PASS offline preflight: verified JAR a3e6492d3b183eba1c1302d97dd9ee178bb7626d4ca9390af87fffb055a33e67; packaged native DDL has 46 table names
+2026-12-31T17:20:57.1502570Z PASS isolated server: MySQL 8.4.13, empty app schema
+2026-12-31T17:21:00.0813294Z PASS native MySQL DDL loaded: 46 tables
+2026-12-31T17:21:00.2636989Z PASS packaged native MySQL schema and synthetic role seed
+2026-12-31T17:21:10.0190716Z PASS app empty PostMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:21:10.0193489Z PASS app empty PostCommentMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:21:10.1903387Z PASS app both-tied PostMapper: 1 bounded SELECT, 1 JDBC row(s), 2 result columns
+2026-12-31T17:21:10.1904912Z PASS app both-tied PostCommentMapper: 1 bounded SELECT, 1 JDBC row(s), 2 result columns
+2026-12-31T17:21:10.3085285Z PASS public own-post list returns full 32768-byte body, one published row and exact pagination count
+2026-12-31T17:21:10.4652866Z PASS app post-only PostMapper: 1 bounded SELECT, 1 JDBC row(s), 2 result columns
+2026-12-31T17:21:10.4654704Z PASS app post-only PostCommentMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:21:10.6109659Z PASS app comment-only PostMapper: 1 bounded SELECT, 0 JDBC row(s), no populated result columns
+2026-12-31T17:21:10.6111297Z PASS app comment-only PostCommentMapper: 1 bounded SELECT, 1 JDBC row(s), 2 result columns
+2026-12-31T17:21:10.8937918Z PASS app expired PostMapper: 1 bounded SELECT, 1 JDBC row(s), 2 result columns
+2026-12-31T17:21:10.8939662Z PASS app expired PostCommentMapper: 1 bounded SELECT, 1 JDBC row(s), 2 result columns
+2026-12-31T17:21:10.8945458Z PASS preserved ask/answer equal-time ordering, no SQL cutoff, Java UTF-16 prefix, hidden non-deleted reply and excluded draft/deleted rows
+2026-12-31T17:21:11.2382369Z PASS identical complete data for 5 teacher views and public full own-post view across isolated native MySQL pair

@@ -1,0 +1,109 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/FileRecordMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/FileRecordMapper.java
+index 110e08fdad95bd57ed4a96e46c6d7d6686e4d35a..857037f7b8ec368e20474550a873756329c4b8f6 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/FileRecordMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/FileRecordMapper.java
+@@ -106,6 +106,9 @@ public interface FileRecordMapper {
+      */
+     List<FileRecord> selectByIds(@Param("ids") java.util.List<Long> ids);
+ 
++    /** 仅返回已存在的文件 ID，供节次资料关联前校验。 */
++    List<Long> selectExistingIds(@Param("ids") List<Long> ids);
++
+     /**
+      * 批量重绑定文件到新的用途与关联ID
+      */
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+index acd99baa63f4be4eddcd7c6ae9c0b0df2a5adcfc..f18783e47649e299f6442021ccd7f5a8cb83ecd0 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+@@ -427,8 +427,7 @@ public class LessonServiceImpl implements LessonService {
+         logger.info("替换节次资料，lessonId={}, files={}", lessonId, fileIds);
+         // 简单安全校验：文件必须存在
+         if (fileIds != null && !fileIds.isEmpty()) {
+-            java.util.List<com.noncore.assessment.entity.FileRecord> records = fileRecordMapper.selectByIds(fileIds);
+-            if (records.size() != fileIds.size()) {
++            if (fileRecordMapper.selectExistingIds(fileIds).size() != fileIds.size()) {
+                 throw new BusinessException(ErrorCode.INVALID_PARAMETER, "存在无效的文件ID");
+             }
+         }
+diff --git a/backend/src/main/resources/mapper/FileRecordMapper.xml b/backend/src/main/resources/mapper/FileRecordMapper.xml
+index 0e7db24dec3eb84087eb2adf18b4e209372d02fd..545cbd664318f4c85a83be1d7be22d5b7bc441a6 100644
+--- a/backend/src/main/resources/mapper/FileRecordMapper.xml
++++ b/backend/src/main/resources/mapper/FileRecordMapper.xml
+@@ -154,6 +154,14 @@
+         </foreach>
+     </select>
+ 
++    <select id="selectExistingIds" resultType="java.lang.Long">
++        SELECT id FROM file_records
++        WHERE id IN
++        <foreach collection="ids" item="id" open="(" separator="," close=")">
++            #{id}
++        </foreach>
++    </select>
++
+     <!-- 批量重绑定文件到新的用途与关联ID -->
+     <update id="updateRelatedByIds">
+         UPDATE file_records
+diff --git a/backend/src/test/java/com/noncore/assessment/service/LessonMaterialSelectionTest.java b/backend/src/test/java/com/noncore/assessment/service/LessonMaterialSelectionTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..2c4df79ac7355d1c2c6463b2e7093db23b7e0031
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/service/LessonMaterialSelectionTest.java
+@@ -0,0 +1,56 @@
++package com.noncore.assessment.service;
++
++import com.noncore.assessment.exception.BusinessException;
++import com.noncore.assessment.exception.ErrorCode;
++import com.noncore.assessment.mapper.FileRecordMapper;
++import com.noncore.assessment.service.impl.LessonServiceImpl;
++import org.junit.jupiter.api.Test;
++import org.mybatis.spring.SqlSessionFactoryBean;
++import org.mybatis.spring.SqlSessionTemplate;
++import org.springframework.core.io.ClassPathResource;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
++
++import java.util.Arrays;
++import java.util.List;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class LessonMaterialSelectionTest {
++    @Test
++    void validatesOnlyIdentitiesBeforeReplacingLinksAndSkipsProbeWhenClearing() throws Exception {
++        var db = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
++        try {
++            var sql = new JdbcTemplate(db);
++            // Only IDs exist here: the validation query must not require full file metadata.
++            sql.execute("CREATE TABLE file_records (id BIGINT PRIMARY KEY)");
++            sql.execute("CREATE TABLE lesson_materials (lesson_id BIGINT, file_id BIGINT, created_at TIMESTAMP, PRIMARY KEY(lesson_id,file_id))");
++            sql.update("INSERT INTO file_records VALUES (10), (11)");
++            sql.update("INSERT INTO lesson_materials VALUES (7,10,CURRENT_TIMESTAMP), (8,11,CURRENT_TIMESTAMP)");
++            var factory = new SqlSessionFactoryBean();
++            factory.setDataSource(db);
++            factory.setMapperLocations(new ClassPathResource("mapper/FileRecordMapper.xml"));
++            var mapper = new SqlSessionTemplate(factory.getObject()).getMapper(FileRecordMapper.class);
++            var service = new LessonServiceImpl(null, null, null, mapper, null);
++            var links = "SELECT file_id FROM lesson_materials WHERE lesson_id = ? ORDER BY file_id";
++
++            service.replaceLessonMaterials(7L, List.of(11L, 10L), 9L);
++            for (var invalid : List.of(List.of(10L, 10L), Arrays.asList(10L, null), List.of(10L, 99L))) {
++                var error = assertThrows(BusinessException.class, () -> service.replaceLessonMaterials(7L, invalid, 9L));
++                assertEquals(ErrorCode.INVALID_PARAMETER.getCode(), error.getCode());
++                assertEquals("存在无效的文件ID", error.getMessage());
++                assertEquals(List.of(10L, 11L), sql.queryForList(links, Long.class, 7L));
++            }
++            sql.execute("DROP TABLE file_records");
++            service.replaceLessonMaterials(7L, List.of(), 9L);
++            assertTrue(sql.queryForList(links, Long.class, 7L).isEmpty());
++            sql.update("INSERT INTO lesson_materials VALUES (7,11,CURRENT_TIMESTAMP)");
++            service.replaceLessonMaterials(7L, null, 9L);
++            assertTrue(sql.queryForList(links, Long.class, 7L).isEmpty());
++            assertEquals(List.of(11L), sql.queryForList(links, Long.class, 8L));
++        } finally {
++            db.shutdown();
++        }
++    }
++}

@@ -1,0 +1,113 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/NotificationServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/NotificationServiceImpl.java
+index b071d2a4dcbc391b7a9950d3c83fb9a1a7e7da80..21c8ad9f5c04bc9b0ac7a108c72408991761da6e 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/NotificationServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/NotificationServiceImpl.java
+@@ -450,7 +450,7 @@ public class NotificationServiceImpl implements NotificationService {
+             throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND, "作业不存在");
+         }
+ 
+-        Course course = courseMapper.selectCourseById(assignment.getCourseId());
++        var course = courseMapper.selectCourseRosterHeader(assignment.getCourseId());
+         if (course == null) {
+             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
+         }
+@@ -461,7 +461,7 @@ public class NotificationServiceImpl implements NotificationService {
+         String content = switch (type) {
+             case "assignment_created" -> {
+                 title = "新作业发布";
+-                yield String.format("课程《%s》发布了新作业：%s", course.getTitle(), assignment.getTitle());
++                yield String.format("课程《%s》发布了新作业：%s", course.title(), assignment.getTitle());
+             }
+             case "assignment_updated" -> {
+                 title = "作业更新";
+@@ -477,7 +477,7 @@ public class NotificationServiceImpl implements NotificationService {
+             }
+         };
+ 
+-        return batchSendNotification(studentIds, course.getTeacherId(), title, content,
++        return batchSendNotification(studentIds, course.teacherId(), title, content,
+                                    "assignment", "academic", "normal", "assignment", assignmentId);
+     }
+ 
+@@ -485,7 +485,7 @@ public class NotificationServiceImpl implements NotificationService {
+     public Map<String, Object> sendCourseNotification(Long courseId, String type, String customMessage) {
+         logger.info("发送课程相关通知，课程ID: {}, 类型: {}", courseId, type);
+ 
+-        Course course = courseMapper.selectCourseById(courseId);
++        var course = courseMapper.selectCourseRosterHeader(courseId);
+         if (course == null) {
+             throw new BusinessException(ErrorCode.COURSE_NOT_FOUND, "课程不存在");
+         }
+@@ -496,15 +496,15 @@ public class NotificationServiceImpl implements NotificationService {
+         String content = switch (type) {
+             case "course_updated" -> {
+                 title = "课程更新";
+-                yield String.format("课程《%s》已更新，请查看最新内容", course.getTitle());
++                yield String.format("课程《%s》已更新，请查看最新内容", course.title());
+             }
+             case "new_lesson" -> {
+                 title = "新课时发布";
+-                yield String.format("课程《%s》发布了新的课时，快来学习吧！", course.getTitle());
++                yield String.format("课程《%s》发布了新的课时，快来学习吧！", course.title());
+             }
+             case "course_completed" -> {
+                 title = "课程完成";
+-                yield String.format("恭喜您完成了课程《%s》的学习！", course.getTitle());
++                yield String.format("恭喜您完成了课程《%s》的学习！", course.title());
+             }
+             default -> {
+                 title = "课程通知";
+@@ -512,7 +512,7 @@ public class NotificationServiceImpl implements NotificationService {
+             }
+         };
+ 
+-        return batchSendNotification(studentIds, course.getTeacherId(), title, content,
++        return batchSendNotification(studentIds, course.teacherId(), title, content,
+                                    "course", "academic", "normal", "course", courseId);
+     }
+ 
+diff --git a/backend/src/test/java/com/noncore/assessment/service/CourseNotificationRecipientsTest.java b/backend/src/test/java/com/noncore/assessment/service/CourseNotificationRecipientsTest.java
+index a5fa4430235e26db1c7672ddb22da263830b4653..70748246d09f07a4ab314335c569aedaed43bda3 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/CourseNotificationRecipientsTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/CourseNotificationRecipientsTest.java
+@@ -2,7 +2,6 @@ package com.noncore.assessment.service;
+ 
+ import com.noncore.assessment.controller.NotificationController;
+ import com.noncore.assessment.entity.Assignment;
+-import com.noncore.assessment.entity.Course;
+ import com.noncore.assessment.mapper.*;
+ import com.noncore.assessment.service.impl.NotificationServiceImpl;
+ import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+@@ -29,6 +28,8 @@ class CourseNotificationRecipientsTest {
+     void writesTheOriginalRecipientSequenceIncludingCompletedAndDuplicateEnrollments() throws Exception {
+         var db = new UnpooledDataSource("org.h2.Driver", "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL", "sa", "");
+         try (var conn = db.getConnection(); var sql = conn.createStatement()) {
++            sql.execute("CREATE TABLE courses(id BIGINT PRIMARY KEY,title VARCHAR,teacher_id BIGINT,deleted BOOLEAN)");
++            sql.execute("INSERT INTO courses VALUES (10,'Example',9,FALSE),(12,'Empty',9,FALSE)");
+             sql.execute("CREATE TABLE users(id BIGINT PRIMARY KEY, deleted BOOLEAN)");
+             sql.execute("CREATE TABLE enrollments(course_id BIGINT,student_id BIGINT,status VARCHAR,enrolled_at INT)");
+             sql.execute("""
+@@ -44,9 +45,10 @@ class CourseNotificationRecipientsTest {
+                 """);
+             var cfg = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
+             cfg.addMapper(CourseNotificationRecipientMapper.class);
+-            String file = "mapper/NotificationMapper.xml";
+-            try (var in = Resources.getResourceAsStream(file)) {
+-                new XMLMapperBuilder(in, cfg, file, cfg.getSqlFragments()).parse();
++            for (String file : List.of("mapper/NotificationMapper.xml", "mapper/CourseMapper.xml")) {
++                try (var in = Resources.getResourceAsStream(file)) {
++                    new XMLMapperBuilder(in, cfg, file, cfg.getSqlFragments()).parse();
++                }
+             }
+             try (var session = new SqlSessionFactoryBuilder().build(cfg).openSession()) {
+                 var recipients = session.getMapper(CourseNotificationRecipientMapper.class);
+@@ -59,8 +61,7 @@ class CourseNotificationRecipientsTest {
+                         assertEquals("id", result.getMetaData().getColumnLabel(1).toLowerCase(java.util.Locale.ROOT));
+                     }
+                 }
+-                var course = oneMethod(CourseMapper.class, "selectCourseById", args ->
+-                        Course.builder().id((Long)args[0]).teacherId(9L).title("Example").build());
++                var course = session.getMapper(CourseMapper.class);
+                 var assignment = oneMethod(AssignmentMapper.class, "selectAssignmentById", args ->
+                         Assignment.builder().id((Long)args[0]).courseId(10L).title("Task").build());
+                 var service = new NotificationServiceImpl(session.getMapper(NotificationMapper.class),

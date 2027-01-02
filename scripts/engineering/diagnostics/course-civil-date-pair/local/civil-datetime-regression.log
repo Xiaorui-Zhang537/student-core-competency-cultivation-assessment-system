@@ -1,0 +1,14 @@
+PASS after dismiss {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":["2099-05-11 12:15:00"]}
+PASS after reopen {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":["2099-05-11 12:15:00"]}
+PASS after confirm {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-17 12:15:00"]}
+PASS after clear {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":[]}
+PASS after blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:20:00 PM","afterDismiss":"Pick date & time (minute precision)","writes":[]}
+PASS after invalid {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:20:00 PM","afterDismiss":"Pick date & time (minute precision)","writes":[]}
+PASS after editor-cancel {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":[]}
+PASS after course-date {"initial":"5/11/2099","beforeDismiss":"","afterDismiss":"","writes":[]}
+PASS after quick-date {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":[]}
+PASS after time {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-11 12:15:00"]}
+PASS after time-only {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 13:40:00"]}
+PASS after nonstep {"initial":"5/11/2099, 12:17:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 12:17:00"]}
+PASS after confirm-blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"","afterDismiss":"","writes":[]}
+PASS after two scheduled date-time controls keep independent state {"publishAt":"2099-05-02 08:25:00","dueDate":"2099-05-17 12:15:00","writeCount":1}

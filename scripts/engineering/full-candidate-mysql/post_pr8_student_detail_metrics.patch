@@ -1,0 +1,171 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/AdminPeopleMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/AdminPeopleMapper.java
+index 671616737fe6467fa7385f79867d12502a6add6f..1e96100671c8fe1969e83499b89373cf7ed2b7e5 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/AdminPeopleMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/AdminPeopleMapper.java
+@@ -12,15 +12,10 @@ import org.apache.ibatis.annotations.Param;
+ @Mapper
+ public interface AdminPeopleMapper {
+ 
+-    Long countEnrolledCourses(@Param("studentId") Long studentId);
++    record StudentMetrics(long enrolledCourses, Double completionRate, Double avgGradePercentage,
++                          String lastActiveAt, long abilityReports) {}
+ 
+-    Double avgEnrollmentProgress(@Param("studentId") Long studentId);
+-
+-    Double avgGradePercentage(@Param("studentId") Long studentId);
+-
+-    String lastActiveAt(@Param("userId") Long userId);
+-
+-    Long countAbilityReports(@Param("studentId") Long studentId);
++    StudentMetrics getStudentMetrics(@Param("studentId") Long studentId);
+ 
+     java.util.List<com.noncore.assessment.dto.response.admin.AdminStudentCourseItemResponse> listStudentCourses(@Param("studentId") Long studentId);
+ 
+diff --git a/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminPeopleServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminPeopleServiceImpl.java
+index 5acf2f51d13dfb14b403a31ce0a7b5651041d5a6..5239c3c069b8f54fa62c0ddc06c763f719163748 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminPeopleServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminPeopleServiceImpl.java
+@@ -35,11 +35,7 @@ public class AdminPeopleServiceImpl implements AdminPeopleService {
+         if (u == null || u.isDeleted()) throw new BusinessException(ErrorCode.USER_NOT_FOUND);
+         if (!"student".equalsIgnoreCase(u.getRole())) throw new BusinessException(ErrorCode.INVALID_PARAMETER, "该用户不是学生");
+ 
+-        Long enrolled = adminPeopleMapper.countEnrolledCourses(studentId);
+-        Double completionRate = adminPeopleMapper.avgEnrollmentProgress(studentId);
+-        Double avg = adminPeopleMapper.avgGradePercentage(studentId);
+-        String lastActiveAt = adminPeopleMapper.lastActiveAt(studentId);
+-        Long reports = adminPeopleMapper.countAbilityReports(studentId);
++        var metrics = adminPeopleMapper.getStudentMetrics(studentId);
+         int safeLimit = (eventLimit == null || eventLimit < 1) ? 8 : Math.min(eventLimit, 30);
+         java.util.List<com.noncore.assessment.dto.response.admin.AdminStudentCourseItemResponse> courses =
+                 adminPeopleMapper.listStudentCourses(studentId);
+@@ -49,11 +45,11 @@ public class AdminPeopleServiceImpl implements AdminPeopleService {
+         u.setPassword(null);
+         return AdminStudentDetailResponse.builder()
+                 .student(u)
+-                .enrolledCourses(enrolled == null ? 0L : enrolled)
+-                .completionRate(completionRate)
+-                .avgGradePercentage(avg)
+-                .lastActiveAt(lastActiveAt)
+-                .abilityReports(reports == null ? 0L : reports)
++                .enrolledCourses(metrics.enrolledCourses())
++                .completionRate(metrics.completionRate())
++                .avgGradePercentage(metrics.avgGradePercentage())
++                .lastActiveAt(metrics.lastActiveAt())
++                .abilityReports(metrics.abilityReports())
+                 .courses(courses == null ? java.util.List.of() : courses)
+                 .recentEvents(recentEvents == null ? java.util.List.of() : recentEvents)
+                 .build();
+diff --git a/backend/src/main/resources/mapper/AdminPeopleMapper.xml b/backend/src/main/resources/mapper/AdminPeopleMapper.xml
+index c78ec0be0a01fb7fefdcf820eaf2d2e69163dd16..5920227dc5d3b464a3d35b969cbbeeeeb6671e1f 100644
+--- a/backend/src/main/resources/mapper/AdminPeopleMapper.xml
++++ b/backend/src/main/resources/mapper/AdminPeopleMapper.xml
+@@ -4,37 +4,18 @@
+ 
+ <mapper namespace="com.noncore.assessment.mapper.AdminPeopleMapper">
+ 
+-    <select id="countEnrolledCourses" resultType="long">
+-        SELECT COUNT(1)
++    <!-- Each metric keeps its own scope; joining grades, reports or events to enrollments would multiply rows. -->
++    <select id="getStudentMetrics" resultType="com.noncore.assessment.mapper.AdminPeopleMapper$StudentMetrics">
++        SELECT COUNT(*) AS enrolledCourses,
++               AVG(e.progress) AS completionRate,
++               (SELECT AVG(g.percentage) FROM grades g
++                WHERE g.student_id = #{studentId} AND g.deleted = false) AS avgGradePercentage,
++               (SELECT DATE_FORMAT(MAX(b.occurred_at), '%Y-%m-%d %H:%i:%s') FROM behavior_events b
++                WHERE b.student_id = #{studentId}) AS lastActiveAt,
++               (SELECT COUNT(*) FROM ability_reports r
++                WHERE r.student_id = #{studentId}) AS abilityReports
+         FROM enrollments e
+-        WHERE e.student_id = #{studentId}
+-          AND e.status IN ('active', 'completed')
+-    </select>
+-
+-    <select id="avgEnrollmentProgress" resultType="double">
+-        SELECT AVG(e.progress)
+-        FROM enrollments e
+-        WHERE e.student_id = #{studentId}
+-          AND e.status IN ('active', 'completed')
+-    </select>
+-
+-    <select id="avgGradePercentage" resultType="double">
+-        SELECT AVG(g.percentage)
+-        FROM grades g
+-        WHERE g.student_id = #{studentId}
+-          AND g.deleted = false
+-    </select>
+-
+-    <select id="lastActiveAt" resultType="string">
+-        SELECT DATE_FORMAT(MAX(e.occurred_at), '%Y-%m-%d %H:%i:%s')
+-        FROM behavior_events e
+-        WHERE e.student_id = #{userId}
+-    </select>
+-
+-    <select id="countAbilityReports" resultType="long">
+-        SELECT COUNT(1)
+-        FROM ability_reports r
+-        WHERE r.student_id = #{studentId}
++        WHERE e.student_id = #{studentId} AND e.status IN ('active', 'completed')
+     </select>
+ 
+     <select id="listStudentCourses" resultType="com.noncore.assessment.dto.response.admin.AdminStudentCourseItemResponse">
+diff --git a/backend/src/test/java/com/noncore/assessment/mapper/AdminStudentDetailMetricsTest.java b/backend/src/test/java/com/noncore/assessment/mapper/AdminStudentDetailMetricsTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..14556c47867c73177b61af1a85e6f15134582483
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/mapper/AdminStudentDetailMetricsTest.java
+@@ -0,0 +1,55 @@
++package com.noncore.assessment.mapper;
++
++import org.apache.ibatis.builder.xml.XMLMapperBuilder;
++import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
++import org.apache.ibatis.io.Resources;
++import org.apache.ibatis.mapping.Environment;
++import org.apache.ibatis.session.Configuration;
++import org.apache.ibatis.session.SqlSessionFactoryBuilder;
++import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
++import org.junit.jupiter.api.Test;
++
++import java.sql.Timestamp;
++import java.time.format.DateTimeFormatter;
++import java.util.UUID;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++public class AdminStudentDetailMetricsTest {
++    // H2 lacks MySQL DATE_FORMAT; the exact MySQL expression is checked again on the paired native route.
++    public static String dateFormat(Timestamp date, String pattern) {
++        assertEquals("%Y-%m-%d %H:%i:%s", pattern);
++        return date == null ? null : date.toLocalDateTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
++    }
++
++    @Test
++    void preservesIndependentMetricsAndNullsInOneRead() throws Exception {
++        var ds = new UnpooledDataSource("org.h2.Driver", "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL", "sa", "");
++        try (var conn = ds.getConnection(); var sql = conn.createStatement()) {
++            sql.execute("CREATE ALIAS DATE_FORMAT FOR 'com.noncore.assessment.mapper.AdminStudentDetailMetricsTest.dateFormat'");
++            sql.execute("CREATE TABLE enrollments(student_id BIGINT, status VARCHAR, progress DECIMAL(5,2))");
++            sql.execute("CREATE TABLE grades(student_id BIGINT, percentage DECIMAL(5,2), deleted BOOLEAN)");
++            sql.execute("CREATE TABLE behavior_events(student_id BIGINT, occurred_at TIMESTAMP)");
++            sql.execute("CREATE TABLE ability_reports(student_id BIGINT)");
++            sql.execute("INSERT INTO enrollments VALUES(1,'active',10),(1,'completed',40),(1,'active',NULL),(1,'dropped',75),(1,NULL,98),(2,'active',0)");
++            sql.execute("INSERT INTO grades VALUES(1,70,false),(1,90,false),(1,NULL,false),(1,20,true),(1,55,NULL),(2,0,false),(4,71,false)");
++            sql.execute("INSERT INTO behavior_events VALUES(1,'2026-01-03 08:09:10'),(1,'2025-02-04 15:02:01'),(2,'2026-11-01 11:11:11')");
++            sql.execute("INSERT INTO ability_reports VALUES(1),(1),(2),(4)");
++            var config = new Configuration(new Environment("test", new JdbcTransactionFactory(), ds));
++            var reads = new AdminTeacherDetailCountsTest.Reads();
++            config.addInterceptor(reads);
++            String resource = "mapper/AdminPeopleMapper.xml";
++            try (var in = Resources.getResourceAsStream(resource)) {
++                new XMLMapperBuilder(in, config, resource, config.getSqlFragments()).parse();
++            }
++            try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
++                var mapper = session.getMapper(AdminPeopleMapper.class);
++                assertEquals(new AdminPeopleMapper.StudentMetrics(3,25.0,80.0,"2026-01-03 08:09:10",2), mapper.getStudentMetrics(1L));
++                assertEquals(new AdminPeopleMapper.StudentMetrics(1,0.0,0.0,"2026-11-01 11:11:11",1), mapper.getStudentMetrics(2L));
++                assertEquals(new AdminPeopleMapper.StudentMetrics(0,null,null,null,0), mapper.getStudentMetrics(3L));
++                assertEquals(new AdminPeopleMapper.StudentMetrics(0,null,71.0,null,1), mapper.getStudentMetrics(4L));
++                assertEquals(4, reads.count, "one SQL statement per student, including fully empty and partial records");
++            }
++        }
++    }
++}

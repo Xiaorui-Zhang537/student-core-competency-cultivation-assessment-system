@@ -1,0 +1,26 @@
+diff --git a/frontend/src/features/student/views/CoursesView.vue b/frontend/src/features/student/views/CoursesView.vue
+index 25d91337c768d15001231d20cf216eb83c65d9a3..ad842b2543c221f013d41bceed7296a8258fec4d 100644
+--- a/frontend/src/features/student/views/CoursesView.vue
++++ b/frontend/src/features/student/views/CoursesView.vue
+@@ -642,6 +642,8 @@ onBeforeUnmount(() => {
+   pruneCovers(new Set())
+ })
+ 
++// 同一次课程列表渲染共用英文格式器；下一次渲染重新读取设备时区。
++let englishCatalogDate: Intl.DateTimeFormat | undefined
+ function formatDateOnly(v: any): string {
+   try {
+     const d = new Date(v)
+@@ -652,7 +654,11 @@ function formatDateOnly(v: any): string {
+       const y = d.getFullYear(); const m = d.getMonth() + 1; const day = d.getDate()
+       return `${y}年${m}月${day}日`
+     }
+-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
++    if (!englishCatalogDate) {
++      englishCatalogDate = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
++      queueMicrotask(() => { englishCatalogDate = undefined })
++    }
++    return englishCatalogDate.format(d)
+   } catch { return String(v) }
+ }
+ 

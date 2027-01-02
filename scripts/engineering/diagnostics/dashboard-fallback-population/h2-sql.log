@@ -1,0 +1,6 @@
+student=2100 primaryRows=0 primaryIds=[] fallbackRowsIfCalled=0 fallbackFirst5=[] fallbackRequired=true
+student=2101 primaryRows=1 primaryIds=[81] fallbackRowsIfCalled=1 fallbackFirst5=[81] fallbackRequired=false
+student=2106 primaryRows=5 primaryIds=[86, 85, 82, 83, 84] fallbackRowsIfCalled=7 fallbackFirst5=[86, 85, 84, 83, 82] fallbackRequired=false
+student=2110 primaryRows=1 primaryIds=[88] fallbackRowsIfCalled=1 fallbackFirst5=[88] fallbackRequired=false
+student=2201 primaryRows=5 primaryIds=[1133, 1134, 1135, 1138, 1136] fallbackRowsIfCalled=201 fallbackFirst5=[1201, 1200, 1199, 1198, 1197] fallbackRequired=false
+PASS SQL-only exact mapper population and fallback row bounds on unchanged synthetic snapshot. No measured HTTP/native/latency.

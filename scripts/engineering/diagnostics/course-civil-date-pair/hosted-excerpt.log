@@ -1,0 +1,82 @@
+2027-01-02T13:23:06.4648944Z PASS exact 198 protected paths unchanged; only bare civil dates in date-only picker changed
+2027-01-02T13:23:06.6217266Z Verified baseline: ff871b1312db51a2891bccd2297c095226435aa0 dc6b16420f59dbcefef88843c4cfd2b830e76955
+2027-01-02T13:23:06.6218613Z Verified candidate: ac763ab75df1c2f1390e9a42b67ddd4836289afb ac763ab75df1c2f1390e9a42b67ddd4836289afb
+2027-01-02T13:23:19.2424685Z # tests 30
+2027-01-02T13:23:19.2425184Z # pass 30
+2027-01-02T13:23:19.2425404Z # fail 0
+2027-01-02T13:23:19.4365735Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T13:23:57.0585969Z [32m✓ built in 19.14s[39m
+2027-01-02T13:23:58.1978244Z # tests 30
+2027-01-02T13:23:58.1978782Z # pass 30
+2027-01-02T13:23:58.1979045Z # fail 0
+2027-01-02T13:23:58.3706680Z > vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+2027-01-02T13:24:35.6681127Z [32m✓ built in 18.84s[39m
+2027-01-02T13:24:37.8158741Z Google Chrome 158.0.8127.88 
+2027-01-02T13:24:45.7279527Z PASS before Asia/Hong_Kong ordinary {"initial":"5/11/2099","active":["11"],"selection":"2099-05-17","readback":"5/17/2099","lists":2}
+2027-01-02T13:24:47.4134711Z PASS before Asia/Hong_Kong leap {"initial":"2/29/2028","active":["29"],"selection":"2028-03-01","readback":"3/1/2028","lists":2}
+2027-01-02T13:24:48.8425669Z PASS before Asia/Hong_Kong year-edge {"initial":"1/1/2027","active":["1"],"selection":"2027-01-17","readback":"1/17/2027","lists":2}
+2027-01-02T13:24:49.9711158Z PASS before Asia/Hong_Kong invalid-leap {"initial":"3/1/2027","active":["1"],"readback":"3/1/2027","lists":1}
+2027-01-02T13:24:51.0715239Z PASS before Asia/Hong_Kong invalid-month {"initial":"Invalid Date","active":[],"readback":"Invalid Date","lists":1}
+2027-01-02T13:24:52.1112611Z PASS before Asia/Hong_Kong offset {"initial":"5/11/2099","active":["11"],"readback":"5/11/2099","lists":1}
+2027-01-02T13:24:53.1072124Z PASS before Asia/Hong_Kong localtime {"initial":"5/11/2099","active":["11"],"readback":"5/11/2099","lists":1}
+2027-01-02T13:24:54.2129376Z PASS before Asia/Hong_Kong legacy {"initial":"5/7/2099","active":["7"],"readback":"5/7/2099","lists":1}
+2027-01-02T13:24:55.3364938Z PASS before Asia/Hong_Kong empty {"initial":"Date","active":[],"readback":"Date","lists":1}
+2027-01-02T13:24:56.7973757Z PASS before America/Los_Angeles ordinary {"initial":"5/10/2099","active":["10"],"selection":"2099-05-17","readback":"5/16/2099","lists":2}
+2027-01-02T13:24:58.3737518Z PASS before America/Los_Angeles leap {"initial":"2/28/2028","active":["28"],"selection":"2028-03-01","readback":"2/29/2028","lists":2}
+2027-01-02T13:24:59.7883297Z PASS before America/Los_Angeles year-edge {"initial":"12/31/2026","active":["31"],"selection":"2026-12-17","readback":"12/16/2026","lists":2}
+2027-01-02T13:25:00.8168765Z PASS before America/Los_Angeles invalid-leap {"initial":"2/28/2027","active":["28"],"readback":"2/28/2027","lists":1}
+2027-01-02T13:25:01.8010222Z PASS before America/Los_Angeles invalid-month {"initial":"Invalid Date","active":[],"readback":"Invalid Date","lists":1}
+2027-01-02T13:25:02.9176342Z PASS before America/Los_Angeles offset {"initial":"5/10/2099","active":["10"],"readback":"5/10/2099","lists":1}
+2027-01-02T13:25:03.9796944Z PASS before America/Los_Angeles localtime {"initial":"5/11/2099","active":["11"],"readback":"5/11/2099","lists":1}
+2027-01-02T13:25:04.9712267Z PASS before America/Los_Angeles legacy {"initial":"5/7/2099","active":["7"],"readback":"5/7/2099","lists":1}
+2027-01-02T13:25:06.0309804Z PASS before America/Los_Angeles empty {"initial":"Date","active":[],"readback":"Date","lists":1}
+2027-01-02T13:25:08.0946250Z PASS after Asia/Hong_Kong ordinary {"initial":"5/11/2099","active":["11"],"selection":"2099-05-17","readback":"5/17/2099","lists":2}
+2027-01-02T13:25:09.7525172Z PASS after Asia/Hong_Kong leap {"initial":"2/29/2028","active":["29"],"selection":"2028-03-01","readback":"3/1/2028","lists":2}
+2027-01-02T13:25:11.2355051Z PASS after Asia/Hong_Kong year-edge {"initial":"1/1/2027","active":["1"],"selection":"2027-01-17","readback":"1/17/2027","lists":2}
+2027-01-02T13:25:12.2723273Z PASS after Asia/Hong_Kong invalid-leap {"initial":"Date","active":[],"readback":"Date","lists":1}
+2027-01-02T13:25:13.3008126Z PASS after Asia/Hong_Kong invalid-month {"initial":"Date","active":[],"readback":"Date","lists":1}
+2027-01-02T13:25:14.3421667Z PASS after Asia/Hong_Kong offset {"initial":"5/11/2099","active":["11"],"readback":"5/11/2099","lists":1}
+2027-01-02T13:25:15.4157803Z PASS after Asia/Hong_Kong localtime {"initial":"5/11/2099","active":["11"],"readback":"5/11/2099","lists":1}
+2027-01-02T13:25:16.5741178Z PASS after Asia/Hong_Kong legacy {"initial":"5/7/2099","active":["7"],"readback":"5/7/2099","lists":1}
+2027-01-02T13:25:17.6692544Z PASS after Asia/Hong_Kong empty {"initial":"Date","active":[],"readback":"Date","lists":1}
+2027-01-02T13:25:19.2008942Z PASS after America/Los_Angeles ordinary {"initial":"5/11/2099","active":["11"],"selection":"2099-05-17","readback":"5/17/2099","lists":2}
+2027-01-02T13:25:20.8322635Z PASS after America/Los_Angeles leap {"initial":"2/29/2028","active":["29"],"selection":"2028-03-01","readback":"3/1/2028","lists":2}
+2027-01-02T13:25:22.2482320Z PASS after America/Los_Angeles year-edge {"initial":"1/1/2027","active":["1"],"selection":"2027-01-17","readback":"1/17/2027","lists":2}
+2027-01-02T13:25:23.3968635Z PASS after America/Los_Angeles invalid-leap {"initial":"Date","active":[],"readback":"Date","lists":1}
+2027-01-02T13:25:24.6138459Z PASS after America/Los_Angeles invalid-month {"initial":"Date","active":[],"readback":"Date","lists":1}
+2027-01-02T13:25:25.8195843Z PASS after America/Los_Angeles offset {"initial":"5/10/2099","active":["10"],"readback":"5/10/2099","lists":1}
+2027-01-02T13:25:26.9801911Z PASS after America/Los_Angeles localtime {"initial":"5/11/2099","active":["11"],"readback":"5/11/2099","lists":1}
+2027-01-02T13:25:28.1759474Z PASS after America/Los_Angeles legacy {"initial":"5/7/2099","active":["7"],"readback":"5/7/2099","lists":1}
+2027-01-02T13:25:29.4058369Z PASS after America/Los_Angeles empty {"initial":"Date","active":[],"readback":"Date","lists":1}
+2027-01-02T13:25:31.7506173Z PASS after dismiss {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:25:33.6632156Z PASS after reopen {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:25:35.3403929Z PASS after confirm {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-17 12:15:00"]}
+2027-01-02T13:25:36.7908783Z PASS after clear {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":[]}
+2027-01-02T13:25:38.0875452Z PASS after blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:25:00 PM","afterDismiss":"Pick date & time (minute precision)","writes":[]}
+2027-01-02T13:25:39.3315081Z PASS after invalid {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:25:00 PM","afterDismiss":"Pick date & time (minute precision)","writes":[]}
+2027-01-02T13:25:40.7535452Z PASS after editor-cancel {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":[]}
+2027-01-02T13:25:41.9482737Z PASS after course-date {"initial":"5/11/2099","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:25:43.1654146Z PASS after quick-date {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:25:44.9698804Z PASS after time {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:25:46.8198185Z PASS after time-only {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 13:40:00"]}
+2027-01-02T13:25:48.5301512Z PASS after nonstep {"initial":"5/11/2099, 12:17:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 12:17:00"]}
+2027-01-02T13:25:49.7877238Z PASS after confirm-blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:25:52.1859077Z PASS after two scheduled date-time controls keep independent state {"publishAt":"2099-05-02 08:25:00","dueDate":"2099-05-17 12:15:00","writeCount":1}
+2027-01-02T13:25:54.1797361Z PASS after dismiss {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:25:55.8850883Z PASS after reopen {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:25:57.3174468Z PASS after confirm {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-17 12:15:00"]}
+2027-01-02T13:25:58.8234851Z PASS after clear {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":[]}
+2027-01-02T13:26:00.1058507Z PASS after blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:25:00 PM","afterDismiss":"Pick date & time (minute precision)","writes":[]}
+2027-01-02T13:26:01.4624027Z PASS after invalid {"initial":"Pick date & time (minute precision)","beforeDismiss":"1/8/2027, 9:25:00 PM","afterDismiss":"Pick date & time (minute precision)","writes":[]}
+2027-01-02T13:26:02.7182164Z PASS after editor-cancel {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"5/11/2099, 12:15:00 PM","writes":[]}
+2027-01-02T13:26:03.7977501Z PASS after course-date {"initial":"5/11/2099","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:26:04.9333876Z PASS after quick-date {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:26:06.8415910Z PASS after time {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"5/17/2099, 12:15:00 PM","afterDismiss":"","writes":["2099-05-11 12:15:00"]}
+2027-01-02T13:26:08.6475273Z PASS after time-only {"initial":"5/11/2099, 12:15:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 13:40:00"]}
+2027-01-02T13:26:10.5230620Z PASS after nonstep {"initial":"5/11/2099, 12:17:00 PM","beforeDismiss":"","afterDismiss":"","writes":["2099-05-11 12:17:00"]}
+2027-01-02T13:26:11.8001241Z PASS after confirm-blank {"initial":"Pick date & time (minute precision)","beforeDismiss":"","afterDismiss":"","writes":[]}
+2027-01-02T13:26:14.2935436Z PASS after two scheduled date-time controls keep independent state {"publishAt":"2099-05-02 08:25:00","dueDate":"2099-05-17 12:15:00","writeCount":1}
+2027-01-02T13:26:16.4578524Z PASS after Asia/Hong_Kong invalid-leap {"initial":"Date","active":[],"selection":"2027-01-15","readback":"1/15/2027","lists":2}
+2027-01-02T13:26:17.9700707Z PASS after Asia/Hong_Kong invalid-month {"initial":"Date","active":[],"selection":"2027-01-15","readback":"1/15/2027","lists":2}
+2027-01-02T13:26:19.4731002Z PASS after America/Los_Angeles invalid-leap {"initial":"Date","active":[],"selection":"2027-01-15","readback":"1/15/2027","lists":2}
+2027-01-02T13:26:20.9400601Z PASS after America/Los_Angeles invalid-month {"initial":"Date","active":[],"selection":"2027-01-15","readback":"1/15/2027","lists":2}

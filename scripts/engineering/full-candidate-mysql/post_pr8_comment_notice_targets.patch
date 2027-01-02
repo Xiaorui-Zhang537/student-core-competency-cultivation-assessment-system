@@ -1,0 +1,161 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/PostCommentMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/PostCommentMapper.java
+index 3b485aa3da673fff8e4ead5f6240afa5b4d1eec4..536d7207b33b78c2d13851ffe532b70abc9d3137 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/PostCommentMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/PostCommentMapper.java
+@@ -31,6 +31,8 @@ public interface PostCommentMapper {
+      */
+     PostComment selectById(Long id);
+ 
++    Long selectReplyNotificationAuthor(@Param("id") Long id);
++
+     /**
+      * 根据ID查询评论详情（包含作者信息）
+      *
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/PostMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/PostMapper.java
+index 42c155384363ede43ca0da3a4dc5a4eb79566011..a63e49a77373fe086af458b87f97b13f777ca9b8 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/PostMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/PostMapper.java
+@@ -1,6 +1,7 @@
+ package com.noncore.assessment.mapper;
+ 
+ import com.noncore.assessment.entity.Post;
++import com.noncore.assessment.mapper.projection.PostNotificationTarget;
+ import org.apache.ibatis.annotations.Mapper;
+ import org.apache.ibatis.annotations.Param;
+ 
+@@ -31,6 +32,8 @@ public interface PostMapper {
+      */
+     Post selectById(Long id);
+ 
++    PostNotificationTarget selectCommentNotificationTarget(@Param("id") Long id);
++
+     /**
+      * 根据ID查询帖子详情（包含作者信息）
+      *
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/PostNotificationTarget.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/PostNotificationTarget.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..28664fdb5c7ea44e3250d7c8c90559c8869bddf4
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/PostNotificationTarget.java
+@@ -0,0 +1,4 @@
++package com.noncore.assessment.mapper.projection;
++
++/** An existing post can have no known author; replies can still notify their parent author. */
++public record PostNotificationTarget(Long id, Long authorId) {}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/CommunityServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/CommunityServiceImpl.java
+index 8b65fc2ba2dc2664cfb8e67e1781757625bd1075..d039530e073dae8b9f80de9ffcd4a97a2f793777 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/CommunityServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/CommunityServiceImpl.java
+@@ -228,24 +228,24 @@ public class CommunityServiceImpl implements CommunityService {
+         try {
+             Long commenterId = comment.getAuthorId();
+             Long postId = comment.getPostId();
+-            Post post = postMapper.selectById(postId);
++            var post = postMapper.selectCommentNotificationTarget(postId);
+             if (post != null) {
+                 // 1) 通知帖子作者（如果评论者不是作者本人）
+-                if (post.getAuthorId() != null && !post.getAuthorId().equals(commenterId)) {
++                if (post.authorId() != null && !post.authorId().equals(commenterId)) {
+                     String snippet = comment.getContent() != null && comment.getContent().length() > 30
+                             ? comment.getContent().substring(0, 30) + "..."
+                             : (comment.getContent() != null ? comment.getContent() : "");
+-                    notificationService.sendNotification(post.getAuthorId(), commenterId,
++                    notificationService.sendNotification(post.authorId(), commenterId,
+                         "帖子被评论", "你的帖子收到了新评论：" + snippet,
+                         "post", "general", "normal", "post", postId);
+                 }
+                 // 2) 如果是回复评论，通知父评论作者（如果不是同一人且不是帖子作者）
+                 if (comment.getParentId() != null) {
+-                    PostComment parent = postCommentMapper.selectById(comment.getParentId());
+-                    if (parent != null && parent.getAuthorId() != null
+-                            && !parent.getAuthorId().equals(commenterId)
+-                            && !parent.getAuthorId().equals(post.getAuthorId())) {
+-                        notificationService.sendNotification(parent.getAuthorId(), commenterId,
++                    Long parentAuthorId = postCommentMapper.selectReplyNotificationAuthor(comment.getParentId());
++                    if (parentAuthorId != null
++                            && !parentAuthorId.equals(commenterId)
++                            && !parentAuthorId.equals(post.authorId())) {
++                        notificationService.sendNotification(parentAuthorId, commenterId,
+                             "评论被回复", "你的评论收到了新回复",
+                             "post", "general", "normal", "post", postId);
+                     }
+diff --git a/backend/src/main/resources/mapper/PostCommentMapper.xml b/backend/src/main/resources/mapper/PostCommentMapper.xml
+index 84365b1361ff304958513c76e74281b241345307..ba44a2eb2e9076d31c30c31eed718a31940cf228 100644
+--- a/backend/src/main/resources/mapper/PostCommentMapper.xml
++++ b/backend/src/main/resources/mapper/PostCommentMapper.xml
+@@ -57,6 +57,11 @@
+     </insert>
+ 
+     <!-- 根据ID查评论 -->
++    <select id="selectReplyNotificationAuthor" resultType="java.lang.Long">
++        SELECT c.author_id FROM post_comments c
++        WHERE c.id = #{id} AND c.deleted = false
++    </select>
++
+     <select id="selectById" resultMap="BaseResultMap">
+         SELECT <include refid="Base_Column_List"/>
+         FROM post_comments c
+diff --git a/backend/src/main/resources/mapper/PostMapper.xml b/backend/src/main/resources/mapper/PostMapper.xml
+index e144c8282594a7ab03bf00c477336054e0830199..e87eab27b23d28c7efca631ef14e9ff009a39acf 100644
+--- a/backend/src/main/resources/mapper/PostMapper.xml
++++ b/backend/src/main/resources/mapper/PostMapper.xml
+@@ -100,6 +100,11 @@
+     </insert>
+ 
+     <!-- 根据ID查询帖子 -->
++    <select id="selectCommentNotificationTarget" resultType="com.noncore.assessment.mapper.projection.PostNotificationTarget">
++        SELECT p.id, p.author_id AS authorId FROM posts p
++        WHERE p.id = #{id} AND p.deleted = false
++    </select>
++
+     <select id="selectById" resultMap="BaseResultMap">
+         SELECT <include refid="Base_Column_List"/>
+         FROM posts p
+diff --git a/backend/src/test/java/com/noncore/assessment/mapper/CommunityNotificationTargetTest.java b/backend/src/test/java/com/noncore/assessment/mapper/CommunityNotificationTargetTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..e00fa88d6dcfa49aa76ba1cbde7b5f8e5e6b7169
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/mapper/CommunityNotificationTargetTest.java
+@@ -0,0 +1,42 @@
++package com.noncore.assessment.mapper;
++
++import com.noncore.assessment.mapper.projection.PostNotificationTarget;
++import org.junit.jupiter.api.Test;
++import org.mybatis.spring.SqlSessionFactoryBean;
++import org.mybatis.spring.SqlSessionTemplate;
++import org.springframework.core.io.ClassPathResource;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
++import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class CommunityNotificationTargetTest {
++    @Test
++    void readsOnlyLiveAuthorIdentitiesAndDistinguishesAnAuthorlessPostFromNoPost() throws Exception {
++        var db = new EmbeddedDatabaseBuilder().setType(EmbeddedDatabaseType.H2).generateUniqueName(true).build();
++        try {
++            var sql = new JdbcTemplate(db);
++            for (String table : new String[]{"posts", "post_comments"}) {
++                sql.execute("CREATE TABLE " + table + " (id BIGINT PRIMARY KEY, author_id BIGINT, deleted BOOLEAN)");
++                sql.execute("INSERT INTO " + table + " VALUES (1,10,FALSE),(2,NULL,FALSE),(3,20,TRUE)");
++            }
++            var factory = new SqlSessionFactoryBean();
++            factory.setDataSource(db);
++            factory.setMapperLocations(new ClassPathResource("mapper/PostMapper.xml"), new ClassPathResource("mapper/PostCommentMapper.xml"));
++            var session = new SqlSessionTemplate(factory.getObject());
++            var posts = session.getMapper(PostMapper.class);
++            var comments = session.getMapper(PostCommentMapper.class);
++            assertEquals(new PostNotificationTarget(1L,10L), posts.selectCommentNotificationTarget(1L));
++            assertEquals(new PostNotificationTarget(2L,null), posts.selectCommentNotificationTarget(2L));
++            assertNull(posts.selectCommentNotificationTarget(3L));
++            assertNull(posts.selectCommentNotificationTarget(4L));
++            assertEquals(10L, comments.selectReplyNotificationAuthor(1L));
++            assertNull(comments.selectReplyNotificationAuthor(2L));
++            assertNull(comments.selectReplyNotificationAuthor(3L));
++            assertNull(comments.selectReplyNotificationAuthor(4L));
++        } finally {
++            db.shutdown();
++        }
++    }
++}

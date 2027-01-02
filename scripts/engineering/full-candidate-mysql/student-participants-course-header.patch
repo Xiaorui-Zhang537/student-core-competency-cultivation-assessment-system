@@ -1,0 +1,16 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/StudentServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/StudentServiceImpl.java
+index 636152c..3d0ec36 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/StudentServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/StudentServiceImpl.java
+@@ -5 +5 @@ import com.noncore.assessment.entity.Assignment;
+-import com.noncore.assessment.entity.Course;
++import com.noncore.assessment.mapper.projection.CourseRosterHeader;
+@@ -60 +60 @@ public class StudentServiceImpl implements StudentService {
+-        Course course = courseMapper.selectCourseById(courseId);
++        CourseRosterHeader course = courseMapper.selectCourseRosterHeader(courseId);
+@@ -69 +69 @@ public class StudentServiceImpl implements StudentService {
+-        boolean isTeacher = course.getTeacherId() != null && course.getTeacherId().equals(currentStudentId);
++        boolean isTeacher = course.teacherId() != null && course.teacherId().equals(currentStudentId);
+@@ -79 +79 @@ public class StudentServiceImpl implements StudentService {
+-        User teacher = userMapper.selectUserById(course.getTeacherId());
++        User teacher = userMapper.selectUserById(course.teacherId());

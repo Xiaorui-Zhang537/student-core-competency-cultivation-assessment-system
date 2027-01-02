@@ -1,0 +1,149 @@
+diff --git a/frontend/src/components/notifications/NotificationBell.vue b/frontend/src/components/notifications/NotificationBell.vue
+index 96a3da0..90ab0f9 100644
+--- a/frontend/src/components/notifications/NotificationBell.vue
++++ b/frontend/src/components/notifications/NotificationBell.vue
+@@ -139,6 +139,7 @@
+ import { computed, onMounted, ref, onBeforeUnmount, nextTick } from 'vue'
+ import { useI18n } from 'vue-i18n'
+ import { useRouter } from 'vue-router'
++import { useNotificationOpenIntent } from './useNotificationOpenIntent'
+ import { useNotificationsStore } from '@/stores/notifications'
+ import { storeToRefs } from 'pinia'
+ import RippleButton from '@/components/ui/RippleButton.vue'
+@@ -168,6 +169,7 @@ const props = withDefaults(defineProps<Props>(), {
+ 
+ // Router
+ const router = useRouter()
++const openIntent = useNotificationOpenIntent()
+ 
+ // Store
+ const notificationsStore = useNotificationsStore()
+@@ -196,6 +198,7 @@ const toggleDropdown = async () => {
+     return
+   }
+   try { window.dispatchEvent(new CustomEvent('ui:close-topbar-popovers')) } catch {}
++  openIntent.invalidate()
+   isDropdownOpen.value = true
+   
+   if (isDropdownOpen.value) {
+@@ -220,6 +223,7 @@ const toggleDropdown = async () => {
+ }
+ 
+ const closeDropdown = () => {
++  if (isDropdownOpen.value) openIntent.invalidate()
+   isDropdownOpen.value = false
+ }
+ 
+@@ -233,14 +237,12 @@ const handleMarkAllAsRead = async () => {
+ }
+ 
+ const handleNotificationClick = async (notification: any) => {
+-  // 如果未读，标记为已读
+-  if (!notification.isRead) {
+-    try {
+-      await notificationsStore.markAsRead(notification.id)
+-    } catch (error) {
+-      console.error('标记已读失败:', error)
+-    }
+-  }
++  if (!isDropdownOpen.value) return
++  // A selection dismisses the teleported menu immediately. Reopening it is a
++  // new intent and must not be undone when the earlier receipt arrives.
++  isDropdownOpen.value = false
++  const result = await openIntent.prepare(notification.id, !notification.isRead)
++  if (result === 'inactive') return
+ 
+   // 统一先进入详情页
+   const path = window.location.pathname
+@@ -248,7 +250,6 @@ const handleNotificationClick = async (notification: any) => {
+     ? '/admin'
+     : (path.startsWith('/teacher') ? '/teacher' : '/student')
+   await router.push(`${prefix}/notifications/${notification.id}`)
+-  closeDropdown()
+ }
+ 
+ const openNotificationCenter = () => {
+diff --git a/frontend/src/components/notifications/NotificationCenter.vue b/frontend/src/components/notifications/NotificationCenter.vue
+index e702452..001e4a4 100644
+--- a/frontend/src/components/notifications/NotificationCenter.vue
++++ b/frontend/src/components/notifications/NotificationCenter.vue
+@@ -215,6 +215,7 @@ import { useNotificationsStore } from '@/stores/notifications'
+ import { storeToRefs } from 'pinia'
+ import { useI18n } from 'vue-i18n'
+ import { useRouter } from 'vue-router'
++import { useNotificationOpenIntent } from './useNotificationOpenIntent'
+ import {
+   BellIcon,
+   BellSlashIcon,
+@@ -240,6 +241,7 @@ import PaginationBar from '@/components/ui/PaginationBar.vue'
+ const notificationsStore = useNotificationsStore()
+ const { t, locale } = useI18n()
+ const router = useRouter()
++const openIntent = useNotificationOpenIntent()
+ const {
+   notifications,
+   listError: error,
+@@ -316,14 +318,11 @@ const handlePageSizeChange = async (s: number) => {
+ }
+ 
+ const openDetail = async (id: string) => {
+-  const sourcePath = router.currentRoute.value.fullPath
+   const found = notifications.value.find(n => n.id === id)
+-  if (found && !found.isRead) {
+-    const result = await notificationsStore.markAsRead(id)
+-    if (result === 'inactive' || router.currentRoute.value.fullPath !== sourcePath) return
+-    // 回执失败不应拦住阅读正文，也不能把未读行变为已读。
+-    if (result === 'refused') uiToast('error', t('notifications.notify.errorTitle'), t('notifications.notify.markReadError'))
+-  }
++  const result = await openIntent.prepare(id, !!found && !found.isRead)
++  if (result === 'inactive') return
++  // 回执失败不应拦住阅读正文，也不能把未读行变为已读。
++  if (result === 'refused') uiToast('error', t('notifications.notify.errorTitle'), t('notifications.notify.markReadError'))
+ 
+   const path = window.location.pathname
+   const prefix = path.startsWith('/admin')
+diff --git a/frontend/src/components/notifications/useNotificationOpenIntent.ts b/frontend/src/components/notifications/useNotificationOpenIntent.ts
+new file mode 100644
+index 0000000..38f749c
+--- /dev/null
++++ b/frontend/src/components/notifications/useNotificationOpenIntent.ts
+@@ -0,0 +1,39 @@
++// The Center and Bell share the most recent selection for this router. A written
++// receipt still completes in the store even when that selection is no longer current.
++import { onBeforeUnmount } from 'vue'
++import { useRouter, type Router } from 'vue-router'
++import { useNotificationsStore } from '@/stores/notifications'
++
++type Receipt = ReturnType<ReturnType<typeof useNotificationsStore>['markAsRead']>
++type Scope = { latest?: symbol; pending: Map<string, { session: string | null; receipt: Receipt }> }
++const byRouter = new WeakMap<Router, Scope>()
++
++export function useNotificationOpenIntent() {
++  const router = useRouter()
++  const store = useNotificationsStore()
++  const scope: Scope = byRouter.get(router) ?? { pending: new Map() }
++  byRouter.set(router, scope)
++  let mine: symbol | undefined
++  const invalidate = () => { if (scope.latest === mine) scope.latest = undefined }
++  onBeforeUnmount(invalidate)
++
++  async function prepare(id: string, unread: boolean) {
++    const own = Symbol()
++    scope.latest = mine = own
++    const route = router.currentRoute.value
++    const session = localStorage.getItem('token')
++    let outcome: Awaited<Receipt> = 'confirmed'
++    if (unread) {
++      let entry = scope.pending.get(id)
++      if (!entry || entry.session !== session) {
++        entry = { session, receipt: store.markAsRead(id) }
++        scope.pending.set(id, entry)
++      }
++      try { outcome = await entry.receipt }
++      finally { if (scope.pending.get(id) === entry) scope.pending.delete(id) }
++    }
++    return own === scope.latest && route === router.currentRoute.value && session === localStorage.getItem('token')
++      ? outcome : 'inactive'
++  }
++  return { prepare, invalidate }
++}

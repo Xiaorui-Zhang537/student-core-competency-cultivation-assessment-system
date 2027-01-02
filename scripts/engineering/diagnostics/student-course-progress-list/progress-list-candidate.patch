@@ -1,0 +1,280 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/controller/LessonController.java b/backend/src/main/java/com/noncore/assessment/controller/LessonController.java
+index 2759027d037ba20d4be9cee84df5e2968a0f6490..10b93132efd87a952c798e7222fdc92a539aedf1 100644
+--- a/backend/src/main/java/com/noncore/assessment/controller/LessonController.java
++++ b/backend/src/main/java/com/noncore/assessment/controller/LessonController.java
+@@ -2,6 +2,7 @@ package com.noncore.assessment.controller;
+ 
+ import com.noncore.assessment.entity.Lesson;
+ import com.noncore.assessment.entity.LessonProgress;
++import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
+ import com.noncore.assessment.exception.BusinessException;
+ import com.noncore.assessment.exception.ErrorCode;
+ import com.noncore.assessment.service.LessonService;
+@@ -232,6 +233,15 @@ public class LessonController extends BaseController {
+         return ResponseEntity.ok(ApiResponse.success(progressList));
+     }
+ 
++    @GetMapping(value = "/course/{courseId}/student-progress", params = {"view=map", "!studentId"})
++    @PreAuthorize("hasRole('STUDENT')")
++    @Operation(hidden = true) // Internal representation; retain the public full-list OpenAPI operation.
++    public ResponseEntity<ApiResponse<List<StudentLessonProgressSummary>>> getMyCourseProgressSummary(
++            @PathVariable Long courseId) {
++        return ResponseEntity.ok(ApiResponse.success(
++                lessonService.getStudentCourseProgressSummary(getCurrentUserId(), courseId)));
++    }
++
+     /**
+      * 计算课程整体进度
+      */
+diff --git a/backend/src/main/java/com/noncore/assessment/dto/response/StudentLessonProgressSummary.java b/backend/src/main/java/com/noncore/assessment/dto/response/StudentLessonProgressSummary.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f0ca248ac6585c0917e1a8d2823b449e9c8cfeb
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/dto/response/StudentLessonProgressSummary.java
+@@ -0,0 +1,10 @@
++package com.noncore.assessment.dto.response;
++
++import java.math.BigDecimal;
++
++/** Compact own-lesson progress for the course overview; no note or viewing metadata. */
++public record StudentLessonProgressSummary(Long lessonId, BigDecimal progress) {
++    public StudentLessonProgressSummary {
++        if (progress == null) progress = BigDecimal.ZERO;
++    }
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
+index 35b2b8201f70e8ba8f6807ff9d29ebed4eb21ccf..fe00e3d421cf6ac3c47b621179928f4c12c3dc12 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/LessonProgressMapper.java
+@@ -1,6 +1,7 @@
+ package com.noncore.assessment.mapper;
+ 
+ import com.noncore.assessment.entity.LessonProgress;
++import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
+ import com.noncore.assessment.dto.response.TeacherStudentActivityResponse.RecentLessonDto;
+ import java.time.LocalDateTime;
+ import com.noncore.assessment.dto.response.admin.AdminLessonNoteListItemResponse;
+@@ -60,6 +61,9 @@ public interface LessonProgressMapper {
+     List<LessonProgress> selectByStudentAndCourse(@Param("studentId") Long studentId, 
+                                                  @Param("courseId") Long courseId);
+ 
++    List<StudentLessonProgressSummary> selectStudentCourseProgressSummary(@Param("studentId") Long studentId,
++                                                                        @Param("courseId") Long courseId);
++
+     /** 批量汇总课程报表的进度记录，不读取笔记正文。 */
+     List<StudentLessonActivityGroup> selectLessonActivityGroups(@Param("studentIds") List<Long> studentIds,
+                                                                  @Param("courseId") Long courseId);
+diff --git a/backend/src/main/java/com/noncore/assessment/service/LessonService.java b/backend/src/main/java/com/noncore/assessment/service/LessonService.java
+index 54a7f9216fcf99391544af9caca6ead672080b59..96df2f33b848c8925b1282a3d2a8e9e6184e7d0d 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/LessonService.java
++++ b/backend/src/main/java/com/noncore/assessment/service/LessonService.java
+@@ -1,6 +1,7 @@
+ package com.noncore.assessment.service;
+ 
+ import com.noncore.assessment.entity.Lesson;
++import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
+ import com.noncore.assessment.entity.LessonProgress;
+ import com.noncore.assessment.util.PageResult;
+ 
+@@ -111,6 +112,8 @@ public interface LessonService {
+      */
+     List<LessonProgress> getStudentCourseProgress(Long studentId, Long courseId);
+ 
++    List<StudentLessonProgressSummary> getStudentCourseProgressSummary(Long studentId, Long courseId);
++
+     /**
+      * 计算学生课程整体进度
+      *
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+index 14566a0ceb9e8f19ab777498a3b2dfe277ef9302..e7a7e2722fbcc2efc4cc68fabcd886cd61d27d3b 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+@@ -1,6 +1,7 @@
+ package com.noncore.assessment.service.impl;
+ 
+ import com.noncore.assessment.entity.Lesson;
++import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
+ import com.noncore.assessment.entity.LessonProgress;
+ import com.noncore.assessment.exception.BusinessException;
+ import com.noncore.assessment.exception.ErrorCode;
+@@ -243,6 +244,11 @@ public class LessonServiceImpl implements LessonService {
+         return lessonProgressMapper.selectByStudentAndCourse(studentId, courseId);
+     }
+ 
++    @Override
++    public List<StudentLessonProgressSummary> getStudentCourseProgressSummary(Long studentId, Long courseId) {
++        return lessonProgressMapper.selectStudentCourseProgressSummary(studentId, courseId);
++    }
++
+     @Override
+     public BigDecimal calculateCourseProgress(Long studentId, Long courseId) {
+         logger.info("计算学生课程整体进度(加权)，学生ID: {}, 课程ID: {}", studentId, courseId);
+diff --git a/backend/src/main/resources/mapper/LessonProgressMapper.xml b/backend/src/main/resources/mapper/LessonProgressMapper.xml
+index f428f08449e288f8f8d27db84469c09b23867003..f9abe56afb5101e25126997a0f58a7b12c57de76 100644
+--- a/backend/src/main/resources/mapper/LessonProgressMapper.xml
++++ b/backend/src/main/resources/mapper/LessonProgressMapper.xml
+@@ -23,6 +23,14 @@
+         <result column="last_studied_at" property="lastStudiedAt"/>
+     </resultMap>
+ 
++    <resultMap id="StudentLessonProgressSummaryMap"
++               type="com.noncore.assessment.dto.response.StudentLessonProgressSummary">
++        <constructor>
++            <arg column="lesson_id" javaType="java.lang.Long"/>
++            <arg column="progress" javaType="java.math.BigDecimal"/>
++        </constructor>
++    </resultMap>
++
+     <resultMap id="StudentLessonActivityGroupMap"
+                type="com.noncore.assessment.mapper.projection.StudentLessonActivityGroup">
+         <constructor>
+@@ -128,6 +136,13 @@
+         ORDER BY lesson_id
+     </select>
+ 
++    <select id="selectStudentCourseProgressSummary" resultMap="StudentLessonProgressSummaryMap">
++        SELECT lesson_id, progress
++        FROM lesson_progress
++        WHERE student_id = #{studentId} AND course_id = #{courseId}
++        ORDER BY lesson_id
++    </select>
++
+     <select id="selectLessonActivityGroups" resultMap="StudentLessonActivityGroupMap">
+         SELECT student_id, completed, COUNT(*) AS row_count, MAX(last_studied_at) AS last_studied_at
+         FROM lesson_progress
+diff --git a/backend/src/test/java/com/noncore/assessment/service/StudentLessonProgressSummaryTest.java b/backend/src/test/java/com/noncore/assessment/service/StudentLessonProgressSummaryTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..c575f09502de118693619894618694596a8c8806
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/service/StudentLessonProgressSummaryTest.java
+@@ -0,0 +1,39 @@
++package com.noncore.assessment.service;
++
++import com.noncore.assessment.controller.LessonController;
++import com.noncore.assessment.dto.response.StudentLessonProgressSummary;
++import com.noncore.assessment.mapper.LessonProgressMapper;
++import com.noncore.assessment.service.impl.LessonServiceImpl;
++import org.junit.jupiter.api.Test;
++import org.springframework.security.access.prepost.PreAuthorize;
++import org.springframework.web.bind.annotation.GetMapping;
++
++import java.lang.reflect.Proxy;
++import java.math.BigDecimal;
++import java.util.List;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class StudentLessonProgressSummaryTest {
++    @Test
++    void currentStudentAndCourseArePassedToCompactMapper() throws Exception {
++        var rows = List.of(new StudentLessonProgressSummary(3L, null),
++                new StudentLessonProgressSummary(5L, new BigDecimal("99.50")));
++        var mapper = (LessonProgressMapper) Proxy.newProxyInstance(LessonProgressMapper.class.getClassLoader(),
++                new Class<?>[]{LessonProgressMapper.class}, (proxy, method, args) -> {
++                    assertEquals("selectStudentCourseProgressSummary", method.getName());
++                    assertArrayEquals(new Object[]{7L, 11L}, args);
++                    return rows;
++                });
++        var lessons = new LessonServiceImpl(null, null, mapper, null, null);
++        var controller = new LessonController(lessons, null, null) {
++            @Override protected Long getCurrentUserId() { return 7L; }
++        };
++        assertEquals(rows, controller.getMyCourseProgressSummary(11L).getBody().getData());
++        assertEquals(BigDecimal.ZERO, rows.get(0).progress());
++        assertEquals("hasRole('STUDENT')", LessonController.class
++                .getMethod("getMyCourseProgressSummary", Long.class).getAnnotation(PreAuthorize.class).value());
++        assertArrayEquals(new String[]{"view=map", "!studentId"}, LessonController.class
++                .getMethod("getMyCourseProgressSummary", Long.class).getAnnotation(GetMapping.class).params());
++    }
++}
+diff --git a/frontend/src/api/lesson.api.ts b/frontend/src/api/lesson.api.ts
+index 04c87e2cca48ccd564d5432dac58120521997556..c1032859588b8254207f268cfe5a80f4d246dffc 100644
+--- a/frontend/src/api/lesson.api.ts
++++ b/frontend/src/api/lesson.api.ts
+@@ -29,6 +29,11 @@ export const lessonApi = {
+     return api.get(`/lessons/course/${courseId}/student-progress`, { params })
+   },
+ 
++  // 课程总览仅需要登录学生的课节ID和进度；完整接口保持不变。
++  getMyCourseProgressSummary(courseId: string): Promise<Array<{ lessonId: string | number; progress: number }>> {
++    return api.get(`/lessons/course/${courseId}/student-progress`, { params: { view: 'map' } })
++  },
++
+   // New: get lesson materials via association table (方案A)
+   getLessonMaterials(lessonId: string): Promise<any[]> {
+     return api.get(`/lessons/${lessonId}/materials`);
+diff --git a/frontend/src/features/student/views/CourseDetailView.vue b/frontend/src/features/student/views/CourseDetailView.vue
+index c4b44de2b324c317cb90b69d1e921d52fb5c30f2..15503711595998adb6f790f548bc5604277bd2e0 100644
+--- a/frontend/src/features/student/views/CourseDetailView.vue
++++ b/frontend/src/features/student/views/CourseDetailView.vue
+@@ -680,7 +680,7 @@ async function loadAssignmentSummary(courseId: string) {
+ 
+ async function loadStudentProgress(courseId: string) {
+   try {
+-    const res: any = await lessonApi.getStudentCourseProgressList(String(courseId))
++    const res: any = await lessonApi.getMyCourseProgressSummary(String(courseId))
+     if (!courseLoadCurrent) return
+     const arr = (res?.data || res || []) as any[]
+     const map: Record<string, number> = {}
+diff --git a/frontend/tests/courseProgressSummaryRead.test.mjs b/frontend/tests/courseProgressSummaryRead.test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..479bc5c3a839876f7cc5e1600bf2aea1d93df78d
+--- /dev/null
++++ b/frontend/tests/courseProgressSummaryRead.test.mjs
+@@ -0,0 +1,56 @@
++import assert from 'node:assert/strict'
++import { readFileSync } from 'node:fs'
++import test from 'node:test'
++import vm from 'node:vm'
++import ts from 'typescript'
++
++const view = readFileSync(new URL('../src/features/student/views/CourseDetailView.vue', import.meta.url), 'utf8')
++const source = view.slice(view.indexOf('async function loadStudentProgress('), view.indexOf('async function fetchCourseProgress('))
++const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
++const api = readFileSync(new URL('../src/api/lesson.api.ts', import.meta.url), 'utf8')
++assert.match(api, /getMyCourseProgressSummary\(courseId: string\)[\s\S]+?return api\.get\(`\/lessons\/course\/\$\{courseId\}\/student-progress`, \{ params: \{ view: 'map' \} \}\)/)
++assert.match(api, /getStudentCourseProgressList\(courseId: string, studentId\?: string\)[\s\S]+?return api\.get\(`\/lessons\/course\/\$\{courseId\}\/student-progress`, \{ params \}\)/)
++const clone = v => JSON.parse(JSON.stringify(v))
++function harness(request) {
++  const calls = []
++  const context = vm.createContext({
++    courseLoadCurrent: true, progressMap: { value: { old: 12 } }, lessonProgressReady: { value: false },
++    lessonApi: {
++      getMyCourseProgressSummary: (...args) => { calls.push(args); return request() },
++      getStudentCourseProgressList: () => { throw Error('Unexpected retry or full route') },
++    }
++  })
++  vm.runInContext(compiled, context)
++  return { context, calls, run: () => context.loadStudentProgress('7') }
++}
++
++test('compact and legacy full/old-backend values, rounding and nulls produce the same map', async () => {
++  const compact = [{ lessonId: 3, progress: 99.5 }, { lessonId: 4, progress: null }, { lessonId: 5, progress: 49.49 }]
++  for (const rows of [compact, { data: compact.map(r => ({ ...r, notes: 'unused fixture', studentId: 7 })) }]) {
++    const { context, calls, run } = harness(async () => rows)
++    await run()
++    assert.deepEqual(calls, [['7']])
++    assert.deepEqual(clone(context.progressMap.value), { 3: 100, 4: 0, 5: 49 })
++    assert.equal(context.lessonProgressReady.value, true)
++  }
++})
++test('empty success or any read failure settles once without retry', async () => {
++  for (const response of [async () => [], ...[0, 404, 503].map(code=>async () => { throw { code } })]) {
++    const { context, calls, run } = harness(response)
++    await run()
++    assert.deepEqual(calls, [['7']]); assert.deepEqual(clone(context.progressMap.value), {})
++    assert.equal(context.lessonProgressReady.value, true)
++  }
++})
++test('pending old course completion or failure cannot write map/readiness after leaving', async () => {
++  for (const outcome of ['resolve','reject']) {
++    let settle
++    const { context, calls, run } = harness(() => new Promise((resolve,reject) => { settle=outcome==='resolve'?resolve:reject }))
++    const pending=run()
++    assert.deepEqual(calls,[['7']]); assert.equal(context.lessonProgressReady.value,false)
++    context.courseLoadCurrent=false
++    settle([{lessonId:1,progress:100}])
++    await pending
++    assert.deepEqual(clone(context.progressMap.value),{old:12}); assert.equal(context.lessonProgressReady.value,false)
++  }
++})

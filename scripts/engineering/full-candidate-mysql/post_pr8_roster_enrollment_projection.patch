@@ -1,0 +1,220 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/EnrollmentMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/EnrollmentMapper.java
+index 345f4ea5..02d6a3f0 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/EnrollmentMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/EnrollmentMapper.java
+@@ -1,6 +1,7 @@
+ package com.noncore.assessment.mapper;
+ 
+ import com.noncore.assessment.entity.Enrollment;
++import com.noncore.assessment.mapper.projection.CourseRosterEnrollment;
+ import com.noncore.assessment.mapper.projection.StudentEnrollmentAccess;
+ import org.apache.ibatis.annotations.Mapper;
+ import org.apache.ibatis.annotations.Param;
+@@ -99,6 +100,8 @@ public interface EnrollmentMapper {
+      */
+     List<Enrollment> selectEnrollmentsByCourseId(@Param("courseId") Long courseId);
+ 
++    List<CourseRosterEnrollment> selectCourseRosterEnrollments(@Param("courseId") Long courseId);
++
+     /**
+      * 根据状态查询选课记录
+      *
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/CourseRosterEnrollment.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/CourseRosterEnrollment.java
+new file mode 100644
+index 00000000..5075f2eb
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/CourseRosterEnrollment.java
+@@ -0,0 +1,11 @@
++package com.noncore.assessment.mapper.projection;
++
++import lombok.Data;
++
++/** Read-only roster fields. Keep the full entity's default for a JDBC NULL. */
++@Data
++public class CourseRosterEnrollment {
++    private Long id;
++    private Long studentId;
++    private Double progress = 0.0;
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+index a600b40e..8c15ee2b 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/TeacherStudentServiceImpl.java
+@@ -6,6 +6,7 @@ import com.noncore.assessment.dto.response.CourseStudentBasicResponse;
+ import com.noncore.assessment.dto.response.CourseStudentBasicItem;
+ import com.noncore.assessment.entity.Course;
+ import com.noncore.assessment.mapper.projection.CourseRosterHeader;
++import com.noncore.assessment.mapper.projection.CourseRosterEnrollment;
+ import com.noncore.assessment.entity.Enrollment;
+ import com.noncore.assessment.entity.User;
+ import com.noncore.assessment.exception.BusinessException;
+@@ -194,7 +195,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+         }
+ 
+         // 基于 Enrollment 获取选课学生ID列表
+-        List<com.noncore.assessment.entity.Enrollment> enrollments = enrollmentMapper.selectEnrollmentsByCourseId(courseId);
++        List<CourseRosterEnrollment> enrollments = enrollmentMapper.selectCourseRosterEnrollments(courseId);
+         if (enrollments == null || enrollments.isEmpty()) {
+             return CourseStudentBasicResponse.builder()
+                     .courseId(courseId)
+@@ -207,8 +208,8 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+         }
+ 
+         // 保留选课记录的顺序和重复项；进度仍取同一学生的首条记录。
+-        Map<Long, Enrollment> firstEnrollmentByStudentId = new LinkedHashMap<>();
+-        for (Enrollment enrollment : enrollments) {
++        Map<Long, CourseRosterEnrollment> firstEnrollmentByStudentId = new LinkedHashMap<>();
++        for (CourseRosterEnrollment enrollment : enrollments) {
+             if (enrollment.getStudentId() != null) {
+                 firstEnrollmentByStudentId.putIfAbsent(enrollment.getStudentId(), enrollment);
+             }
+@@ -228,7 +229,7 @@ public class TeacherStudentServiceImpl implements TeacherStudentService {
+         long matched = 0;
+         String kw = keyword == null || keyword.trim().isEmpty() ? null : keyword.toLowerCase();
+         List<CourseStudentBasicItem> paged = new ArrayList<>();
+-        for (Enrollment enrollment : enrollments) {
++        for (CourseRosterEnrollment enrollment : enrollments) {
+             Long sid = enrollment.getStudentId();
+             CourseRosterUser u = userById.get(sid);
+             if (u == null) continue;
+diff --git a/backend/src/main/resources/mapper/EnrollmentMapper.xml b/backend/src/main/resources/mapper/EnrollmentMapper.xml
+index 92b34e90..47beb474 100644
+--- a/backend/src/main/resources/mapper/EnrollmentMapper.xml
++++ b/backend/src/main/resources/mapper/EnrollmentMapper.xml
+@@ -118,6 +118,20 @@
+         WHERE student_id = #{studentId}
+     </select>
+ 
++    <!-- 名册只需记录身份、学生编号及原进度，保留完整读取的选课范围与排序。 -->
++    <resultMap id="CourseRosterEnrollmentResultMap" type="com.noncore.assessment.mapper.projection.CourseRosterEnrollment">
++        <id column="id" property="id"/>
++        <result column="student_id" property="studentId"/>
++        <result column="progress" property="progress"/>
++    </resultMap>
++    <select id="selectCourseRosterEnrollments" resultMap="CourseRosterEnrollmentResultMap">
++        SELECT e.id, e.student_id, e.progress
++        FROM enrollments e
++                 LEFT JOIN users u ON e.student_id = u.id
++        WHERE e.course_id = #{courseId}
++        ORDER BY e.enrolled_at DESC
++    </select>
++
+     <!-- 根据课程ID查询选课记录 -->
+     <select id="selectEnrollmentsByCourseId" resultMap="EnrollmentResultMap">
+         SELECT e.*,
+diff --git a/backend/src/test/java/com/noncore/assessment/mapper/CourseRosterEnrollmentTest.java b/backend/src/test/java/com/noncore/assessment/mapper/CourseRosterEnrollmentTest.java
+new file mode 100644
+index 00000000..64c04213
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/mapper/CourseRosterEnrollmentTest.java
+@@ -0,0 +1,57 @@
++package com.noncore.assessment.mapper;
++
++import org.apache.ibatis.builder.xml.XMLMapperBuilder;
++import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
++import org.apache.ibatis.io.Resources;
++import org.apache.ibatis.mapping.Environment;
++import org.apache.ibatis.session.Configuration;
++import org.apache.ibatis.session.SqlSessionFactoryBuilder;
++import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
++import org.junit.jupiter.api.Test;
++
++import java.util.Arrays;
++import java.util.UUID;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class CourseRosterEnrollmentTest {
++    @Test
++    void projectedFieldsFollowFullRosterIncludingDuplicateMissingUserAndJdbcNull() throws Exception {
++        var db = new UnpooledDataSource("org.h2.Driver", "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL", "sa", "");
++        try (var keeper = db.getConnection(); var sql = keeper.createStatement()) {
++            sql.execute("CREATE TABLE users (id BIGINT PRIMARY KEY, nickname VARCHAR, username VARCHAR)");
++            sql.execute("CREATE TABLE enrollments (id BIGINT PRIMARY KEY, student_id BIGINT, course_id BIGINT, status VARCHAR, enrolled_at TIMESTAMP, progress DECIMAL(5,2))");
++            sql.execute("INSERT INTO users VALUES (11,'Nickname','student')");
++            sql.execute("""
++                    INSERT INTO enrollments VALUES
++                       (1,11,7,'active','2026-01-01',52.5),
++                       (2,11,7,'dropped','2026-01-04',NULL),
++                       (3,12,7,'completed','2026-01-03',85.0),
++                       (4,NULL,7,'active','2026-01-02',NULL),
++                       (5,11,8,'active','2026-01-05',99.0)
++                    """);
++            for (boolean settersOnNull : new boolean[]{false,true}) {
++                var config = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
++                config.setCallSettersOnNulls(settersOnNull);
++                String xml = "mapper/EnrollmentMapper.xml";
++                try (var stream = Resources.getResourceAsStream(xml)) {
++                    new XMLMapperBuilder(stream, config, xml, config.getSqlFragments()).parse();
++                }
++                try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
++                    var mapper = session.getMapper(EnrollmentMapper.class);
++                    var full = mapper.selectEnrollmentsByCourseId(7L);
++                    var projected = mapper.selectCourseRosterEnrollments(7L);
++                    assertEquals(4, projected.size());
++                    for (int i = 0; i < full.size(); i++) {
++                        assertEquals(full.get(i).getId(), projected.get(i).getId());
++                        assertEquals(full.get(i).getStudentId(), projected.get(i).getStudentId());
++                        assertEquals(full.get(i).getProgress(), projected.get(i).getProgress());
++                    }
++                    assertEquals(Arrays.asList(11L,12L,null,11L), projected.stream().map(row -> row.getStudentId()).toList());
++                    assertEquals(settersOnNull ? null : 0.0, projected.get(0).getProgress());
++                    assertTrue(mapper.selectCourseRosterEnrollments(99L).isEmpty());
++                }
++            }
++        }
++    }
++}
+diff --git a/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java b/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java
+index c9f4eeaf..ecb7e062 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/TeacherCourseRosterTest.java
+@@ -2,7 +2,7 @@ package com.noncore.assessment.service;
+ 
+ import com.noncore.assessment.dto.response.CourseStudentBasicItem;
+ import com.noncore.assessment.mapper.projection.CourseRosterHeader;
+-import com.noncore.assessment.entity.Enrollment;
++import com.noncore.assessment.mapper.projection.CourseRosterEnrollment;
+ import com.noncore.assessment.mapper.projection.CourseRosterUser;
+ import com.noncore.assessment.mapper.CourseMapper;
+ import com.noncore.assessment.mapper.EnrollmentMapper;
+@@ -27,7 +27,7 @@ class TeacherCourseRosterTest {
+     private final List<List<Long>> requestedBatches = new ArrayList<>();
+     private final List<List<Long>> requestedGradeBatches = new ArrayList<>();
+ 
+-    private TeacherStudentService service(List<Enrollment> roster, Function<List<Long>, List<CourseRosterUser>> results) {
++    private TeacherStudentService service(List<CourseRosterEnrollment> roster, Function<List<Long>, List<CourseRosterUser>> results) {
+         var course = new CourseRosterHeader(7L, "Fixture", 9L);
+         return new TeacherStudentServiceImpl(
+                 mapper(UserMapper.class, "selectCourseRosterUsersByIds", args -> {
+@@ -36,7 +36,7 @@ class TeacherCourseRosterTest {
+                     requestedBatches.add(List.copyOf(batch));
+                     return results.apply(batch);
+                 }),
+-                mapper(EnrollmentMapper.class, "selectEnrollmentsByCourseId", args -> roster),
++                mapper(EnrollmentMapper.class, "selectCourseRosterEnrollments", args -> roster),
+                 mapper(GradeMapper.class, "calculateCourseAverageScores", args -> {
+                     assertEquals(7L, args[0]);
+                     @SuppressWarnings("unchecked")
+@@ -128,8 +128,8 @@ class TeacherCourseRosterTest {
+     @Test
+     void buildsDisplayDataOnlyForTheRequestedPageButStillCountsAllMatches() {
+         var progressReads = new java.util.concurrent.atomic.AtomicInteger();
+-        List<Enrollment> rows = LongStream.rangeClosed(1, 501).mapToObj(id -> {
+-            Enrollment row = new Enrollment() {
++        List<CourseRosterEnrollment> rows = LongStream.rangeClosed(1, 501).mapToObj(id -> {
++            CourseRosterEnrollment row = new CourseRosterEnrollment() {
+                 @Override public Double getProgress() {
+                     progressReads.incrementAndGet();
+                     return 25.0;
+@@ -165,8 +165,8 @@ class TeacherCourseRosterTest {
+         assertEquals(0, progressReads.get());
+     }
+ 
+-    private static Enrollment enrollment(Long id, Double progress) {
+-        Enrollment enrollment = new Enrollment();
++    private static CourseRosterEnrollment enrollment(Long id, Double progress) {
++        CourseRosterEnrollment enrollment = new CourseRosterEnrollment();
+         enrollment.setStudentId(id);
+         enrollment.setProgress(progress);
+         return enrollment;

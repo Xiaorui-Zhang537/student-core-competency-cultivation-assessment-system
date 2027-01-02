@@ -1,0 +1,127 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/HelpMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/HelpMapper.java
+index 86f6f34c4292fcf74b84afac465ebf639b45ca47..45b20166d13b2ead51b175ba785fc804c460be98 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/HelpMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/HelpMapper.java
+@@ -31,6 +31,8 @@ public interface HelpMapper {
+ 
+     HelpArticle getArticleBySlug(@Param("slug") String slug);
+ 
++    Long selectExistingArticleId(@Param("id") Long id);
++
+     HelpArticle getArticleById(@Param("id") Long id);
+ 
+     long countCategoryById(@Param("id") Long id);
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/HelpServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/HelpServiceImpl.java
+index 40858ec4cb3f428f36125390137d27e0656e0733..144927cd27e9ab30dfb2a5d2d4db029817ee0819 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/HelpServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/HelpServiceImpl.java
+@@ -92,10 +92,7 @@ public class HelpServiceImpl implements HelpService {
+ 
+     @Override
+     public HelpArticle updateArticleForAdmin(Long articleId, HelpArticleUpsertRequest request) {
+-        HelpArticle current = helpMapper.getArticleById(articleId);
+-        if (current == null) {
+-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
+-        }
++        requireExistingArticle(articleId);
+         HelpArticle update = buildArticlePayload(articleId, request);
+         update.setId(articleId);
+         helpMapper.updateArticleAdmin(update);
+@@ -104,10 +101,7 @@ public class HelpServiceImpl implements HelpService {
+ 
+     @Override
+     public void deleteArticleForAdmin(Long articleId) {
+-        HelpArticle current = helpMapper.getArticleById(articleId);
+-        if (current == null) {
+-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
+-        }
++        requireExistingArticle(articleId);
+         helpMapper.deleteArticleById(articleId);
+     }
+ 
+@@ -117,10 +111,7 @@ public class HelpServiceImpl implements HelpService {
+         if (feedback == null || feedback.getArticleId() == null) {
+             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
+         }
+-        HelpArticle current = helpMapper.getArticleById(feedback.getArticleId());
+-        if (current == null) {
+-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
+-        }
++        requireExistingArticle(feedback.getArticleId());
+         helpMapper.insertArticleFeedback(feedback);
+         if (feedback.getHelpful() != null) {
+             helpMapper.incrementArticleVoteTotals(feedback.getArticleId(), feedback.getHelpful());
+@@ -324,6 +315,12 @@ public class HelpServiceImpl implements HelpService {
+         }
+     }
+ 
++    private void requireExistingArticle(Long articleId) {
++        if (helpMapper.selectExistingArticleId(articleId) == null) {
++            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章不存在");
++        }
++    }
++
+     private HelpArticle buildArticlePayload(Long articleId, HelpArticleUpsertRequest request) {
+         if (request == null) {
+             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "帮助文章内容不能为空");
+diff --git a/backend/src/main/resources/mapper/HelpMapper.xml b/backend/src/main/resources/mapper/HelpMapper.xml
+index 6eab55b312acb65f10fcbb283587dfe7ca78848d..7d4f067a74985fc6c8bb0b2ce65af95d4c73e161 100644
+--- a/backend/src/main/resources/mapper/HelpMapper.xml
++++ b/backend/src/main/resources/mapper/HelpMapper.xml
+@@ -133,6 +133,10 @@
+     FROM help_article WHERE slug = #{slug} AND published = 1
+   </select>
+ 
++  <select id="selectExistingArticleId" resultType="java.lang.Long">
++    SELECT id FROM help_article WHERE id = #{id}
++  </select>
++
+   <select id="getArticleById" resultMap="HelpArticleMap">
+     SELECT id, category_id, title, slug, content_md, content_html, tags, views, up_votes, down_votes, published, created_at, updated_at
+     FROM help_article WHERE id = #{id}
+diff --git a/backend/src/test/java/com/noncore/assessment/service/HelpArticleFeedbackTest.java b/backend/src/test/java/com/noncore/assessment/service/HelpArticleFeedbackTest.java
+index 3d3c508988a134ad94bde41c7aa2426a909831f3..3b47bd29b1e55e0cf5b93839e4f24d1a469f3135 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/HelpArticleFeedbackTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/HelpArticleFeedbackTest.java
+@@ -1,5 +1,6 @@
+ package com.noncore.assessment.service;
+ 
++import com.noncore.assessment.dto.request.HelpArticleUpsertRequest;
+ import com.noncore.assessment.entity.HelpArticleFeedback;
+ import com.noncore.assessment.exception.BusinessException;
+ import org.junit.jupiter.api.AfterEach;
+@@ -87,4 +88,34 @@ class HelpArticleFeedbackTest {
+         assertThrows(BusinessException.class, () -> help.submitArticleFeedback(missing));
+         assertTrue(comments().isEmpty());
+     }
++
++    @Test
++    void adminCanEditThenDeleteAnUnpublishedArticleWithoutChangingReturnedContent() {
++        db.execute("CREATE TABLE help_category (id BIGINT PRIMARY KEY)");
++        db.update("INSERT INTO help_category VALUES (3)");
++        db.update("UPDATE help_article SET category_id=3, published=false, content_md=?, content_html=? WHERE id=7",
++                "m".repeat(32768), "h".repeat(32768));
++        var request = new HelpArticleUpsertRequest();
++        request.setCategoryId(3L);
++        request.setTitle(" Updated guide ");
++        request.setSlug("weekly-guide");
++        request.setPublished(false);
++        request.setContentMd(" Full markdown ");
++        request.setContentHtml("<p>Full HTML</p>");
++        var result = help.updateArticleForAdmin(7L, request);
++        assertAll(
++                () -> assertEquals(7L, result.getId()),
++                () -> assertEquals("Updated guide", result.getTitle()),
++                () -> assertEquals("weekly-guide", result.getSlug()),
++                () -> assertEquals(false, result.getPublished()),
++                () -> assertEquals("Full markdown", result.getContentMd()),
++                () -> assertEquals("<p>Full HTML</p>", result.getContentHtml()),
++                () -> assertEquals(0, result.getUpVotes()));
++        help.deleteArticleForAdmin(7L);
++        assertEquals(0, db.queryForObject("SELECT COUNT(*) FROM help_article", Integer.class));
++        assertThrows(BusinessException.class, () -> help.deleteArticleForAdmin(7L));
++        // Check article existence before validating the body, as before.
++        assertEquals("帮助文章不存在", assertThrows(BusinessException.class,
++                () -> help.updateArticleForAdmin(7L, null)).getMessage());
++    }
+ }

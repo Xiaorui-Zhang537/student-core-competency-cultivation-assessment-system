@@ -1,0 +1,88 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/EnrollmentMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/EnrollmentMapper.java
+index b77f84a..fa18e87 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/EnrollmentMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/EnrollmentMapper.java
+@@ -3,2 +3,3 @@ package com.noncore.assessment.mapper;
+ import com.noncore.assessment.entity.Enrollment;
++import com.noncore.assessment.mapper.projection.StudentEnrollmentAccess;
+ import org.apache.ibatis.annotations.Mapper;
+@@ -68,2 +69,6 @@ public interface EnrollmentMapper {
+
++    /** 只投影当前报表名单的选课访问时间。 */
++    List<StudentEnrollmentAccess> selectRosterAccessTimes(@Param("courseId") Long courseId,
++                                                          @Param("studentIds") List<Long> studentIds);
++
+     /**
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentEnrollmentAccess.java b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentEnrollmentAccess.java
+new file mode 100644
+index 0000000..18bafa6
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/projection/StudentEnrollmentAccess.java
+@@ -0,0 +1,6 @@
++package com.noncore.assessment.mapper.projection;
++
++import java.time.LocalDateTime;
++
++public record StudentEnrollmentAccess(Long studentId, LocalDateTime lastAccessAt) {
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
+index 49aa7d3..838701e 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/AnalyticsQueryServiceImpl.java
+@@ -18,2 +18,3 @@ import com.noncore.assessment.mapper.projection.StudentLatestSubmission;
+ import com.noncore.assessment.mapper.projection.StudentCourseCompletion;
++import com.noncore.assessment.mapper.projection.StudentEnrollmentAccess;
+ import com.noncore.assessment.mapper.projection.StudentLessonActivityGroup;
+@@ -226,2 +227,3 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+         Map<Long, Integer> completionRates = collectCompletionRates(courseId, students);
++        Map<Long, LocalDateTime> accessTimes = collectEnrollmentAccess(courseId, students);
+
+@@ -250,7 +252,3 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+             // enrollment 回退（进入课程/访问行为）
+-            java.time.LocalDateTime enrollmentLastAccess = null;
+-            com.noncore.assessment.entity.Enrollment enr = enrollmentMapper.selectEnrollmentByStudentAndCourse(s.getId(), courseId);
+-            if (enr != null) {
+-                enrollmentLastAccess = enr.getLastAccessAt();
+-            }
++            LocalDateTime enrollmentLastAccess = accessTimes.get(s.getId());
+
+@@ -443,2 +441,14 @@ public class AnalyticsQueryServiceImpl implements AnalyticsQueryService {
+
++    private Map<Long, LocalDateTime> collectEnrollmentAccess(Long courseId, List<User> students) {
++        List<Long> ids = students.stream().map(User::getId).distinct().toList();
++        Map<Long, LocalDateTime> accessTimes = new HashMap<>();
++        for (int i = 0; i < ids.size(); i += REPORT_BATCH_SIZE) {
++            List<Long> batch = ids.subList(i, Math.min(i + REPORT_BATCH_SIZE, ids.size()));
++            for (StudentEnrollmentAccess row : enrollmentMapper.selectRosterAccessTimes(courseId, batch)) {
++                accessTimes.put(row.studentId(), row.lastAccessAt());
++            }
++        }
++        return accessTimes;
++    }
++
+     private Map<Long, Integer> collectCompletionRates(Long courseId, List<User> students) {
+diff --git a/backend/src/main/resources/mapper/EnrollmentMapper.xml b/backend/src/main/resources/mapper/EnrollmentMapper.xml
+index a303168..8cd095b 100644
+--- a/backend/src/main/resources/mapper/EnrollmentMapper.xml
++++ b/backend/src/main/resources/mapper/EnrollmentMapper.xml
+@@ -78,2 +78,20 @@
+
++    <resultMap id="StudentEnrollmentAccessMap" type="com.noncore.assessment.mapper.projection.StudentEnrollmentAccess">
++        <constructor>
++            <idArg column="student_id" javaType="java.lang.Long"/>
++            <arg column="last_access_time" javaType="java.time.LocalDateTime"/>
++        </constructor>
++    </resultMap>
++
++    <select id="selectRosterAccessTimes" resultMap="StudentEnrollmentAccessMap">
++        SELECT student_id, last_access_time
++        FROM enrollments
++        WHERE course_id = #{courseId}
++          AND last_access_time IS NOT NULL
++          AND student_id IN
++            <foreach collection="studentIds" item="studentId" open="(" separator="," close=")">
++                #{studentId}
++            </foreach>
++    </select>
++
+     <!-- 检查选课记录是否存在 -->

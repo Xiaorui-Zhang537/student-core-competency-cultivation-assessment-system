@@ -1,0 +1,61 @@
+name: Course report weekly time comparison (isolated)
+
+on:
+  push:
+    branches: [dot/release-readiness-roadmap]
+    paths:
+      - '.github/workflows/course-weekly-mysql.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    if: github.repository == 'Xiaorui-Zhang537/student-core-competency-cultivation-assessment-system'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Compare weekly watch time on the real teacher report
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/dot/release-readiness-roadmap
+          test "$GITHUB_EVENT_NAME" = push
+          root="$RUNNER_TEMP/stucore-report-mysql"
+          mkdir -p "$root/git" "$root/app" "$root/candidate" "$root/verify"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          R=b06ba5dd45fe8605108dfb3ab7191b81334a4e19
+          G=3d45db03d71f807fd276974c0ae39dad9feea7ae
+          N=e06641986c849edb01577347a478acfc094feba2
+          git -C "$root/git" init -q
+          git -C "$root/git" fetch --no-tags "$remote" "$R" "$G" "$N" "$GITHUB_SHA"
+          t=$(git -C "$root/git" merge-tree --write-tree "$R" "$G")
+          prefix=$(git -C "$root/git" -c user.name=Fixture -c user.email=fixture@example.test commit-tree "$t" -p "$R" -p "$G" -m 'Temporary app composition')
+          tree=$(git -C "$root/git" merge-tree --write-tree "$prefix" "$N")
+          test "$tree" = 0946acc3a4a7b9d751b8110d94f86b62259521e3
+          echo "Fixed candidate tree: $tree"
+          git -C "$root/git" archive "$tree" backend | tar -x -C "$root/app"
+          git -C "$root/git" archive "$GITHUB_SHA" scripts/engineering/full-candidate-mysql | tar -x -C "$root/verify"
+          git -C "$root/git" archive "$tree" backend | tar -x -C "$root/candidate"
+          git -C "$root/candidate" apply --check "$root/verify/scripts/engineering/full-candidate-mysql/report-weekly.patch"
+          git -C "$root/candidate" apply "$root/verify/scripts/engineering/full-candidate-mysql/report-weekly.patch"
+          git -C "$root/candidate" init -q
+          git -C "$root/candidate" add backend
+          test "$(git -C "$root/candidate" write-tree)" = c15139c7ee1ae7efa195b26b9763649afea5bd78
+          echo "Candidate backend tree: c15139c7ee1ae7efa195b26b9763649afea5bd78"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mvn -B -ntp -f "$root/app/backend/pom.xml" clean verify
+          mvn -B -ntp -f "$root/candidate/backend/pom.xml" clean verify
+          jar="$root/app/backend/target/student-assessment-system-1.0.5.jar"
+          new="$root/candidate/backend/target/student-assessment-system-1.0.5.jar"
+          kit="$root/verify/scripts/engineering/full-candidate-mysql"
+          python3 -m unittest discover -s "$kit" -p 'test_*.py' -q
+          image_ref=docker.io/library/mysql@sha256:d749cff259216c79bc22f77d1f1cbbe8a4673cfa22d9ad810fa4119b03e183e1
+          docker --host unix:///var/run/docker.sock pull --platform linux/amd64 "$image_ref"
+          image_id=$(docker --host unix:///var/run/docker.sock image inspect --format '{{.Id}}' "$image_ref")
+          [[ "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          echo "Pinned MySQL image: $image_ref; local ID $image_id"
+          python3 -u "$kit/compare_report_weekly.py" --java "$JAVA_HOME_17_X64/bin/java" --image "$image_id" \
+            --before "$jar" --before-sha "$(sha256sum "$jar" | cut -d ' ' -f1)" \
+            --after "$new" --after-sha "$(sha256sum "$new" | cut -d ' ' -f1)"

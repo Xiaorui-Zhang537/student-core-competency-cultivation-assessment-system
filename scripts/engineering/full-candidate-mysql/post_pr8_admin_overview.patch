@@ -1,0 +1,376 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..8dc79a02864f2a385bcda8500cd19befd12ae03b
+--- /dev/null
++++ b/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java
+@@ -0,0 +1,60 @@
++package com.noncore.assessment.mapper;
++
++import java.time.LocalDateTime;
++import org.apache.ibatis.annotations.Mapper;
++import org.apache.ibatis.annotations.Param;
++import org.apache.ibatis.annotations.Select;
++
++/** Read-only count projections for the admin overview; each result has exactly one row. */
++@Mapper
++public interface AdminOverviewCountsMapper {
++    record UserCounts(long total, long students, long teachers, long admins) {}
++    record CourseCounts(long total, long draft, long published, long archived) {}
++    record GradeCounts(long a, long b, long c, long d, long e, long f) {}
++
++    @Select("""
++            SELECT COUNT(*) AS total,
++                   COUNT(CASE WHEN role = 'student' THEN 1 END) AS students,
++                   COUNT(CASE WHEN role = 'teacher' THEN 1 END) AS teachers,
++                   COUNT(CASE WHEN role = 'admin' THEN 1 END) AS admins
++            FROM users
++            WHERE deleted = false
++            """)
++    UserCounts countOverviewUsers();
++
++    @Select("""
++            SELECT COUNT(*) AS total,
++                   COUNT(CASE WHEN status = 'draft' THEN 1 END) AS draft,
++                   COUNT(CASE WHEN status = 'published' THEN 1 END) AS published,
++                   COUNT(CASE WHEN status = 'archived' THEN 1 END) AS archived
++            FROM courses
++            WHERE deleted = false
++            """)
++    CourseCounts countOverviewCourses();
++
++    @Select("""
++            SELECT COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'A' THEN 1 END) AS a,
++                   COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'B' THEN 1 END) AS b,
++                   COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'C' THEN 1 END) AS c,
++                   COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'D' THEN 1 END) AS d,
++                   COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'E' THEN 1 END) AS e,
++                   COUNT(CASE WHEN UPPER(TRIM(COALESCE(g.grade_level, ''))) = 'F' THEN 1 END) AS f
++            FROM grades g
++                     JOIN users u ON g.student_id = u.id
++            WHERE g.deleted = 0
++              AND u.deleted = 0
++              AND u.role = 'student'
++            """)
++    GradeCounts countOverviewGradeLevels();
++
++    record ConversationCounts(long createdConversations, long activeUsers) {}
++
++    @Select("""
++            SELECT COUNT(CASE WHEN c.created_at >= #{since} THEN 1 END) AS createdConversations,
++                   COUNT(DISTINCT c.user_id) AS activeUsers
++            FROM ai_conversations c
++            WHERE c.deleted = 0
++              AND (c.updated_at >= #{since} OR c.created_at >= #{since})
++            """)
++    ConversationCounts countConversationUsageSince(@Param("since") LocalDateTime since);
++}
+diff --git a/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java
+index 6bdca2305676094f91c9640a7d6e709d6cbde4aa..f1832961d136a93c02262ce7b024b99cef0a62d5 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java
+@@ -1,6 +1,7 @@
+ package com.noncore.assessment.service.admin.impl;
+ 
+ import com.noncore.assessment.mapper.AdminDashboardMapper;
++import com.noncore.assessment.mapper.AdminOverviewCountsMapper;
+ import com.noncore.assessment.service.admin.AdminDashboardService;
+ import org.springframework.stereotype.Service;
+ import org.springframework.transaction.annotation.Transactional;
+@@ -22,7 +23,10 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
+ 
+     private final AdminDashboardMapper adminDashboardMapper;
+ 
+-    public AdminDashboardServiceImpl(AdminDashboardMapper adminDashboardMapper) {
++    private final AdminOverviewCountsMapper overviewCounts;
++
++    public AdminDashboardServiceImpl(AdminDashboardMapper adminDashboardMapper, AdminOverviewCountsMapper overviewCounts) {
++        this.overviewCounts = overviewCounts;
+         this.adminDashboardMapper = adminDashboardMapper;
+     }
+ 
+@@ -33,30 +37,13 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
+         Map<String, Object> data = new HashMap<>();
+         data.put("daysActiveWindow", days);
+ 
+-        // 用户
+-        long usersAll = safe(adminDashboardMapper.countUsersAll(false));
+-        long students = safe(adminDashboardMapper.countUsersByRole("student", false));
+-        long teachers = safe(adminDashboardMapper.countUsersByRole("teacher", false));
+-        long admins = safe(adminDashboardMapper.countUsersByRole("admin", false));
+-
+-        data.put("users", Map.of(
+-                "total", usersAll,
+-                "students", students,
+-                "teachers", teachers,
+-                "admins", admins
+-        ));
++        var users = overviewCounts.countOverviewUsers();
++        data.put("users", Map.of("total", users.total(), "students", users.students(),
++                "teachers", users.teachers(), "admins", users.admins()));
+ 
+-        // 课程
+-        long coursesAll = safe(adminDashboardMapper.countCoursesAll());
+-        long draft = safe(adminDashboardMapper.countCoursesByStatus("draft"));
+-        long published = safe(adminDashboardMapper.countCoursesByStatus("published"));
+-        long archived = safe(adminDashboardMapper.countCoursesByStatus("archived"));
+-        data.put("courses", Map.of(
+-                "total", coursesAll,
+-                "draft", draft,
+-                "published", published,
+-                "archived", archived
+-        ));
++        var courses = overviewCounts.countOverviewCourses();
++        data.put("courses", Map.of("total", courses.total(), "draft", courses.draft(),
++                "published", courses.published(), "archived", courses.archived()));
+ 
+         // 社区
+         long posts = safe(adminDashboardMapper.countPostsAll());
+@@ -74,20 +61,9 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
+                 "since", since.toString()
+         ));
+ 
+-        long gradeA = safe(adminDashboardMapper.countGradesByLevel("A"));
+-        long gradeB = safe(adminDashboardMapper.countGradesByLevel("B"));
+-        long gradeC = safe(adminDashboardMapper.countGradesByLevel("C"));
+-        long gradeD = safe(adminDashboardMapper.countGradesByLevel("D"));
+-        long gradeE = safe(adminDashboardMapper.countGradesByLevel("E"));
+-        long gradeF = safe(adminDashboardMapper.countGradesByLevel("F"));
+-        data.put("grades", Map.of(
+-                "A", gradeA,
+-                "B", gradeB,
+-                "C", gradeC,
+-                "D", gradeD,
+-                "E", gradeE,
+-                "F", gradeF
+-        ));
++        var grades = overviewCounts.countOverviewGradeLevels();
++        data.put("grades", Map.of("A", grades.a(), "B", grades.b(), "C", grades.c(),
++                "D", grades.d(), "E", grades.e(), "F", grades.f()));
+ 
+         return data;
+     }
+@@ -109,18 +85,17 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
+         int limit = limitInput <= 0 ? 20 : Math.min(limitInput, 100);
+         LocalDateTime since = LocalDateTime.now().minusDays(days);
+ 
+-        long conversations = safe(adminDashboardMapper.countAiConversationsSince(since));
++        var conversations = overviewCounts.countConversationUsageSince(since);
+         long messages = safe(adminDashboardMapper.countAiMessagesSince(since));
+-        long activeUsers = safe(adminDashboardMapper.countAiActiveUsersSince(since));
+         List<Map<String, Object>> users = adminDashboardMapper.aiUsageByUser(since, limit);
+ 
+         Map<String, Object> data = new HashMap<>();
+         data.put("days", days);
+         data.put("limit", limit);
+         data.put("summary", Map.of(
+-                "conversationCount", conversations,
++                "conversationCount", conversations.createdConversations(),
+                 "messageCount", messages,
+-                "activeUsers", activeUsers
++                "activeUsers", conversations.activeUsers()
+         ));
+         data.put("users", users);
+         return data;
+diff --git a/backend/src/test/java/com/noncore/assessment/service/AdminAiUsageCountsTest.java b/backend/src/test/java/com/noncore/assessment/service/AdminAiUsageCountsTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..d2476ac7ee835a7485cd7a2c2de8e876a80feb08
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/service/AdminAiUsageCountsTest.java
+@@ -0,0 +1,88 @@
++package com.noncore.assessment.service;
++
++import com.noncore.assessment.mapper.AdminDashboardMapper;
++import com.noncore.assessment.mapper.AdminOverviewCountsMapper;
++import com.noncore.assessment.service.admin.impl.AdminDashboardServiceImpl;
++import org.apache.ibatis.builder.xml.XMLMapperBuilder;
++import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
++import org.apache.ibatis.executor.statement.StatementHandler;
++import org.apache.ibatis.io.Resources;
++import org.apache.ibatis.mapping.Environment;
++import org.apache.ibatis.plugin.*;
++import org.apache.ibatis.session.*;
++import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
++import org.junit.jupiter.api.Test;
++
++import java.sql.Connection;
++import java.time.LocalDateTime;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
++import java.util.UUID;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class AdminAiUsageCountsTest {
++    @Intercepts(@Signature(type = StatementHandler.class, method = "prepare", args = {Connection.class, Integer.class}))
++    public static class Reads implements Interceptor {
++        int total, conversationCounts;
++        public Object intercept(Invocation call) throws Throwable {
++            String sql = ((StatementHandler) call.getTarget()).getBoundSql().getSql();
++            total++;
++            if (sql.contains("FROM ai_conversations")) conversationCounts++;
++            return call.proceed();
++        }
++    }
++
++    @Test
++    void separateCreationAndActivityWindowsWithoutChangingRankingOrGlobalMessageCount() throws Exception {
++        var db = new UnpooledDataSource("org.h2.Driver",
++                "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_UPPER=FALSE", "sa", "");
++        try (var conn = db.getConnection(); var stmt = conn.createStatement()) {
++            stmt.execute("CREATE TABLE users(id BIGINT,username VARCHAR,nickname VARCHAR,first_name VARCHAR,last_name VARCHAR,role VARCHAR,deleted INT)");
++            stmt.execute("CREATE TABLE ai_conversations(id BIGINT,user_id BIGINT,created_at TIMESTAMP,updated_at TIMESTAMP,deleted INT)");
++            stmt.execute("CREATE TABLE ai_messages(id BIGINT,conversation_id BIGINT,created_at TIMESTAMP)");
++            var config = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
++            config.setLocalCacheScope(LocalCacheScope.STATEMENT);
++            config.addMapper(AdminOverviewCountsMapper.class);
++            var reads = new Reads();
++            config.addInterceptor(reads);
++            for (String xml : java.util.List.of("mapper/AbilityReportMapper.xml", "mapper/AdminDashboardMapper.xml")) {
++                try (var in = Resources.getResourceAsStream(xml)) {
++                    new XMLMapperBuilder(in, config, xml, config.getSqlFragments()).parse();
++                }
++            }
++            try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
++                var mapper = session.getMapper(AdminDashboardMapper.class);
++                var overview = session.getMapper(AdminOverviewCountsMapper.class);
++                var service = new AdminDashboardServiceImpl(mapper, overview);
++                var empty = service.getAiUsageOverview(-1, 0);
++                assertEquals(Map.of("days",30,"limit",20,"summary",
++                        Map.of("conversationCount",0L,"activeUsers",0L,"messageCount",0L),"users",List.of()), empty);
++                var cutoff = LocalDateTime.now().minusDays(1).withNano(0);
++                String recent = "'" + cutoff + "'", old = "'" + cutoff.minusYears(4) + "'";
++                stmt.execute("INSERT INTO users VALUES (1,'u1',NULL,NULL,NULL,'student',0),(2,'u2',NULL,NULL,NULL,'teacher',0)");
++                // Separate totals: repeated owner, updated-only, created-only, null owner/times and deleted rows.
++                stmt.execute(("INSERT INTO ai_conversations VALUES (1,1,%s,NULL,0),(2,1,%s,%s,0),(3,2,NULL,%s,0),"
++                        + "(4,NULL,%s,NULL,0),(5,1,%s,%s,1),(6,2,%s,NULL,NULL),(7,1,NULL,NULL,0),(8,3,%s,%s,0)")
++                        .formatted(recent,recent,old,recent,recent,recent,recent,recent,old,old));
++                stmt.execute(("INSERT INTO ai_messages VALUES (1,1,%s),(2,3,%s),(3,5,%s),(4,99,%s),(5,2,%s)")
++                        .formatted(recent,recent,recent,recent,old));
++                reads.total = reads.conversationCounts = 0;
++                var result = service.getAiUsageOverview(999, 999);
++                assertEquals(Set.of("days","limit","summary","users"),result.keySet());
++                assertEquals(365,result.get("days"));
++                assertEquals(100,result.get("limit"));
++                assertEquals(Map.of("conversationCount",3L,"activeUsers",2L,"messageCount",4L),result.get("summary"));
++                var ranked = (List<?>) result.get("users");
++                assertEquals(2,ranked.size());
++                assertEquals(1L,((Map<?,?>)ranked.get(0)).get("userId"));
++                assertEquals(2L,((Map<?,?>)ranked.get(1)).get("userId"));
++                assertEquals(3,reads.total);
++                assertEquals(1,reads.conversationCounts);
++                assertEquals(new AdminOverviewCountsMapper.ConversationCounts(3L,2L), overview.countConversationUsageSince(cutoff));
++                assertEquals(new AdminOverviewCountsMapper.ConversationCounts(0L,0L), overview.countConversationUsageSince(cutoff.plusSeconds(1)));
++            }
++        }
++    }
++}
+diff --git a/backend/src/test/java/com/noncore/assessment/service/AdminOverviewCountsTest.java b/backend/src/test/java/com/noncore/assessment/service/AdminOverviewCountsTest.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..afdfa184bc9cc3f3ae17a97b64c6093f26ac65f6
+--- /dev/null
++++ b/backend/src/test/java/com/noncore/assessment/service/AdminOverviewCountsTest.java
+@@ -0,0 +1,103 @@
++package com.noncore.assessment.service;
++
++import com.noncore.assessment.mapper.AdminDashboardMapper;
++import com.noncore.assessment.mapper.AdminOverviewCountsMapper;
++import com.noncore.assessment.service.admin.impl.AdminDashboardServiceImpl;
++import org.apache.ibatis.builder.xml.XMLMapperBuilder;
++import org.apache.ibatis.datasource.unpooled.UnpooledDataSource;
++import org.apache.ibatis.executor.statement.StatementHandler;
++import org.apache.ibatis.io.Resources;
++import org.apache.ibatis.mapping.Environment;
++import org.apache.ibatis.plugin.*;
++import org.apache.ibatis.session.*;
++import org.apache.ibatis.transaction.jdbc.JdbcTransactionFactory;
++import org.junit.jupiter.api.Test;
++
++import java.sql.Connection;
++import java.time.LocalDateTime;
++import java.util.Map;
++import java.util.UUID;
++
++import static org.junit.jupiter.api.Assertions.*;
++
++class AdminOverviewCountsTest {
++    @Intercepts(@Signature(type = StatementHandler.class, method = "prepare", args = {Connection.class, Integer.class}))
++    public static class Reads implements Interceptor {
++        int count;
++        int gradeCount;
++        public Object intercept(Invocation invocation) throws Throwable {
++            count++;
++            var sql = ((StatementHandler) invocation.getTarget()).getBoundSql().getSql();
++            if (sql.contains("FROM grades g")) gradeCount++;
++            return invocation.proceed();
++        }
++    }
++
++    @Test
++    void overviewCountsRetainShapeScopeAndDatabaseEquality() throws Exception {
++        var db = new UnpooledDataSource("org.h2.Driver",
++                "jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE", "sa", "");
++        try (var connection = db.getConnection(); var sql = connection.createStatement()) {
++            sql.execute("CREATE TABLE users(id BIGINT, role VARCHAR_IGNORECASE, deleted INT)");
++            sql.execute("CREATE TABLE courses(status VARCHAR_IGNORECASE, deleted INT)");
++            sql.execute("CREATE TABLE posts(deleted INT)");
++            sql.execute("CREATE TABLE post_comments(deleted INT)");
++            sql.execute("CREATE TABLE behavior_events(student_id BIGINT, occurred_at TIMESTAMP)");
++            sql.execute("CREATE TABLE grades(student_id BIGINT, grade_level VARCHAR, deleted INT)");
++            var config = new Configuration(new Environment("fixture", new JdbcTransactionFactory(), db));
++            config.setLocalCacheScope(LocalCacheScope.STATEMENT);
++            config.addMapper(AdminOverviewCountsMapper.class);
++            var reads = new Reads();
++            config.addInterceptor(reads);
++            for (String xml : java.util.List.of("mapper/AbilityReportMapper.xml", "mapper/AdminDashboardMapper.xml")) {
++                try (var in = Resources.getResourceAsStream(xml)) {
++                    new XMLMapperBuilder(in, config, xml, config.getSqlFragments()).parse();
++                }
++            }
++            try (var session = new SqlSessionFactoryBuilder().build(config).openSession()) {
++                var service = new AdminDashboardServiceImpl(session.getMapper(AdminDashboardMapper.class),
++                        session.getMapper(AdminOverviewCountsMapper.class));
++                for (boolean seeded : new boolean[]{false, true}) {
++                    if (seeded) {
++                        sql.execute("INSERT INTO users VALUES (1,'Student',0),(2,'student',0),(3,'TEACHER',0),"
++                                + "(4,'admin',0),(5,null,0),(6,'guest',0),(7,'student',1),(8,'teacher',null)");
++                        sql.execute("INSERT INTO courses VALUES ('DRAFT',0),('published',0),('published',0),"
++                                + "('archived',0),(null,0),('pending',0),('draft',1),('draft',null)");
++                        sql.execute("INSERT INTO posts VALUES (0),(1)");
++                        sql.execute("INSERT INTO post_comments VALUES (0),(0)");
++                        sql.execute("INSERT INTO behavior_events VALUES (1,CURRENT_TIMESTAMP),(1,CURRENT_TIMESTAMP)");
++                        sql.execute("INSERT INTO grades VALUES (3,'A',0),(7,'C',0),(99,'D',0),"
++                                + "(1,'e',1),(1,'F',null),(2,null,0),(1,'',0),(2,'A+',0)");
++                        // Distinct totals expose swapped buckets; multiple rows per student count separately.
++                        String[] levels = {"a", " b ", "C", " d", "e ", "F"};
++                        try (var insert = connection.prepareStatement("INSERT INTO grades VALUES (1,?,0)")) {
++                            for (int i = 0; i < levels.length; i++) {
++                                insert.setString(1, levels[i]);
++                                for (int copies = 0; copies <= i; copies++) insert.addBatch();
++                            }
++                            insert.executeBatch();
++                        }
++                    }
++                    reads.count = 0;
++                    reads.gradeCount = 0;
++                    var result = service.getOverview(0);
++                    assertEquals(6, reads.count);
++                    assertEquals(1, reads.gradeCount);
++                    assertEquals(7, result.get("daysActiveWindow"));
++                    assertEquals(Map.of("total", seeded ? 6L : 0L, "students", seeded ? 2L : 0L,
++                            "teachers", seeded ? 1L : 0L, "admins", seeded ? 1L : 0L), result.get("users"));
++                    assertEquals(Map.of("total", seeded ? 6L : 0L, "draft", seeded ? 1L : 0L,
++                            "published", seeded ? 2L : 0L, "archived", seeded ? 1L : 0L), result.get("courses"));
++                    assertEquals(Map.of("posts", seeded ? 1L : 0L, "comments", seeded ? 2L : 0L), result.get("community"));
++                    var activity = (Map<?, ?>) result.get("activity");
++                    assertEquals(seeded ? 1L : 0L, activity.get("activeUsers"));
++                    assertDoesNotThrow(() -> LocalDateTime.parse((String) activity.get("since")));
++                    assertEquals(Map.of("A", seeded ? 1L : 0L, "B", seeded ? 2L : 0L,
++                            "C", seeded ? 3L : 0L, "D", seeded ? 4L : 0L,
++                            "E", seeded ? 5L : 0L, "F", seeded ? 6L : 0L),
++                            result.get("grades"));
++                }
++            }
++        }
++    }
++}

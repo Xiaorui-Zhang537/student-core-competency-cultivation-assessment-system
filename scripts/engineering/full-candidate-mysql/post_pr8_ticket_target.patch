@@ -1,0 +1,108 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/HelpMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/HelpMapper.java
+index 45b20166d13b2ead51b175ba785fc804c460be98..b8f0250eb25bdce9d68dbaad23427712904bb3d3 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/HelpMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/HelpMapper.java
+@@ -59,6 +59,10 @@ public interface HelpMapper {
+ 
+     HelpTicket selectTicketById(@Param("id") Long id);
+ 
++    record TicketTarget(Long id, Long userId) {}
++
++    TicketTarget selectTicketTarget(@Param("id") Long id);
++
+     List<HelpTicket> pageTicketsForAdmin(@Param("status") String status,
+                                          @Param("channel") String channel,
+                                          @Param("priority") String priority,
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/HelpServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/HelpServiceImpl.java
+index 144927cd27e9ab30dfb2a5d2d4db029817ee0819..45cf27bec582f95c3bf0b857bb1cd9620597ca80 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/HelpServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/HelpServiceImpl.java
+@@ -253,7 +253,7 @@ public class HelpServiceImpl implements HelpService {
+ 
+     @Override
+     public HelpTicketDetailResponse adminReplyTicket(Long adminId, String adminRole, Long ticketId, String content) {
+-        HelpTicket ticket = helpMapper.selectTicketById(ticketId);
++        var ticket = helpMapper.selectTicketTarget(ticketId);
+         if (ticket == null) {
+             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "工单不存在");
+         }
+@@ -279,8 +279,7 @@ public class HelpServiceImpl implements HelpService {
+ 
+     @Override
+     public HelpTicket updateTicketStatus(Long adminId, Long ticketId, String status) {
+-        HelpTicket ticket = helpMapper.selectTicketById(ticketId);
+-        if (ticket == null) {
++        if (helpMapper.selectTicketTarget(ticketId) == null) {
+             throw new BusinessException(ErrorCode.INVALID_PARAMETER, "工单不存在");
+         }
+         String resolvedStatus = normalizeStatus(status);
+@@ -297,11 +296,11 @@ public class HelpServiceImpl implements HelpService {
+         return new HelpTicketDetailResponse(ticket, helpMapper.listTicketMessages(ticket.getId()));
+     }
+ 
+-    private void notifyTicketOwner(HelpTicket ticket, Long adminId, String body) {
++    private void notifyTicketOwner(HelpMapper.TicketTarget ticket, Long adminId, String body) {
+         try {
+             String brief = body.length() > 80 ? body.substring(0, 80) + "..." : body;
+             notificationService.sendNotification(
+-                    ticket.getUserId(),
++                    ticket.userId(),
+                     adminId,
+                     "支持单有新回复",
+                     brief,
+@@ -309,7 +308,7 @@ public class HelpServiceImpl implements HelpService {
+                     "helpTicketReply",
+                     "normal",
+                     "help_ticket",
+-                    ticket.getId()
++                    ticket.id()
+             );
+         } catch (Exception ignore) {
+         }
+diff --git a/backend/src/main/resources/mapper/HelpMapper.xml b/backend/src/main/resources/mapper/HelpMapper.xml
+index 7d4f067a74985fc6c8bb0b2ce65af95d4c73e161..0a1c9c4eabdb8d81e3e0d9482bd58ab4494b47bf 100644
+--- a/backend/src/main/resources/mapper/HelpMapper.xml
++++ b/backend/src/main/resources/mapper/HelpMapper.xml
+@@ -254,6 +254,10 @@
+     WHERE ht.id = #{id}
+   </select>
+ 
++  <select id="selectTicketTarget" resultType="com.noncore.assessment.mapper.HelpMapper$TicketTarget">
++    SELECT id, user_id AS userId FROM help_ticket WHERE id = #{id}
++  </select>
++
+   <select id="pageTicketsForAdmin" resultMap="HelpTicketMap">
+     SELECT
+       ht.id, ht.user_id, ht.title, ht.description, ht.channel, ht.ticket_type, ht.priority, ht.source_role,
+diff --git a/backend/src/test/java/com/noncore/assessment/service/HelpTicketCreationTest.java b/backend/src/test/java/com/noncore/assessment/service/HelpTicketCreationTest.java
+index c497528d3e91255993525a181da387aba3f5d5a5..0cbe03b619a02ef0712d3d89d695985f3b0f4df8 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/HelpTicketCreationTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/HelpTicketCreationTest.java
+@@ -135,6 +135,27 @@ class HelpTicketCreationTest {
+         assertEquals(1, tickets.listMyTickets(41L).size());
+     }
+ 
++    @Test
++    void adminReplyAndStatusReturnFullTicketAfterNarrowPrecheck() {
++        db.update("INSERT INTO users VALUES (51,'synthetic-admin','admin')");
++        var created = tickets.createTicket(41L, "student", request("Initial question"));
++        var detail = tickets.adminReplyTicket(51L, "admin", created.getId(), "  Further details  ");
++        var ticket = detail.getTicket();
++        assertEquals("Test question", ticket.getTitle());
++        assertEquals("synthetic-student", ticket.getUsername());
++        assertEquals("synthetic-admin", ticket.getAssigneeName());
++        assertEquals(List.of("Initial question", "Further details"),
++                detail.getMessages().stream().map(m -> m.getContent()).toList());
++        assertEquals("in_progress", ticket.getStatus());
++        var resolved = tickets.updateTicketStatus(51L, created.getId(), " resolved ");
++        assertEquals("resolved", resolved.getStatus());
++        assertNotNull(resolved.getClosedAt());
++        assertEquals("Further details", resolved.getDescription());
++        assertThrows(BusinessException.class, () -> tickets.updateTicketStatus(51L, 999L, "open"));
++        assertThrows(BusinessException.class, () -> tickets.adminReplyTicket(51L, "admin", 999L, "Another message"));
++        assertEquals(2, db.queryForObject("SELECT COUNT(*) FROM help_ticket_message", Integer.class));
++    }
++
+     @Test
+     void blankContentStillRejectedBeforeWritingEitherRow() {
+         assertThrows(BusinessException.class, () -> tickets.createTicket(41L, "student", request("  ")));

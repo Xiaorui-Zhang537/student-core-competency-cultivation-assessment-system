@@ -1,0 +1,9 @@
+2026-12-31T15:20:19.5386958Z PASS exact frontend tree 5bd370c2db449ba0a0374e16ceccb194238ee50b
+2026-12-31T15:20:34.9309628Z ok 8 - compact and legacy full/old-backend values, rounding and nulls produce the same map
+2026-12-31T15:20:34.9328111Z ok 9 - empty success or any read failure settles once without retry
+2026-12-31T15:20:34.9331274Z ok 10 - pending old course completion or failure cannot write map/readiness after leaving
+2026-12-31T15:20:34.9594398Z # tests 23
+2026-12-31T15:20:34.9595072Z # pass 23
+2026-12-31T15:20:34.9595374Z # fail 0
+2026-12-31T15:20:35.0935657Z > npm run type-check && vite build
+2026-12-31T15:21:15.7709513Z [32m✓ built in 20.63s[39m

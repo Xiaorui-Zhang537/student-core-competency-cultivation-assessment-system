@@ -1,0 +1,94 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java
+index 079e3ad61cd13c858c5d79964e1ab26258d2994b..ce8216c896431c9ba3e925b50c50de0bec7d56c8 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/LessonMapper.java
+@@ -26,6 +26,8 @@ public interface LessonMapper {
+      */
+     Lesson selectLessonById(Long id);
+ 
++    Long selectCourseIdForProgress(@Param("id") Long id);
++
+     /**
+      * 更新章节
+      */
+diff --git a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+index cfc075744e53e045e6610927c8e9f01d332d9c7f..a9a99292a120b9cc402cba06146fd777e5c970a2 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/impl/LessonServiceImpl.java
+@@ -175,8 +175,7 @@ public class LessonServiceImpl implements LessonService {
+         // 确保 courseId 贯通（用于课程层面的聚合统计与筛选）
+         Long courseId = null;
+         try {
+-            Lesson l = lessonMapper.selectLessonById(lessonId);
+-            if (l != null) courseId = l.getCourseId();
++            courseId = lessonMapper.selectCourseIdForProgress(lessonId);
+         } catch (Exception ignore) { }
+         boolean completed = progress != null && progress.compareTo(new BigDecimal("100")) >= 0;
+         if (existingProgress != null) {
+diff --git a/backend/src/main/resources/mapper/LessonMapper.xml b/backend/src/main/resources/mapper/LessonMapper.xml
+index 551cad4d06b9719b4e6f9b11ce8fc7ab5ed29dc8..e5ecc590670c3fa462728b4f56b8f97fcbfed01c 100644
+--- a/backend/src/main/resources/mapper/LessonMapper.xml
++++ b/backend/src/main/resources/mapper/LessonMapper.xml
+@@ -41,6 +41,10 @@
+         WHERE id = #{id} AND deleted = false
+     </select>
+ 
++    <select id="selectCourseIdForProgress" resultType="java.lang.Long">
++        SELECT course_id FROM lessons WHERE id = #{id} AND deleted = false
++    </select>
++
+     <!-- 根据课程ID查询课时列表 -->
+     <select id="selectLessonsByCourseId" parameterType="java.lang.Long" resultMap="LessonResultMap">
+         SELECT <include refid="Base_Column_List"/>
+diff --git a/backend/src/test/java/com/noncore/assessment/service/LessonCompletionResetTest.java b/backend/src/test/java/com/noncore/assessment/service/LessonCompletionResetTest.java
+index 5c0ccac99698175ec6dd683cf414335e3a5190ad..07cb5755b52ea1faea26baf525b1b4a1036f0453 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/LessonCompletionResetTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/LessonCompletionResetTest.java
+@@ -1,6 +1,5 @@
+ package com.noncore.assessment.service;
+ 
+-import com.noncore.assessment.entity.Lesson;
+ import com.noncore.assessment.entity.LessonProgress;
+ import com.noncore.assessment.mapper.EnrollmentMapper;
+ import com.noncore.assessment.mapper.LessonMapper;
+@@ -51,6 +50,18 @@ class LessonCompletionResetTest {
+         assertEquals(BigDecimal.ZERO, row.getProgress());
+         assertEquals(Boolean.FALSE, row.getCompleted());
+         assertNull(row.getCompletedAt());
++        assertEquals(8L, row.getCourseId());
++    }
++
++    @Test
++    void missingOrUnavailableCourseReferenceStillWritesProgressWithoutEnrollmentRefresh() {
++        for (boolean fails : new boolean[]{false, true}) {
++            Fixture f = fixture(null, null, fails);
++            assertTrue(f.service().updateStudentProgress(20L, 81L, new BigDecimal("20"), 2, 15));
++            assertNull(f.persisted().get().getCourseId());
++            assertEquals(15, f.persisted().get().getLastPosition());
++            assertNull(f.courseProgress().get());
++        }
+     }
+ 
+     private static LessonProgress completedRow() {
+@@ -68,14 +79,17 @@ class LessonCompletionResetTest {
+                            AtomicReference<Double> courseProgress) {}
+ 
+     private static Fixture fixture(LessonProgress existing) {
++        return fixture(existing, 8L, false);
++    }
++
++    private static Fixture fixture(LessonProgress existing, Long courseId, boolean fails) {
+         var written = new AtomicReference<LessonProgress>();
+         var courseProgress = new AtomicReference<Double>();
+         var lessonMapper = stub(LessonMapper.class, (proxy, method, args) -> {
+-            assertEquals("selectLessonById", method.getName());
++            assertEquals("selectCourseIdForProgress", method.getName());
+             assertEquals(81L, args[0]);
+-            Lesson lesson = new Lesson();
+-            lesson.setCourseId(8L);
+-            return lesson;
++            if (fails) throw new IllegalStateException("fixture read failure");
++            return courseId;
+         });
+         var progressMapper = stub(LessonProgressMapper.class, (proxy, method, args) ->
+                 switch (method.getName()) {

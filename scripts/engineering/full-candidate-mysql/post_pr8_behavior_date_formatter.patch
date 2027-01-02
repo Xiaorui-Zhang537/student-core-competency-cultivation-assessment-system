@@ -1,0 +1,104 @@
+diff --git a/frontend/src/features/shared/views/BehaviorEvidenceSection.vue b/frontend/src/features/shared/views/BehaviorEvidenceSection.vue
+index d5a5709..0e92082 100644
+--- a/frontend/src/features/shared/views/BehaviorEvidenceSection.vue
++++ b/frontend/src/features/shared/views/BehaviorEvidenceSection.vue
+@@ -266,6 +266,7 @@
+ </template>
+ 
+ <script setup lang="ts">
++import { formatEnglishBehaviorDate } from '@/shared/utils/behaviorDateFormat'
+ import { computed, onBeforeUnmount, ref, watch } from 'vue'
+ import { useI18n } from 'vue-i18n'
+ import Card from '@/components/ui/Card.vue'
+@@ -360,7 +361,7 @@ function formatGoalDate(input: any): string {
+   const date = new Date(String(input))
+   if (isNaN(date.getTime())) return '-'
+   if (isEnLocale.value) {
+-    return new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit' }).format(date)
++    return formatEnglishBehaviorDate(date, 'day')
+   }
+   const month = `${date.getMonth() + 1}`.padStart(2, '0')
+   const day = `${date.getDate()}`.padStart(2, '0')
+@@ -372,13 +373,7 @@ function formatGoalDateTime(input: any): string {
+   const date = new Date(String(input))
+   if (isNaN(date.getTime())) return '-'
+   if (isEnLocale.value) {
+-    return new Intl.DateTimeFormat('en-US', {
+-      month: 'short',
+-      day: '2-digit',
+-      hour: '2-digit',
+-      minute: '2-digit',
+-      hour12: false
+-    }).format(date).replace(',', '')
++    return formatEnglishBehaviorDate(date, 'minute')
+   }
+   const month = `${date.getMonth() + 1}`.padStart(2, '0')
+   const day = `${date.getDate()}`.padStart(2, '0')
+diff --git a/frontend/src/features/shared/views/BehaviorInsightSection.vue b/frontend/src/features/shared/views/BehaviorInsightSection.vue
+index c1c0938..ff02df4 100644
+--- a/frontend/src/features/shared/views/BehaviorInsightSection.vue
++++ b/frontend/src/features/shared/views/BehaviorInsightSection.vue
+@@ -393,6 +393,7 @@
+ </template>
+ 
+ <script setup lang="ts">
++import { formatEnglishBehaviorDate } from '@/shared/utils/behaviorDateFormat'
+ import { computed, onBeforeUnmount, ref, watch } from 'vue'
+ import { useI18n } from 'vue-i18n'
+ import Card from '@/components/ui/Card.vue'
+@@ -564,8 +565,7 @@ function formatDateTime(input: any): string {
+     const mm = pad2(date.getMinutes())
+     return `${m}月${d}日 ${hh}:${mm}`
+   }
+-  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
+-  return new Intl.DateTimeFormat('en-US', opts).format(date).replace(',', '')
++  return formatEnglishBehaviorDate(date, 'minute')
+ }
+ 
+ function buildLoadKey(): string {
+diff --git a/frontend/src/features/teacher/views/StudentDetailView.vue b/frontend/src/features/teacher/views/StudentDetailView.vue
+index 31238a1..8804557 100644
+--- a/frontend/src/features/teacher/views/StudentDetailView.vue
++++ b/frontend/src/features/teacher/views/StudentDetailView.vue
+@@ -340,6 +340,7 @@
+ </template>
+ 
+ <script setup lang="ts">
++import { formatEnglishBehaviorDate } from '@/shared/utils/behaviorDateFormat'
+ import { onBeforeUnmount, onMounted, computed, ref, shallowRef, watch, nextTick, defineAsyncComponent } from 'vue';
+ import { useRoute, useRouter } from 'vue-router';
+ import type { Grade } from '@/types/grade';
+@@ -1049,8 +1050,7 @@ function formatDateTime(input: any): string {
+     const mm = pad2(date.getMinutes())
+     return `${m}月${d}日 ${hh}:${mm}`
+   }
+-  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }
+-  return new Intl.DateTimeFormat('en-US', opts).format(date).replace(',', '')
++  return formatEnglishBehaviorDate(date, 'minute')
+ }
+ 
+ function formatPercent(v: any): string {
+diff --git a/frontend/src/shared/utils/behaviorDateFormat.ts b/frontend/src/shared/utils/behaviorDateFormat.ts
+new file mode 100644
+index 0000000..711934f
+--- /dev/null
++++ b/frontend/src/shared/utils/behaviorDateFormat.ts
+@@ -0,0 +1,18 @@
++// A snapshot's rows share two formatters. Don't retain the browser's default
++// time zone into later renders (for example after the device changes zone).
++let batch: { day?: Intl.DateTimeFormat; minute?: Intl.DateTimeFormat } | undefined
++
++export function formatEnglishBehaviorDate(date: Date, precision: 'day' | 'minute'): string {
++  if (!batch) {
++    batch = {}
++    queueMicrotask(() => { batch = undefined })
++  }
++  if (precision === 'day') {
++    const formatter = batch.day ??= new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit' })
++    return formatter.format(date)
++  }
++  const formatter = batch.minute ??= new Intl.DateTimeFormat('en-US', {
++    month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
++  })
++  return formatter.format(date).replace(',', '')
++}

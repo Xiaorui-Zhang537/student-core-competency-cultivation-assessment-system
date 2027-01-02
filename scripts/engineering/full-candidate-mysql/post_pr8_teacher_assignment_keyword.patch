@@ -1,0 +1,16 @@
+diff --git a/frontend/src/features/teacher/views/ReviewAssignmentView.vue b/frontend/src/features/teacher/views/ReviewAssignmentView.vue
+index 4ea78c9..eea0d80 100644
+--- a/frontend/src/features/teacher/views/ReviewAssignmentView.vue
++++ b/frontend/src/features/teacher/views/ReviewAssignmentView.vue
+@@ -780,9 +780,9 @@ const handleDeleteAssignment = async (assignment: Assignment) => {
+   };
+ 
+ const handleCourseFilterChange = () => {
+-  const base: any = { page: currentPage.value, size: pageSize.value }
++  const base: Parameters<typeof assignmentApi.getAssignments>[0] = { page: currentPage.value, size: pageSize.value }
+   if (selectedCourseId.value) base.courseId = selectedCourseId.value
+-  if (searchText.value) base.search = searchText.value
++  if (searchText.value) base.keyword = searchText.value
+   if (statusFilter.value) base.status = statusFilter.value
+   assignmentStore.fetchAssignments(base)
+ };

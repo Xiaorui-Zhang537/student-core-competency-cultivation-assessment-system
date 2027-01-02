@@ -1,0 +1,32 @@
+# Exact hosted 52937658066 job163895713353 actual success
+PASS exact 176 user paths unchanged; scoped frontend paths
+Verified baseline: 11ef64f07e4e8ac77b91bfe645f88f241e3255bb a104d2aed54937678eb3141ecf13ec36403d62bf
+Verified candidate: 98132ff54ce2927697b04e563bbd817dc41f9b08 98132ff54ce2927697b04e563bbd817dc41f9b08
+# tests 20
+# pass 20
+# fail 0
+# tests 20
+# pass 20
+# fail 0
+d3a27f05137c7b3c79f31618ad8d74c7880e4560825a6306726daeabd64326ee  /home/runner/work/_temp/post-pr8-home-lenis-lifetime/old.frontend.sha256
+fd9e7d44417b4c43d80cd99495e6d4833d0025d8a42196d2764944f77fbea631  /home/runner/work/_temp/post-pr8-home-lenis-lifetime/app.frontend.sha256
+OBSERVE abandon {"path":"/auth/login","doc":"0.fevp643ms0j","instances":[{"path":"/auth/login","frames":{"/auth/login":11},"destroy":0}],"global":true,"rootLenis":true}
+PASS before real return/reload healthy single Lenis
+PASS before abandon
+OBSERVE normal {"path":"/auth/login","doc":"0.jzh9giiwpgr","instances":[{"path":"/","frames":{"/":10},"destroy":1}],"global":false,"rootLenis":false}
+PASS before normal
+OBSERVE reduced {"path":"/auth/login","doc":"0.82dd19j6b9r","instances":[],"global":false,"rootLenis":false}
+PASS before reduced
+OBSERVE abandon {"path":"/auth/login","doc":"0.2df1iko0uiv","instances":[],"global":false,"rootLenis":false}
+PASS after real return/reload healthy single Lenis
+PASS after abandon
+OBSERVE normal {"path":"/auth/login","doc":"0.uxryfn9n9w","instances":[{"path":"/","frames":{"/":12},"destroy":1}],"global":false,"rootLenis":false}
+PASS after normal
+OBSERVE reduced {"path":"/auth/login","doc":"0.qto6ubbwuok","instances":[],"global":false,"rootLenis":false}
+PASS after reduced
+PASS optional synthetic debug-handle owner before retained= false real owned instance disposed= 1
+PASS before other-debug-owner
+PASS optional synthetic debug-handle owner after retained= true real owned instance disposed= 1
+PASS after other-debug-owner
+PASS after {"idle":[{"active":0,"called":0},{"active":0,"called":0},{"active":0,"called":0},{"active":0,"called":0},{"active":0,"called":0},{"active":0,"called":0}],"opened":[{"active":1,"called":1},{"active":1,"called":1},{"active":1,"called":1},{"active":1,"called":1},{"active":1,"called":1},{"active":1,"called":1}],"afterLeavingOpen":{"active":0,"called":0},"localeRoundTrip":true,"teacherEscapeAndSibling":true,"api":["/api/users/profile","/api/chat/conversations/my","/api/notifications/my","/api/notifications/unread/count","/api/users/profile","/api/teachers/contacts","/api/teachers/my-courses"],"writes":[],"errors":[]}
+PASS fluid cursor real WebGL lifecycle after {"initial":1,"mouse":1,"touch":1,"off":0,"stalePress":0,"remountAndLeave":0,"contextsLost":[true,true],"api":[],"writes":[],"errors":[]}

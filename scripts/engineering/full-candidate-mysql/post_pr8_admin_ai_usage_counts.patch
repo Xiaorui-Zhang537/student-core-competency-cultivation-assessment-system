@@ -1,0 +1,88 @@
+diff --git a/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java b/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java
+index ed82186c1d20feaedef054dbedaf8622318c0c1c..1c403da6b4079f07c8b36315e54fdea75a007244 100644
+--- a/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java
++++ b/backend/src/main/java/com/noncore/assessment/mapper/AdminOverviewCountsMapper.java
+@@ -54,14 +54,15 @@ public interface AdminOverviewCountsMapper {
+             """)
+     GradeCounts countOverviewGradeLevels();
+
+-    record ConversationCounts(long createdConversations, long activeUsers) {}
++    record AiUsageCounts(long createdConversations, long activeUsers, long messages) {}
+
+     @Select("""
+             SELECT COUNT(CASE WHEN c.created_at >= #{since} THEN 1 END) AS createdConversations,
+-                   COUNT(DISTINCT c.user_id) AS activeUsers
++                   COUNT(DISTINCT c.user_id) AS activeUsers,
++                   (SELECT COUNT(1) FROM ai_messages m WHERE m.created_at >= #{since}) AS messages
+             FROM ai_conversations c
+             WHERE c.deleted = 0
+               AND (c.updated_at >= #{since} OR c.created_at >= #{since})
+             """)
+-    ConversationCounts countConversationUsageSince(@Param("since") LocalDateTime since);
++    AiUsageCounts countAiUsageSince(@Param("since") LocalDateTime since);
+ }
+diff --git a/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java b/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java
+index eefeda768fd294a5f914ea297ed0239be3acfc8f..7a7dfb9f7b8e0eec643a67d96fdfb80bc15c8fed 100644
+--- a/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java
++++ b/backend/src/main/java/com/noncore/assessment/service/admin/impl/AdminDashboardServiceImpl.java
+@@ -84,17 +84,16 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
+         int limit = limitInput <= 0 ? 20 : Math.min(limitInput, 100);
+         LocalDateTime since = LocalDateTime.now().minusDays(days);
+
+-        var conversations = overviewCounts.countConversationUsageSince(since);
+-        long messages = safe(adminDashboardMapper.countAiMessagesSince(since));
++        var counts = overviewCounts.countAiUsageSince(since);
+         List<Map<String, Object>> users = adminDashboardMapper.aiUsageByUser(since, limit);
+
+         Map<String, Object> data = new HashMap<>();
+         data.put("days", days);
+         data.put("limit", limit);
+         data.put("summary", Map.of(
+-                "conversationCount", conversations.createdConversations(),
+-                "messageCount", messages,
+-                "activeUsers", conversations.activeUsers()
++                "conversationCount", counts.createdConversations(),
++                "messageCount", counts.messages(),
++                "activeUsers", counts.activeUsers()
+         ));
+         data.put("users", users);
+         return data;
+diff --git a/backend/src/test/java/com/noncore/assessment/service/AdminAiUsageCountsTest.java b/backend/src/test/java/com/noncore/assessment/service/AdminAiUsageCountsTest.java
+index d2476ac7ee835a7485cd7a2c2de8e876a80feb08..ac76af9094bcb827d2122d74e0a0bbdd4d0a2316 100644
+--- a/backend/src/test/java/com/noncore/assessment/service/AdminAiUsageCountsTest.java
++++ b/backend/src/test/java/com/noncore/assessment/service/AdminAiUsageCountsTest.java
+@@ -59,8 +59,14 @@ class AdminAiUsageCountsTest {
+                 var empty = service.getAiUsageOverview(-1, 0);
+                 assertEquals(Map.of("days",30,"limit",20,"summary",
+                         Map.of("conversationCount",0L,"activeUsers",0L,"messageCount",0L),"users",List.of()), empty);
++                assertEquals(2, reads.total);
+                 var cutoff = LocalDateTime.now().minusDays(1).withNano(0);
+                 String recent = "'" + cutoff + "'", old = "'" + cutoff.minusYears(4) + "'";
++                // The global message total does not require any qualifying conversation or owner.
++                stmt.execute("INSERT INTO ai_messages VALUES (6,NULL," + recent + "),(7,NULL,NULL)");
++                var messagesOnly = service.getAiUsageOverview(7, 1);
++                assertEquals(Map.of("conversationCount",0L,"activeUsers",0L,"messageCount",1L),messagesOnly.get("summary"));
++                assertEquals(List.of(),messagesOnly.get("users"));
+                 stmt.execute("INSERT INTO users VALUES (1,'u1',NULL,NULL,NULL,'student',0),(2,'u2',NULL,NULL,NULL,'teacher',0)");
+                 // Separate totals: repeated owner, updated-only, created-only, null owner/times and deleted rows.
+                 stmt.execute(("INSERT INTO ai_conversations VALUES (1,1,%s,NULL,0),(2,1,%s,%s,0),(3,2,NULL,%s,0),"
+@@ -73,15 +79,15 @@ class AdminAiUsageCountsTest {
+                 assertEquals(Set.of("days","limit","summary","users"),result.keySet());
+                 assertEquals(365,result.get("days"));
+                 assertEquals(100,result.get("limit"));
+-                assertEquals(Map.of("conversationCount",3L,"activeUsers",2L,"messageCount",4L),result.get("summary"));
++                assertEquals(Map.of("conversationCount",3L,"activeUsers",2L,"messageCount",5L),result.get("summary"));
+                 var ranked = (List<?>) result.get("users");
+                 assertEquals(2,ranked.size());
+                 assertEquals(1L,((Map<?,?>)ranked.get(0)).get("userId"));
+                 assertEquals(2L,((Map<?,?>)ranked.get(1)).get("userId"));
+-                assertEquals(3,reads.total);
++                assertEquals(2,reads.total);
+                 assertEquals(1,reads.conversationCounts);
+-                assertEquals(new AdminOverviewCountsMapper.ConversationCounts(3L,2L), overview.countConversationUsageSince(cutoff));
+-                assertEquals(new AdminOverviewCountsMapper.ConversationCounts(0L,0L), overview.countConversationUsageSince(cutoff.plusSeconds(1)));
++                assertEquals(new AdminOverviewCountsMapper.AiUsageCounts(3L,2L,5L), overview.countAiUsageSince(cutoff));
++                assertEquals(new AdminOverviewCountsMapper.AiUsageCounts(0L,0L,0L), overview.countAiUsageSince(cutoff.plusSeconds(1)));
+             }
+         }
+     }

@@ -1,0 +1,207 @@
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> student-assessment-platform@0.3.8 build
+> npm run type-check && vite build
+
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> student-assessment-platform@0.3.8 type-check
+> vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json
+
+vite v5.4.21 building for production...
+transforming...
+Browserslist: browsers data (caniuse-lite) is 19 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+/*! 🌼 daisyUI 5.5.19 */
+✓ 2237 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                                                       2.05 kB │ gzip:   0.70 kB
+dist/assets/LessonDetailView-C2vzEGLS.css                                             0.04 kB │ gzip:   0.06 kB
+dist/assets/DocumentViewer-DIuS6qeD.css                                               0.09 kB │ gzip:   0.07 kB
+dist/assets/AssignmentsView-CWkb71fh.css                                              0.09 kB │ gzip:   0.11 kB
+dist/assets/StudentDetailView-Dl2BexLN.css                                            0.13 kB │ gzip:   0.09 kB
+dist/assets/CourseDetailView-CckaxQh-.css                                             0.14 kB │ gzip:   0.11 kB
+dist/assets/AnalyticsView-CUJFV2Ry.css                                                0.14 kB │ gzip:   0.11 kB
+dist/assets/GaugeChart-pdr30Ry9.css                                                   0.15 kB │ gzip:   0.13 kB
+dist/assets/GlassPopoverSelect-nHXuBhCL.css                                           0.16 kB │ gzip:   0.12 kB
+dist/assets/TrendAreaChart-D2jlTVk-.css                                               0.16 kB │ gzip:   0.13 kB
+dist/assets/RadarChart-BL_zurM4.css                                                   0.18 kB │ gzip:   0.14 kB
+dist/assets/Tetris-DUKrAd8x.css                                                       0.18 kB │ gzip:   0.11 kB
+dist/assets/AdminDistributionPanel-uNmF4BHm.css                                       0.21 kB │ gzip:   0.16 kB
+dist/assets/AnalysisView-D2dMSjto.css                                                 0.26 kB │ gzip:   0.15 kB
+dist/assets/SmoothCursor-DEU4GXSw.css                                                 0.28 kB │ gzip:   0.20 kB
+dist/assets/TeacherAIGradingHistoryView-CxNIomxR.css                                  0.29 kB │ gzip:   0.17 kB
+dist/assets/CoursesView-yFMgPMSq.css                                                  0.31 kB │ gzip:   0.16 kB
+dist/assets/NotFoundView-D3fWEKcs.css                                                 0.35 kB │ gzip:   0.20 kB
+dist/assets/StudentLayout-59Yr6EfS.css                                                0.35 kB │ gzip:   0.14 kB
+dist/assets/TeacherLayout-DI8PFnDy.css                                                0.35 kB │ gzip:   0.14 kB
+dist/assets/AdminLayout-D1U2T9IC.css                                                  0.35 kB │ gzip:   0.14 kB
+dist/assets/PostDetailView-UQpN13_G.css                                               0.41 kB │ gzip:   0.23 kB
+dist/assets/Meteors-2o_VrlGt.css                                                      0.41 kB │ gzip:   0.26 kB
+dist/assets/FileUpload-CzuMmpZq.css                                                   0.47 kB │ gzip:   0.26 kB
+dist/assets/CourseStudentsView-DzwYy3N5.css                                           0.49 kB │ gzip:   0.19 kB
+dist/assets/GlassTooltip-BMzBodXK.css                                                 0.62 kB │ gzip:   0.31 kB
+dist/assets/AssignmentSubmitView-BW7YNatN.css                                         0.68 kB │ gzip:   0.33 kB
+dist/assets/PaginationBar-BU1Gc197.css                                                0.73 kB │ gzip:   0.35 kB
+dist/assets/GlassTagsInput-BhwUz_XU.css                                               0.74 kB │ gzip:   0.24 kB
+dist/assets/AuroraBackground-Djeayn6V.css                                             0.94 kB │ gzip:   0.37 kB
+dist/assets/TeacherAIGradingView-BNTP2jnt.css                                         0.99 kB │ gzip:   0.50 kB
+dist/assets/markdownRenderer-BfC0goYb.css                                             1.31 kB │ gzip:   0.61 kB
+dist/assets/AssignmentSubmissionsView-GkZ9B4xr.css                                    1.35 kB │ gzip:   0.39 kB
+dist/assets/AiVoiceAuditView-5ZTG4VEK.css                                             1.64 kB │ gzip:   0.52 kB
+dist/assets/GlassDateTimePicker-DgFDOvbW.css                                          1.94 kB │ gzip:   0.55 kB
+dist/assets/HelpView-DD72Oj0t.css                                                     2.62 kB │ gzip:   0.78 kB
+dist/assets/AIAssistantView-Bjkg3yNs.css                                              3.17 kB │ gzip:   0.90 kB
+dist/assets/HomeView-CafilpPT.css                                                     3.48 kB │ gzip:   1.06 kB
+dist/assets/useLayoutCommon-CGjAt-Ek.css                                              5.51 kB │ gzip:   1.43 kB
+dist/assets/NotificationsView-CtJokE5P.css                                            6.25 kB │ gzip:   1.28 kB
+dist/assets/AuthLayout-DSIHL_kK.css                                                   6.51 kB │ gzip:   1.83 kB
+dist/assets/index-Dp5MWqBu.css                                                      334.21 kB │ gzip:  47.38 kB
+dist/assets/logo-Cqsx9sDg.js                                                          0.04 kB │ gzip:   0.06 kB
+dist/assets/debounce-DZGTlVqg.js                                                      0.17 kB │ gzip:   0.14 kB
+dist/assets/useLocale-BQijH89S.js                                                     0.21 kB │ gzip:   0.17 kB
+dist/assets/adminResourceIdentity-uCSkjh1P.js                                         0.21 kB │ gzip:   0.17 kB
+dist/assets/_commonjsHelpers-Cpj98o6Y.js                                              0.24 kB │ gzip:   0.18 kB
+dist/assets/utils-CPuPUDeE.js                                                         0.25 kB │ gzip:   0.19 kB
+dist/assets/chapter.api-BfNk3rNv.js                                                   0.25 kB │ gzip:   0.18 kB
+dist/assets/behaviorDateFormat-BAVF539k.js                                            0.34 kB │ gzip:   0.22 kB
+dist/assets/useTeacherModalDock-KbAk4reU.js                                           0.35 kB │ gzip:   0.25 kB
+dist/assets/DocsRedirectView-BzZhyI1G.js                                              0.41 kB │ gzip:   0.30 kB
+dist/assets/radarDisplay-0ZI6dSjv.js                                                  0.44 kB │ gzip:   0.31 kB
+dist/assets/AuroraBackground-BMBTwEvq.js                                              0.47 kB │ gzip:   0.32 kB
+dist/assets/grade.api-BAybhjr2.js                                                     0.53 kB │ gzip:   0.26 kB
+dist/assets/AdminKpiRow.vue_vue_type_script_setup_true_lang-0onuAjZ2.js               0.58 kB │ gzip:   0.39 kB
+dist/assets/GlassTable.vue_vue_type_script_setup_true_lang-BiV34wXe.js                0.68 kB │ gzip:   0.42 kB
+dist/assets/useNotificationOpenIntent-1KxCZ2wm.js                                     0.69 kB │ gzip:   0.43 kB
+dist/assets/Meteors-Cj_wN9CK.js                                                       0.74 kB │ gzip:   0.48 kB
+dist/assets/download-Bf9vR6Pa.js                                                      0.75 kB │ gzip:   0.40 kB
+dist/assets/api-handler-Y78vIcXl.js                                                   0.84 kB │ gzip:   0.40 kB
+dist/assets/useGradingModels-DHY-sfuk.js                                              0.87 kB │ gzip:   0.51 kB
+dist/assets/StudentDetailView-Cq3MsICc.js                                             0.89 kB │ gzip:   0.47 kB
+dist/assets/ErrorState.vue_vue_type_script_setup_true_lang-DStMYGjk.js                0.91 kB │ gzip:   0.52 kB
+dist/assets/localize-BNgYhPsn.js                                                      0.91 kB │ gzip:   0.58 kB
+dist/assets/EmptyState.vue_vue_type_script_setup_true_lang-DqYieM1K.js                0.92 kB │ gzip:   0.52 kB
+dist/assets/course.api-B1TSaHz2.js                                                    0.94 kB │ gzip:   0.44 kB
+dist/assets/Badge.vue_vue_type_script_setup_true_lang-DaNNIzeO.js                     0.98 kB │ gzip:   0.49 kB
+dist/assets/submission-CbEhWN4K.js                                                    1.01 kB │ gzip:   0.61 kB
+dist/assets/preload-helper-D7HrI6pR.js                                                1.02 kB │ gzip:   0.62 kB
+dist/assets/FilterBar.vue_vue_type_script_setup_true_lang-CRnjjuTq.js                 1.06 kB │ gzip:   0.51 kB
+dist/assets/help.api-XkSyIBo8.js                                                      1.14 kB │ gzip:   0.41 kB
+dist/assets/GlassInput.vue_vue_type_script_setup_true_lang-C2p73608.js                1.19 kB │ gzip:   0.66 kB
+dist/assets/badgeColor-DOhUAb4D.js                                                    1.24 kB │ gzip:   0.65 kB
+dist/assets/assignment.api-D_XYxlYa.js                                                1.28 kB │ gzip:   0.60 kB
+dist/assets/lesson.api-ClteTMEE.js                                                    1.30 kB │ gzip:   0.43 kB
+dist/assets/ability.api-C7J2U7cT.js                                                   1.32 kB │ gzip:   0.52 kB
+dist/assets/avatars-CGBQDXlL.js                                                       1.33 kB │ gzip:   0.32 kB
+dist/assets/Card.vue_vue_type_script_setup_true_lang-BTlrVnGP.js                      1.40 kB │ gzip:   0.73 kB
+dist/assets/Progress.vue_vue_type_script_setup_true_lang-CvUwwuY_.js                  1.45 kB │ gzip:   0.68 kB
+dist/assets/GlassSwitch.vue_vue_type_script_setup_true_lang-BgReyx1b.js               1.49 kB │ gzip:   0.73 kB
+dist/assets/useConfirmDialog-Cpwz0gXp.js                                              1.53 kB │ gzip:   0.76 kB
+dist/assets/BehaviorRangeSelect.vue_vue_type_script_setup_true_lang-xyG5iTxh.js       1.54 kB │ gzip:   0.81 kB
+dist/assets/CheckEmailView-zaJFdqKs.js                                                1.59 kB │ gzip:   0.82 kB
+dist/assets/submission.api-DQ5JWrX2.js                                                1.61 kB │ gzip:   0.82 kB
+dist/assets/GlassTagsInput-BRYXkmMI.js                                                1.90 kB │ gzip:   1.10 kB
+dist/assets/GlassPasswordInput.vue_vue_type_script_setup_true_lang-DjTYA-dQ.js        1.90 kB │ gzip:   1.02 kB
+dist/assets/useAdminCounts-Dr3gHZTL.js                                                1.94 kB │ gzip:   0.84 kB
+dist/assets/SegmentedPills.vue_vue_type_script_setup_true_lang-Ct2N8uEd.js            1.95 kB │ gzip:   0.93 kB
+dist/assets/ForgotPasswordView-BUlrVOq8.js                                            2.01 kB │ gzip:   1.15 kB
+dist/assets/course-DM2trLAS.js                                                        2.03 kB │ gzip:   0.98 kB
+dist/assets/VerifyEmailView-Bj6473Eg.js                                               2.05 kB │ gzip:   1.02 kB
+dist/assets/StartCard.vue_vue_type_script_setup_true_lang-BXMeaBzR.js                 2.29 kB │ gzip:   1.13 kB
+dist/assets/ResetPasswordView-PeFkg6ZK.js                                             2.37 kB │ gzip:   1.30 kB
+dist/assets/SmoothCursor-HqkvibNA.js                                                  2.42 kB │ gzip:   1.39 kB
+dist/assets/ai.api-Cj6EuKyA.js                                                        2.61 kB │ gzip:   1.34 kB
+dist/assets/echartsCore-C64mkuk1.js                                                   2.84 kB │ gzip:   1.22 kB
+dist/assets/echartsHelpers-C58Esieu.js                                                2.89 kB │ gzip:   1.36 kB
+dist/assets/assignment-C_EHgZZd.js                                                    2.94 kB │ gzip:   1.18 kB
+dist/assets/theme-FsbYfhpf.js                                                         3.20 kB │ gzip:   1.55 kB
+dist/assets/LoginView-C8u8gczB.js                                                     3.32 kB │ gzip:   1.28 kB
+dist/assets/DocumentViewer-DiI2aRo8.js                                                3.44 kB │ gzip:   1.71 kB
+dist/assets/aiGrading.api-Dl8IdNmE.js                                                 3.70 kB │ gzip:   1.67 kB
+dist/assets/Plane-Bm7teTbh.js                                                         3.73 kB │ gzip:   1.44 kB
+dist/assets/GaugeChart-Cv2C-JOc.js                                                    3.78 kB │ gzip:   1.58 kB
+dist/assets/RiveStarRating.vue_vue_type_script_setup_true_lang-B7qWLItY.js            3.99 kB │ gzip:   1.90 kB
+dist/assets/GlassModal.vue_vue_type_script_setup_true_lang-un8MAmi-.js                4.08 kB │ gzip:   1.56 kB
+dist/assets/RadarChart-CvAH5FqC.js                                                    4.18 kB │ gzip:   1.84 kB
+dist/assets/PaginationBar-DBwyPzWM.js                                                 4.18 kB │ gzip:   1.56 kB
+dist/assets/AttachmentList.vue_vue_type_script_setup_true_lang-CZIEy-IX.js            4.24 kB │ gzip:   1.63 kB
+dist/assets/Tetris-DdcMzndL.js                                                        4.25 kB │ gzip:   2.04 kB
+dist/assets/student-CjFvB8pd.js                                                       4.64 kB │ gzip:   1.95 kB
+dist/assets/NeuralBackground-t5DHBaBW.js                                              5.09 kB │ gzip:   1.99 kB
+dist/assets/GlassMultiSelect.vue_vue_type_script_setup_true_lang-BEAgRHF7.js          5.32 kB │ gzip:   2.41 kB
+dist/assets/AbilityRadarLegend.vue_vue_type_script_setup_true_lang-BmxL7aVK.js        5.55 kB │ gzip:   2.58 kB
+dist/assets/TrendAreaChart-ofwV0TIp.js                                                5.89 kB │ gzip:   2.64 kB
+dist/assets/TeacherBasicInfoView-Dor4IoUM.js                                          5.90 kB │ gzip:   2.12 kB
+dist/assets/GlassPopoverSelect-WeTBNnGb.js                                            6.28 kB │ gzip:   2.57 kB
+dist/assets/RegisterView-DwHa5xcb.js                                                  6.72 kB │ gzip:   2.36 kB
+dist/assets/NotFoundView-CsB3D819.js                                                  7.08 kB │ gzip:   2.87 kB
+dist/assets/GlassDateTimePicker-DY4pYiQV.js                                           7.70 kB │ gzip:   3.33 kB
+dist/assets/AdminDistributionPanel.vue_vue_type_script_setup_true_lang-2qSL8y_I.js    8.07 kB │ gzip:   3.56 kB
+dist/assets/exporters-BAlFktDQ.js                                                     8.11 kB │ gzip:   2.37 kB
+dist/assets/TeacherDetailView-C3Y6PsqJ.js                                             8.24 kB │ gzip:   2.83 kB
+dist/assets/PublicLayout-BKhFIFUm.js                                                  8.52 kB │ gzip:   3.31 kB
+dist/assets/DashboardView-Bw82FYAj.js                                                 8.73 kB │ gzip:   3.54 kB
+dist/assets/community-CNKnsm-t.js                                                     9.02 kB │ gzip:   3.15 kB
+dist/assets/ai-DAwwZQb2.js                                                            9.60 kB │ gzip:   3.62 kB
+dist/assets/AssignmentsView-JMQKqRPq.js                                               9.80 kB │ gzip:   3.72 kB
+dist/assets/FileUpload-BwqDJH_F.js                                                    9.96 kB │ gzip:   4.13 kB
+dist/assets/CoursesView-Cdzvcgzb.js                                                  10.97 kB │ gzip:   3.69 kB
+dist/assets/NotificationDetailView-Xdf_PdgM.js                                       11.88 kB │ gzip:   3.99 kB
+dist/assets/NotificationsView-B1HY8BaE.js                                            12.15 kB │ gzip:   4.05 kB
+dist/assets/ConsoleView-MRMrWl1d.js                                                  13.75 kB │ gzip:   5.07 kB
+dist/assets/TailedCursor-CLMhWOdL.js                                                 13.94 kB │ gzip:   4.72 kB
+dist/assets/AssignmentSubmissionsView-BxRUnHqd.js                                    14.52 kB │ gzip:   5.14 kB
+dist/assets/GlassTooltip-D1cL4X6_.js                                                 15.62 kB │ gzip:   6.28 kB
+dist/assets/AdminLayout-D4bxrwhD.js                                                  15.79 kB │ gzip:   4.18 kB
+dist/assets/TeacherLayout-RnUL2YkD.js                                                15.79 kB │ gzip:   4.12 kB
+dist/assets/StudentLayout-DWEUIY2j.js                                                15.94 kB │ gzip:   4.21 kB
+dist/assets/useLayoutCommon-CvA81ytl.js                                              16.45 kB │ gzip:   6.30 kB
+dist/assets/ModerationView-B_P0e3N7.js                                               18.93 kB │ gzip:   5.11 kB
+dist/assets/abilityReportExport-Bw6DpIx6.js                                          19.64 kB │ gzip:   6.17 kB
+dist/assets/ManageCourseView-PAK7Rw3J.js                                             20.02 kB │ gzip:   6.62 kB
+dist/assets/ProfileView-BhdrYdli.js                                                  20.35 kB │ gzip:   5.06 kB
+dist/assets/AIAssistantView-BDUmYki_.js                                              20.54 kB │ gzip:   7.28 kB
+dist/assets/FluidCursor-CXtQvKCt.js                                                  21.53 kB │ gzip:   6.11 kB
+dist/assets/CoursesView-Ba9f6WP0.js                                                  21.77 kB │ gzip:   7.46 kB
+dist/assets/PeopleView-CmqU_L2K.js                                                   22.27 kB │ gzip:   7.17 kB
+dist/assets/BehaviorEvidenceSection-BszaNFXS.js                                      22.30 kB │ gzip:   5.80 kB
+dist/assets/vendor-content-B9ZVCkUG.js                                               22.64 kB │ gzip:   8.75 kB
+dist/assets/AuthLayout-IK3lKwam.js                                                   24.11 kB │ gzip:   7.92 kB
+dist/assets/ReviewAssignmentView-B0s8TB3X.js                                         24.42 kB │ gzip:   8.10 kB
+dist/assets/DashboardView-Cb0LVer2.js                                                26.60 kB │ gzip:  10.01 kB
+dist/assets/BehaviorInsightSection-BH7RaDEZ.js                                       26.96 kB │ gzip:   5.86 kB
+dist/assets/AssignmentSubmitView-nt4W4Tx-.js                                         27.05 kB │ gzip:   8.92 kB
+dist/assets/LessonDetailView-DxyaWOWF.js                                             29.31 kB │ gzip:  10.40 kB
+dist/assets/AnalyticsView-DxxhR7h-.js                                                29.65 kB │ gzip:   9.59 kB
+dist/assets/CourseDetailView-BdL7qhpG.js                                             30.94 kB │ gzip:   9.50 kB
+dist/assets/VoicePracticeView-B2B7muH7.js                                            32.35 kB │ gzip:  12.30 kB
+dist/assets/CourseStudentsView-DJcdEnF9.js                                           32.48 kB │ gzip:   9.16 kB
+dist/assets/AiVoiceAuditView-Cnf8FVFF.js                                             33.96 kB │ gzip:   9.55 kB
+dist/assets/TeacherAIGradingHistoryView-Cp9k_aWX.js                                  34.19 kB │ gzip:  10.41 kB
+dist/assets/CommunityView-KHkEGvkt.js                                                35.07 kB │ gzip:  10.78 kB
+dist/assets/PostDetailView-C5QT6HwJ.js                                               37.67 kB │ gzip:  11.66 kB
+dist/assets/CourseDetailView-BliW0l3z.js                                             40.35 kB │ gzip:  10.98 kB
+dist/assets/AnalysisView-B59ZpI1Y.js                                                 43.01 kB │ gzip:  12.81 kB
+dist/assets/StudentDetailView-CswaVcGf.js                                            43.55 kB │ gzip:  13.02 kB
+dist/assets/Mesh-CwXV3WjE.js                                                         44.22 kB │ gzip:  12.87 kB
+dist/assets/TeacherAIGradingView-DK-sBIXt.js                                         45.42 kB │ gzip:  13.14 kB
+dist/assets/vendor-icons-UgM6c7o-.js                                                 47.89 kB │ gzip:   9.70 kB
+dist/assets/ToolsView-BU24w8rE.js                                                    53.88 kB │ gzip:  14.57 kB
+dist/assets/HelpView-BDZ5dhEr.js                                                     58.66 kB │ gzip:  19.28 kB
+dist/assets/CourseDetailView-D6b8_xMG.js                                             88.38 kB │ gzip:  24.04 kB
+dist/assets/HomeView-D9_gRbUo.js                                                     93.48 kB │ gzip:  30.65 kB
+dist/assets/GradeAssignmentView-D9Q_kxFm.js                                          96.42 kB │ gzip:  28.64 kB
+dist/assets/jszip.min-aAcvU0JI.js                                                    97.43 kB │ gzip:  30.28 kB
+dist/assets/rive-aLWCZdwo.js                                                        121.54 kB │ gzip:  34.93 kB
+dist/assets/vendor-motion-rQufiNQo.js                                               133.14 kB │ gzip:  50.60 kB
+dist/assets/index.es-tknvWAfw.js                                                    150.56 kB │ gzip:  51.50 kB
+dist/assets/markdownRenderer-S8ICGS-w.js                                            151.23 kB │ gzip:  47.26 kB
+dist/assets/vendor-echarts-zrender-gzRA2CtA.js                                      170.71 kB │ gzip:  56.59 kB
+dist/assets/vendor-vue-lutlEI0i.js                                                  180.73 kB │ gzip:  65.93 kB
+dist/assets/vendor-html2canvas-CBrSDip1.js                                          201.42 kB │ gzip:  48.03 kB
+dist/assets/index-BZc5COTB.js                                                       335.66 kB │ gzip: 128.55 kB
+dist/assets/vendor-echarts-core-DQMMFlNk.js                                         378.54 kB │ gzip: 128.48 kB
+dist/assets/vendor-jspdf-BYy5JF0n.js                                                388.01 kB │ gzip: 127.40 kB
+✓ built in 28.40s

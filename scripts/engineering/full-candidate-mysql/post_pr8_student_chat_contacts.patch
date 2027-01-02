@@ -1,0 +1,119 @@
+diff --git a/frontend/src/stores/chat.ts b/frontend/src/stores/chat.ts
+index 6382eb0..c5a58cb 100644
+--- a/frontend/src/stores/chat.ts
++++ b/frontend/src/stores/chat.ts
+@@ -126,18 +126,25 @@ export const useChatStore = defineStore('chat', () => {
+ 
+   // 同一教师从一门课切到另一门时，旧请求不能再改写当前通讯录。
+   // 同一课程的普通刷新保留原有回退行为；A→B→A 也会生成新的版本。
+-  let teacherContactScope: string | undefined
++  let contactScope: string | symbol | undefined
+   let contactScopeVersion = 0
+ 
+   async function loadLists(opts?: { courseId?: string | number; keyword?: string }) {
+-    const teacherScope = String(useAuthStore().userRole || '').toUpperCase() === 'TEACHER'
++    const authAtStart = useAuthStore()
++    const roleAtStart = String(authAtStart.userRole || '').toUpperCase()
++    const studentSession = roleAtStart === 'STUDENT' ? { key: getStorageKey('recent'), token: authAtStart.token } : null
++    const teacherScope = roleAtStart === 'TEACHER'
+       ? String(opts?.courseId || courseId.value || '') : undefined
+-    if (teacherScope !== teacherContactScope) {
+-      teacherContactScope = teacherScope
++    // 学生打开抽屉时需要新快照；即使课程不变，也不能让隐藏挂载的请求接管列表。
++    const scope = studentSession ? Symbol('student refresh') : teacherScope
++    if (scope !== contactScope) {
++      contactScope = scope
+       contactScopeVersion++
+     }
+     const version = contactScopeVersion
+-    const currentContacts = () => version === contactScopeVersion
++    const currentStudent = () => studentSession === null || (version === contactScopeVersion &&
++      authAtStart.isAuthenticated && studentSession.token === authAtStart.token && studentSession.key === getStorageKey('recent'))
++    const currentContacts = () => version === contactScopeVersion && currentStudent()
+     try {
+       // 未登录：清空并直接返回，避免触发任何远端请求
+       try {
+@@ -165,6 +172,7 @@ export const useChatStore = defineStore('chat', () => {
+       // 最近会话：改为服务端统一接口
+       try {
+         const resp: any = await chatApi.getMyConversations({ page: 1, size: 200, archived: false })
++        if (!currentStudent()) return
+         const items: any[] = (resp?.data?.items) || resp?.items || []
+         const mapped = items.map((x: any) => ({
+           id: x.id, // 后端会话ID，用于归档/删除持久化
+@@ -262,40 +270,53 @@ export const useChatStore = defineStore('chat', () => {
+         recentConversations.value = [...pinnedConvs, ...normalConvs]
+         suppressPreviewOnce.value = false
+       } catch {
++        if (!currentStudent()) return
+         recentConversations.value = []
+       }
+       // 系统消息（非聊天）：单独缓存，供系统消息标签页使用
+       try {
+         const resAll: any = await notificationAPI.getMyNotifications({ page: 1, size: 100 })
++        if (!currentStudent()) return
+         const all = (resAll as any)?.items || (resAll?.data?.items) || []
+         const toLower = (v: any) => String(v || '').toLowerCase()
+         systemMessages.value = all.filter((n: any) => toLower(n.type) !== 'message')
+-      } catch { systemMessages.value = [] }
++      } catch {
++        if (!currentStudent()) return
++        systemMessages.value = []
++      }
+ 
+       // 联系人分支：按角色加载
+       if (!currentContacts()) return
+-      contacts.value = []
+-      contactGroups.value = []
++      if (studentSession === null) {
++        contacts.value = []
++        contactGroups.value = []
++      }
+       try {
+         const auth = useAuthStore()
+         const role = String(auth.userRole || '').toUpperCase()
+         const groups: any[] = []
+         if (role === 'STUDENT') {
++          const flat: any[] = []
+           const resMyCourses: any = await (studentApi as any).getMyCourses({ page: 1, size: 1000 })
++          if (!currentContacts()) return
+           const myCourses = (resMyCourses?.data?.items?.items) || (resMyCourses?.data?.items) || (resMyCourses?.items) || resMyCourses || []
+           for (const c of myCourses) {
++            if (!currentContacts()) return
+             const cId = String(c.id || c.courseId || '')
+             const cName = c.title || c.name || `Course ${cId}`
+             try {
+               const participantsRes: any = await (studentApi as any).getCourseParticipants(cId, opts?.keyword)
++              if (!currentContacts()) return
+               const teachers = ((participantsRes?.data?.teachers) || (participantsRes?.teachers) || []).map((t: any) => ({ id: String(t.id), name: (t.nickname || t.name || t.username || t.userName), nickname: t.nickname || null, username: t.username || t.userName || null, avatar: t.avatar }))
+               const classmates = ((participantsRes?.data?.classmates) || (participantsRes?.classmates) || []).map((s: any) => ({ id: String(s.id), name: (s.nickname || s.name || s.username || s.userName), nickname: s.nickname || null, username: s.username || s.userName || null, avatar: s.avatar }))
+               const members = [...teachers, ...classmates].filter((m: any) => String(m.id) !== String(localStorage.getItem('userId') || ''))
+               if (members.length === 0) continue
+               groups.push({ courseId: cId, courseName: cName, expanded: true, students: members })
+-              contacts.value.push(...members)
++              flat.push(...members)
+             } catch { /* ignore one course */ }
+           }
++          if (!currentContacts()) return
++          contacts.value = flat
+         } else if (role === 'ADMIN') {
+           // 管理员：加载所有课程，并在每门课程下展示教师 + 学生联系人
+           const assignedCourseId = String(opts?.courseId || courseId.value || '')
+@@ -420,9 +441,15 @@ export const useChatStore = defineStore('chat', () => {
+           if (membersForLoad.length && currentContacts()) contacts.value = membersForLoad
+         }
+         if (currentContacts()) contactGroups.value = groups
+-      } catch { /* ignore all */ }
++      } catch {
++        // 保留当前学生整表失败时的空名单，旧失败不能清掉后来的成功快照。
++        if (studentSession !== null && currentContacts()) {
++          contacts.value = []
++          contactGroups.value = []
++        }
++      }
+     } finally {
+-      if (currentContacts()) loadingLists.value = false
++      if (version === contactScopeVersion) loadingLists.value = false
+     }
+     // 在首次加载后确保 SSE 已连接
+     try { if (!sseConnected.value) connectChatSse() } catch {}
