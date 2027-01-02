@@ -1,0 +1,21 @@
+2027-01-02T12:21:45.7815200Z HEAD is now at f66796c Merge fa4e348b271fb662ea741db5b176abb232e323c6 into 5e62b8028d62101b9b6349735b1ffee806a7d578
+2027-01-02T12:21:45.7909526Z f66796c59b17663cecbc51e4f2fe79ab338901a3
+2027-01-02T12:21:46.1422544Z Ran 24 tests in 0.002s
+2027-01-02T12:22:16.1021946Z [INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.765 s -- in com.noncore.assessment.service.ability.ProfileMapperTest
+2027-01-02T12:22:17.9831732Z [INFO] Tests run: 175, Failures: 0, Errors: 0, Skipped: 0
+2027-01-02T12:22:19.3722065Z [INFO] BUILD SUCCESS
+2027-01-02T12:22:36.0417983Z [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.173 s -- in com.noncore.assessment.service.RadarReportMysqlIT
+2027-01-02T12:22:36.2072385Z [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.180 s -- in com.noncore.assessment.service.RadarGradeMysqlIT
+2027-01-02T12:22:36.5112025Z [INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.295 s -- in com.noncore.assessment.service.CourseWeightsMysqlIT
+2027-01-02T12:22:36.7527690Z [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.249 s -- in com.noncore.assessment.service.RadarAssessmentMysqlIT
+2027-01-02T12:22:36.9832983Z [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.229 s -- in com.noncore.assessment.service.RadarCsvMysqlIT
+2027-01-02T12:22:43.9674132Z [INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.984 s -- in com.noncore.assessment.service.ability.ProfileMapperTest
+2027-01-02T12:22:44.3441719Z [INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.380 s -- in com.noncore.assessment.service.GradeIsolationMysqlIT
+2027-01-02T12:22:44.3667582Z [INFO] Tests run: 21, Failures: 0, Errors: 0, Skipped: 0
+2027-01-02T12:22:44.3694205Z [INFO] BUILD SUCCESS
+2027-01-02T12:23:03.3681631Z PASS manual grading: draft, edit and publish, student grade and submission readback
+2027-01-02T12:23:03.4249512Z PASS manual grading: return, extended deadline, same-submission revision and republish
+2027-01-02T12:23:03.4662718Z PASS manual grading: immediate publish, student grade and submission readback
+2027-01-02T12:23:06.4035246Z PASS normal sign-in: Student submit/read, course Teacher download/grade/publish, Student published readback
+2027-01-02T12:23:06.4537612Z PASS notification stream: two tabs, normal completion, reconnect and exactly-once fixture delivery
+2027-01-02T12:23:10.5193271Z PASS mixed HTTP: all 27 measured batches verified
