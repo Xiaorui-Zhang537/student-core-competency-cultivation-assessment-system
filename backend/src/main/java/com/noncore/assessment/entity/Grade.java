@@ -38,6 +38,10 @@ public class Grade {
     @Schema(description = "提交ID", example = "1")
     private Long submissionId;
 
+    @Schema(description = "复核时看到的提交次数，重交后必须提供")
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+    private Integer submissionCount;
+
     @Schema(description = "评分人ID", example = "1")
     private Long graderId;
 

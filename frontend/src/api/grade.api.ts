@@ -37,7 +37,8 @@ export const gradeApi = {
   },
 
   // Return for resubmission
-  returnForResubmission: (gradeId: string, data: { reason?: string; resubmitUntil?: string }): Promise<void> => {
+  returnForResubmission: (gradeId: string, data: Pick<GradeRequest,
+    'studentId' | 'assignmentId' | 'submissionId' | 'submissionCount'> & { reason?: string; resubmitUntil?: string }): Promise<void> => {
     return api.post(`/grades/${gradeId}/return`, data);
   }
 };

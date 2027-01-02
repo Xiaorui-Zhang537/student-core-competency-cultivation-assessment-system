@@ -51,14 +51,16 @@ function createRipple(ev: MouseEvent | TouchEvent) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
   border-radius: 9999px;
   overflow: hidden;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
-.ripple-btn .inner { display: inline-flex; align-items: center; justify-content: center; }
+.ripple-btn .inner { display: inline-flex; align-items: center; justify-content: center; min-width: 0; }
 .ripple-btn .inner :deep(svg) { width: 18px; height: 18px; }
 .ripple {
   position: absolute;
@@ -72,5 +74,6 @@ function createRipple(ev: MouseEvent | TouchEvent) {
   to { transform: scale(2.5); opacity: 0; }
 }
 </style>
+
 
 

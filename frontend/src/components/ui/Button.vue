@@ -3,6 +3,8 @@
     :is="tag"
     :class="[
       'inline-flex items-center justify-center rounded-full font-medium transition-all duration-200 outline-none ring-0 focus:outline-none focus-visible:outline-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 disabled:opacity-50 disabled:cursor-not-allowed',
+      'max-w-full min-w-0',
+      iconOnly ? 'shrink-0 aspect-square px-0' : 'text-center leading-snug break-words [text-wrap:balance]',
       sizeClasses,
       variantClasses,
       contentGapClass,
@@ -43,7 +45,9 @@
         </span>
       </slot>
     </span>
-    <slot />
+    <span v-if="$slots.default" class="min-w-0 max-w-full">
+      <slot />
+    </span>
     <span v-if="iconOnRight || $slots.suffix" class="inline-flex items-center">
       <slot name="suffix">
         <span v-if="icon && iconPosition==='right'" aria-hidden="true" class="inline-flex">
@@ -84,14 +88,17 @@ const emit = defineEmits<{
 
 const slots = useSlots()
 
+const iconOnly = computed(() => Boolean((props.icon || slots.icon) && !slots.default && !slots.suffix))
+
 const sizeClasses = computed(() => {
-  // Unified fixed-height system (width grows with content)
+  // Text buttons grow vertically when a narrow viewport needs a second line.
+  // Icon-only buttons keep a square touch target and never inherit label padding.
   const sizes = {
-    xs: 'h-7 px-2 text-xs',      // ~28px
-    sm: 'h-8 px-3 text-sm',      // ~32px
-    md: 'h-9 px-4 text-sm',      // ~36px (default)
-    lg: 'h-11 px-5 text-base',   // ~44px
-    xl: 'h-12 px-6 text-lg'      // ~48px
+    xs: iconOnly.value ? 'h-7 w-7 text-xs' : 'min-h-7 px-2 py-1 text-xs',
+    sm: iconOnly.value ? 'h-9 w-9 text-sm' : 'min-h-8 px-3 py-1.5 text-sm',
+    md: iconOnly.value ? 'h-10 w-10 text-sm' : 'min-h-9 px-4 py-2 text-sm',
+    lg: iconOnly.value ? 'h-11 w-11 text-base' : 'min-h-11 px-5 py-2.5 text-base',
+    xl: iconOnly.value ? 'h-12 w-12 text-lg' : 'min-h-12 px-6 py-3 text-lg'
   }
   return sizes[props.size]
 })
@@ -100,7 +107,7 @@ const contentGapClass = computed(() => {
   // 兼容两种图标用法：
   // - 通过 slot `icon`
   // - 通过 props.icon（常用）
-  return (props.loading || !!props.icon || slots.icon || slots.suffix) ? 'gap-2' : ''
+  return (props.loading || !!props.icon || slots.icon || slots.suffix) ? 'gap-1.5 sm:gap-2' : ''
 })
 
 const tag = computed(() => props.as || 'button')
@@ -174,3 +181,4 @@ const handleClick = (event: MouseEvent) => {
   }
 }
 </script> 
+

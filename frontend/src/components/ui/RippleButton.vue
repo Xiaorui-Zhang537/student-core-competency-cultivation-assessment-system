@@ -53,12 +53,12 @@ const buttonRipples = ref<Array<{ x: number; y: number; size: number; key: numbe
 
 const baseClass = computed(() => {
   if (props.pill) {
-    return 'relative inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-full bg-background px-4 h-11 text-sm text-current'
+    return 'relative inline-flex min-w-0 max-w-full cursor-pointer items-center justify-center overflow-hidden rounded-full bg-background px-4 min-h-11 py-2 text-sm text-current text-center leading-snug break-words [text-wrap:balance]'
   }
   if (props.icon) {
-    return 'relative flex cursor-pointer items-center justify-center overflow-hidden rounded-full bg-background/0 p-0 w-9 h-9 text-current'
+    return 'relative flex shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-background/0 p-0 w-10 h-10 text-current'
   }
-  return 'relative flex cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-background px-4 py-2 text-center text-[var(--color-primary-content)]'
+  return 'relative flex min-w-0 max-w-full cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-background px-4 py-2 text-center leading-snug break-words [text-wrap:balance] text-[var(--color-primary-content)]'
 })
 const mergedClass = computed(() => [baseClass.value, props.class].filter(Boolean).join(' '))
 
@@ -95,5 +95,6 @@ function createRipple(event: MouseEvent) {
 }
 .ripple-animation { animation: rippling var(--duration) ease-out; }
 </style>
+
 
 

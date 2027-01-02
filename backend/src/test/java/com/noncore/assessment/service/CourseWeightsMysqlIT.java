@@ -33,6 +33,8 @@ class CourseWeightsMysqlIT {
     @EnableTransactionManagement
     static class Config {
         @Bean DataSource dataSource() {
+            String ciPort = System.getenv("STUCORE_PROFILE_MYSQL_PORT");
+            if (ciPort != null) return DisposableMysql.create(ciPort);
             int port = Integer.parseInt(System.getenv("WEIGHT_TEST_PORT"));
             return new DriverManagerDataSource("jdbc:mysql://127.0.0.1:" + port
                     + "/weight_test?allowPublicKeyRetrieval=true&sslMode=DISABLED&socketTimeout=15000",

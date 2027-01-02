@@ -1,6 +1,7 @@
 package com.noncore.assessment.service.impl;
 
 import com.noncore.assessment.entity.Assignment;
+import com.noncore.assessment.dto.request.GradeReturnRequest;
 import com.noncore.assessment.entity.Grade;
 import com.noncore.assessment.exception.BusinessException;
 import com.noncore.assessment.exception.ErrorCode;
@@ -12,11 +13,13 @@ import com.noncore.assessment.util.PageResult;
 import com.noncore.assessment.dto.response.GradeListItem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -62,65 +65,6 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public Grade createGrade(Grade grade) {
-        // 基础校验与补全：作业存在、maxScore 兜底
-        if (grade.getAssignmentId() == null || grade.getStudentId() == null) {
-            throw new BusinessException(ErrorCode.INVALID_PARAMETER, "assignmentId 与 studentId 不能为空");
-        }
-
-        Assignment assignment = assignmentMapper.selectAssignmentById(grade.getAssignmentId());
-        if (assignment == null) {
-            throw new BusinessException(ErrorCode.ASSIGNMENT_NOT_FOUND);
-        }
-
-        // 兜底 maxScore
-        if (grade.getMaxScore() == null && assignment.getMaxScore() != null) {
-            grade.setMaxScore(assignment.getMaxScore());
-        }
-
-        // 时间与删除标记
-        LocalDateTime now = LocalDateTime.now();
-        if (grade.getCreatedAt() == null) {
-            grade.setCreatedAt(now);
-        }
-        grade.setUpdatedAt(now);
-        if (grade.getDeleted() == null) {
-            grade.setDeleted(false);
-        }
-
-        // 默认状态
-        if (grade.getStatus() == null || grade.getStatus().isBlank()) {
-            grade.setStatus("draft");
-        }
-
-        // allowResubmit 为 NOT NULL；若前端未传则兜底为 false（避免插入 NULL 触发数据库异常）
-        if (grade.getAllowResubmit() == null) {
-            grade.setAllowResubmit(Boolean.FALSE);
-        }
-
-        // upsert：如已存在该学生在该作业的成绩，则走更新
-        Grade existing = gradeMapper.selectByStudentAndAssignment(grade.getStudentId(), grade.getAssignmentId());
-        calculateGradeMetrics(grade);
-
-        if (existing != null && existing.getId() != null) {
-            grade.setId(existing.getId());
-            int u = gradeMapper.updateGrade(grade);
-            if (u > 0) {
-                logger.info("成绩记录更新成功（upsert），ID: {}", existing.getId());
-                return gradeMapper.selectGradeById(existing.getId());
-            }
-            throw new BusinessException(ErrorCode.OPERATION_FAILED, "更新成绩记录失败");
-        }
-
-        int result = gradeMapper.insertGrade(grade);
-        if (result > 0) {
-            logger.info("成绩记录创建成功，ID: {}", grade.getId());
-            return grade;
-        }
-        throw new BusinessException(ErrorCode.OPERATION_FAILED, "创建成绩记录失败");
-    }
-
-    @Override
     public Grade getGradeById(Long gradeId) {
         logger.info("获取成绩详情，ID: {}", gradeId);
         Grade grade = gradeMapper.selectGradeById(gradeId);
@@ -130,32 +74,6 @@ public class GradeServiceImpl implements GradeService {
         }
         
         return grade;
-    }
-
-    @Override
-    public Grade updateGrade(Long gradeId, Grade grade) {
-        logger.info("更新成绩记录，ID: {}", gradeId);
-        
-        // 检查成绩是否存在
-        Grade existingGrade = gradeMapper.selectGradeById(gradeId);
-        if (existingGrade == null) {
-            throw new BusinessException(ErrorCode.GRADE_NOT_FOUND);
-        }
-        
-        // 更新字段
-        grade.setId(gradeId);
-        grade.setUpdatedAt(LocalDateTime.now());
-        
-        // 重新计算百分比和等级
-        calculateGradeMetrics(grade);
-        
-        int result = gradeMapper.updateGrade(grade);
-        if (result > 0) {
-            logger.info("成绩记录更新成功，ID: {}", gradeId);
-            return gradeMapper.selectGradeById(gradeId);
-        } else {
-            throw new BusinessException(ErrorCode.OPERATION_FAILED, "更新成绩记录失败");
-        }
     }
 
     @Override
@@ -282,36 +200,35 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public Map<String, Object> batchGrading(List<Grade> grades) {
-        logger.info("批量评分，成绩数量: {}", grades.size());
-        
-        Map<String, Object> result = new HashMap<>();
-        int successCount = 0;
-        int failCount = 0;
-        List<String> errors = new ArrayList<>();
-        
-        for (Grade grade : grades) {
-            try {
-                if (grade.getId() != null) {
-                    // 更新现有成绩
-                    updateGrade(grade.getId(), grade);
-                } else {
-                    // 创建新成绩
-                    createGrade(grade);
-                }
-                successCount++;
-            } catch (Exception e) {
-                failCount++;
-                errors.add("评分失败: " + e.getMessage());
-                logger.error("批量评分失败", e);
+    public Map<String, Object> batchGrading(List<Grade> grades, Long actorId, boolean admin) {
+        if (grades == null || grades.isEmpty() || grades.stream().anyMatch(g -> g == null
+                || g.getAssignmentId() == null || g.getStudentId() == null || !"draft".equals(g.getStatus()))) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+        }
+        // 复核会独占学生行。跨作业的批次也必须按同一顺序获取学生锁。
+        var order = Comparator.comparing(Grade::getStudentId).thenComparing(Grade::getAssignmentId);
+        var ordered = grades.stream().sorted(order).toList();
+        for (int i = 1; i < ordered.size(); i++) {
+            if (order.compare(ordered.get(i - 1), ordered.get(i)) == 0) {
+                throw new BusinessException(ErrorCode.INVALID_PARAMETER);
             }
         }
-        
-        result.put("successCount", successCount);
-        result.put("failCount", failCount);
-        result.put("errors", errors);
-        
-        return result;
+        // 同一学生先按作业顺序锁齐已有成绩，再锁学生并写入。
+        // 否则单条复核可能持有后一份成绩等学生，而批次持有学生等该成绩。
+        Long[] ids = new Long[ordered.size()];
+        for (int start = 0; start < ordered.size();) {
+            Long student = ordered.get(start).getStudentId();
+            int end = start;
+            while (end < ordered.size() && student.equals(ordered.get(end).getStudentId())) {
+                ids[end] = prepareReview(ordered.get(end), actorId);
+                end++;
+            }
+            for (int i = start; i < end; i++) {
+                writeReview(ordered.get(i), ids[i], admin);
+            }
+            start = end;
+        }
+        return Map.of("successCount", grades.size(), "failCount", 0, "errors", List.of());
     }
 
     @Override
@@ -427,16 +344,9 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public boolean publishGrade(Long gradeId) {
-        logger.info("发布成绩，ID: {}", gradeId);
-        
-        Grade existing = gradeMapper.selectGradeById(gradeId);
-        if (existing == null) {
-            throw new BusinessException(ErrorCode.GRADE_NOT_FOUND);
-        }
-
-        publishExisting(existing);
-        notifyGradePublished(existing);
+    public boolean publishGrade(Long gradeId, Long actorId, boolean admin) {
+        if (gradeId == null) throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+        publishLocked(List.of(gradeId), actorId, admin);
         return true;
     }
 
@@ -469,16 +379,36 @@ public class GradeServiceImpl implements GradeService {
 
     @Override
     public Map<String, Object> batchPublishGrades(List<Long> gradeIds, Long teacherId) {
-        if (teacherId == null || teacherId <= 0) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
-        if (gradeIds == null || gradeIds.stream().anyMatch(id -> id == null || id <= 0)) {
+        int count = publishLocked(gradeIds, teacherId, false);
+        Map<String, Object> result = new HashMap<>();
+        result.put("successCount", count);
+        result.put("failCount", 0);
+        result.put("errors", List.of());
+        return result;
+    }
+
+    private List<Grade> lockReviewed(List<Long> gradeIds, Long actorId, boolean admin) {
+        if (actorId == null || actorId <= 0) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        if (gradeIds == null || gradeIds.isEmpty() || gradeIds.stream().anyMatch(id -> id == null || id <= 0)) {
             throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
         // 在同一事务内按固定顺序锁定所有分块。整批校验通过之前不写成绩、不通知。
         List<Long> ids = gradeIds.stream().distinct().sorted().toList();
         List<Grade> owned = new ArrayList<>(ids.size());
+        // 发布按成绩 ID、复核按学生及作业加锁。多条发布不等待冲突行，最后一块只剩一条时也一样。
+        boolean failFast = ids.size() > 1;
         for (int start = 0; start < ids.size(); start += PUBLISH_READ_BATCH_SIZE) {
             var part = ids.subList(start, Math.min(start + PUBLISH_READ_BATCH_SIZE, ids.size()));
-            var rows = publicationMapper.lockOwnedForPublish(part, teacherId);
+            List<Grade> rows;
+            try {
+                rows = publicationMapper.lockPublishChunk(part, actorId, admin, failFast);
+            } catch (DataAccessException ex) {
+                // 仅转换 MySQL ER_LOCK_NOWAIT。权限、版本和其他数据库异常沿用原处理。
+                if (failFast && ex.getMostSpecificCause() instanceof SQLException sql && sql.getErrorCode() == 3572) {
+                    throw new BusinessException(ErrorCode.GRADE_PUBLICATION_BUSY);
+                }
+                throw ex;
+            }
             int next = 0;
             Long last = null;
             for (Grade row : rows) {
@@ -492,14 +422,15 @@ public class GradeServiceImpl implements GradeService {
             }
             if (next != part.size()) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
         }
-        var drafts = owned.stream().filter(row -> "draft".equals(row.getStatus())).toList();
-        drafts.forEach(this::publishExisting);
-        drafts.forEach(this::notifyGradePublished);
-        Map<String, Object> result = new HashMap<>();
-        result.put("successCount", owned.size());
-        result.put("failCount", 0);
-        result.put("errors", List.of());
-        return result;
+        return owned;
+    }
+
+    private int publishLocked(List<Long> gradeIds, Long actorId, boolean admin) {
+        var owned = lockReviewed(gradeIds, actorId, admin);
+        var pending = owned.stream().filter(row -> "draft".equals(row.getStatus())).toList();
+        pending.forEach(this::publishExisting);
+        pending.forEach(this::notifyGradePublished);
+        return owned.size();
     }
 
     @Override
@@ -560,35 +491,42 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public void returnForResubmission(Long gradeId, Long teacherId, String reason, java.time.LocalDateTime resubmitUntil) {
-        logger.info("打回重做，gradeId={}, teacherId={}, until={}", gradeId, teacherId, resubmitUntil);
-        Grade existing = gradeMapper.selectGradeById(gradeId);
-        if (existing == null) {
-            throw new BusinessException(ErrorCode.GRADE_NOT_FOUND);
+    public void returnForResubmission(Long gradeId, Long teacherId, GradeReturnRequest request) {
+        if (gradeId == null || request == null || request.studentId() == null || request.assignmentId() == null
+                || (request.submissionId() == null) != (request.submissionCount() == null)
+                || (request.submissionCount() != null && request.submissionCount() < 1)) {
+            throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
         }
-        // 权限：必须为该作业教师
-        Assignment assignment = assignmentMapper.selectAssignmentById(existing.getAssignmentId());
-        if (assignment == null || (assignment.getTeacherId() != null && !assignment.getTeacherId().equals(teacherId))) {
-            throw new BusinessException(ErrorCode.COURSE_ACCESS_DENIED, "无权打回非本人作业");
+        LocalDateTime until = null;
+        if (request.resubmitUntil() != null) {
+            try {
+                until = LocalDateTime.parse(request.resubmitUntil().replace(' ', 'T'));
+            } catch (java.time.format.DateTimeParseException e) {
+                throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+            }
         }
 
+        // 重交和重新复核会复用成绩 ID。持锁比较页面版本，不能用库中最新次数代替。
+        Grade existing = lockReviewed(List.of(gradeId), teacherId, false).get(0);
+        if (!request.studentId().equals(existing.getStudentId())
+                || !request.assignmentId().equals(existing.getAssignmentId())
+                || !Objects.equals(request.submissionId(), existing.getSubmissionId())
+                || !Objects.equals(request.submissionCount(), existing.getSubmissionCount())) {
+            throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+        }
+        String reason = request.reason();
         Grade patch = new Grade();
         patch.setId(existing.getId());
         patch.setStatus("returned");
         patch.setRegradeReason(reason);
         patch.setUpdatedAt(java.time.LocalDateTime.now());
-        // 反射式添加：若实体包含 resubmitUntil 字段则写入（已在实体添加）
-        patch.setResubmitUntil(resubmitUntil);
+        patch.setResubmitUntil(until);
         int u = gradeMapper.updateGrade(patch);
         if (u <= 0) throw new BusinessException(ErrorCode.OPERATION_FAILED, "设置打回状态失败");
 
-        // 同步提交状态
+        // 同步失败必须回滚打回操作。
         if (existing.getSubmissionId() != null) {
-            try {
-                submissionService.updateSubmissionStatus(existing.getSubmissionId(), "returned");
-            } catch (Exception e) {
-                logger.warn("打回成功但同步提交状态失败 submissionId={}", existing.getSubmissionId(), e);
-            }
+            submissionService.updateSubmissionStatus(existing.getSubmissionId(), "returned");
         }
         // 通知（简化：调用通知服务）
         try {
@@ -623,11 +561,13 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public void addGradeFeedback(Long gradeId, String feedback) {
+    public void addGradeFeedback(Long gradeId, String feedback, Long actorId, boolean admin) {
         logger.info("添加成绩评语，成绩ID: {}", gradeId);
         
         Grade grade = new Grade();
         grade.setId(gradeId);
+        lockReviewed(List.of(gradeId), actorId, admin);
+        grade.setStatus(null);
         grade.setFeedback(feedback);
         grade.setUpdatedAt(LocalDateTime.now());
         
@@ -639,13 +579,12 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public void regrade(Long gradeId, BigDecimal newScore, String reason) {
-        Grade grade = gradeMapper.selectGradeById(gradeId);
-        if (grade == null) {
-            throw new BusinessException(ErrorCode.GRADE_NOT_FOUND);
+    public void regrade(Long gradeId, BigDecimal newScore, String reason, Long actorId, boolean admin) {
+        Grade grade = lockReviewed(List.of(gradeId), actorId, admin).get(0);
+        if (newScore == null || newScore.signum() < 0 || newScore.stripTrailingZeros().scale() > 2
+                || newScore.compareTo(grade.getMaxScore()) > 0) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
-        
-        // 保存重评记录（这里简化实现）
         grade.setScore(newScore);
         grade.setRegradeReason(reason);
         grade.setUpdatedAt(LocalDateTime.now());
@@ -699,15 +638,74 @@ public class GradeServiceImpl implements GradeService {
     }
 
     @Override
-    public Grade upsertGradeAndMaybePublish(Grade grade, boolean publishImmediately) {
-        // 复用 createGrade 的 upsert 行为
-        Grade saved = createGrade(grade);
-        if (publishImmediately || "published".equalsIgnoreCase(grade.getStatus())) {
-            publishGrade(saved.getId());
-            // 返回最新状态
-            return gradeMapper.selectGradeById(saved.getId());
+    public Grade upsertGradeAndMaybePublish(Grade grade, boolean publishImmediately, Long actorId, boolean admin) {
+        Long id = prepareReview(grade, actorId);
+        boolean publish = publishImmediately || "published".equals(grade.getStatus());
+        writeReview(grade, id, admin);
+        if (publish) publishGrade(grade.getId(), actorId, admin);
+        return gradeMapper.selectGradeById(grade.getId());
+    }
+
+    private Long prepareReview(Grade grade, Long actorId) {
+        if (actorId == null || actorId <= 0) throw new BusinessException(ErrorCode.PERMISSION_DENIED);
+        if (grade == null || grade.getStudentId() == null || grade.getAssignmentId() == null
+                || grade.getScore() == null || grade.getScore().signum() < 0
+                || grade.getScore().stripTrailingZeros().scale() > 2
+                || !("draft".equals(grade.getStatus()) || "published".equals(grade.getStatus()))) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER);
         }
-        return saved;
+        grade.setGraderId(actorId);
+        if (grade.getSubmissionId() == null) {
+            if (grade.getSubmissionCount() != null) throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+            grade.setSubmissionCount(0);
+        } else {
+            // 旧客户端只兼容首稿，绝不从数据库推断重交次数。
+            if (grade.getSubmissionCount() == null) grade.setSubmissionCount(1);
+            if (grade.getSubmissionCount() < 1) throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+        }
+        // 已有成绩沿用先锁成绩、再锁复核范围的顺序。首次写入不能先锁空索引区间。
+        Long id = grade.getId();
+        if (id == null) id = publicationMapper.findGradeId(grade.getStudentId(), grade.getAssignmentId());
+        if (id != null) {
+            Grade existing = publicationMapper.lockReviewGrade(grade.getStudentId(), grade.getAssignmentId());
+            if (existing == null || !id.equals(existing.getId())) {
+                throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+            }
+            Long previous = existing.getSubmissionId();
+            Integer reviewed = existing.getSubmissionCount();
+            if (previous != null && (!previous.equals(grade.getSubmissionId())
+                    || (reviewed != null && reviewed > grade.getSubmissionCount()))) {
+                throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+            }
+            // 只有缺交后的首稿或可证明的重交才能另存草稿。未知历史版本不能降级已发布成绩。
+            boolean newWork = grade.getSubmissionId() != null && (previous == null
+                    || (reviewed != null && reviewed > 0 && reviewed < grade.getSubmissionCount()));
+            if ("published".equals(existing.getStatus()) && !"published".equals(grade.getStatus()) && !newWork) {
+                throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+            }
+        }
+        return id;
+    }
+
+    private void writeReview(Grade grade, Long id, boolean admin) {
+        BigDecimal max = publicationMapper.lockReviewMaxScore(grade, admin);
+        if (max == null || (grade.getMaxScore() != null && grade.getMaxScore().compareTo(max) != 0)) {
+            throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+        }
+        if (max.signum() <= 0 || grade.getScore().compareTo(max) > 0) {
+            throw new BusinessException(ErrorCode.INVALID_PARAMETER);
+        }
+        // 同一学生的首次复核由上面的学生行锁串行化。等待后用当前读检查，拒绝覆盖先提交的评分。
+        if (id == null && publicationMapper.lockGradeId(grade.getStudentId(), grade.getAssignmentId()) != null) {
+            throw new BusinessException(ErrorCode.GRADE_REVIEW_CHANGED);
+        }
+        grade.setId(id);
+        grade.setMaxScore(max);
+        grade.setStatus("draft");
+        if (grade.getAllowResubmit() == null) grade.setAllowResubmit(false);
+        calculateGradeMetrics(grade);
+        int writes = id == null ? publicationMapper.insertReview(grade) : publicationMapper.replaceReview(grade);
+        if (writes != 1 || grade.getId() == null) throw new BusinessException(ErrorCode.OPERATION_FAILED);
     }
 
     // 私有辅助方法
