@@ -17,7 +17,8 @@ test('shared buttons balance labels and allow narrow-screen emergency wrapping',
 test('icon-only buttons use a square touch target independent of label padding', () => {
   assert.match(button, /const iconOnly = computed/)
   assert.match(button, /aspect-square px-0/)
-  assert.match(button, /iconOnly \? 'h-7 w-7/)
+  assert.match(button, /iconOnly\.value \? 'h-7 w-7/)
   assert.match(icon, /width: 40px/)
   assert.match(icon, /min-width: 40px/)
 })
+

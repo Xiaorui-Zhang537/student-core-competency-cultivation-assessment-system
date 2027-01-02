@@ -3,6 +3,8 @@
     :is="tag"
     :class="[
       'inline-flex items-center justify-center rounded-full font-medium transition-all duration-200 outline-none ring-0 focus:outline-none focus-visible:outline-none focus:ring-0 focus:ring-offset-0 focus-visible:ring-0 focus-visible:ring-offset-0 disabled:opacity-50 disabled:cursor-not-allowed',
+      'max-w-full min-w-0',
+      iconOnly ? 'shrink-0 aspect-square px-0' : 'text-center leading-snug break-words [text-wrap:balance]',
       sizeClasses,
       variantClasses,
       contentGapClass,
@@ -179,3 +181,4 @@ const handleClick = (event: MouseEvent) => {
   }
 }
 </script> 
+
