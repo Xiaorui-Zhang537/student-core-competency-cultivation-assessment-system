@@ -1,7 +1,7 @@
 <template>
   <span
     :class="[
-      'inline-flex items-center rounded-full font-medium select-none',
+      'inline-flex max-w-full min-w-0 items-center rounded-full font-medium select-none whitespace-normal break-words text-center leading-snug',
       'glass-ultraThin glass-interactive border',
       sizeClasses,
       variantClasses,
