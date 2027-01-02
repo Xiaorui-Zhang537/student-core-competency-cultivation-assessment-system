@@ -32,15 +32,15 @@
             </h3>
           </template>
           
-          <div class="space-y-4">
+          <form class="space-y-4" @submit.prevent="handleSearch">
             <div class="relative">
-              <GlassSearchInput v-model="searchQuery" placeholder="搜索课程、作业、学生..." size="md" @keyup.enter="handleSearch" />
+              <GlassSearchInput v-model="searchQuery" placeholder="搜索课程、作业、学生..." size="md" />
             </div>
-            <Button variant="primary" class="w-full" @click="handleSearch" :disabled="!searchQuery.trim()">
+            <Button type="submit" variant="primary" class="w-full" :disabled="!searchQuery.trim()">
               <magnifying-glass-icon class="w-4 h-4 mr-2" />
               搜索
             </Button>
-          </div>
+          </form>
         </card>
       </div>
 
@@ -127,6 +127,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useUIStore } from '@/stores/ui'
 import Card from '@/components/ui/Card.vue'
 import Button from '@/components/ui/Button.vue'
+import GlassSearchInput from '@/components/ui/inputs/GlassSearchInput.vue'
 import {
   MagnifyingGlassIcon,
   HomeIcon,
