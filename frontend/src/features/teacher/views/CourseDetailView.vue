@@ -873,6 +873,29 @@ const savePlaybackFlags = async (l: any) => {
   await lessonApi.updateLessonContent(String(l.id), { allowScrubbing: Boolean(l._allowScrubbing), allowSpeedChange: Boolean(l._allowSpeedChange) });
 };
 
+// 非末次读取必须覆盖所选项；末次保留服务端顺序，并在末尾补上仍未返回的项。
+function confirmedMaterialIds(fetched: number[], selected: number[], lastAttempt: boolean): number[] | undefined {
+  let ordered: Set<number> | undefined
+  if (!lastAttempt) {
+    if (selected.length > fetched.length) return
+    // 少量或靠前的命中无需建索引；累计扫描一遍列表后用 Set，同时保留服务端顺序。
+    let budget = fetched.length
+    for (const id of selected) {
+      if (budget > 0) {
+        const i = fetched.indexOf(id)
+        if (i < 0) return
+        budget -= i + 1
+      } else {
+        ordered ??= new Set(fetched)
+        if (!ordered.has(id)) return
+      }
+    }
+  }
+  ordered ??= new Set(fetched)
+  if (lastAttempt) for (const id of selected) ordered.add(id)
+  return Array.from(ordered)
+}
+
 const saveMaterials = async (l: any) => {
   if (!canEditLessonMaterials(l)) return;
   // 防抖与竞态保护：确保只以最后一次提交为准
@@ -922,9 +945,8 @@ const saveMaterials = async (l: any) => {
       if (seqMap.get(key) !== mySeq) return // 有新提交产生，丢弃旧响应
       const list = (files?.data || files || []) as any[]
       const fetchedIds: number[] = list.map((f: any) => Number(f.id)).filter((v: any) => !isNaN(v))
-      const coversAll = uniq.every(id => fetchedIds.includes(id))
-      if (coversAll || attempt === maxAttempts) {
-        const unionIds = Array.from(new Set([...fetchedIds, ...uniq]))
+      const unionIds = confirmedMaterialIds(fetchedIds, uniq, attempt === maxAttempts)
+      if (unionIds) {
         l._materialFileIds = unionIds
         const mapById = new Map<string, any>()
         for (const it of list) mapById.set(String(it.id), it)
