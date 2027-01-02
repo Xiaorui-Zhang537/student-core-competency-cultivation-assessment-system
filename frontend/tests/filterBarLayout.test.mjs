@@ -10,3 +10,4 @@ test('filter bars isolate left and right content for narrow screens', () => {
   assert.match(source, /min-w-0 max-w-full flex flex-wrap/)
   assert.match(source, /wrap \? 'w-full sm:w-auto sm:ml-auto' : 'ml-auto'/)
 })
+

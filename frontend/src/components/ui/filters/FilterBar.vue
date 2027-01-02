@@ -11,12 +11,12 @@
     <div :class="`min-w-0 w-full flex ${wrap ? 'flex-wrap' : 'flex-nowrap'} ${alignClass} gap-2`">
       <div :class="`min-w-0 flex ${wrap ? 'flex-wrap' : 'flex-nowrap'} ${alignClass} gap-2 ${wrap ? 'flex-1' : ''}`">
         <slot name="left" />
-        <!-- 兼容旧用法：默认插槽仍然渲染 -->
-        <slot />
       </div>
       <div :class="`min-w-0 max-w-full flex flex-wrap ${alignClass} gap-2 ${wrap ? 'w-full sm:w-auto sm:ml-auto' : 'ml-auto'}`">
         <slot name="right" />
       </div>
+      <!-- 兼容旧用法：默认插槽保持在左右命名插槽之后渲染 -->
+      <slot />
     </div>
   </div>
   
@@ -46,5 +46,6 @@ const alignClass = computed(() => {
   }
 })
 </script>
+
 
 
