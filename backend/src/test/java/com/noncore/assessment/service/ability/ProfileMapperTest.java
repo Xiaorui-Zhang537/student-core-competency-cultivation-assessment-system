@@ -3,11 +3,14 @@ package com.noncore.assessment.service.ability;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.noncore.assessment.controller.LiteracyReviewController;
 import com.noncore.assessment.controller.GradeController;
+import com.noncore.assessment.dto.request.GradeReturnRequest;
 import com.noncore.assessment.entity.Grade;
+import com.noncore.assessment.service.DisposableMysql;
 import com.noncore.assessment.mapper.GradeMapper;
 import com.noncore.assessment.service.impl.GradeServiceImpl;
 import java.util.Map;
 import com.noncore.assessment.exception.BusinessException;
+import com.noncore.assessment.exception.ErrorCode;
 import com.noncore.assessment.mapper.AbilityAnalyticsMapper;
 import com.noncore.assessment.mapper.AbilityReportMapper;
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
@@ -46,21 +49,11 @@ public class ProfileMapperTest {
     void fixture() throws Exception {
         var port = System.getenv("STUCORE_PROFILE_MYSQL_PORT");
         mysql = port != null;
-        var db = new DriverManagerDataSource();
+        DriverManagerDataSource db;
         if (mysql) {
-            // The disposable CI container grants this test user access only to stucore_fixture_*.
-            assertEquals("true", System.getenv("CI"));
-            assertTrue(port.matches("[1-9][0-9]{0,4}") && Integer.parseInt(port) <= 65535);
-            String url = "jdbc:mysql://127.0.0.1:" + port + "/";
-            String opts = "?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC";
-            db.setUsername("profile_fixture");
-            db.setPassword("isolated-profile-test-only");
-            db.setUrl(url + opts);
-            String schema = "stucore_fixture_" + UUID.randomUUID().toString().replace("-", "");
-            new JdbcTemplate(db).execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4");
-            db.setUrl(url + schema + opts);
+            db = DisposableMysql.create(port);
         } else {
-            db.setUrl("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1");
+            db = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";MODE=MySQL;DATABASE_TO_UPPER=false;DB_CLOSE_DELAY=-1");
         }
         jdbc = new JdbcTemplate(db);
         if (!mysql) jdbc.execute("CREATE ALIAS SHA2 FOR '" + getClass().getName() + ".digest'");
@@ -105,7 +98,12 @@ public class ProfileMapperTest {
         jdbc.execute("ALTER TABLE grades ADD (grader_id BIGINT,percentage DECIMAL(8,2),grade_level VARCHAR(32),"
                 + "feedback TEXT,strengths TEXT,improvements TEXT,allow_resubmit BOOLEAN,resubmit_until TIMESTAMP NULL,"
                 + "rubric_json TEXT,regrade_reason TEXT,updated_at TIMESTAMP NULL)");
+        jdbc.execute("ALTER TABLE courses ADD COLUMN deleted BOOLEAN DEFAULT FALSE");
+        jdbc.execute("ALTER TABLE assignments ADD COLUMN max_score INT DEFAULT 10");
+        jdbc.execute("ALTER TABLE grades ADD COLUMN reviewed_submission_count INT");
         var config = new Configuration(new Environment("test", new JdbcTransactionFactory(), db));
+        config.setDatabaseId(mysql ? "mysql" : "h2");
+        config.addMapper(com.noncore.assessment.mapper.GradePublicationMapper.class);
         for (var name : List.of("AbilityAnalyticsMapper", "AbilityReportMapper", "AdminDashboardMapper", "GradeMapper")) {
             String path = "mapper/" + name + ".xml";
             try (var stream = Resources.getResourceAsStream(path)) {
@@ -113,6 +111,32 @@ public class ProfileMapperTest {
             }
         }
         factory = new SqlSessionFactoryBuilder().build(config);
+    }
+
+    @Test
+    void conflictingBatchPublicationMustBackOffWithoutPartialWrites() {
+        if (mysql) GradeReviewLockCheck.publicationConflict(jdbc, factory);
+    }
+
+    @Test
+    void overlappingReviewsCanFinishWithoutDeadlock() {
+        if (mysql) GradeReviewLockCheck.sharedGrade(jdbc, factory);
+    }
+
+    @Test
+    void crossedReviewBatchesLockStudentsInTheSameOrder() {
+        GradeReviewLockCheck.verifyOrder();
+        if (mysql) GradeReviewLockCheck.crossedBatches(jdbc, factory);
+    }
+
+    @Test
+    void rollingBackReviewsDoesNotBlockAnotherStudentsPublication() {
+        if (mysql) GradeReviewLockCheck.verify(jdbc, factory);
+    }
+
+    @Test
+    void concurrentFirstReviewsCannotDuplicateOrOverwriteGrades() throws Exception {
+        if (mysql) GradeCreationRaceCheck.verify(jdbc, factory);
     }
 
     private CourseProfiles.Student profile(List<Long> filter) {
@@ -128,11 +152,8 @@ public class ProfileMapperTest {
 
     private GradeController grades(SqlSession session, long user, String role) {
         var mapper = session.getMapper(GradeMapper.class);
-        var service = new GradeServiceImpl(mapper, null, null, null, null, (ids, actor) -> {
-            assertEquals(user, actor);
-            return List.of(mapper.selectGradeById(1L));
-        }) {
-            @Override public Grade createGrade(Grade grade) { return grade; }
+        var service = new GradeServiceImpl(mapper, null, null, null, null,
+                session.getMapper(com.noncore.assessment.mapper.GradePublicationMapper.class)) {
             @Override public boolean canModifyGrade(Long gradeId, Long actor) {
                 return mapper.countGradeContext(getGradeById(gradeId).getAssignmentId(), actor, null, null) != 1;
             }
@@ -147,15 +168,49 @@ public class ProfileMapperTest {
     }
 
     @Test
+    void staleWindowCannotReturnRescoredSubmission() {
+        jdbc.update("UPDATE submissions SET submitted_at=NOW(), submission_count=2 WHERE id=1");
+        jdbc.update("UPDATE grades SET reviewed_submission_count=2 WHERE id=1");
+        try (var session = factory.openSession(true)) {
+            var teacher = grades(session, 9, "TEACHER");
+            for (String status : List.of("draft", "published")) {
+                jdbc.update("UPDATE grades SET status=? WHERE id=1", status);
+                for (var request : List.of(
+                        new GradeReturnRequest(11L, 1L, 1L, 1, "old window", null),
+                        new GradeReturnRequest(11L, 1L, 1L, null, "missing count", null),
+                        new GradeReturnRequest(11L, 1L, null, null, "no submission", null),
+                        new GradeReturnRequest(11L, 1L, 2L, 2, "other submission", null),
+                        new GradeReturnRequest(12L, 1L, 1L, 2, "other student", null),
+                        new GradeReturnRequest(11L, 2L, 1L, 2, "other assignment", null))) {
+                    var failure = assertThrows(BusinessException.class,
+                            () -> teacher.returnForResubmission(1L, request));
+                    assertEquals(1501, failure.getCode());
+                }
+                assertEquals(status, jdbc.queryForObject("SELECT status FROM grades WHERE id=1", String.class));
+                assertNull(jdbc.queryForObject("SELECT regrade_reason FROM grades WHERE id=1", String.class));
+                assertEquals("graded", jdbc.queryForObject("SELECT status FROM submissions WHERE id=1", String.class));
+            }
+        }
+    }
+
+    @Test
     void gradeRequestsBindActorAndCheckAssignmentBeforeWritingOrExporting() {
         try (var session = factory.openSession(true)) {
             var controller = grades(session, 9, "TEACHER");
+            jdbc.update("UPDATE submissions SET submitted_at='2026-01-01' WHERE id=1");
+            jdbc.update("UPDATE grades SET status='draft' WHERE id=1");
             Grade input = new Grade();
+            input.setScore(java.math.BigDecimal.ONE);
+            input.setSubmissionCount(1);
             input.setStudentId(11L);
             input.setAssignmentId(1L);
             input.setSubmissionId(1L);
             input.setGraderId(123L);
             assertEquals(9L, controller.createGrade(input).getBody().getData().getGraderId());
+            assertEquals(1, jdbc.queryForObject("SELECT reviewed_submission_count FROM grades WHERE id=1", Integer.class));
+            jdbc.update("UPDATE submissions SET submission_count=2 WHERE id=1");
+            assertThrows(BusinessException.class, () -> controller.createGrade(input));
+            assertThrows(BusinessException.class, () -> controller.publishGrade(1L));
             input.setSubmissionId(2L);
             assertThrows(BusinessException.class, () -> controller.createGrade(input));
             input.setSubmissionId(null);
@@ -171,6 +226,52 @@ public class ProfileMapperTest {
             var result = controller.exportGrades(Map.of("courseId", 7L, "studentId", 11L));
             assertEquals(11L, result.getBody().getData().get("studentId"));
             assertTrue(controller.getGradesByStudent(13L).getBody().getData().isEmpty());
+        }
+    }
+
+    @Test
+    void publishedGradeAcceptsOnlyVerifiedNewWorkAsDraft() {
+        try (var session = factory.openSession(true)) {
+            var controller = grades(session, 9, "TEACHER");
+            jdbc.update("UPDATE submissions SET submitted_at=NOW(), status='submitted', submission_count=2 WHERE id=1");
+            jdbc.update("UPDATE grades SET status='published', submission_id=1, reviewed_submission_count=NULL,"
+                    + " published_at=NOW() WHERE id=1");
+            var draft = Grade.builder().studentId(11L).assignmentId(1L).submissionId(1L)
+                    .score(java.math.BigDecimal.ONE).status("draft").build();
+            draft.setSubmissionCount(2);
+            assertThrows(BusinessException.class, () -> controller.createGrade(draft));
+            jdbc.update("UPDATE grades SET reviewed_submission_count=1 WHERE id=1");
+            for (int revision : new int[]{1, 3}) {
+                draft.setSubmissionCount(revision);
+                assertThrows(BusinessException.class, () -> controller.createGrade(draft));
+            }
+            assertEquals("published", jdbc.queryForObject("SELECT status FROM grades WHERE id=1", String.class));
+            draft.setSubmissionCount(2);
+            assertEquals(1L, controller.createGrade(draft).getBody().getData().getId());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM grades WHERE id=1 AND status='draft'"
+                    + " AND reviewed_submission_count=2 AND published_at IS NULL", Integer.class));
+        }
+    }
+
+    @Test
+    void staleDraftCannotDowngradePublishedGrade() {
+        try (var session = factory.openSession(true)) {
+            var controller = grades(session, 9, "TEACHER");
+            jdbc.update("UPDATE submissions SET submitted_at=NOW(), status='graded', submission_count=1 WHERE id=1");
+            jdbc.update("UPDATE grades SET status='published', submission_id=1, reviewed_submission_count=1, score=9, "
+                    + "max_score=10, published_at=NOW() WHERE id=1");
+            var oldDraft = new Grade();
+            oldDraft.setStudentId(11L);
+            oldDraft.setAssignmentId(1L);
+            oldDraft.setSubmissionId(1L);
+            oldDraft.setSubmissionCount(1);
+            oldDraft.setScore(java.math.BigDecimal.ONE);
+            oldDraft.setMaxScore(java.math.BigDecimal.TEN);
+            oldDraft.setStatus("draft");
+            var failure = assertThrows(BusinessException.class, () -> controller.createGrade(oldDraft));
+            assertEquals(ErrorCode.GRADE_REVIEW_CHANGED.getCode(), failure.getCode());
+            assertEquals("published", jdbc.queryForObject("SELECT status FROM grades WHERE id=1", String.class));
+            assertEquals(9, jdbc.queryForObject("SELECT score FROM grades WHERE id=1", Integer.class));
         }
     }
 

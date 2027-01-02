@@ -17,6 +17,7 @@ export interface Grade {
 // For creating or updating a grade
 export interface GradeRequest {
   submissionId?: string;
+  submissionCount?: number;
   studentId: string;
   score: number;
   feedback?: string;

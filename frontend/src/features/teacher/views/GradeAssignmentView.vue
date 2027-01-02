@@ -1145,6 +1145,7 @@ const isFormValid = computed(() => {
 // 方法
 import { assignmentApi } from '@/api/assignment.api'
 import { gradeApi } from '@/api/grade.api'
+import { reviewVersion, returnTarget } from '../components/grading/reviewVersion'
 import { teacherStudentApi } from '@/api/teacher-student.api'
 import { useChatStore } from '@/stores/chat'
 import { submissionApi } from '@/api/submission.api'
@@ -2264,24 +2265,20 @@ const submitGrade = async () => {
       feedback: gradeForm.feedback || '',
       strengths: gradeForm.strengths || '',
       improvements: gradeForm.improvements || '',
-      status: 'draft'
+      status: gradeForm.publishImmediately ? 'published' : 'draft',
+      ...reviewVersion(submission.id, submission.submissionCount)
     }
-    if (submission.id) payload.submissionId = String(submission.id)
-    const gr = await gradeApi.gradeSubmission(payload)
-    const gradeId = (gr as any)?.id
-    if (gradeForm.publishImmediately) {
-      if (!gradeId) throw new Error('Missing grade ID')
-      // 仅调用发布接口，通知改为由后端自动触发
-      await gradeApi.publishGrade(String(gradeId))
-    }
+    const response = await gradeApi.gradeSubmission(payload)
+    const saved = (response as any)?.data ?? response
+    if (!saved?.id || saved.status !== payload.status) throw new Error('Grade not confirmed')
 
     uiStore.showNotification({
       type: 'success',
       title: t('teacher.grading.notify.submitSuccess'),
-      message: gradeForm.publishImmediately ? t('teacher.grading.notify.submitPublished') : t('teacher.grading.notify.submitSaved')
+      message: saved.status === 'published' ? t('teacher.grading.notify.submitPublished') : t('teacher.grading.notify.submitSaved')
     })
     // 本页 UI 状态更新：将状态改为 graded，副标题与徽章即时反映
-    if (gradeForm.publishImmediately) submission.status = 'graded'
+    if (saved.status === 'published') submission.status = 'graded'
     // 跳转回该作业的提交列表，便于继续批改
     router.push(`/teacher/assignments/${assignment.id}/submissions`)
   } catch (error) {
@@ -2681,33 +2678,30 @@ const confirmReturn = async () => {
       uiStore.showNotification({ type: 'error', title: t('teacher.grading.actions.returnForResubmit') as any, message: (t('teacher.grading.errors.resubmitUntilRequired') as any) || '请选择重交截止时间' })
       return
     }
-    let gid = (gradingHistory.value?.[0] as any)?.id || (await (async ()=>{
-      try {
-        const g: any = await gradeApi.getGradeForStudentAssignment(String(submission.studentId), String(assignment.id))
-        return (g as any)?.id
-      } catch { return null }
-    })())
-    // 若尚无成绩记录，则先创建一条“草稿”成绩作为载体
+    const target = returnTarget(submission.studentId, assignment.id, submission.id, submission.submissionCount)
+    const reason = returnForm.reason.trim()
+    const resubmitUntil = String(returnForm.resubmitUntil).replace('T', ' ') + ':00'
+    let gid = gradingHistory.value?.[0]?.id
     if (!gid) {
-      const payload: any = {
-        studentId: String(submission.studentId),
-        assignmentId: String(assignment.id),
-        submissionId: String(submission.id || ''),
+      // 读取失败时直接停止，避免把网络错误当作没有成绩并写入零分草稿。
+      const result: any = await gradeApi.getGradeForStudentAssignment(target.studentId, target.assignmentId)
+      if (!gradingViewActive) return
+      gid = result?.data?.id ?? result?.id
+    }
+    if (!gid) {
+      const created: any = await gradeApi.gradeSubmission({
+        ...target,
         score: 0,
         maxScore: Number(assignment.totalScore || 100),
-        feedback: returnForm.reason || '',
-        status: 'draft',
-        publishImmediately: false
-      }
-      try {
-        const gr: any = await gradeApi.gradeSubmission(payload)
-        gid = (gr as any)?.id || (gr as any)?.data?.id || null
-      } catch {}
+        feedback: reason,
+        status: 'draft'
+      })
+      if (!gradingViewActive) return
+      gid = created?.data?.id ?? created?.id
     }
     if (!gid) throw new Error('no gradeId')
-    const data: any = { reason: returnForm.reason }
-    if (returnForm.resubmitUntil) data.resubmitUntil = String(returnForm.resubmitUntil).replace('T',' ') + ':00'
-    await gradeApi.returnForResubmission(String(gid), data)
+    await gradeApi.returnForResubmission(String(gid), { ...target, reason, resubmitUntil })
+    if (!gradingViewActive) return
     submission.status = 'returned'
     uiStore.showNotification({ type: 'success', title: t('teacher.grading.actions.returnForResubmit') as any, message: t('teacher.grading.notify.submitSaved') as any })
     showReturn.value = false
